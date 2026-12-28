@@ -30,6 +30,9 @@ func Open() (Cache, error) {
 		return Cache{}, err
 	}
 	appdir.UseExecutable("")
+	// Magpie may persist the initial session permissions on first access.
+	// Resolve them against its original cache before fingerprinting the ledger.
+	sessions.SettleReads()
 	identity := strings.Join([]string{appdir.Config(), appdir.CodexHome(), appdir.ClaudeDir()}, "\x00")
 	key := sha256.Sum256([]byte(identity))
 	dir := filepath.Join(root, "Relayouter", fmt.Sprintf("%x", key[:10]))
