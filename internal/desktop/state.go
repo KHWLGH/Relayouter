@@ -34,6 +34,10 @@ type desktop struct {
 	refreshPending                       bool
 	workerDone                           chan struct{}
 	tray                                 *mygo.Tray
+	trayPanel                            *mygo.Window
+	trayToday                            core.Dataset[stats.Page]
+	trayHidden                           []string
+	trayCopiedUntil                      time.Time
 	quitting, quitOnClose, manualGateway bool
 	gatewayDone                          chan struct{}
 	externalGateway                      bool

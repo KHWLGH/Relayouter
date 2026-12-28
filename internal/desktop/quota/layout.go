@@ -72,12 +72,16 @@ func (d *Dashboard) ToggleQuotaVisibility(key string) {
 }
 
 func (d *Dashboard) OrderedCards() []provider.SubscriptionQuota {
+	return d.orderedCards(d.ShowHiddenCards)
+}
+
+func (d *Dashboard) orderedCards(showHidden bool) []provider.SubscriptionQuota {
 	source := d.QuotaDisplay.Cards
 	if source == nil {
 		source = d.Quotas
 	}
 	cards := source
-	if !d.ShowHiddenCards && len(d.Options.HiddenCards) > 0 && len(d.QuotaDisplay.Balance) > 0 {
+	if !showHidden && len(d.Options.HiddenCards) > 0 && len(d.QuotaDisplay.Balance) > 0 {
 		cards = slices.Clone(source)
 		for i, q := range cards {
 			key := allowance.CardID(q)
@@ -112,25 +116,39 @@ func (d *Dashboard) OrderedCards() []provider.SubscriptionQuota {
 }
 
 func (d *Dashboard) VisibleCards() []provider.SubscriptionQuota {
-	cards := d.OrderedCards()
+	query := ""
+	if d.Tab == "额度" {
+		query = d.QuotaQuery
+	}
+	return d.visibleCards(d.ShowHiddenCards, query, nil)
+}
+
+// The tray follows saved visibility, independently of searches and
+// "show hidden" in the main window.
+func (d *Dashboard) TrayCards(hiddenProviders []string) []provider.SubscriptionQuota {
+	return d.visibleCards(false, "", hiddenProviders)
+}
+
+func (d *Dashboard) visibleCards(showHidden bool, query string, hiddenProviders []string) []provider.SubscriptionQuota {
+	cards := d.orderedCards(showHidden)
 	vis := settings.Settings{UsageWindowsHidden: d.Options.HiddenWindows}
 	now := time.Now()
 	out := cards[:0]
 	for _, q := range cards {
-		if d.Tab == "额度" && d.QuotaQuery != "" && !widgets.Matches(d.QuotaQuery, d.CardName(q), q.Provider, q.Plan, q.From, q.Alias, q.User, q.Seat) {
+		if slices.Contains(hiddenProviders, q.Provider) || query != "" && !widgets.Matches(query, d.CardName(q), q.Provider, q.Plan, q.From, q.Alias, q.User, q.Seat) {
 			continue
 		}
 		var key string
 		if len(d.Options.HiddenCards) > 0 || len(d.QuotaDisplay.Balance) > 0 {
 			key = allowance.CardID(q)
 		}
-		if !d.ShowHiddenCards {
+		if !showHidden {
 			if slices.Contains(d.Options.HiddenCards, key) {
 				continue
 			}
 			q = provider.QuotaRowsShown(q, &vis)
 		}
-		if b, ok := d.QuotaDisplay.Balance[key]; ok && (d.ShowHiddenCards || !slices.Contains(d.Options.HiddenCards, allowance.CardID(b))) {
+		if b, ok := d.QuotaDisplay.Balance[key]; ok && (showHidden || !slices.Contains(d.Options.HiddenCards, allowance.CardID(b))) {
 			q.Balance, q.BalanceParts, q.BalanceSplit = b.Balance, b.BalanceParts, b.BalanceSplit
 			q.BalanceTrend, q.SharedBalance, q.MaybeShared = b.BalanceTrend, b.SharedBalance, b.MaybeShared
 			if b.CreditsPool != "" {

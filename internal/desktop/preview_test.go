@@ -159,11 +159,12 @@ func fixture() *desktop {
 	d.Reader.Data = &history.Transcript{ID: "0", Transcript: sessions.Transcript{Parts: []sessions.Part{{Role: "user", Text: "用量页首次打开时，能不能先看到今天的数字，再在后台同步？"}, {Role: "assistant", Text: "可以。先读取已保存的用量概览，再在后台找出新增记录。\n\n这样即使有很长的历史记录，也能先看今日统计。\n\n~~~go\nsummary := cache.Today()\n~~~"}, {Role: "user", Text: "保留近 7 天和全部历史的切换。"}}}}
 	d.ReadingID = "0"
 	cfg := &preferences.Configuration{}
+	cfg.Fields = append(cfg.Fields, preferences.Preference{Key: "openInTray", Category: "通用", Title: "启动时仅显示托盘图标", Inline: false})
 	for _, key := range []string{"theme", "contrast", "colorblind", "lang", "uiFont", "codeFont", "tray", "lightweight", "gpuRendering", "keepAwake", "keepAwakeDisplay", "sessionTerminal"} {
 		v := preferences.SettingLabels[key]
 		f := preferences.Preference{Key: key, Category: v.Category, Title: v.Title, Value: "默认"}
 		if key == "theme" || key == "contrast" || key == "lang" || key == "tray" {
-			f.Inline = map[string]string{"theme": "system", "contrast": "", "lang": "system", "tray": "window"}[key]
+			f.Inline = map[string]string{"theme": "system", "contrast": "", "lang": "system", "tray": "panel"}[key]
 		}
 		if key == "lightweight" || key == "gpuRendering" || key == "keepAwake" || key == "keepAwakeDisplay" {
 			f.Inline = key == "gpuRendering"
@@ -348,7 +349,11 @@ func TestPreview(t *testing.T) {
 	d.Options.Lines = true
 	render := func(name string, w, h int) {
 		t.Log(name)
-		img := ui.Render(d.view, w, h, 1)
+		view := d.view
+		if name == "tray" {
+			view = d.trayView
+		}
+		img := ui.Render(view, w, h, 1)
 		file, err := os.Create(filepath.Join(folder, name+".png"))
 		if err != nil {
 			t.Fatal(err)
@@ -358,6 +363,8 @@ func TestPreview(t *testing.T) {
 		}
 		file.Close()
 	}
+	d.trayToday.Data = d.Page
+	render("tray", trayWidth, trayHeight)
 	for _, item := range []struct{ name, section, sub string }{
 		{"usage", "01-Usage", ""}, {"requests", "02-Requests", ""}, {"agents", "Agents", ""}, {"providers", "03-Providers", ""}, {"groups", "03-Providers", "路由组"}, {"gateway", "Gateway", ""}, {"keys", "Gateway", "网关密钥"}, {"library", "Library", ""}, {"sessions", "Sessions", ""}, {"works", "Artifacts", ""}, {"trace", "02-Requests", "请求路由"}, {"masks", "02-Requests", "脱敏记录"}, {"preferences", "Advanced", "Magpie 设置"},
 	} {

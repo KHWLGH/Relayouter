@@ -31,6 +31,7 @@ func (d *desktop) InvalidateUsage() {
 	}
 	d.observed = nil
 	d.Page = nil
+	core.DiscardData(&d.trayToday)
 	d.Preview = nil
 	d.Picker = widgets.UsagePicker{}
 	d.Inspected = nil
@@ -156,6 +157,7 @@ func (d *desktop) finishRefresh(issue string) {
 	if issue == "" {
 		d.Read()
 	}
+	d.readTrayToday()
 	d.startMonitor(issue != "")
 }
 

@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/usage"
+	"github.com/yetone/magpie/relayouter/internal/allowance"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/inspector"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
@@ -296,6 +297,40 @@ func TestWindowZoomAndNavigation(t *testing.T) {
 			t.Fatalf("wrong pointer target at %d%%", zoom)
 		}
 		clickOn(t, tt, "用量 概览")
+	}
+}
+
+func TestTrayPanel(t *testing.T) {
+	widgets.LoadDesign()
+	d := fixture()
+	d.Tab, d.QuotaQuery, d.ShowHiddenCards = "额度", "not found", true
+	d.Options.HiddenCards = []string{allowance.CardID(d.Quotas[0])}
+	d.trayHidden = []string{d.Quotas[2].Provider}
+	d.Query = stats.Query{Period: usage.All, Search: "old filter"}
+	d.trayToday.Data = &stats.Page{Sum: stats.Metrics{Calls: 15, Input: 100, Output: 23, Tokens: 456}}
+	d.trayToday.Data.Through = &stats.Page{Sum: stats.Metrics{Calls: 8, Errors: 3, Input: 45, Output: 15, Tokens: 248}}
+	tt := ui.NewTester(d.trayView, trayWidth, trayHeight)
+	if !tt.HasText("123") || tt.HasText("456") || !tt.HasText(d.CardName(d.Quotas[1])) ||
+		tt.HasText(d.CardName(d.Quotas[0])) || tt.HasText(d.CardName(d.Quotas[2])) {
+		t.Fatal("tray metrics or hidden accounts are inconsistent with the overview")
+	}
+	key := allowance.CardID(d.Quotas[1])
+	if err := tt.Click("托盘额度 " + key); err != nil || d.QuotaJump != key || d.QuotaQuery != "" {
+		t.Fatal("tray did not open the chosen account", err)
+	}
+	d.Options.WithCache, d.Options.Through = true, true
+	tt.Frame()
+	if !tt.HasText("248") || !tt.HasText("3 次失败") {
+		t.Fatal("tray ignored usage source or cache preference")
+	}
+	if err := tt.Click("今日失败请求"); err != nil || d.Section != "02-Requests" ||
+		d.Query != (stats.Query{Period: usage.Today, Through: true, Outcome: "failed"}) {
+		t.Fatal("tray failed-request shortcut kept the main window filter", err, d.Query)
+	}
+	d.externalGateway = true
+	tt.Frame()
+	if tt.HasText("启动") || tt.HasText("停止") {
+		t.Fatal("external listener offered a local control")
 	}
 }
 

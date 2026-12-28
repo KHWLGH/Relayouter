@@ -20,6 +20,7 @@ import (
 
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 	"golang.org/x/sys/windows"
 )
 
@@ -93,7 +94,7 @@ func TestPackagedDesktop(t *testing.T) {
 		t.Fatalf("helper did not reach the gateway: %v %s", err, out)
 	}
 
-	var win, app, popup windows.HWND
+	var win, app, popup, panel windows.HWND
 	enum := windows.NewCallback(func(hwnd windows.HWND, _ uintptr) uintptr {
 		var pid uint32
 		windows.GetWindowThreadProcessId(hwnd, &pid)
@@ -103,6 +104,8 @@ func TestPackagedDesktop(t *testing.T) {
 			switch windows.UTF16ToString(name[:]) {
 			case "MyGoWindow":
 				win = hwnd
+			case "MyGoFlyoutShadow":
+				panel = hwnd
 			case "#32768":
 				popup = hwnd
 			case "MyGoApp":
@@ -132,7 +135,25 @@ func TestPackagedDesktop(t *testing.T) {
 	hash.Write([]byte("Relayouter"))
 	id := hash.Sum32() | 1<<31
 	post.Call(uintptr(app), 0x8003, uintptr(id), 0x202)
-	waitUntil(t, "tray click did not restore the window", func() bool { return windows.IsWindowVisible(win) })
+	waitUntil(t, "tray click did not open the quick panel", func() bool {
+		windows.EnumWindows(enum, nil)
+		return panel != 0 && windows.IsWindowVisible(panel)
+	})
+	if windows.IsWindowVisible(win) {
+		t.Fatal("quick panel also restored the main window")
+	}
+	post.Call(uintptr(app), 0x8003, uintptr(id), 0x202)
+	waitUntil(t, "quick panel did not close", func() bool { return !windows.IsWindowVisible(panel) })
+	selection, err := settings.LoadChecked()
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection.Tray = "window"
+	if err := settings.Save(selection); err != nil {
+		t.Fatal(err)
+	}
+	post.Call(uintptr(app), 0x8003, uintptr(id), 0x202)
+	waitUntil(t, "tray ignored the window setting", func() bool { return windows.IsWindowVisible(win) })
 	hide()
 	if err := exec.CommandContext(ctx, exe).Run(); err != nil {
 		t.Fatal(err)

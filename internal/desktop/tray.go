@@ -3,6 +3,7 @@ package desktop
 import (
 	"github.com/egoist/mygo"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/assets"
 )
 
@@ -13,6 +14,9 @@ func (d *desktop) closeToTray() bool {
 func (d *desktop) revealWindow() {
 	if d.Win == nil || d.quitting {
 		return
+	}
+	if d.trayPanel != nil {
+		d.trayPanel.Close()
 	}
 	d.Win.Show()
 	if d.Win.IsMinimized() {
@@ -28,7 +32,16 @@ func (d *desktop) installTray() {
 		return
 	}
 	d.tray = tray
-	tray.OnClick(d.revealWindow)
+	tray.OnClick(func() {
+		if settings.Ref().Tray == "window" {
+			d.revealWindow()
+		} else if d.trayPanel != nil {
+			d.trayPanel.Close()
+		} else {
+			d.showTrayPanel()
+		}
+	})
+	d.updateTray()
 	// MyGo on Windows displays the menu immediately after this callback.
 	tray.OnRightClick(d.updateTray)
 }
@@ -54,30 +67,45 @@ func trayAction(label string, run func()) *mygo.MenuItem {
 	return &mygo.MenuItem{Label: label, Click: func(*mygo.MenuItem, *mygo.Window) { run() }}
 }
 
+func (d *desktop) fromTray(fn func()) func() {
+	open := func() {
+		if d.quitting {
+			return
+		}
+		d.revealWindow()
+		if fn != nil && d.Dialog == nil && !d.Saving {
+			d.commands = false
+			fn()
+		}
+	}
+	return func() {
+		// A flyout can only be destroyed after its input frame finishes.
+		if d.Win != nil {
+			d.Win.Update(open)
+		} else {
+			open()
+		}
+	}
+}
+
 func (d *desktop) updateTray() {
 	if d.tray == nil {
 		return
 	}
-	d.tray.SetToolTip("Relayouter  ·  " + d.gatewayStatus())
-	show := func(fn func()) func() {
-		return func() {
-			d.revealWindow()
-			if d.Dialog == nil && !d.Saving {
-				fn()
-				d.Win.Invalidate()
-			}
-		}
+	if d.trayPanel != nil {
+		d.trayPanel.Invalidate()
 	}
-	items := []*mygo.MenuItem{trayAction("打开 Relayouter", d.revealWindow)}
+	d.tray.SetToolTip("Relayouter  ·  " + d.gatewayStatus())
+	items := []*mygo.MenuItem{trayAction("打开 Relayouter", d.revealWindow), trayAction("快速面板", d.showTrayPanel)}
 	if d.Win.IsVisible() && !d.Win.IsMinimized() {
 		items = append(items, trayAction("隐藏到托盘", d.Win.Hide))
 	}
 	items = append(items, mygo.Separator())
 	for _, tab := range []string{"概览", "额度", "请求", "会话", "上下文"} {
-		items = append(items, trayAction(tab, show(func() { d.SelectTab(tab) })))
+		items = append(items, trayAction(tab, d.fromTray(func() { d.SelectTab(tab) })))
 	}
 	items = append(items, mygo.Separator(),
-		trayAction(d.gatewayStatus()+"   ·   "+gateway.Addr(), show(func() { d.Visit("Gateway", "") })),
+		trayAction(d.gatewayStatus()+"   ·   "+gateway.Addr(), d.fromTray(func() { d.Visit("Gateway", "") })),
 		trayAction("复制 OpenAI 兼容地址", func() { d.CopyText(gateway.URL() + "/v1") }))
 	if !d.GatewayBusy && !d.externalGateway {
 		if d.Running != nil {
@@ -87,7 +115,7 @@ func (d *desktop) updateTray() {
 		}
 	}
 	items = append(items, mygo.Separator(),
-		trayAction("本机偏好", show(func() { d.Visit("Advanced", "本机偏好") })),
+		trayAction("本机偏好", d.fromTray(func() { d.Visit("Advanced", "本机偏好") })),
 		trayAction("退出 Relayouter", mygo.App.Quit))
 	d.tray.SetMenu(mygo.NewMenu(items))
 }

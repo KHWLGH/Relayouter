@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/fx"
+	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/assets"
 	"github.com/yetone/magpie/relayouter/internal/backend"
@@ -46,10 +47,14 @@ func Run() {
 		d.Live = true
 		work := mygo.Screen.PrimaryDisplay().WorkArea
 		opts := d.initialWindow(work)
+		opts.Hidden = settings.Ref().OpenInTray
 		opts.BackgroundColor, opts.Content = d.paperColor(), ui.View(d.view)
 		d.Win = mygo.NewWindow(opts)
 		_ = d.Win.SetIcon(assets.Icon)
 		d.installTray()
+		if opts.Hidden && d.tray == nil {
+			d.Win.Show()
+		}
 		d.Win.OnMaximize(d.Win.Invalidate)
 		d.Win.OnUnmaximize(d.Win.Invalidate)
 		d.Win.OnClose(func(e *mygo.CloseEvent) {
@@ -68,6 +73,9 @@ func Run() {
 		})
 		d.Win.OnClosed(func() {
 			cancel()
+			if d.trayPanel != nil {
+				d.trayPanel.Close()
+			}
 			if d.tray != nil {
 				d.tray.Destroy()
 				d.tray = nil

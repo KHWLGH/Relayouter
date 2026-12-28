@@ -253,7 +253,7 @@ func (d *Dashboard) QuotaStrip(c *ui.Context, width float32) float32 {
 	return height + 1
 }
 
-func (d *Dashboard) quotaPreview(c *ui.Context, q provider.SubscriptionQuota, name string, showMeter bool) {
+func (d *Dashboard) QuotaReading(q provider.SubscriptionQuota) (string, float64, string) {
 	now := time.Now()
 	value, share := widgets.Display(q.Balance), -1.
 	tip := d.CardName(q)
@@ -285,6 +285,11 @@ func (d *Dashboard) quotaPreview(c *ui.Context, q provider.SubscriptionQuota, na
 			}
 		}
 	}
+	return value, share, tip
+}
+
+func (d *Dashboard) quotaPreview(c *ui.Context, q provider.SubscriptionQuota, name string, showMeter bool) {
+	value, share, tip := d.QuotaReading(q)
 	b := widgets.Flex(widgets.Action(c, "额度 "+allowance.CardID(q), func() { d.OpenCard(q) })).Height(36).Gap(9).PopoverMenu(d.cardMenu(q))
 	b.Tooltip(tip).Children(func() {
 		widgets.Flex(widgets.Label(c, name, 14, widgets.Body))

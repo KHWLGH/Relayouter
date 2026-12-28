@@ -57,6 +57,8 @@ func ReadSettings(ctx context.Context) (*Configuration, error) {
 		return nil, err
 	}
 	v := &Configuration{address: gateway.Addr(), lan: s.LAN, allowed: s.AllowIPs, ruleCount: len(s.RedactRules), enabled: !s.MaskingOff}
+	// Magpie keeps this machine-specific switch out of the general settings API.
+	v.Fields = append(v.Fields, Preference{Key: "openInTray", Category: "通用", Title: "启动时仅显示托盘图标", Inline: s.OpenInTray})
 	for _, key := range settingsapi.Keys {
 		raw, ok := settingsapi.Value(s, key)
 		if !ok {
@@ -247,6 +249,15 @@ func saveSetting(key string, old any, value json.RawMessage) error {
 	latest, err := settings.LoadChecked()
 	if err != nil {
 		return err
+	}
+	if key == "openInTray" {
+		if latest.OpenInTray != old {
+			return core.ErrChanged
+		}
+		if err := json.Unmarshal(value, &latest.OpenInTray); err != nil {
+			return err
+		}
+		return settings.Save(latest)
 	}
 	was, ok := settingsapi.Value(latest, key)
 	if !ok || !reflect.DeepEqual(was, old) {
