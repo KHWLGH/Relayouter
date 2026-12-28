@@ -247,8 +247,9 @@ func (d *Dashboard) pluginActions(c *ui.Context, q provider.SubscriptionQuota) {
 				d.Host.ChangeAfter(name, apply, done)
 				return
 			}
-			d.Host.Confirm(name, d.CardName(q)+"\n"+confirm, name, apply)
-			d.Dialog.Success = func(string) { done() }
+			sheet := core.Confirmation(name, d.CardName(q)+"\n"+confirm, name, apply)
+			sheet.Success = func(string) { done() }
+			d.Host.PromptSheet(sheet)
 		}).FillWidth().MarginY(5).Disabled(d.Saving || d.QuotaLoading || d.checking)
 	}
 }

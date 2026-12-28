@@ -1,16 +1,44 @@
 package desktop
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/usage"
+	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/inspector"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
+
+func TestReplaceLoadingSheet(t *testing.T) {
+	d := newDesktop()
+	d.Ctx, d.Win = t.Context(), &mygo.Window{}
+	started := make(chan context.Context, 1)
+	released := make(chan struct{})
+	d.Prepare("读取详情", func(ctx context.Context) (*core.Sheet, error) {
+		started <- ctx
+		<-ctx.Done()
+		return &core.Sheet{Dismiss: func() { close(released) }}, nil
+	})
+	ctx := <-started
+	next := &core.Sheet{Title: "另一个面板"}
+	d.PromptSheet(next)
+	if ctx.Err() == nil {
+		t.Fatal("replacing a sheet left its read running")
+	}
+	select {
+	case <-released:
+	case <-time.After(2 * time.Second):
+		t.Fatal("late preparation result leaked its resources")
+	}
+	if !d.Showing(next) {
+		t.Fatal("late result replaced the new sheet")
+	}
+}
 
 // A row opened from the overview must select that request in the inspector.
 // Dismissing the filter drawer must preserve both the selection and period.

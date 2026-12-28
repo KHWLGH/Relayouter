@@ -233,7 +233,7 @@ func (d *Manager) ConnectGuide() {
 			widgets.LinkRow(c, v[0], v[1], func() { d.CopyText(v[1]) })
 		}
 		widgets.SectionLabel(c, "客户端配置")
-		widgets.LinkRow(c, "接入 Agent", "配置本机 Agent", func() { d.Dialog = nil; d.Host.Visit("Agents", "") })
-		widgets.LinkRow(c, "管理密钥", "创建、轮换与限额", func() { d.Dialog = nil; d.Host.Visit("Gateway", "网关密钥") })
+		widgets.LinkRow(c, "接入 Agent", "配置本机 Agent", func() { d.Host.PromptSheet(nil); d.Host.Visit("Agents", "") })
+		widgets.LinkRow(c, "管理密钥", "创建、轮换与限额", func() { d.Host.PromptSheet(nil); d.Host.Visit("Gateway", "网关密钥") })
 	}})
 }

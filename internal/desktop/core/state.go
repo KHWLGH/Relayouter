@@ -52,5 +52,4 @@ type Runtime struct {
 	Options      usagePreferences
 	Saving       bool
 	Running      *LocalGateway
-	Dialog       *Sheet
 }

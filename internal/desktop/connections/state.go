@@ -17,6 +17,7 @@ type Host interface {
 	Reload()
 	Requests(q stats.Query)
 	OpenProviderQuota(id string)
+	Showing(s *core.Sheet) bool
 	Toggle(c *ui.Context, title string, on bool, apply func() error)
 	Visit(section, sub string)
 }

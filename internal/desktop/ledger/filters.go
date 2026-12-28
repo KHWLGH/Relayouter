@@ -361,19 +361,19 @@ func (d *Explorer) inspectTiming(r stats.Request) {
 		}
 		if r.Route != 0 {
 			widgets.LinkRow(c, "同一路由的请求", fmt.Sprintf("#%d", r.Route), func() {
-				d.Dialog = nil
+				d.Host.PromptSheet(nil)
 				d.Host.Requests(stats.Query{Period: usage.All, Route: r.Route})
 			})
 		}
 		if r.Caller != "" {
 			widgets.LinkRow(c, "同一网关密钥", "查看请求", func() {
-				d.Dialog = nil
+				d.Host.PromptSheet(nil)
 				d.Host.Requests(stats.Query{Period: usage.All, Caller: r.Caller})
 			})
 		}
 		if r.UpstreamKey != "" {
 			widgets.LinkRow(c, "同一上游密钥", "查看请求", func() {
-				d.Dialog = nil
+				d.Host.PromptSheet(nil)
 				d.Host.Requests(stats.Query{Period: usage.All, Provider: r.Provider, UpstreamKey: r.UpstreamKey})
 			})
 		}

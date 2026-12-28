@@ -184,7 +184,7 @@ func (d *Manager) beginLogin(ctx context.Context, name string, start func() (pro
 						return
 					}
 					d.Win.Update(func() {
-						if d.Dialog != form {
+						if !d.Host.Showing(form) {
 							return
 						}
 						sending = false
@@ -223,7 +223,7 @@ func (d *Manager) beginLogin(ctx context.Context, name string, start func() (pro
 					}
 					prev = next
 					d.Win.Update(func() {
-						if d.Dialog != form {
+						if !d.Host.Showing(form) {
 							return
 						}
 						if next.URL != "" && st.URL != next.URL && !next.Opened {

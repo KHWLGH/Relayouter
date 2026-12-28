@@ -197,4 +197,10 @@ type Sheet struct {
 	Width                float32
 }
 
+func Confirmation(title, explanation, verb string, apply func() error) *Sheet {
+	return &Sheet{Title: title, Submit: verb, Body: func(c *ui.Context) {
+		widgets.Paragraph(c, explanation)
+	}, Apply: func(context.Context) (string, error) { return "", apply() }}
+}
+
 var ErrChanged = errors.New("配置已在其他窗口更新，请刷新后重试")

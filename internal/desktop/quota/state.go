@@ -18,7 +18,6 @@ type Host interface {
 	Change(message string, apply func() error)
 	ChangeAfter(message string, apply func() error, after func())
 	ChooseLogin()
-	Confirm(title, explanation, verb string, apply func() error)
 	OpenSettings(group string)
 	OpenProvider(id string)
 	Requests(q stats.Query)

@@ -25,6 +25,8 @@ type desktop struct {
 	preferences.Editor
 	quota.Dashboard
 	resources.Library
+	Dialog           *core.Sheet
+	cancelSheet      context.CancelFunc
 	originalCache    string
 	cache            *stats.Cache
 	refreshPending   bool
