@@ -117,12 +117,12 @@ func TestSmallWindow(t *testing.T) {
 			t.Fatal("group controls must open from the rail")
 		}
 		clickOn(t, tester, "资源库")
-		clickOn(t, tester, "分配")
-		if d.Dialog == nil || d.Dialog.Submit != "保存分配" {
+		clickOn(t, tester, "分配 代码审查")
+		if d.Dialog == nil || d.Dialog.Title != "代码审查" || d.Dialog.Submit != "保存分配" {
 			t.Fatal("assignment should be one action")
 		}
 		clickOn(t, tester, "取消")
-		clickOn(t, tester, "编辑")
+		clickOn(t, tester, "编辑 代码审查")
 		if d.Dialog == nil || d.Dialog.Title != "技能文件" {
 			t.Fatal("editor should open directly")
 		}
