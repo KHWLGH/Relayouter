@@ -1,0 +1,115 @@
+package stats
+
+import (
+	"bufio"
+	"context"
+	"database/sql"
+	"encoding/csv"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+)
+
+// SaveCSV streams every matching row, in list order, from one revision.
+// The temporary file is private until the cursor and permission checks pass.
+func (x *Index) SaveCSV(ctx context.Context, q Query, path string) (int, error) {
+	tx, err := x.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	var generation int64
+	if err := tx.QueryRowContext(ctx, "SELECT generation FROM revision WHERE id=1").Scan(&generation); err != nil {
+		return 0, err
+	}
+	p, err := x.summary(ctx, tx, generation, q.Period)
+	if err != nil {
+		return 0, err
+	}
+	where, args := q.condition(p)
+	rs, err := tx.QueryContext(ctx, "SELECT detail FROM facts"+where+" ORDER BY ts DESC,id", args...)
+	if err != nil {
+		return 0, err
+	}
+	defer rs.Close()
+	file, err := os.CreateTemp(filepath.Dir(path), ".relayouter-*.tmp")
+	if err != nil {
+		return 0, err
+	}
+	defer os.Remove(file.Name())
+	defer file.Close()
+	buf := bufio.NewWriterSize(file, 64<<10)
+	if _, err = buf.WriteString("\uFEFF"); err != nil {
+		return 0, err
+	}
+	w := csv.NewWriter(buf)
+	w.UseCRLF = true
+	err = w.Write([]string{"时间", "来源", "Agent", "模型", "供应商", "用途", "状态", "HTTP", "输入", "输出", "推理", "缓存读取", "缓存写入", "首字毫秒", "总耗时毫秒", "估算费用 USD"})
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for rs.Next() {
+		var data []byte
+		if err = rs.Scan(&data); err != nil {
+			return 0, err
+		}
+		var r Request
+		if err = json.Unmarshal(data, &r); err != nil {
+			return 0, err
+		}
+		cost := ""
+		if r.Priced {
+			cost = strconv.FormatFloat(r.Cost, 'f', 8, 64)
+		}
+		if err = w.Write([]string{r.At.Format(time.RFC3339Nano), csvText(r.Source), csvText(r.Agent), csvText(r.Model), csvText(r.Provider), csvText(r.Kind), r.Status,
+			strconv.Itoa(r.Code), strconv.Itoa(r.Input), strconv.Itoa(r.Output), strconv.Itoa(r.Reasoning), strconv.Itoa(r.Read), strconv.Itoa(r.Write),
+			strconv.FormatInt(r.TTFT, 10), strconv.FormatInt(r.Duration, 10), cost}); err != nil {
+			return 0, err
+		}
+		count++
+	}
+	if err = rs.Err(); err != nil {
+		return 0, err
+	}
+	w.Flush()
+	if err = w.Error(); err != nil {
+		return 0, err
+	}
+	if err = buf.Flush(); err != nil {
+		return 0, err
+	}
+	if err = file.Close(); err != nil {
+		return 0, err
+	}
+	if err = ctx.Err(); err != nil {
+		return 0, err
+	}
+	if !p.Current() {
+		return 0, errors.New("统计范围已变更，请重新导出")
+	}
+	if err = os.Rename(file.Name(), path); err != nil {
+		return 0, err
+	}
+	return count, nil
+}
+
+// An upstream model name can be a spreadsheet formula. Also guard a
+// second cell opened by a regional delimiter, as Magpie's WriteSheet does.
+func csvText(s string) string {
+	var out strings.Builder
+	first := true
+	for _, r := range s {
+		if first && strings.ContainsRune("=+-@", r) {
+			out.WriteByte('\'')
+		}
+		out.WriteRune(r)
+		first = strings.ContainsRune(";\t\r\n", r) || first && (unicode.IsSpace(r) || unicode.IsControl(r) || r == '"' || r == '\ufeff')
+	}
+	return out.String()
+}

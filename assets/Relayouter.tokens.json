@@ -1,0 +1,76 @@
+{
+  "name": "Relayouter",
+  "unit": "px at 100% scale",
+  "color": {
+    "day": {
+      "paper": "#F8F8F6",
+      "rail": "#EBEBE9",
+      "ink": "#181819",
+      "text": "#5D5D5F",
+      "line": "#D4D4D1",
+      "dim": "#989896",
+      "shade": "#EAEAE7",
+      "soft": "#F1F1EF",
+      "sky": "#ADADAD",
+      "skyInk": "#121212",
+      "reverse": "#FFFFFF"
+    },
+    "night": {
+      "paper": "#1C1C1D",
+      "rail": "#141415",
+      "ink": "#F1F1EF",
+      "text": "#B1B1AF",
+      "line": "#414142",
+      "dim": "#797977",
+      "shade": "#303031",
+      "soft": "#252526",
+      "sky": "#ADADAD",
+      "skyInk": "#121212",
+      "reverse": "#141415"
+    }
+  },
+  "font": {
+    "cn": "Noto Sans CJK SC",
+    "en": "Inter",
+    "mo": "DM Mono"
+  },
+  "type": {
+    "hero": 98,
+    "title": 28,
+    "heading": 19,
+    "body": 15,
+    "tableNumber": 14,
+    "label": 13
+  },
+  "sizes": {
+    "designCanvas": [
+      1440,
+      960
+    ],
+    "sidebar": 218,
+    "pagePadding": 38,
+    "heroHeight": 226,
+    "summaryHeight": 112,
+    "historyRow": 46,
+    "compactRow": 35,
+    "sceneRow": 42,
+    "logRow": 54,
+    "buttonHeight": 38,
+    "cornerRadius": 4,
+    "divider": 1,
+    "drawerWidth": 632
+  },
+  "decoration": {
+    "echoOffset": [
+      3.5,
+      3.5
+    ],
+    "rainSlope": 0.3333333333333333,
+    "idleAnimation": false
+  },
+  "motion": {
+    "refreshMs": 100,
+    "reduceMotionMs": 0,
+    "blockFirstPaint": false
+  }
+}

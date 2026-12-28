@@ -1,0 +1,878 @@
+[
+  {
+    "index": 1,
+    "board": "01-Usage",
+    "title": "用量概览 · 今日",
+    "old_embed": false,
+    "pages": [
+      "U01"
+    ]
+  },
+  {
+    "index": 2,
+    "board": "Context",
+    "title": "用量概览 · 上下文分析",
+    "old_embed": true,
+    "pages": [
+      "C01"
+    ]
+  },
+  {
+    "index": 3,
+    "board": "UsageSessions",
+    "title": "用量概览 · 会话分析",
+    "old_embed": false,
+    "pages": [
+      "U08"
+    ]
+  },
+  {
+    "index": 4,
+    "board": "Quota",
+    "title": "用量概览 · 剩余额度",
+    "old_embed": false,
+    "pages": [
+      "U03"
+    ]
+  },
+  {
+    "index": 5,
+    "board": "08-Week",
+    "title": "用量概览 · 近 7 天",
+    "old_embed": false,
+    "pages": [
+      "U01"
+    ]
+  },
+  {
+    "index": 6,
+    "board": "09-Month",
+    "title": "用量概览 · 近 30 天",
+    "old_embed": false,
+    "pages": [
+      "U01"
+    ]
+  },
+  {
+    "index": 7,
+    "board": "02-Requests",
+    "title": "请求记录与限流详情",
+    "old_embed": false,
+    "pages": [
+      "U05",
+      "T02"
+    ]
+  },
+  {
+    "index": 8,
+    "board": "Routing",
+    "title": "请求记录 · 请求路由",
+    "old_embed": true,
+    "pages": [
+      "T01"
+    ]
+  },
+  {
+    "index": 9,
+    "board": "MaskDetail",
+    "title": "请求记录 · 脱敏请求详情",
+    "old_embed": true,
+    "pages": [
+      "F05"
+    ]
+  },
+  {
+    "index": 10,
+    "board": "RequestMasking",
+    "title": "请求记录 · 脱敏记录",
+    "old_embed": true,
+    "pages": [
+      "F04"
+    ]
+  },
+  {
+    "index": 11,
+    "board": "RequestRules",
+    "title": "请求记录 · 自定义脱敏规则",
+    "old_embed": true,
+    "pages": [
+      "F02"
+    ]
+  },
+  {
+    "index": 12,
+    "board": "Filters",
+    "title": "筛选请求",
+    "old_embed": false,
+    "pages": [
+      "U05"
+    ]
+  },
+  {
+    "index": 13,
+    "board": "Agents",
+    "title": "Agents · 当前模型与最近工作",
+    "old_embed": false,
+    "pages": [
+      "AG01"
+    ]
+  },
+  {
+    "index": 14,
+    "board": "WebAgents",
+    "title": "Agents · 接入与配置",
+    "old_embed": true,
+    "pages": [
+      "AG02"
+    ]
+  },
+  {
+    "index": 15,
+    "board": "Pick",
+    "title": "切换模型与推理强度",
+    "old_embed": false,
+    "pages": [
+      "AG03"
+    ]
+  },
+  {
+    "index": 16,
+    "board": "AgentGroups",
+    "title": "Agents · 路由组",
+    "old_embed": true,
+    "pages": [
+      "R01"
+    ]
+  },
+  {
+    "index": 17,
+    "board": "Group",
+    "title": "Agents · 编辑路由组",
+    "old_embed": true,
+    "pages": [
+      "R02"
+    ]
+  },
+  {
+    "index": 18,
+    "board": "AgentGallery",
+    "title": "Agents · 路由组市场",
+    "old_embed": true,
+    "pages": [
+      "R05"
+    ]
+  },
+  {
+    "index": 19,
+    "board": "AgentRouting",
+    "title": "Agents · 请求路由",
+    "old_embed": true,
+    "pages": [
+      "T01"
+    ]
+  },
+  {
+    "index": 20,
+    "board": "Sessions",
+    "title": "会话 · 项目筛选与全文阅读",
+    "old_embed": false,
+    "pages": [
+      "S02",
+      "S03"
+    ]
+  },
+  {
+    "index": 21,
+    "board": "WebSessions",
+    "title": "会话 · 管理与迁移",
+    "old_embed": true,
+    "pages": [
+      "S05"
+    ]
+  },
+  {
+    "index": 22,
+    "board": "MoveSessions",
+    "title": "会话 · 迁移 Codex 会话",
+    "old_embed": true,
+    "pages": [
+      "S06"
+    ]
+  },
+  {
+    "index": 23,
+    "board": "Reads",
+    "title": "会话 · 会话读取权限",
+    "old_embed": true,
+    "pages": [
+      "S01"
+    ]
+  },
+  {
+    "index": 24,
+    "board": "Library",
+    "title": "资源库 · 技能与分配",
+    "old_embed": false,
+    "pages": [
+      "L01",
+      "L05"
+    ]
+  },
+  {
+    "index": 25,
+    "board": "Skills",
+    "title": "资源库 · 技能与分配",
+    "old_embed": true,
+    "pages": [
+      "L05"
+    ]
+  },
+  {
+    "index": 26,
+    "board": "Assign",
+    "title": "预览分配变更",
+    "old_embed": false,
+    "pages": [
+      "L05"
+    ]
+  },
+  {
+    "index": 27,
+    "board": "Discover",
+    "title": "资源库 · 发现技能",
+    "old_embed": true,
+    "pages": [
+      "L06"
+    ]
+  },
+  {
+    "index": 28,
+    "board": "SkillRouter",
+    "title": "资源库 · 技能路由",
+    "old_embed": true,
+    "pages": [
+      "L08"
+    ]
+  },
+  {
+    "index": 29,
+    "board": "Project",
+    "title": "资源库 · 项目 MCP",
+    "old_embed": false,
+    "pages": [
+      "L12",
+      "L13"
+    ]
+  },
+  {
+    "index": 30,
+    "board": "ProjectScoped",
+    "title": "资源库 · 项目内的 MCP 服务",
+    "old_embed": true,
+    "pages": [
+      "L13"
+    ]
+  },
+  {
+    "index": 31,
+    "board": "MCP",
+    "title": "资源库 · MCP 服务",
+    "old_embed": true,
+    "pages": [
+      "L09"
+    ]
+  },
+  {
+    "index": 32,
+    "board": "Router",
+    "title": "资源库 · MCP 路由",
+    "old_embed": true,
+    "pages": [
+      "L11"
+    ]
+  },
+  {
+    "index": 33,
+    "board": "MCPDiscover",
+    "title": "资源库 · 发现 MCP 服务",
+    "old_embed": true,
+    "pages": [
+      "L10"
+    ]
+  },
+  {
+    "index": 34,
+    "board": "Instructions",
+    "title": "资源库 · 指令集",
+    "old_embed": false,
+    "pages": [
+      "L02"
+    ]
+  },
+  {
+    "index": 35,
+    "board": "WebInstructions",
+    "title": "资源库 · 指令与外部文件",
+    "old_embed": true,
+    "pages": [
+      "L02"
+    ]
+  },
+  {
+    "index": 36,
+    "board": "RulePreview",
+    "title": "预览指令变更",
+    "old_embed": false,
+    "pages": [
+      "L02"
+    ]
+  },
+  {
+    "index": 37,
+    "board": "Memory",
+    "title": "资源库 · 记忆搜索",
+    "old_embed": false,
+    "pages": [
+      "L03"
+    ]
+  },
+  {
+    "index": 38,
+    "board": "WebMemory",
+    "title": "资源库 · 记忆与审阅",
+    "old_embed": true,
+    "pages": [
+      "L03",
+      "L04"
+    ]
+  },
+  {
+    "index": 39,
+    "board": "MoreResources",
+    "title": "资源库 · 更多资源",
+    "old_embed": true,
+    "pages": [
+      "L01"
+    ]
+  },
+  {
+    "index": 40,
+    "board": "Hooks",
+    "title": "资源库 · Hooks",
+    "old_embed": true,
+    "pages": [
+      "L15"
+    ]
+  },
+  {
+    "index": 41,
+    "board": "Env",
+    "title": "资源库 · 环境变量",
+    "old_embed": true,
+    "pages": [
+      "L15"
+    ]
+  },
+  {
+    "index": 42,
+    "board": "Subagents",
+    "title": "资源库 · 子 Agent",
+    "old_embed": true,
+    "pages": [
+      "L16"
+    ]
+  },
+  {
+    "index": 43,
+    "board": "Commands",
+    "title": "资源库 · 斜杠命令",
+    "old_embed": true,
+    "pages": [
+      "L17"
+    ]
+  },
+  {
+    "index": 44,
+    "board": "Rules",
+    "title": "资源库 · 规则",
+    "old_embed": true,
+    "pages": [
+      "L17"
+    ]
+  },
+  {
+    "index": 45,
+    "board": "ClaudePlugins",
+    "title": "资源库 · Claude 插件",
+    "old_embed": true,
+    "pages": [
+      "L19"
+    ]
+  },
+  {
+    "index": 46,
+    "board": "RTK",
+    "title": "资源库 · RTK",
+    "old_embed": true,
+    "pages": [
+      "L21"
+    ]
+  },
+  {
+    "index": 47,
+    "board": "Billion",
+    "title": "资源库 · billion-context",
+    "old_embed": true,
+    "pages": [
+      "L21"
+    ]
+  },
+  {
+    "index": 48,
+    "board": "CtxMode",
+    "title": "资源库 · context-mode",
+    "old_embed": true,
+    "pages": [
+      "L21"
+    ]
+  },
+  {
+    "index": 49,
+    "board": "Pi",
+    "title": "资源库 · Pi 扩展包",
+    "old_embed": true,
+    "pages": [
+      "L20"
+    ]
+  },
+  {
+    "index": 50,
+    "board": "Omp",
+    "title": "资源库 · omp 插件",
+    "old_embed": true,
+    "pages": [
+      "L20"
+    ]
+  },
+  {
+    "index": 51,
+    "board": "Artifacts",
+    "title": "作品 · 最近发布与历史版本",
+    "old_embed": false,
+    "pages": [
+      "A01"
+    ]
+  },
+  {
+    "index": 52,
+    "board": "WebArtifacts",
+    "title": "作品 · 管理与共享",
+    "old_embed": true,
+    "pages": [
+      "A03"
+    ]
+  },
+  {
+    "index": 53,
+    "board": "03-Providers",
+    "title": "供应商与上游密钥",
+    "old_embed": false,
+    "pages": [
+      "P01"
+    ]
+  },
+  {
+    "index": 54,
+    "board": "Provider",
+    "title": "供应商 · 编辑供应商",
+    "old_embed": true,
+    "pages": [
+      "P03",
+      "P04"
+    ]
+  },
+  {
+    "index": 55,
+    "board": "Models",
+    "title": "供应商 · 可用模型与测试",
+    "old_embed": false,
+    "pages": [
+      "P05"
+    ]
+  },
+  {
+    "index": 56,
+    "board": "AddProvider",
+    "title": "添加供应商",
+    "old_embed": false,
+    "pages": [
+      "P02"
+    ]
+  },
+  {
+    "index": 57,
+    "board": "AddKey",
+    "title": "添加上游密钥",
+    "old_embed": false,
+    "pages": [
+      "P04"
+    ]
+  },
+  {
+    "index": 58,
+    "board": "10-Replace",
+    "title": "替换上游密钥",
+    "old_embed": false,
+    "pages": [
+      "P04"
+    ]
+  },
+  {
+    "index": 59,
+    "board": "Groups",
+    "title": "供应商 · 路由组",
+    "old_embed": true,
+    "pages": [
+      "R01"
+    ]
+  },
+  {
+    "index": 60,
+    "board": "ProviderGroup",
+    "title": "供应商 · 编辑路由组",
+    "old_embed": true,
+    "pages": [
+      "R02"
+    ]
+  },
+  {
+    "index": 61,
+    "board": "Gallery",
+    "title": "供应商 · 路由组市场",
+    "old_embed": true,
+    "pages": [
+      "R05"
+    ]
+  },
+  {
+    "index": 62,
+    "board": "ProviderRouting",
+    "title": "供应商 · 请求路由",
+    "old_embed": true,
+    "pages": [
+      "T01"
+    ]
+  },
+  {
+    "index": 63,
+    "board": "Gateway",
+    "title": "网关 · 连接与凭据",
+    "old_embed": false,
+    "pages": [
+      "G01",
+      "G02"
+    ]
+  },
+  {
+    "index": 64,
+    "board": "Privacy",
+    "title": "网关 · 隐私与安全",
+    "old_embed": true,
+    "pages": [
+      "F01"
+    ]
+  },
+  {
+    "index": 65,
+    "board": "MaskRules",
+    "title": "网关 · 自定义脱敏规则",
+    "old_embed": true,
+    "pages": [
+      "F02"
+    ]
+  },
+  {
+    "index": 66,
+    "board": "MaskActions",
+    "title": "网关 · 发现敏感值时",
+    "old_embed": true,
+    "pages": [
+      "F02"
+    ]
+  },
+  {
+    "index": 67,
+    "board": "MaskTry",
+    "title": "网关 · 脱敏预览",
+    "old_embed": true,
+    "pages": [
+      "F03"
+    ]
+  },
+  {
+    "index": 68,
+    "board": "Connect",
+    "title": "网关 · 接入说明",
+    "old_embed": true,
+    "pages": [
+      "G02"
+    ]
+  },
+  {
+    "index": 69,
+    "board": "04-Gateway",
+    "title": "网关密钥与限额",
+    "old_embed": false,
+    "pages": [
+      "G03",
+      "G05"
+    ]
+  },
+  {
+    "index": 70,
+    "board": "Keys",
+    "title": "网关 · 网关密钥",
+    "old_embed": true,
+    "pages": [
+      "G04"
+    ]
+  },
+  {
+    "index": 71,
+    "board": "11-New",
+    "title": "新建网关密钥",
+    "old_embed": false,
+    "pages": [
+      "G03"
+    ]
+  },
+  {
+    "index": 72,
+    "board": "12-Limits",
+    "title": "调整限额",
+    "old_embed": false,
+    "pages": [
+      "G05"
+    ]
+  },
+  {
+    "index": 73,
+    "board": "Advanced",
+    "title": "高级功能 · 设置与诊断",
+    "old_embed": false,
+    "pages": [
+      "H03",
+      "Z03"
+    ]
+  },
+  {
+    "index": 74,
+    "board": "Preferences",
+    "title": "本机偏好 · 外观与数据",
+    "old_embed": false,
+    "pages": [
+      "Z01",
+      "Z02"
+    ]
+  },
+  {
+    "index": 75,
+    "board": "General",
+    "title": "高级功能 · 通用",
+    "old_embed": true,
+    "pages": [
+      "Z03"
+    ]
+  },
+  {
+    "index": 76,
+    "board": "Allowances",
+    "title": "高级功能 · 额度",
+    "old_embed": true,
+    "pages": [
+      "Z04"
+    ]
+  },
+  {
+    "index": 77,
+    "board": "Network",
+    "title": "高级功能 · 网络与共享",
+    "old_embed": true,
+    "pages": [
+      "G08",
+      "Z08"
+    ]
+  },
+  {
+    "index": 78,
+    "board": "ModelPrefs",
+    "title": "高级功能 · 模型",
+    "old_embed": true,
+    "pages": [
+      "Z05"
+    ]
+  },
+  {
+    "index": 79,
+    "board": "AdvPrivacy",
+    "title": "高级功能 · 隐私与安全",
+    "old_embed": true,
+    "pages": [
+      "F01"
+    ]
+  },
+  {
+    "index": 80,
+    "board": "AdvMaskRules",
+    "title": "高级功能 · 自定义脱敏规则",
+    "old_embed": true,
+    "pages": [
+      "F02"
+    ]
+  },
+  {
+    "index": 81,
+    "board": "AdvMaskActions",
+    "title": "高级功能 · 发现敏感值时",
+    "old_embed": true,
+    "pages": [
+      "F02"
+    ]
+  },
+  {
+    "index": 82,
+    "board": "AdvMaskTry",
+    "title": "高级功能 · 脱敏预览",
+    "old_embed": true,
+    "pages": [
+      "F03"
+    ]
+  },
+  {
+    "index": 83,
+    "board": "AdvReads",
+    "title": "高级功能 · 会话读取权限",
+    "old_embed": true,
+    "pages": [
+      "S01"
+    ]
+  },
+  {
+    "index": 84,
+    "board": "Masking",
+    "title": "高级功能 · 脱敏记录",
+    "old_embed": true,
+    "pages": [
+      "F04"
+    ]
+  },
+  {
+    "index": 85,
+    "board": "AdvMaskDetail",
+    "title": "高级功能 · 脱敏请求详情",
+    "old_embed": true,
+    "pages": [
+      "F05"
+    ]
+  },
+  {
+    "index": 86,
+    "board": "Otel",
+    "title": "高级功能 · 可观测性",
+    "old_embed": true,
+    "pages": [
+      "Z11"
+    ]
+  },
+  {
+    "index": 87,
+    "board": "Sync",
+    "title": "高级功能 · 同步与备份",
+    "old_embed": true,
+    "pages": [
+      "Z13",
+      "Z14"
+    ]
+  },
+  {
+    "index": 88,
+    "board": "PluginPrefs",
+    "title": "高级功能 · 插件设置",
+    "old_embed": true,
+    "pages": [
+      "J04"
+    ]
+  },
+  {
+    "index": 89,
+    "board": "About",
+    "title": "高级功能 · 关于",
+    "old_embed": true,
+    "pages": [
+      "Z15"
+    ]
+  },
+  {
+    "index": 90,
+    "board": "Plugins",
+    "title": "高级功能 · 内置功能",
+    "old_embed": true,
+    "pages": [
+      "J01"
+    ]
+  },
+  {
+    "index": 91,
+    "board": "PluginInstalled",
+    "title": "高级功能 · 已安装插件",
+    "old_embed": true,
+    "pages": [
+      "J02"
+    ]
+  },
+  {
+    "index": 92,
+    "board": "PluginDiscover",
+    "title": "高级功能 · 发现插件",
+    "old_embed": true,
+    "pages": [
+      "J03"
+    ]
+  },
+  {
+    "index": 93,
+    "board": "AdvGroups",
+    "title": "高级功能 · 路由组",
+    "old_embed": true,
+    "pages": [
+      "R01"
+    ]
+  },
+  {
+    "index": 94,
+    "board": "AdvGroup",
+    "title": "高级功能 · 编辑路由组",
+    "old_embed": true,
+    "pages": [
+      "R02"
+    ]
+  },
+  {
+    "index": 95,
+    "board": "AdvGallery",
+    "title": "高级功能 · 路由组市场",
+    "old_embed": true,
+    "pages": [
+      "R05"
+    ]
+  },
+  {
+    "index": 96,
+    "board": "AdvRouting",
+    "title": "高级功能 · 实时路由",
+    "old_embed": true,
+    "pages": [
+      "T01"
+    ]
+  }
+]

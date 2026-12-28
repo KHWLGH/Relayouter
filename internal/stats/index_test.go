@@ -1,0 +1,339 @@
+package stats
+
+import (
+	"database/sql"
+	"encoding/csv"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/usage"
+)
+
+func testIndex(t *testing.T) *Index {
+	t.Helper()
+	root := t.TempDir()
+	for _, key := range []string{"XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME"} {
+		t.Setenv(key, root)
+	}
+	target := filepath.Join(root, "magpie")
+	if appdir.Config() != target || appdir.Cache() != target || filepath.Dir(settings.Path()) != target || !strings.HasPrefix(usage.Path(), root+string(filepath.Separator)) {
+		t.Fatal("Magpie storage outside test directory")
+	}
+	idx, err := (Cache{dir: root}).Index()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { idx.Close() })
+	return idx
+}
+
+func allRows(t *testing.T, x *Index, q Query) *Page {
+	t.Helper()
+	q.Period = usage.All
+	p, err := x.Read(t.Context(), q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestRequestMeasures(t *testing.T) {
+	x := testIndex(t)
+	now := time.Now().In(usage.Zone(""))
+	var rows []usage.Row
+	for i := range 7 {
+		r := usage.Row{Record: usage.Record{
+			Time: now.Add(-time.Duration(i) * time.Minute), Status: 200,
+			Provider: "demo", Agent: "codex", Model: "work", Input: 10, Output: 10,
+		}, Priced: true, Cost: .125}
+		switch i {
+		case 0:
+			r.CacheRead, r.Reasoning, r.TTFT = 4, 2, 140
+		case 1:
+			r.CacheWrite, r.Priced, r.Cost = 8, false, 0
+		case 2:
+			r.CacheUnknown = true
+		case 3:
+			r.Provider = "kiro"
+		case 4:
+			r.CacheRead, r.Rejected, r.Status = 12, true, 403
+		case 5:
+			r.CacheRead, r.Source = 15, "log"
+		case 6:
+			r.HandedOn, r.CacheRead, r.TTFT = true, 32, 300
+		}
+		rows = append(rows, r)
+	}
+	if err := x.publish(t.Context(), rows, now, clearDigest(), probes{}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		measure string
+		through bool
+		count   int
+	}{
+		{"cache-read", false, 3}, {"cache-read", true, 2}, {"cache-write", false, 1},
+		{"cache-miss", false, 1}, {"cache-unknown", false, 2}, {"reasoning", false, 1},
+		{"timed", false, 2}, {"unpriced", false, 1},
+	} {
+		p := allRows(t, x, Query{Measure: tc.measure, Through: tc.through})
+		if p.Total != tc.count || len(p.Rows) != tc.count {
+			t.Fatalf("%s gateway=%t got %d, want %d", tc.measure, tc.through, p.Total, tc.count)
+		}
+		spec := p.PlotSpec(false, 0, now)
+		plot, err := x.ReadPlot(t.Context(), spec)
+		if err != nil || plot.Total.KeyUse != p.Selection {
+			t.Fatalf("%s chart used different predicates: %v", tc.measure, err)
+		}
+	}
+}
+
+func TestPublishedUsageSettings(t *testing.T) {
+	x := testIndex(t)
+	now := time.Now()
+	setPrice := 2.5
+	for name, change := range map[string]func(*settings.Settings){
+		"agent": func(s *settings.Settings) { s.ClientAgents = map[string]string{"relay-usage-tool": "codex"} },
+		"price": func(s *settings.Settings) {
+			s.ModelPrices = map[string]settings.ModelPrice{"*/alpha": {Input: &setPrice}}
+		},
+		"like":  func(s *settings.Settings) { s.ModelSameAs = map[string]string{"relay/alpha": "beta"} },
+		"alias": func(s *settings.Settings) { s.UsageAliases = map[string]string{"relay/alpha": "beta"} },
+	} {
+		if err := x.publish(t.Context(), nil, now, clearDigest(), probes{}, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		p := allRows(t, x, Query{})
+		if err := settings.Edit(func(s *settings.Settings) error { change(s); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if p.Current() {
+			t.Errorf("old summary still current after %s changed", name)
+		}
+		if _, err := x.Read(t.Context(), Query{Period: usage.All}); !errors.Is(err, sql.ErrNoRows) {
+			t.Errorf("after %s changed, cache returned %v", name, err)
+		}
+	}
+}
+
+func TestLogOrderAtPageBoundary(t *testing.T) {
+	x := testIndex(t)
+	now := time.Now().Truncate(time.Second)
+	// Oldest to newest in the gateway file, newest first in the ledger.
+	request := usage.Record{Time: now, Model: "Alpha", Provider: "test", Status: 200, Input: 12}
+	search := usage.Record{Time: now, Model: "Alpha", Provider: "test", Kind: "web_search", Source: usage.SourceSearch, Status: 200}
+	if err := os.MkdirAll(filepath.Dir(usage.Path()), 0700); err != nil {
+		t.Fatal(err)
+	}
+	var logs strings.Builder
+	encoder := json.NewEncoder(&logs)
+	for _, r := range []usage.Record{search, request, search, request} {
+		if err := encoder.Encode(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tail, _ := json.Marshal(search)
+	logs.Write(tail)
+	if err := os.WriteFile(usage.Path(), []byte(logs.String()), 0600); err != nil {
+		t.Fatal(err)
+	}
+	extra, ok, err := logProbes(t.Context())
+	if err != nil || !ok || len(extra) != 2 || extra[0].LogAhead != 1 || extra[1].LogAhead != 2 {
+		t.Fatalf("order metadata: %+v %v %v", extra, ok, err)
+	}
+	rows := make([]usage.Row, PageSize-2)
+	for i := range rows {
+		rows[i] = usage.Row{Record: request}
+		rows[i].Time = now.Add(time.Duration(len(rows)-i) * time.Second)
+	}
+	rows = append(rows, usage.Row{Record: request}, usage.Row{Record: request})
+	if err := x.publish(t.Context(), rows, now, clearDigest(), probes{rows: extra}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	p := allRows(t, x, Query{})
+	if p.Total != PageSize+2 || p.Diagnostic != 2 || p.Sum.Calls != PageSize || p.Sum.Tokens != PageSize*request.Input {
+		t.Fatalf("billing or count includes diagnostics: %+v total=%d", p.Sum, p.Total)
+	}
+	for _, q := range []Query{{}, {Provider: "test", Model: "alpha"}} {
+		first := allRows(t, x, q)
+		q.Offset = PageSize
+		second := allRows(t, x, q)
+		if len(first.Rows) != PageSize || len(second.Rows) != 2 || !slices.Equal(first.Rows, p.Rows) {
+			t.Fatal("preview, SQL or page boundary mismatch")
+		}
+		for _, pair := range [][]Request{first.Rows[PageSize-2:], second.Rows} {
+			if pair[0].Source != usage.SourceGateway || pair[1].Source != usage.SourceSearch {
+				t.Fatal("wrong tie order", pair)
+			}
+		}
+	}
+}
+
+func TestSelectionMeasuresAndCSV(t *testing.T) {
+	x := testIndex(t)
+	now := time.Now().Truncate(time.Second)
+	r := usage.Record{Time: now, Model: "=1+2", Provider: "Gateway", Agent: "Test", RouteID: 47, CallerKeyID: "caller", ProviderKeyID: "upstream", Status: 200, Input: 20, Output: 5, CacheRead: 10, CacheWrite: 5, Masking: 2}
+	rows := make([]usage.Row, PageSize+9)
+	for i := range rows {
+		rows[i] = usage.Row{Record: r, Priced: true, Cost: .25}
+		rows[i].Time = now.Add(-time.Duration(i) * time.Second)
+	}
+	rows[0].Rejected = true
+	rows[0].Status = 403
+	rows[1].HandedOn = true
+	rows[1].Status = 503
+	rows[2].Priced = false
+	rows[3].Masking = 0
+	if err := x.publish(t.Context(), rows, now, clearDigest(), probes{}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	q := Query{Period: usage.All, Model: r.Model, Provider: r.Provider, Agent: r.Agent, Route: 47, Masked: true, Caller: SessionID("caller", "caller"), UpstreamKey: SessionID("provider", "upstream"), Since: now.Add(-4 * time.Second).UnixNano(), Before: now.Add(time.Second).UnixNano()}
+	p := allRows(t, x, q)
+	if p.Total != 4 || p.Selection != (KeyUse{Calls: 2, Tokens: 120, Cost: .50}) {
+		t.Fatal(p.Total, p.Selection)
+	}
+	if p = allRows(t, x, Query{Outcome: "attempt"}); p.Total != 1 || p.Selection.Calls != 0 || p.Selection.Tokens != 40 {
+		t.Fatal(p.Total, p.Selection)
+	}
+	if p = allRows(t, x, Query{Source: "rejected"}); p.Total != 1 || p.Selection != (KeyUse{}) {
+		t.Fatal(p.Total, p.Selection)
+	}
+	path := filepath.Join(t.TempDir(), "export.csv")
+	n, err := x.SaveCSV(t.Context(), Query{Period: usage.All, Provider: r.Provider, Offset: PageSize}, path)
+	if err != nil || n != len(rows) {
+		t.Fatal(n, err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	lines, err := csv.NewReader(f).ReadAll()
+	if err != nil || len(lines) != len(rows)+1 || lines[1][3] != "'=1+2" || lines[len(rows)][0] != rows[len(rows)-1].Time.Format(time.RFC3339Nano) {
+		t.Fatal("CSV must include all filtered rows in list order and escape formulas", err)
+	}
+	if csvText("safe; =x\t-2") != "safe; '=x\t'-2" {
+		t.Fatal("unguarded spreadsheet field")
+	}
+}
+
+func TestSessionPaginationAndScope(t *testing.T) {
+	x := testIndex(t)
+	now := time.Now().Truncate(time.Second)
+	var rows []usage.Row
+	for i := 0; i < 60; i++ {
+		id := "s"
+		if i > InputPageSize {
+			id = fmt.Sprintf("s%d", i)
+		}
+		rows = append(rows, usage.Row{Record: usage.Record{Time: now.Add(-time.Duration(i) * time.Second), NativeSession: id, Agent: "codex", Provider: "test", Model: "Mixed-Case", Input: 100 + i, Status: 200}})
+	}
+	if err := x.publish(t.Context(), rows, now, clearDigest(), probes{}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	p := allRows(t, x, Query{})
+	list, err := x.ActiveSessions(t.Context(), p)
+	if err != nil || len(p.Sessions) != 24 || len(list.Rows) != 36 || list.Rows[0].Model != "Mixed-Case" || list.Rows[0].Calls != InputPageSize+1 || list.Rows[0].Tokens != p.Sessions[0].Tokens {
+		t.Fatal("truncated or misordered session list", err)
+	}
+	id := SessionID("codex", "s")
+	first, err := x.SessionInputs(t.Context(), p, id, 0)
+	if err != nil || !first.More || len(first.Prompts) != InputPageSize || first.Prompts[0].Input != 100 {
+		t.Fatal(first, err)
+	}
+	last, err := x.SessionInputs(t.Context(), p, id, InputPageSize)
+	if err != nil || last.More || len(last.Prompts) != 1 || last.Prompts[0].Input != 124 {
+		t.Fatal(last, err)
+	}
+	if err := settings.SetSessionReads(func(*settings.SessionReads) *settings.SessionReads {
+		return &settings.SessionReads{Asked: true, Agents: map[string]bool{"codex": false}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.Read(t.Context(), p.Query); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("stale page", err)
+	}
+	if _, err := x.SessionInputs(t.Context(), p, id, 0); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("stale session", err)
+	}
+	if _, err := x.ActiveSessions(t.Context(), p); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("stale session list", err)
+	}
+}
+
+func TestUpgradeRollback(t *testing.T) {
+	x := testIndex(t)
+	now := time.Now()
+	rows := []usage.Row{{Record: usage.Record{Time: now, Provider: "test", Model: "m", Status: 200, Input: 22}}}
+	publish := func() error { return x.publish(t.Context(), rows, now, clearDigest(), probes{}, nil, nil) }
+	if err := publish(); err != nil {
+		t.Fatal(err)
+	}
+	_, err := x.db.Exec(`DROP INDEX measure_pair; DROP INDEX measure_time;
+        ALTER TABLE facts DROP COLUMN tokens; ALTER TABLE facts DROP COLUMN usd;
+        ALTER TABLE facts DROP COLUMN has_input;
+        ALTER TABLE facts DROP COLUMN answer;
+        ALTER TABLE facts DROP COLUMN unpriced;
+        ALTER TABLE facts DROP COLUMN ttft;
+        ALTER TABLE facts DROP COLUMN tps;
+        ALTER TABLE facts DROP COLUMN up_bytes;
+        ALTER TABLE facts DROP COLUMN down_bytes;
+        CREATE INDEX by_time ON facts(ts DESC,id);
+        CREATE TRIGGER fail BEFORE INSERT ON facts BEGIN SELECT RAISE(ABORT,'test'); END;`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := publish(); err == nil {
+		t.Fatal("upgrade bypassed row migration")
+	}
+	var migrated bool
+	err = x.db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('facts') WHERE name IN ('tokens','tps','answer'))").Scan(&migrated)
+	if err != nil || migrated {
+		t.Fatal("failed upgrade changed the schema", err)
+	}
+	if _, err := x.db.Exec("DROP TRIGGER fail"); err != nil {
+		t.Fatal(err)
+	}
+	if err := publish(); err != nil {
+		t.Fatal(err)
+	}
+	if p := allRows(t, x, Query{Provider: "test"}); p.Selection.Tokens != 22 || p.Total != 1 {
+		t.Fatal("old day's measures were not restored")
+	}
+	var answer string
+	if err := x.db.QueryRow("SELECT answer FROM facts WHERE ttft=0 AND tps=0 AND up_bytes=0 AND down_bytes=0 AND unpriced=1").Scan(&answer); err != nil || answer != "m" {
+		t.Fatal("missing metrics after migration", answer, err)
+	}
+}
+
+func TestWatch(t *testing.T) {
+	x := testIndex(t)
+	path := filepath.Join(x.cache.dir, "usage-test")
+	now := time.Now()
+	w := Watch{Until: now.Add(time.Minute).UnixNano(), Clears: clearDigest(), Sources: []SourceFile{fileState(path)}}
+	if changed, invalid := w.Check(now); changed || invalid {
+		t.Fatal("idle files should not start an update")
+	}
+	if err := os.WriteFile(path, []byte("new record"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if changed, invalid := w.Check(now); !changed || invalid {
+		t.Fatal("append should keep the old preview visible")
+	}
+	if changed, invalid := w.Check(now.Add(time.Minute)); !changed || !invalid {
+		t.Fatal("day boundary should discard old period")
+	}
+	w.Clears[0] ^= 1
+	if changed, invalid := w.Check(now); !changed || !invalid {
+		t.Fatal("changed scope should discard old data")
+	}
+}

@@ -1,0 +1,704 @@
+package stats
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yetone/magpie/internal/filelock"
+	"github.com/yetone/magpie/internal/filememo"
+	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/sessions"
+	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/usage"
+	_ "modernc.org/sqlite"
+)
+
+const schema = `
+PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS revision(id INTEGER PRIMARY KEY, generation INTEGER NOT NULL);
+INSERT OR IGNORE INTO revision VALUES(1,0);
+CREATE TABLE IF NOT EXISTS publication(period TEXT PRIMARY KEY, page BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS input_state(id INTEGER PRIMARY KEY, stamp BLOB);
+CREATE TABLE IF NOT EXISTS probe_cache(id INTEGER PRIMARY KEY, stamp BLOB, details BLOB);
+CREATE TABLE IF NOT EXISTS daily(day TEXT PRIMARY KEY, digest BLOB NOT NULL, sums BLOB);
+CREATE TABLE IF NOT EXISTS facts(
+    id INTEGER PRIMARY KEY, day TEXT NOT NULL, ts INTEGER NOT NULL,
+    model TEXT, provider TEXT, agent TEXT, source TEXT, outcome TEXT,
+    session TEXT, caller TEXT, upstream_key TEXT, route_id INTEGER, purpose TEXT, masked INTEGER, detail BLOB NOT NULL,
+    tokens INTEGER, usd REAL, has_input INTEGER, account TEXT, remote INTEGER, failed_try INTEGER,
+    answer TEXT, unpriced INTEGER, ttft INTEGER, tps REAL, up_bytes INTEGER, down_bytes INTEGER,
+    cache_read INTEGER, cache_write INTEGER, cache_known INTEGER, reasoning INTEGER
+);
+CREATE INDEX IF NOT EXISTS by_day ON facts(day);
+CREATE INDEX IF NOT EXISTS by_provider ON facts(provider,ts DESC,id);
+CREATE INDEX IF NOT EXISTS by_agent ON facts(agent,ts DESC,id);
+CREATE INDEX IF NOT EXISTS by_session ON facts(session,ts DESC,id);
+CREATE INDEX IF NOT EXISTS by_caller ON facts(caller,ts DESC,id) WHERE caller!='';
+CREATE INDEX IF NOT EXISTS by_upstream_key ON facts(upstream_key,ts DESC,id) WHERE upstream_key!='';
+CREATE INDEX IF NOT EXISTS by_route ON facts(route_id,ts DESC,id) WHERE route_id!=0;
+CREATE INDEX IF NOT EXISTS by_outcome ON facts(outcome,ts DESC,id);
+`
+
+type Index struct {
+	db         *sql.DB
+	cache      Cache
+	mu         sync.Mutex
+	generation int64
+	pages      map[Query]*Page
+}
+
+func (c Cache) Index() (*Index, error) {
+	if err := os.MkdirAll(c.dir, 0700); err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("sqlite", filepath.Join(c.dir, "usage-v3.sqlite")+"?_pragma=busy_timeout(3000)")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(4)
+	if _, err = db.Exec(schema); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &Index{db: db, cache: c}, nil
+}
+func (x *Index) Close() error { return x.db.Close() }
+
+func clearDigest() [32]byte {
+	s := settings.Ref()
+	data, _ := json.Marshal(struct {
+		Clears       []settings.UsageClear
+		Reads        *settings.SessionReads
+		Zone         string
+		DayStart     int
+		ClientAgents map[string]string              `json:",omitempty"`
+		ModelPrices  map[string]settings.ModelPrice `json:",omitempty"`
+		ModelSameAs  map[string]string              `json:",omitempty"`
+		UsageAliases map[string]string              `json:",omitempty"`
+	}{settings.UsageClearedNow(), s.SessionReads, s.TimeZone, s.DayStart, s.ClientAgents, s.ModelPrices, s.ModelSameAs, s.UsageAliases})
+	return sha256.Sum256(data)
+}
+
+// Refresh runs in the index process. Serialize the entire read, not only
+// the SQLite commit: a slower reader must never overwrite a newer source.
+func (x *Index) Refresh(ctx context.Context, force bool, report func(Update)) error {
+	unlock, held := filelock.Lock(filepath.Join(x.cache.dir, "publish.lock"), 2*time.Minute)
+	if !held {
+		return errors.New("另一个窗口正在更新用量")
+	}
+	defer unlock()
+	if err := x.cache.UpdatePrices(); err != nil {
+		return err
+	}
+	before := clearDigest()
+	now := time.Now().In(usage.Zone(""))
+	// The source stamp and the actual ledger must see one listing,
+	// especially when a new agent file appears during a cold import.
+	defer sessions.OneListing()()
+	state, err := sourceFingerprint(ctx, now.Location())
+	if err != nil {
+		return err
+	}
+	if report != nil {
+		report(Update{Watch: watchSources(x.cache, now, before, state.listing), Stage: fmt.Sprintf("正在核对网关日志和 %d 个会话来源", len(state.listing.Sources))})
+	}
+	_, readErr := x.Read(ctx, Query{Period: usage.Today})
+	if !force && readErr == nil && x.unchanged(ctx, state.all) {
+		return nil
+	}
+	if errors.Is(readErr, sql.ErrNoRows) {
+		x.cache.seedCalls(ctx, state.listing, report)
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	ledger := readLedger(now)
+	if fault := usage.LogUnread(); fault != nil {
+		return fault
+	}
+	if report != nil {
+		report(Update{Stage: fmt.Sprintf("正在汇总 %d 条用量记录", len(ledger.Rows))})
+	}
+	extra, err := x.diagnostics(ctx, state, now.Location())
+	if err != nil {
+		return err
+	}
+	if readErr == nil {
+		report = nil
+	}
+	return x.publish(ctx, ledger.Rows, now, before, extra, state.all, report)
+}
+
+// Resolve repeated model aliases against the same catalog while reading
+// one ledger. Release both holds before rechecking session permissions.
+func readLedger(now time.Time) usage.Ledgered {
+	defer filememo.Hold()()
+	defer provider.Hold()()
+	return usage.LedgerOfAt(usage.All, usage.Filter{Zone: now.Location()}, now)
+}
+
+// Claim the writer before comparing day digests. A changed, moved or
+// deleted request invalidates its entire day, including equal timestamps.
+// WAL readers see either the old publication or the complete replacement.
+func (x *Index) publish(ctx context.Context, rows []usage.Row, now time.Time, clears [32]byte, extra probes, stamp []byte, preview func(Update)) error {
+	descending := func(a, b usage.Row) int { return b.Time.Compare(a.Time) }
+	if !slices.IsSortedFunc(rows, descending) {
+		rows = slices.Clone(rows)
+		slices.SortStableFunc(rows, descending)
+	}
+	tx, err := x.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, "UPDATE revision SET generation=generation+1 WHERE id=1"); err != nil {
+		return err
+	}
+	if err = ensureMeasures(ctx, tx); err != nil {
+		return err
+	}
+	if _, err = tx.Exec("DELETE FROM publication"); err != nil {
+		return err
+	}
+	project := newProjector()
+	store := func(s *snapshot) error {
+		p := s.finish()
+		p.Clears = clears
+		p.compare(rows, now)
+		p.includeProbes(extra.rows)
+		if preview != nil && clears == clearDigest() {
+			preview(Update{Page: p, Stage: "临时预览 · 正在建立请求索引"})
+		}
+		data, err := json.Marshal(p)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "INSERT INTO publication VALUES(?,?)", p.Query.Period, data)
+		return err
+	}
+	pending := make([]*snapshot, 0, len(usage.Periods))
+	for _, period := range usage.Periods {
+		pending = append(pending, newSnapshot(period, now))
+	}
+	for i := range rows {
+		if i%1024 == 0 && ctx.Err() != nil {
+			return ctx.Err()
+		}
+		r := project.request(rows[i])
+		k := groupOf(&r)
+		active := pending[:0]
+		for _, s := range pending {
+			if !s.start.IsZero() && r.At.Before(s.start) {
+				if err := store(s); err != nil {
+					return err
+				}
+				continue
+			}
+			if s.end.IsZero() || r.At.Before(s.end) {
+				s.add(&r, k)
+			}
+			active = append(active, s)
+		}
+		clear(pending[len(active):])
+		pending = active
+	}
+	for _, s := range pending {
+		if err := store(s); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO input_state VALUES(1,?)", stamp); err != nil {
+		return err
+	}
+	details, err := json.Marshal(extra.rows)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO probe_cache VALUES(1,?,?)", extra.stamp, details); err != nil {
+		return err
+	}
+	if err := replaceDays(ctx, tx, rows, extra.rows, now.Location(), project); err != nil {
+		return err
+	}
+	if clears != clearDigest() {
+		return errors.New("统计范围已变更")
+	}
+	return tx.Commit()
+}
+
+// Migrate an earlier index in the publication transaction. Readers keep
+// seeing the previous revision until all its days have been reprojected.
+func ensureMeasures(ctx context.Context, tx *sql.Tx) error {
+	var hasColumns bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pragma_table_info('facts') WHERE name='tokens')").Scan(&hasColumns); err != nil {
+		return err
+	}
+	if !hasColumns {
+		if _, err := tx.ExecContext(ctx, `
+			ALTER TABLE facts ADD COLUMN tokens INTEGER;
+			ALTER TABLE facts ADD COLUMN usd REAL;
+			ALTER TABLE facts ADD COLUMN has_input INTEGER;
+			DROP INDEX IF EXISTS by_time;
+			DROP INDEX IF EXISTS by_pair;
+			UPDATE daily SET digest=X'';`); err != nil {
+			return err
+		}
+	}
+	var hasAccount bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pragma_table_info('facts') WHERE name='account')").Scan(&hasAccount); err != nil {
+		return err
+	}
+	if !hasAccount {
+		if _, err := tx.ExecContext(ctx, "ALTER TABLE facts ADD COLUMN account TEXT; UPDATE daily SET digest=X'';"); err != nil {
+			return err
+		}
+	}
+	var hasSums bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pragma_table_info('daily') WHERE name='sums')").Scan(&hasSums); err != nil {
+		return err
+	}
+	if !hasSums {
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE daily ADD COLUMN sums BLOB;
+			ALTER TABLE facts ADD COLUMN remote INTEGER;
+			ALTER TABLE facts ADD COLUMN failed_try INTEGER;
+			UPDATE daily SET digest=X'';`); err != nil {
+			return err
+		}
+	}
+	var hasTiming bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pragma_table_info('facts') WHERE name='tps')").Scan(&hasTiming); err != nil {
+		return err
+	}
+	if !hasTiming {
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE facts ADD COLUMN answer TEXT;
+			ALTER TABLE facts ADD COLUMN unpriced INTEGER;
+			ALTER TABLE facts ADD COLUMN ttft INTEGER;
+			ALTER TABLE facts ADD COLUMN tps REAL;
+			ALTER TABLE facts ADD COLUMN up_bytes INTEGER;
+			ALTER TABLE facts ADD COLUMN down_bytes INTEGER;
+			UPDATE daily SET digest=X'';`); err != nil {
+			return err
+		}
+	}
+	var hasCache bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pragma_table_info('facts') WHERE name='cache_known')").Scan(&hasCache); err != nil {
+		return err
+	}
+	if !hasCache {
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE facts ADD COLUMN cache_read INTEGER;
+			ALTER TABLE facts ADD COLUMN cache_write INTEGER;
+			ALTER TABLE facts ADD COLUMN cache_known INTEGER;
+			ALTER TABLE facts ADD COLUMN reasoning INTEGER;
+			UPDATE daily SET digest=X'';`); err != nil {
+			return err
+		}
+	}
+	_, err := tx.ExecContext(ctx, `
+		CREATE INDEX IF NOT EXISTS by_failed_try ON facts(ts DESC,id) WHERE failed_try=1;
+		CREATE INDEX IF NOT EXISTS by_through ON facts(ts DESC,id) WHERE source IN ('through','reported');
+		CREATE INDEX IF NOT EXISTS by_account ON facts(account,ts DESC,id) WHERE account!='';
+		CREATE INDEX IF NOT EXISTS measure_time ON facts(ts DESC,id,tokens,usd,outcome);
+		CREATE INDEX IF NOT EXISTS measure_pair ON facts(model,provider,ts DESC,id,tokens,usd,outcome);`)
+	return err
+}
+
+// NULL separates non-billable diagnostics and gateway rejections from
+// calls with zero tokens. Handoffs contribute tokens and cost but no call.
+func measures(r Request) (tokens, cost any, input bool) {
+	switch r.Source {
+	case "rejected", usage.SourceProbe, usage.SourceMCP, usage.SourceSearch:
+		return nil, nil, false
+	}
+	if r.Priced {
+		cost = r.Cost
+	}
+	return r.Input + r.Output + r.Read + r.Write, cost, r.Status != "转交" && r.Input+r.Read+r.Write > 0
+}
+
+func replaceDays(ctx context.Context, tx *sql.Tx, rows []usage.Row, extra []Request, zone *time.Location, project *rowProjector) error {
+	old := map[string][]byte{}
+	saved, err := tx.Query("SELECT day,digest FROM daily")
+	if err != nil {
+		return err
+	}
+	defer saved.Close()
+	for saved.Next() {
+		var d string
+		var sum []byte
+		if err := saved.Scan(&d, &sum); err != nil {
+			return err
+		}
+		old[d] = sum
+	}
+	if err := saved.Err(); err != nil {
+		return err
+	}
+	insert, err := tx.Prepare(`INSERT INTO facts(day,ts,model,provider,agent,source,outcome,session,caller,
+		upstream_key,route_id,purpose,masked,detail,tokens,usd,has_input,account,remote,failed_try,
+		answer,unpriced,ttft,tps,up_bytes,down_bytes,cache_read,cache_write,cache_known,reasoning)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+	if err != nil {
+		return err
+	}
+	defer insert.Close()
+	next := mergeRequests(len(rows), func(i int) Request { return project.request(rows[i]) }, extra)
+	req, more := next()
+	var chunk []Request
+	// Reuse one buffer for a day's request details. Most days only need
+	// the digest; keep byte offsets so changed days don't encode twice.
+	var encoded bytes.Buffer
+	encoder := json.NewEncoder(&encoded)
+	var starts []int
+	h := sha256.New()
+	for more {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		t := req.At.In(zone)
+		day := t.Format(time.DateOnly)
+		midnight := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, zone)
+		chunk = chunk[:0]
+		encoded.Reset()
+		starts = starts[:0]
+		for more && !req.At.Before(midnight) {
+			if len(chunk)%1024 == 0 && ctx.Err() != nil {
+				return ctx.Err()
+			}
+			starts = append(starts, encoded.Len())
+			if err := encoder.Encode(&req); err != nil {
+				return err
+			}
+			chunk = append(chunk, req)
+			req, more = next()
+		}
+		starts = append(starts, encoded.Len())
+		h.Reset()
+		fmt.Fprintf(h, "%d/%s/", dailyVersion, zone.String())
+		h.Write(encoded.Bytes())
+		digest := h.Sum(nil)
+		same := bytes.Equal(old[day], digest)
+		delete(old, day)
+		if same {
+			continue
+		}
+		if _, err = tx.ExecContext(ctx, "DELETE FROM facts WHERE day=?", day); err != nil {
+			return err
+		}
+		for i, r := range chunk {
+			outcome := "success"
+			switch r.Status {
+			case "转交":
+				outcome = "attempt"
+			case "取消":
+				outcome = "canceled"
+			case "重试成功":
+				outcome = "retried"
+			case "失败", "拒绝", "限流":
+				outcome = "failed"
+			}
+			tokens, cost, input := measures(r)
+			answer := usage.Picked(r.Model, r.Served)
+			if answer == "" {
+				answer = r.Model
+			}
+			unpriced := !r.Priced && (r.Input+r.Output > 0 || r.Billable)
+			var ttft int64
+			if r.timed() {
+				ttft = r.TTFT
+			}
+			detail := encoded.Bytes()[starts[i] : starts[i+1]-1] // omit Encoder's newline
+			if _, err = insert.ExecContext(ctx, day, r.At.UnixNano(), strings.ToLower(r.Model), r.Provider, r.Agent, r.Source, outcome,
+				r.Session, r.Caller, r.UpstreamKey, r.Route, usage.PurposeOf(r.Kind), r.Masking > 0, detail, tokens, cost, input,
+				r.Account, r.Remote, r.FailedTry, strings.ToLower(answer), unpriced, ttft, r.TPS, r.UpBytes, r.DownBytes,
+				r.Read, r.Write, r.cacheKnown(), r.Reasoning); err != nil {
+				return err
+			}
+		}
+		sums, err := encodeHours(chunk, zone)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO daily(day,digest,sums) VALUES(?,?,?)", day, digest, sums); err != nil {
+			return err
+		}
+	}
+	for day := range old {
+		if _, err = tx.Exec("DELETE FROM facts WHERE day=?", day); err != nil {
+			return err
+		}
+		if _, err = tx.Exec("DELETE FROM daily WHERE day=?", day); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Cached pages and all slices they contain are immutable. The revision and
+// the rows come from the same read transaction, including across processes.
+func (x *Index) cached(generation int64, q Query) *Page {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if generation != x.generation {
+		return nil
+	}
+	return x.pages[q]
+}
+
+func (x *Index) remember(generation int64, q Query, p *Page) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if generation < x.generation {
+		return
+	}
+	if generation != x.generation || x.pages == nil {
+		x.generation = generation
+		x.pages = make(map[Query]*Page)
+	}
+	if len(x.pages) >= 48 {
+		for key := range x.pages {
+			if !key.Overview() || key.Period.IsRange() || key.Period.Last() > 0 {
+				delete(x.pages, key)
+			}
+		}
+	}
+	x.pages[q] = p
+}
+
+func (p *Page) Current() bool {
+	period := p.Query.Period
+	if p.Clears != clearDigest() {
+		return false
+	}
+	if period.Last() > 0 {
+		return true
+	}
+	return period == usage.All || p.From == period.Since(time.Now().In(usage.Zone(""))).UnixNano()
+}
+
+func (x *Index) Read(ctx context.Context, q Query) (*Page, error) {
+	tx, err := x.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	var generation int64
+	if err := tx.QueryRowContext(ctx, "SELECT generation FROM revision WHERE id=1").Scan(&generation); err != nil {
+		return nil, err
+	}
+	if hit := x.cached(generation, q); hit != nil && !hit.rollingExpired() {
+		if !hit.Current() {
+			return nil, sql.ErrNoRows
+		}
+		return hit, nil
+	}
+	summary, err := x.summary(ctx, tx, generation, q.Period)
+	if err != nil {
+		return nil, err
+	}
+	if q.Overview() {
+		return summary, nil
+	}
+	p := *summary
+	p.Query = q
+	where, args := q.condition(summary)
+	q0 := q
+	q0.Offset = 0
+	if q0 == (Query{Period: q.Period, Through: true}) && summary.Through != nil {
+		gw := summary.Through
+		p.Total, p.Selection = gw.Total, gw.Selection
+		if q.Offset == 0 && len(gw.Rows) == min(gw.Total, PageSize) {
+			p.Rows = gw.Rows
+			x.remember(generation, q, &p)
+			return &p, nil
+		}
+	} else if !q0.Overview() {
+		if first := x.cached(generation, q0); first != nil && first.From == summary.From {
+			p.Total, p.Selection = first.Total, first.Selection
+		} else if err := tx.QueryRowContext(ctx, `SELECT count(*),count(tokens) FILTER(WHERE outcome!='attempt'),
+			coalesce(sum(tokens),0),total(usd) FROM facts`+where, args...).Scan(&p.Total, &p.Selection.Calls, &p.Selection.Tokens, &p.Selection.Cost); err != nil {
+			return nil, err
+		}
+	}
+	p.Query.Offset = max(0, min(q.Offset, (p.Total-1)/PageSize*PageSize))
+	p.Rows, err = readRows(ctx, tx, where, args, p.Query.Offset)
+	if err != nil {
+		return nil, err
+	}
+	if !p.Current() {
+		return nil, sql.ErrNoRows
+	}
+	x.remember(generation, q, &p)
+	return &p, nil
+}
+
+func readRows(ctx context.Context, tx *sql.Tx, where string, args []any, offset int) ([]Request, error) {
+	rs, err := tx.QueryContext(ctx, "SELECT detail FROM facts"+where+" ORDER BY ts DESC,id LIMIT ? OFFSET ?", append(args, PageSize, offset)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close()
+	rows := make([]Request, 0, PageSize)
+	for rs.Next() {
+		var b []byte
+		var r Request
+		if err := rs.Scan(&b); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(b, &r); err != nil {
+			return nil, err
+		}
+		rows = append(rows, r)
+	}
+	return rows, rs.Err()
+}
+
+func (q Query) condition(p *Page) (string, []any) {
+	where := " WHERE 1=1"
+	var args []any
+	// A chart pick narrows only the table and its export. The calendar
+	// can point outside the current preset, including on another year.
+	if q.Pick.Active() {
+		q.Since, q.Before = q.Pick.From, q.Pick.Until
+	} else if p.Until != 0 {
+		where += " AND ts>=? AND ts<?"
+		args = append(args, p.From, p.Until)
+	}
+	if q.Rank.By != "" {
+		col := rankColumn(q.Rank.By)
+		if col == "" {
+			where += " AND 0"
+		} else {
+			where += " AND " + col + "=?"
+			args = append(args, q.Rank.ID)
+			if q.Rank.By == "modelAt" {
+				where += " AND provider=?"
+				args = append(args, q.Rank.Provider)
+			}
+		}
+	}
+	for _, v := range []struct{ col, value string }{{"model", strings.ToLower(q.Model)}, {"answer", strings.ToLower(q.Answer)}, {"provider", q.Provider}, {"agent", q.Agent}, {"source", q.Source}, {"session", q.Session}, {"caller", q.Caller}, {"upstream_key", q.UpstreamKey}, {"purpose", q.Purpose}, {"account", q.Account}} {
+		if v.value != "" {
+			if v.col == "caller" && v.value == usage.NoCallerKey {
+				where += " AND caller=''"
+				continue
+			}
+			if (v.col == "model" || v.col == "provider" || v.col == "agent") && strings.Contains(v.value, usage.PickSep) {
+				values := strings.Split(v.value, usage.PickSep)
+				where += " AND " + v.col + " IN (?" + strings.Repeat(",?", len(values)-1) + ")"
+				for _, id := range values {
+					args = append(args, id)
+				}
+				continue
+			}
+			where += " AND " + v.col + "=?"
+			if v.col == "caller" || v.col == "upstream_key" || v.col == "account" {
+				where += " AND " + v.col + "!=''"
+			}
+			args = append(args, v.value)
+		}
+	}
+	switch q.Outcome {
+	case "failed":
+		where += " AND failed_try=1"
+	case "success":
+		where += " AND outcome IN ('success','retried')"
+	case "":
+	default:
+		where += " AND outcome=?"
+		args = append(args, q.Outcome)
+	}
+	// Match the contributing records, including billed handoffs but
+	// excluding diagnostics and local rejections from metric drill-downs.
+	if q.Measure != "" {
+		where += " AND tokens IS NOT NULL"
+		switch q.Measure {
+		case "cache-read":
+			where += " AND cache_read>0"
+		case "cache-write":
+			where += " AND cache_write>0"
+		case "cache-miss":
+			where += " AND has_input=1 AND cache_known=1 AND cache_read=0"
+		case "cache-unknown":
+			where += " AND has_input=1 AND cache_known=0"
+		case "reasoning":
+			where += " AND reasoning>0"
+		case "timed":
+			where += " AND ttft>0"
+		case "unpriced":
+			where += " AND unpriced=1"
+		default:
+			where += " AND 0"
+		}
+	}
+	switch q.Computer {
+	case usage.ThisComputer:
+		where += " AND remote=0"
+	case usage.OtherComputers:
+		where += " AND remote=1"
+	}
+	if q.Through {
+		where += " AND source IN ('through','reported')"
+	}
+	if q.Route != 0 {
+		where += " AND route_id=? AND route_id!=0"
+		args = append(args, q.Route)
+	}
+	if q.Masked {
+		where += " AND masked=1"
+	}
+	if q.Since != 0 {
+		where += " AND ts>=?"
+		args = append(args, q.Since)
+	}
+	if q.Before != 0 {
+		where += " AND ts<?"
+		args = append(args, q.Before)
+	}
+	if search := strings.TrimSpace(q.Search); search != "" {
+		where += " AND (instr(model,?) OR instr(lower(provider),?) OR instr(lower(agent),?))"
+		term := strings.ToLower(search)
+		args = append(args, term, term, term)
+	}
+	return where, args
+}
+
+func (x *Index) summary(ctx context.Context, tx *sql.Tx, generation int64, period usage.Period) (*Page, error) {
+	base := Query{Period: period}
+	summary := x.cached(generation, base)
+	if (summary == nil || summary.rollingExpired()) && (period.IsRange() || period.Last() > 0) {
+		return x.rangeSummary(ctx, tx, generation, period)
+	}
+	if summary == nil {
+		var data []byte
+		if err := tx.QueryRowContext(ctx, "SELECT page FROM publication WHERE period=?", period).Scan(&data); err != nil {
+			return nil, err
+		}
+		summary = new(Page)
+		if err := json.Unmarshal(data, summary); err != nil {
+			return nil, err
+		}
+		if summary.Version != projectionVersion || len(summary.Rows) != min(summary.Total, PageSize) {
+			return nil, sql.ErrNoRows
+		}
+		if summary.Query != base || summary.Updated.IsZero() {
+			return nil, errors.New("用量快照无效")
+		}
+		summary.Revision = generation
+		x.remember(generation, base, summary)
+	}
+	if !summary.Current() {
+		return nil, sql.ErrNoRows
+	}
+	return summary, nil
+}

@@ -1,0 +1,178 @@
+package stats
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+
+	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/sessions"
+	"golang.org/x/sync/errgroup"
+)
+
+type Cache struct {
+	dir, originalCatalog string
+}
+
+// Open runs once before queries. Keep Magpie's derived indexes in Relayouter's
+// cache, while resolving the installed ledger and agent homes as Magpie does.
+func Open() (Cache, error) {
+	root, err := os.UserCacheDir()
+	if err != nil {
+		return Cache{}, err
+	}
+	appdir.UseExecutable("")
+	identity := strings.Join([]string{appdir.Config(), appdir.CodexHome(), appdir.ClaudeDir()}, "\x00")
+	key := sha256.Sum256([]byte(identity))
+	dir := filepath.Join(root, "Relayouter", fmt.Sprintf("%x", key[:10]))
+	c := Cache{dir: dir, originalCatalog: catalog.CachePath()}
+	if err := os.Setenv("XDG_CACHE_HOME", dir); err != nil {
+		return Cache{}, err
+	}
+	return c, nil
+}
+
+// UpdatePrices runs on the query worker so a catalog read never delays the
+// window. Fall back to Magpie's embedded prices on a fresh installation.
+func (c Cache) UpdatePrices() error {
+	src, err := os.Stat(c.originalCatalog)
+	if errors.Is(err, os.ErrNotExist) {
+		catalog.Seed()
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	path := catalog.CachePath()
+	if dst, err := os.Stat(path); err == nil && dst.Size() == src.Size() && dst.ModTime().Equal(src.ModTime()) {
+		return nil
+	}
+	data, err := os.ReadFile(c.originalCatalog)
+	if err != nil {
+		return err
+	}
+	if !json.Valid(data) {
+		return errors.New("模型价格目录暂时无法解析")
+	}
+	if err := writeAtomic(path, data); err != nil {
+		return err
+	}
+	catalog.Reset()
+	return os.Chtimes(path, src.ModTime(), src.ModTime())
+}
+
+// Start with Magpie's packed log and the call frames of readable sessions.
+// Its log reader validates the parser version, source path and hash of the
+// log prefix before using any blocks. Sessions validate their own frames.
+func (c Cache) seedCalls(ctx context.Context, listing *sessions.CallSourceList, report func(Update)) {
+	if c.originalCatalog == "" || ctx.Err() != nil {
+		return
+	}
+	from := filepath.Dir(c.originalCatalog)
+	to := filepath.Dir(sessions.CachePath())
+	rel, err := filepath.Rel(c.dir, to)
+	if err != nil || !filepath.IsLocal(rel) || from == to || os.MkdirAll(to, 0700) != nil {
+		return
+	}
+	const logName = "log-v1.bin"
+	if _, err := os.Lstat(filepath.Join(to, logName)); errors.Is(err, os.ErrNotExist) {
+		if root, err := os.OpenRoot(from); err == nil {
+			copyFrame(root, to, logName)
+			root.Close()
+		}
+	}
+	if len(listing.Sources) == 0 {
+		return
+	}
+	version, _, _ := strings.Cut(sessions.CallCacheVersion(), ",")
+	from, to = filepath.Join(from, version), filepath.Join(to, version)
+	original, err := os.OpenRoot(from)
+	if err != nil {
+		return
+	}
+	defer original.Close()
+	if os.MkdirAll(to, 0700) != nil {
+		return
+	}
+	var saved atomic.Int32
+	var copies errgroup.Group
+	copies.SetLimit(6)
+	allowed := map[string]bool{}
+	// Newest first. The ledger can reuse a seeded file on retry even
+	// if a previous window was closed halfway through its first scan.
+	for i := len(listing.Sources) - 1; i >= 0; i-- {
+		if ctx.Err() != nil {
+			break
+		}
+		s := listing.Sources[i]
+		if _, ok := allowed[s.Agent]; !ok {
+			allowed[s.Agent] = sessions.Reads(s.Agent)
+		}
+		if strings.HasPrefix(s.Key, "kept:") || !allowed[s.Agent] {
+			continue
+		}
+		name := fmt.Sprintf("%x", sha256.Sum256([]byte(s.Path)))
+		copies.Go(func() error {
+			if _, err := os.Lstat(filepath.Join(to, name+".gob")); errors.Is(err, os.ErrNotExist) && copyFrame(original, to, name+".gob") {
+				saved.Add(1)
+				copyFrame(original, to, name+".rev")
+			}
+			return nil
+		})
+	}
+	_ = copies.Wait()
+	if n := saved.Load(); n > 0 && report != nil && ctx.Err() == nil {
+		report(Update{Stage: fmt.Sprintf("已复用 %d 个会话索引，正在核对新增记录", n)})
+	}
+}
+
+// Keep the new file independent: Magpie appends to active frames in place.
+func copyFrame(source *os.Root, to, name string) bool {
+	file, err := source.Open(name)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 {
+		return false
+	}
+	dst, err := os.CreateTemp(to, "calls-*.tmp")
+	if err != nil {
+		return false
+	}
+	defer os.Remove(dst.Name())
+	_, err = io.CopyN(dst, file, info.Size())
+	if closeErr := dst.Close(); err != nil || closeErr != nil {
+		return false
+	}
+	return os.Rename(dst.Name(), filepath.Join(to, name)) == nil
+}
+
+func writeAtomic(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".pending-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(data)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
+}
