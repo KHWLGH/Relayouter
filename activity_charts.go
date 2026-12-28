@@ -504,7 +504,7 @@ func (d *desktop) loadSessionDetails(target *dataset[localConversation], x *sess
 	}
 	loadData(d, target, false, func(ctx context.Context) (*localConversation, error) {
 		var s localConversation
-		err := usageAPI(ctx, "sessions/one", url.Values{"key": {key}, "effort": {"0"}}, nil, &s)
+		err := management.Call(ctx, "sessions/one", url.Values{"key": {key}, "effort": {"0"}}, nil, &s)
 		return &s, err
 	})
 }
@@ -580,7 +580,7 @@ func (d *desktop) sessionWork(c *ui.Context, s *localConversation, via int, targ
 	if target.data == nil && !target.busy {
 		loadData(d, target, false, func(ctx context.Context) (*sessions.Work, error) {
 			var work sessions.Work
-			err := usageAPI(ctx, "sessions/work", url.Values{"agent": {s.Agent}, "id": {s.ID}, "via": {strconv.Itoa(via)}}, nil, &work)
+			err := management.Call(ctx, "sessions/work", url.Values{"agent": {s.Agent}, "id": {s.ID}, "via": {strconv.Itoa(via)}}, nil, &work)
 			return &work, err
 		})
 	}

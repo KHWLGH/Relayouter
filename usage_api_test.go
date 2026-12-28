@@ -22,7 +22,7 @@ func TestUsageChanges(t *testing.T) {
 	apply := func(k string, v map[string]string) {
 		t.Helper()
 		v["client"] = client
-		if err := usageAPI(t.Context(), "usage/arrange", nil, map[string]any{k: v}, nil); err != nil {
+		if err := management.Call(t.Context(), "usage/arrange", nil, map[string]any{k: v}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -41,11 +41,11 @@ func TestUsageChanges(t *testing.T) {
 
 	const model = "relay-test-model"
 	for _, price := range []*catalog.Price{{Input: 1.25, Output: 4, CacheRead: .2, CacheWrite: 2}, nil} {
-		if err := usageAPI(t.Context(), "model-price", nil, map[string]any{"model": model, "price": price}, nil); err != nil {
+		if err := management.Call(t.Context(), "model-price", nil, map[string]any{"model": model, "price": price}, nil); err != nil {
 			t.Fatal(err)
 		}
 		var got modelPricing
-		if err := usageAPI(t.Context(), "model-price", url.Values{"model": {model}}, nil, &got); err != nil {
+		if err := management.Call(t.Context(), "model-price", url.Values{"model": {model}}, nil, &got); err != nil {
 			t.Fatal(err)
 		}
 		if (got.Price == nil) != (price == nil) || rateValues(got.Price) != rateValues(price) {
@@ -97,7 +97,7 @@ func TestUsageHandler(t *testing.T) {
 		t.Fatalf("unchanged activity should reuse the tagged response: %v", err)
 	}
 	var detail localConversation
-	if err := usageAPI(t.Context(), "sessions/one", url.Values{"key": {"claude:" + id}, "effort": {"0"}}, nil, &detail); err != nil || detail.ID != id {
+	if err := management.Call(t.Context(), "sessions/one", url.Values{"key": {"claude:" + id}, "effort": {"0"}}, nil, &detail); err != nil || detail.ID != id {
 		t.Fatalf("session detail: %v", err)
 	}
 	// Only use identifiers as the native reader does. Exercise both exports
@@ -128,7 +128,7 @@ func TestUsageHandler(t *testing.T) {
 	other := sessions.Session{Agent: "claude", ID: "a-second-session"}
 	d := &desktop{}
 	payload := map[string]any{"sessions": labelTargets([]sessions.Session{row, other}), "label": "回归", "on": true}
-	if err := usageAPI(t.Context(), "sessions/labels", nil, payload, nil); err != nil {
+	if err := management.Call(t.Context(), "sessions/labels", nil, payload, nil); err != nil {
 		t.Fatal(err)
 	}
 	book, err := readSessions(t.Context())
@@ -158,7 +158,7 @@ func TestUsageHandler(t *testing.T) {
 	}
 
 	var work sessions.Work
-	if err := usageAPI(t.Context(), "sessions/work", url.Values{"agent": {"claude"}, "id": {id}, "via": {"1"}}, nil, &work); err != nil || work.Requests != 1 {
+	if err := management.Call(t.Context(), "sessions/work", url.Values{"agent": {"claude"}, "id": {id}, "via": {"1"}}, nil, &work); err != nil || work.Requests != 1 {
 		t.Fatalf("session work: %+v, %v", work, err)
 	}
 
@@ -189,7 +189,7 @@ func TestUsageHandler(t *testing.T) {
 	}
 	var report contextReport
 	q := url.Values{"days": {"7"}}
-	if err := usageAPI(t.Context(), "context", q, nil, &report); err != nil {
+	if err := management.Call(t.Context(), "context", q, nil, &report); err != nil {
 		t.Fatal(err)
 	}
 	if len(report.Sessions) != 1 || len(report.Agents) != 1 || len(report.Sessions[0].Points) != 3 || report.Sessions[0].LatestID != 302 {
@@ -213,7 +213,7 @@ func TestUsageHandler(t *testing.T) {
 		t.Fatalf("missing body reason: %v", err)
 	}
 	var tune tuneState
-	if err := usageAPI(t.Context(), "tune", q, nil, &tune); err != nil || tune.Days != 7 {
+	if err := management.Call(t.Context(), "tune", q, nil, &tune); err != nil || tune.Days != 7 {
 		t.Fatalf("tune: %+v, %v", tune, err)
 	}
 }

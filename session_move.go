@@ -69,7 +69,7 @@ func (d *desktop) planClaudeMove(s sessions.Session) {
 		}
 		in.Token = preview.Token
 		result = sessions.ClaudeRelocationResult{}
-		if err := usageAPI(ctx, "sessions/relocate-claude", nil, in, &result); err != nil {
+		if err := management.Call(ctx, "sessions/relocate-claude", nil, in, &result); err != nil {
 			return "", err
 		}
 		if result.Token == "" && result.Backup == "" {
@@ -258,7 +258,7 @@ func moveCodex(ctx context.Context, chosen []codexChange, undo bool) ([]sessions
 			Active, Stuck   bool
 		}
 	}
-	if err := usageAPI(ctx, "sessions/codex-provider", nil, map[string]any{"moves": moves}, &reply); err != nil {
+	if err := management.Call(ctx, "sessions/codex-provider", nil, map[string]any{"moves": moves}, &reply); err != nil {
 		return nil, sessionOutcome{}, err
 	}
 	out := sessionOutcome{done: len(reply.Moved)}

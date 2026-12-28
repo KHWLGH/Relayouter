@@ -23,20 +23,16 @@ func TestResetConfirmationAndReconciliation(t *testing.T) {
 	received := []string{}
 	status := http.StatusGatewayTimeout
 	reply := provider.ResetOutcome{}
-	old := usageHandler
-	t.Cleanup(func() { usageHandler = old })
-	usageHandler = func() http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var req struct{ Provider, User, Credit string }
-			if r.Method != "POST" || r.URL.Path != "/api/usage/codex-reset" || json.NewDecoder(r.Body).Decode(&req) != nil || req.Provider != "codex" || req.User != "sample" {
-				t.Fatal("unexpected reset request")
-			}
-			received = append(received, req.Credit)
-			w.WriteHeader(status)
-			json.NewEncoder(w).Encode(reply)
-		})
-	}
 	d := fixture()
+	d.accountAPI.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Provider, User, Credit string }
+		if r.Method != "POST" || r.URL.Path != "/api/usage/codex-reset" || json.NewDecoder(r.Body).Decode(&req) != nil || req.Provider != "codex" || req.User != "sample" {
+			t.Fatal("unexpected reset request")
+		}
+		received = append(received, req.Credit)
+		w.WriteHeader(status)
+		json.NewEncoder(w).Encode(reply)
+	})
 	expired, valid := time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
 	q := provider.SubscriptionQuota{Provider: "codex", User: "sample", Resets: &provider.ResetCredits{
 		Count: 2, Each: []provider.ResetCard{{ID: "a", Until: &valid}, {ID: "b"}},

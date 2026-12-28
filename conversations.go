@@ -264,7 +264,7 @@ func readSessionTranscript(ctx context.Context, id string, s sessions.Session, f
 		q.Set("find", phrase)
 	}
 	var tr sessions.Transcript
-	if err := usageAPI(ctx, "sessions/transcript", q, nil, &tr); err != nil {
+	if err := management.Call(ctx, "sessions/transcript", q, nil, &tr); err != nil {
 		return nil, err
 	}
 	return &transcript{Transcript: tr, id: id, find: phrase, lastFrom: tr.From}, nil

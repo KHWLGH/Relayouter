@@ -325,7 +325,7 @@ func (d *desktop) sendTune(id, path, knob, model, value string) {
 				paragraph(c, "Magpie 会接管这个安装实例在 config.toml 中手动设置的压缩阈值和后台压缩选项，保存原值后移除对应的手写项。可在调优建议中撤销并恢复原值。")
 			},
 			apply: func(ctx context.Context) (string, error) {
-				return "", usageAPI(ctx, "tune/takeover", nil, payload, nil)
+				return "", management.Call(ctx, "tune/takeover", nil, payload, nil)
 			},
 			success: func(string) { d.tuning.stale = true; d.tell("压缩设置已交给 Magpie 管理") },
 		})
@@ -336,6 +336,6 @@ func (d *desktop) sendTune(id, path, knob, model, value string) {
 		msg = "已恢复原设置"
 	}
 	d.changeAfter(msg, func() error {
-		return usageAPI(d.ctx, "tune/"+path, nil, payload, nil)
+		return management.Call(d.ctx, "tune/"+path, nil, payload, nil)
 	}, func() { d.tuning.stale = true })
 }

@@ -646,7 +646,7 @@ func (d *desktop) clearUsage(provider, model string) {
 	d.promptSheet(&sheet{title: title, submit: "确认清空", transient: true, body: func(c *ui.Context) {
 		paragraph(c, "这会在 Magpie 和 Relayouter 中同时重设统计起点，范围包含此前所有日期。原始日志、密钥限额和账号额度继续按原记录计算。")
 	}, apply: func(ctx context.Context) (string, error) {
-		return "", usageAPI(ctx, "usage/clear", nil, map[string]string{"provider": provider, "model": model}, nil)
+		return "", management.Call(ctx, "usage/clear", nil, map[string]string{"provider": provider, "model": model}, nil)
 	}, success: func(string) { d.invalidateUsage() }})
 }
 
@@ -693,12 +693,12 @@ func (values rateFields) price(hints rateFields) (catalog.Price, error) {
 func (d *desktop) modelPrice(model string) {
 	d.prepare("设置价格", func(ctx context.Context) (*sheet, error) {
 		var now modelPricing
-		if err := usageAPI(ctx, "model-price", url.Values{"model": {model}}, nil, &now); err != nil {
+		if err := management.Call(ctx, "model-price", url.Values{"model": {model}}, nil, &now); err != nil {
 			return nil, err
 		}
 		var known []priceReference
 		if now.Price == nil && now.Maker == nil {
-			if err := usageAPI(ctx, "model-price/models", nil, nil, &known); err != nil {
+			if err := management.Call(ctx, "model-price/models", nil, nil, &known); err != nil {
 				return nil, err
 			}
 		}
@@ -787,7 +787,7 @@ func (d *desktop) priceEditor(model string, now modelPricing, known []priceRefer
 			}
 			payload["price"] = price
 		}
-		return "changed", usageAPI(ctx, "model-price", nil, payload, nil)
+		return "changed", management.Call(ctx, "model-price", nil, payload, nil)
 	}
 	s.success = func(changed string) {
 		if changed == "" {
@@ -808,7 +808,7 @@ func (d *desktop) priceEditor(model string, now modelPricing, known []priceRefer
 func (d *desktop) showRecap(year int) {
 	d.prepare("年度回顾", func(ctx context.Context) (*sheet, error) {
 		var recap usageapi.Recap
-		if err := usageAPI(ctx, "usage/recap", url.Values{"year": {strconv.Itoa(year)}}, nil, &recap); err != nil {
+		if err := management.Call(ctx, "usage/recap", url.Values{"year": {strconv.Itoa(year)}}, nil, &recap); err != nil {
 			return nil, err
 		}
 		return &sheet{title: "年度回顾", body: func(c *ui.Context) {

@@ -52,7 +52,7 @@ func (d *desktop) countAs(client, id string) {
 		text = client + " 已计入 " + fallback(d.clients.names[id], id)
 	}
 	d.changeAfter(text, func() error {
-		return usageAPI(d.ctx, "usage/arrange", nil, map[string]any{"count": map[string]string{"client": client, "as": id}}, nil)
+		return management.Call(d.ctx, "usage/arrange", nil, map[string]any{"count": map[string]string{"client": client, "as": id}}, nil)
 	}, func() {
 		if id != "" && d.query.Agent != "" {
 			values := strings.Split(d.query.Agent, usage.PickSep)
@@ -77,7 +77,7 @@ func (d *desktop) renameClient(client string) {
 		keyValue(c, "客户端", client)
 		input(c, "显示名称", "留空恢复原名", &name)
 	}, apply: func(ctx context.Context) (string, error) {
-		return "", usageAPI(ctx, "usage/arrange", nil, map[string]any{"look": map[string]string{"client": client, "name": name, "icon": look.Icon}}, nil)
+		return "", management.Call(ctx, "usage/arrange", nil, map[string]any{"look": map[string]string{"client": client, "name": name, "icon": look.Icon}}, nil)
 	}, success: func(string) { d.tell("已更新客户端名称") }})
 }
 

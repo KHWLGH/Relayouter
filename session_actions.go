@@ -16,7 +16,7 @@ import (
 // The native client sends identifiers. Magpie reopens the listed session
 // and builds the terminal command from the current installation.
 func launchSession(ctx context.Context, agent, id, into string) error {
-	return usageAPI(ctx, "sessions/terminal", nil, map[string]string{"agent": agent, "id": id, "in": into}, nil)
+	return management.Call(ctx, "sessions/terminal", nil, map[string]string{"agent": agent, "id": id, "in": into}, nil)
 }
 
 func (d *desktop) sessionAction(work func(context.Context) (string, error)) {
@@ -207,14 +207,14 @@ func writeSessionMarkdown(ctx context.Context, s sessions.Session, said bool, pa
 	if said {
 		q.Set("only", "said")
 	}
-	w, err := usageResponse(ctx, "sessions/markdown", q, nil, "")
+	response, err := management.Get(ctx, "sessions/markdown", q, "")
 	if err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return edit.WritePrivate(path, w.Body.Bytes())
+	return edit.WritePrivate(path, response.Body)
 }
 
 func (d *desktop) exportSession(s sessions.Session, said bool) {

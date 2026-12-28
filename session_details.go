@@ -130,7 +130,7 @@ func (d *desktop) editLabels(list []sessions.Session, tag string) {
 			Label  string
 			Labels []labels.Count
 		}
-		if err := usageAPI(ctx, "sessions/labels", nil, payload, &result); err != nil {
+		if err := management.Call(ctx, "sessions/labels", nil, payload, &result); err != nil {
 			return "", err
 		}
 		for _, v := range result.Labels {

@@ -29,7 +29,7 @@ func (d *desktop) readBudgets(force bool) {
 	}
 	loadData(d, &d.budgets, force, func(ctx context.Context) (*[]spendCap, error) {
 		var caps []spendCap
-		err := usageAPI(ctx, "usage/spendcaps", nil, nil, &caps)
+		err := d.accountAPI.Call(ctx, "usage/spendcaps", nil, nil, &caps)
 		return &caps, err
 	})
 }

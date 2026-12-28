@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/yetone/magpie/internal/gui"
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
@@ -200,8 +199,7 @@ func deleteManaged(ctx context.Context, rows []sessions.Managed) sessionOutcome 
 	}
 	for _, agent := range agents {
 		ids := groups[agent]
-		var reply gui.DeletedSessions
-		err := usageAPI(ctx, "sessions/delete", nil, map[string]any{"agent": agent, "ids": ids}, &reply)
+		reply, err := management.DeleteSessions(ctx, agent, ids)
 		if err != nil {
 			for _, id := range ids {
 				out.reject(names[sessionRef{agent, id}], err.Error())
@@ -383,7 +381,7 @@ func (d *desktop) trashView(c *ui.Context, rows *[]sessions.Trashed) {
 
 func (d *desktop) restoreSession(s sessions.Trashed) {
 	d.runSessionAction(func(ctx context.Context) (string, error) {
-		return "会话已还原", usageAPI(ctx, "sessions/restore", nil, map[string]string{"key": s.Key}, nil)
+		return "会话已还原", management.Call(ctx, "sessions/restore", nil, map[string]string{"key": s.Key}, nil)
 	}, d.sessionsChanged)
 }
 
@@ -409,7 +407,7 @@ func (d *desktop) askPurge(rows []sessions.Trashed) {
 			Purged  []string
 			Refused []struct{ Key, Error string }
 		}
-		if err := usageAPI(ctx, "sessions/purge", nil, map[string]any{"keys": keys}, &reply); err != nil {
+		if err := management.Call(ctx, "sessions/purge", nil, map[string]any{"keys": keys}, &reply); err != nil {
 			return "", err
 		}
 		out = sessionOutcome{done: len(reply.Purged)}
@@ -449,7 +447,7 @@ func (d *desktop) gatewayRecording() {
 			if settings.Load().GatewayConversations != on {
 				return "", errChanged
 			}
-			return "", usageAPI(ctx, "sessions/recording", nil, map[string]bool{"on": !on}, nil)
+			return "", management.Call(ctx, "sessions/recording", nil, map[string]bool{"on": !on}, nil)
 		}, success: func(string) {
 			d.settings.stale = true
 			d.tell("本机网关会话记录" + enabledText(!on))
@@ -461,7 +459,7 @@ func (d *desktop) clearGatewayRecording() {
 	d.promptSheet(&sheet{title: "清除网关会话记录", submit: "停用并清除", transient: true, body: func(c *ui.Context) {
 		paragraph(c, "将停用记录并永久清除本机保存的网关对话正文，包括回收站内的正文。用量统计与 Agent 自己的会话文件会保留。")
 	}, apply: func(ctx context.Context) (string, error) {
-		return "", usageAPI(ctx, "sessions/recording", nil, map[string]bool{"clear": true}, nil)
+		return "", management.Call(ctx, "sessions/recording", nil, map[string]bool{"clear": true}, nil)
 	}, success: func(string) {
 		d.settings.stale = true
 		discardData(&d.trash)

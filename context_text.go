@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 )
 
 func promptQuery(p contextPoint) url.Values {
@@ -32,7 +33,7 @@ func readPart(ctx context.Context, run *localGateway, p contextPoint, kind strin
 		q.Set("item", strconv.Itoa(item))
 	}
 	var text gateway.PromptText
-	err := usageAPI(ctx, "context/text", q, nil, &text)
+	err := management.Call(ctx, "context/text", q, nil, &text)
 	return text, err
 }
 
@@ -45,7 +46,7 @@ func readReply(ctx context.Context, run *localGateway, p contextPoint) (gateway.
 		}
 	}
 	var reply gateway.PromptReply
-	err := usageAPI(ctx, "context/reply", promptQuery(p), nil, &reply)
+	err := management.Call(ctx, "context/reply", promptQuery(p), nil, &reply)
 	return reply, err
 }
 
@@ -347,9 +348,9 @@ func (r *promptReader) render(c *ui.Context, d *desktop) {
 		}
 		flex(ui.Column(c)).FillHeight().Children(func() {
 			switch {
-			case !r.reply && r.listIssue == hiddenRequestIssue || current.issue == hiddenRequestIssue:
+			case !r.reply && r.listIssue == magpieapi.HiddenRequestIssue || current.issue == magpieapi.HiddenRequestIssue:
 				ui.Box(c).Height(22)
-				paragraph(c, hiddenRequestIssue)
+				paragraph(c, magpieapi.HiddenRequestIssue)
 				button(c, "打开隐私设置", false, func() {
 					d.promptSheet(nil)
 					d.openSettings("隐私与安全")

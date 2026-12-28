@@ -138,7 +138,7 @@ func findSessions(ctx context.Context, phrase, agent string, typed bool) (*sessi
 		Searched, Total, Indexed, Listed int
 		Listing, Unread, Cut             bool
 	}
-	if err := usageAPI(ctx, "sessions/search", q, nil, &result); err != nil {
+	if err := management.Call(ctx, "sessions/search", q, nil, &result); err != nil {
 		return nil, err
 	}
 	h := &sessionHits{phrase: phrase, matches: make(map[string]sessions.Hit, len(result.Hits))}
@@ -182,7 +182,7 @@ func findOtherSessions(ctx context.Context, phrase, agent string, typed bool) (*
 		Indexed, Total int
 		Listing, Cut   bool
 	}
-	if err := usageAPI(ctx, "sessions/said", q, nil, &result); err != nil {
+	if err := management.Call(ctx, "sessions/said", q, nil, &result); err != nil {
 		return nil, err
 	}
 	h := &sessionHits{phrase: phrase, matches: make(map[string]sessions.Hit, len(result.Hits))}

@@ -19,21 +19,21 @@ func readActivityList(ctx context.Context, prev *activityList) (*activityList, e
 	if prev != nil {
 		had = prev.tag
 	}
-	w, err := usageResponse(ctx, "sessions", url.Values{"effort": {"0"}}, nil, had)
+	response, err := management.Get(ctx, "sessions", url.Values{"effort": {"0"}}, had)
 	if err != nil {
 		return nil, err
 	}
-	if had != "" && w.Header().Get("X-Magpie-Same") == "1" {
+	if response.Same {
 		return prev, nil
 	}
-	next := &activityList{tag: w.Header().Get("X-Magpie-Tag")}
-	if w.Header().Get("X-Magpie-Delta") == "sessions" {
+	next := &activityList{tag: response.Tag}
+	if response.Delta == "sessions" {
 		if prev == nil {
 			return nil, errors.New("会话增量缺少上一份列表")
 		}
-		err = next.applyDelta(w.Body.Bytes(), prev)
+		err = next.applyDelta(response.Body, prev)
 	} else {
-		err = json.Unmarshal(w.Body.Bytes(), next)
+		err = json.Unmarshal(response.Body, next)
 	}
 	return next, err
 }
@@ -73,15 +73,15 @@ func readActivitySpan(ctx context.Context, q url.Values, prev *activityRange) (*
 	if prev != nil {
 		had = prev.tag
 	}
-	w, err := usageResponse(ctx, "sessions/stats", q, nil, had)
+	response, err := management.Get(ctx, "sessions/stats", q, had)
 	if err != nil {
 		return nil, err
 	}
-	if had != "" && w.Header().Get("X-Magpie-Same") == "1" {
+	if response.Same {
 		return prev, nil
 	}
-	next := &activityRange{tag: w.Header().Get("X-Magpie-Tag")}
-	return next, json.Unmarshal(w.Body.Bytes(), next)
+	next := &activityRange{tag: response.Tag}
+	return next, json.Unmarshal(response.Body, next)
 }
 
 const activityInterval = 15 * time.Second
@@ -142,7 +142,7 @@ func readActivity(ctx context.Context, f activityFilter, prev *sessionActivity, 
 			}
 			params.Set(key, x.filter.place)
 		}
-		return usageAPI(ctx, "sessions/overview", params, nil, &x.overview)
+		return management.Call(ctx, "sessions/overview", params, nil, &x.overview)
 	}
 	group, readCtx := errgroup.WithContext(ctx)
 	if x.list == nil || refresh {

@@ -204,12 +204,12 @@ func (d *desktop) checkinOptions(m *ui.Menu, q provider.SubscriptionQuota) {
 	if m.Item("此供应商自动签到").Checked(on).Disabled(d.saving || d.checking).Chosen() {
 		d.change("已更新供应商签到设置", func() error {
 			kind, id, _ := strings.Cut(by, ":")
-			return usageAPI(d.ctx, "settings/"+kind+"-checkin", nil, map[string]any{"on": !on, "provider": id}, nil)
+			return d.accountAPI.Call(d.ctx, "settings/"+kind+"-checkin", nil, map[string]any{"on": !on, "provider": id}, nil)
 		})
 	}
 	if m.Item("此账号参与自动签到").Checked(!q.CheckinOff).Disabled(d.saving || d.checking || !on).Chosen() {
 		d.change("已更新账号签到设置", func() error {
-			return usageAPI(d.ctx, "settings/checkin-account", nil, map[string]any{"key": q.CheckinKey, "on": q.CheckinOff}, nil)
+			return d.accountAPI.Call(d.ctx, "settings/checkin-account", nil, map[string]any{"key": q.CheckinKey, "on": q.CheckinOff}, nil)
 		})
 	}
 	skipVendor := slices.Contains(d.quotaExcludedBy, by)
@@ -250,7 +250,7 @@ func (d *desktop) pluginActions(c *ui.Context, q provider.SubscriptionQuota) {
 		button(c, name, false, func() {
 			var result plugin.ActionResult
 			apply := func() error {
-				return usageAPI(d.ctx, "usage/plugin-action", nil, map[string]string{"provider": q.Provider, "user": q.User, "id": act.ID}, &result)
+				return d.accountAPI.Call(d.ctx, "usage/plugin-action", nil, map[string]string{"provider": q.Provider, "user": q.User, "id": act.ID}, &result)
 			}
 			done := func() {
 				d.tell(translated(result.Messages, fallback(result.Message, "已执行 "+name)))
@@ -288,7 +288,7 @@ func (d *desktop) runCheckins(cards []provider.SubscriptionQuota) {
 				for i := range jobs {
 					q := cards[i]
 					var out provider.WorkBuddyCheckin
-					if err := usageAPI(d.ctx, "usage/checkin-account", nil, map[string]string{"by": q.CheckinBy, "key": q.CheckinKey}, &out); err != nil {
+					if err := d.accountAPI.Call(d.ctx, "usage/checkin-account", nil, map[string]string{"by": q.CheckinBy, "key": q.CheckinKey}, &out); err != nil {
 						out.Outcome = provider.CheckinFailed
 						out.Msg = errorText(err)
 					}
@@ -434,9 +434,8 @@ func (d *desktop) confirmReset(q provider.SubscriptionQuota) {
 			selectValue(c, "选择重置卡", credit, choices, func(v string) { credit = v }).FillWidth()
 		},
 		apply: func(ctx context.Context) (string, error) {
-			var out provider.ResetOutcome
-			in := map[string]string{"provider": q.Provider, "user": q.User, "credit": credit}
-			if err := usageAPI(ctx, "usage/codex-reset", nil, in, &out); err != nil {
+			out, err := d.accountAPI.ResetQuota(ctx, q.Provider, q.User, credit)
+			if err != nil {
 				// A timeout can follow a successful redemption. Close the form
 				// and require a newer reading before offering another credit.
 				return "重置结果未确认，正在核实剩余次数", nil

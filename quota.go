@@ -11,10 +11,12 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
+	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
 type quotaView struct {
+	accountAPI                     magpieapi.Client
 	quotaDisplay                   quotaPresentation
 	quotaReadAt                    time.Time
 	quotaEpoch                     uint64

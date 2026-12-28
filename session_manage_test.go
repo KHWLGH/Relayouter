@@ -156,7 +156,7 @@ func TestSessionTrashAndRestore(t *testing.T) {
 	if _, err := os.Stat(inUse); err != nil {
 		t.Fatal("active file touched", err)
 	}
-	if err := usageAPI(t.Context(), "sessions/restore", nil, map[string]string{"key": trash[0].Key}, nil); err != nil {
+	if err := management.Call(t.Context(), "sessions/restore", nil, map[string]string{"key": trash[0].Key}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if b, err := os.ReadFile(file); err != nil || !bytes.Equal(original, b) {

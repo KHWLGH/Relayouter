@@ -175,18 +175,18 @@ func (d *desktop) loadContext(force bool) {
 		d.contextChecked = now
 	}
 	loadData(d, &d.contextReport, force, func(ctx context.Context) (*contextReport, error) {
-		w, err := usageResponse(ctx, "context", q, nil, "")
+		response, err := management.Get(ctx, "context", q, "")
 		if err != nil {
 			return nil, err
 		}
-		return decodeContextReport(w.Body.Bytes(), prev)
+		return decodeContextReport(response.Body, prev)
 	})
 	if force || !d.tuning.busy && (d.tuning.data == nil || d.tuning.stale) {
 		d.tuningChecked = now
 	}
 	loadData(d, &d.tuning, force, func(ctx context.Context) (*tuneState, error) {
 		var advice tuneState
-		err := usageAPI(ctx, "tune", q, nil, &advice)
+		err := management.Call(ctx, "tune", q, nil, &advice)
 		return &advice, err
 	})
 }
@@ -324,7 +324,7 @@ func readContextDetail(ctx context.Context, f contextTarget, run *localGateway, 
 			q.Set("to", f.last.Format(time.RFC3339))
 		}
 		var reply struct{ Session *contextSession }
-		if err := usageAPI(ctx, "context/session", q, nil, &reply); err != nil && out.prompt == nil && out.series == nil {
+		if err := management.Call(ctx, "context/session", q, nil, &reply); err != nil && out.prompt == nil && out.series == nil {
 			return nil, err
 		}
 		if s := reply.Session; s != nil {
