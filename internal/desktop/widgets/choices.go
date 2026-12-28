@@ -1,0 +1,100 @@
+package widgets
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+)
+
+func Values(labels []string) []NamedValue {
+	values := make([]NamedValue, len(labels))
+	for i, label := range labels {
+		values[i] = NamedValue{Value: label, Name: label}
+	}
+	return values
+}
+
+func Choice(c *ui.Context, title string, ptr *string, items []string) {
+	NamedChoice(c, title, ptr, Values(items))
+}
+
+func NamedChoice(c *ui.Context, title string, value *string, values []NamedValue) {
+	Label(c, title, 14, Body).MarginTop(13).MarginBottom(6)
+	choose := func(id string) { *value = id }
+	if FitsChoices(c, values, 204) {
+		ChoiceBar(c, title, *value, values, false, choose)
+		return
+	}
+	SelectValue(c, title, *value, values, choose).FillWidth()
+}
+
+// Measure only short sets. Model and provider catalogs can have thousands
+// of entries, and their popovers allocate rows only after a click.
+func FitsChoices(c *ui.Context, values []NamedValue, available float32) bool {
+	if len(values) < 2 || len(values) > 6 {
+		return false
+	}
+	for _, v := range values {
+		width, _ := c.MeasureText(0, ui.Span{Text: v.Name, Size: 13, Font: "Noto Sans SC"})
+		available -= width + 21
+	}
+	return available >= 6
+}
+
+func ChoiceBar(c *ui.Context, key, current string, values []NamedValue, busy bool, choose func(string)) ui.Element {
+	return ui.Row(c.Key(key)).Label(key).AlignItems(ui.Center).Padding(3).Gap(2).Background(Soft).Radius(7).Children(func() {
+		for _, item := range values {
+			Segment(c, key+" "+item.Name, item.Name, item.Value == current, func() {
+				if item.Value != current {
+					choose(item.Value)
+				}
+			}).Disabled(busy).Radius(5)
+		}
+	})
+}
+
+func SelectValue(c *ui.Context, key, current string, values []NamedValue, change func(string)) ui.Element {
+	icon := "switch"
+	switch {
+	case strings.Contains(key, "排序"):
+		icon = "sort"
+	case strings.Contains(key, "模型"):
+		icon = "model"
+	case strings.Contains(key, "策略") || key == "趋势分组":
+		icon = "路由组"
+	case strings.Contains(key, "趋势") || strings.Contains(key, "指标"):
+		icon = "01-Usage"
+	case strings.Contains(key, "间隔"):
+		icon = "clock"
+	}
+	return PickValue(c, key, icon, Fallback(NameOf(values, current), "默认"), current, values, change)
+}
+
+func PickValue(c *ui.Context, key, icon, title, current string, values []NamedValue, change func(string)) ui.Element {
+	b := ui.ButtonBase(c.Key(key)).Label(key).Cursor(ui.CursorPointer).Height(30).PaddingX(8).Gap(6).Radius(6).Tooltip(key + "   ·   " + title)
+	p := ui.Local(b, "picker", func() UsagePicker { return UsagePicker{} })
+	b.OnClick(func() {
+		if p.Open {
+			p.Open = false
+			return
+		}
+		options := make([]Item, len(values))
+		for i, item := range values {
+			options[i] = Item{ID: item.Value, Name: item.Name}
+		}
+		*p = UsagePicker{Open: true, Focus: true, Options: options, Visible: slices.Clone(options)}
+	})
+	b.Background(Soft)
+	if b.Hovered() || p.Open {
+		b.Background(Shade)
+	}
+	b.Children(func() {
+		Icon(c, icon, 15, Body)
+		Flex(Label(c, title, 13, Ink))
+	})
+	if p.Open {
+		p.Popup(c, b, key, current, false, true, change)
+	}
+	return b
+}

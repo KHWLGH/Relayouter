@@ -142,6 +142,8 @@ func (d *Manager) OpenProvider(id string) {
 	d.Host.Visit("03-Providers", "")
 }
 
+const parallelModelsWidth = 736
+
 func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 	if d.Sub == "路由组" {
 		d.groupView(c, cat)
@@ -155,9 +157,9 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 	d.Split(c, &d.ProviderMenu, "供应商", cat.Items, func(string) { d.modelQuery = "" }, func(id string) {
 		p := cat.Sources[id]
 		widgets.TitleRow(c, p.Name, widgets.Fallback(p.Host, id), func() {
-			widgets.Button(c, "测试模型", false, func() { d.testModel(p) }).Disabled(!p.Ready || len(p.Models) == 0)
+			widgets.IconButton(c, "test", "测试模型", false, func() { d.testModel(p) }).Disabled(!p.Ready || len(p.Models) == 0)
 			if p.login == "" {
-				widgets.Button(c, "编辑配置", false, func() { d.editAddresses(p.ID) })
+				widgets.Quick(c, "edit", "编辑配置", func() { d.editAddresses(p.ID) })
 			}
 			enabled := !p.off
 			ui.Switch(c.Key("供应商开关"), &enabled).Label("启用供应商").Tooltip(widgets.SwitchText(enabled) + "供应商").Disabled(d.Saving || d.Providers.Busy).OnChange(func() {
@@ -177,60 +179,115 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 		if p.login != "" {
 			credentials = "订阅账号"
 		}
+		if d.DetailWidth() >= parallelModelsWidth {
+			widgets.Rule(c)
+			widgets.Flex(ui.Row(c)).FillWidth().MinHeight(0).AlignItems(ui.Stretch).Gap(16).Children(func() {
+				ui.Column(c).Width(d.credentialWidth()).Children(func() {
+					widgets.Row(c, 39).Gap(7).Children(func() {
+						widgets.Icon(c, "网关密钥", 16, widgets.Ink)
+						widgets.Heading(c, credentials)
+						ui.Spacer(c)
+						d.providerRequests(c, p)
+					})
+					widgets.Rule(c)
+					d.credentials(c, p, credentials)
+				})
+				ui.Box(c).Width(1).Background(widgets.Line)
+				widgets.Flex(ui.Column(c)).Children(func() {
+					widgets.Row(c, 39).Gap(7).Children(func() {
+						widgets.Icon(c, "model", 16, widgets.Ink)
+						widgets.Heading(c, "可用模型")
+						widgets.Label(c, fmt.Sprintf("%d / %d", len(p.Models), len(p.AllModels)), 13, widgets.Body)
+					})
+					widgets.Rule(c)
+					d.providerModels(c, p)
+				})
+			})
+			return
+		}
 		models := d.ProviderTab == "可用模型"
 		widgets.Row(c, 45).Gap(13).Children(func() {
 			widgets.TabButton(c, credentials, !models, func() { d.ProviderTab = "" })
 			widgets.TabButton(c, "可用模型", models, func() { d.ProviderTab = "可用模型" })
 			ui.Spacer(c)
-			widgets.Action(c, "供应商请求记录", func() { d.Host.Requests(stats.Query{Period: d.Query.Period, Provider: p.ID}) }).Height(32).Gap(4).Children(func() {
-				widgets.Label(c, "请求记录", 14, widgets.Ink)
-				widgets.Icon(c, "next", 15, widgets.Ink)
-			})
+			d.providerRequests(c, p)
 		})
 		widgets.Rule(c)
 		if models {
 			d.providerModels(c, p)
 			return
 		}
-		widgets.ScrollPage(c, credentials, func() {
-			widgets.Row(c, 56).Gap(8).Children(func() {
-				if p.login != "" {
-					widgets.Label(c, fmt.Sprintf("%d 个账号", len(p.accounts)), 14, widgets.Body)
-					ui.Spacer(c)
-					widgets.Button(c, "账号额度", false, func() { d.Host.OpenProviderQuota(p.ID) })
-					widgets.Button(c, "＋ 登录账号", false, func() { d.startSignIn(p.login, p.Name, p.plugin) })
-				} else {
-					widgets.Label(c, fmt.Sprintf("共 %d 把密钥", len(p.Keys)), 14, widgets.Body)
-					ui.Spacer(c)
-					widgets.Button(c, "＋ 添加密钥", false, func() { d.addUpstreamKey(p) })
-				}
-			})
-			widgets.Rule(c)
-			for _, a := range p.accounts {
-				d.accountRow(c.Key(a.User), p, a)
-			}
-			for i, k := range p.Keys {
-				d.upstreamRow(c.Key(k.ID), p, k, i)
-			}
-			widgets.Row(c, 53).Gap(12).Children(func() {
-				widgets.Label(c, "路由策略", 14, widgets.Body)
+		d.credentials(c, p, credentials)
+	})
+}
+
+func (d *Manager) providerRequests(c *ui.Context, p ProviderInfo) {
+	widgets.Action(c, "供应商请求记录", func() {
+		d.Host.Requests(stats.Query{Period: d.Query.Period, Provider: p.ID})
+	}).Height(30).Gap(5).Children(func() {
+		widgets.Icon(c, "02-Requests", 15, widgets.Body)
+		widgets.Label(c, "请求记录", 13, widgets.Ink)
+	})
+}
+
+func (d *Manager) credentialWidth() float32 {
+	if d.DetailWidth() < parallelModelsWidth {
+		return d.DetailWidth()
+	}
+	return min(512, d.DetailWidth()*.48)
+}
+
+func (d *Manager) credentials(c *ui.Context, p ProviderInfo, credentials string) {
+	widgets.ScrollPage(c, credentials, func() {
+		widgets.Row(c, 46).Gap(8).Children(func() {
+			if p.login != "" {
+				widgets.Label(c, fmt.Sprintf("%d 个账号", len(p.accounts)), 14, widgets.Body)
 				ui.Spacer(c)
-				widgets.SelectValue(c, "路由策略", p.routing, widgets.Routes[:10], func(strategy string) {
-					d.Host.Change("已更新路由策略", func() error {
-						live, err := provider.Find(p.ID)
-						if err != nil {
-							return err
-						}
-						if live.Routing != p.routing {
-							return core.ErrChanged
-						}
-						return provider.SetRouting(p.ID, strategy)
-					})
-				}).Width(196).Disabled(d.Saving || d.Providers.Busy)
-			})
-			widgets.Rule(c)
-			d.showUsage(c, p.ID, false)
+				widgets.Button(c, "账号额度", false, func() { d.Host.OpenProviderQuota(p.ID) })
+				widgets.IconButton(c, "plus", "登录账号", false, func() { d.startSignIn(p.login, p.Name, p.plugin) })
+			} else {
+				widgets.Label(c, fmt.Sprintf("共 %d 把密钥", len(p.Keys)), 14, widgets.Body)
+				ui.Spacer(c)
+				widgets.IconButton(c, "plus", "添加密钥", false, func() { d.addUpstreamKey(p) })
+			}
 		})
+		widgets.Rule(c)
+		for _, a := range p.accounts {
+			d.accountRow(c.Key(a.User), p, a)
+		}
+		for i, k := range p.Keys {
+			d.upstreamRow(c.Key(k.ID), p, k, i)
+		}
+		widgets.Row(c, 53).Gap(6).Children(func() {
+			widgets.Label(c, "路由策略", 14, widgets.Body)
+			ui.Spacer(c)
+			choose := func(strategy string) {
+				d.Host.Change("已更新路由策略", func() error {
+					live, err := provider.Find(p.ID)
+					if err != nil {
+						return err
+					}
+					if live.Routing != p.routing {
+						return core.ErrChanged
+					}
+					return provider.SetRouting(p.ID, strategy)
+				})
+			}
+			busy := d.Saving || d.Providers.Busy
+			quick := widgets.Routes[:3]
+			if d.credentialWidth() >= 350 {
+				widgets.ChoiceBar(c, "路由策略", p.routing, quick, busy, choose)
+			} else {
+				quick = nil
+			}
+			title := widgets.RouteLabel(p.routing)
+			if slices.ContainsFunc(quick, func(o widgets.NamedValue) bool { return o.Value == p.routing }) {
+				title = "更多"
+			}
+			widgets.PickValue(c, "其他路由策略", "路由组", title, p.routing, widgets.Routes[:10], choose).Width(min(125, d.credentialWidth()-238)).Disabled(busy)
+		})
+		widgets.Rule(c)
+		d.showUsage(c, p.ID, false, d.credentialWidth())
 	})
 }
 
@@ -253,30 +310,46 @@ func (e endpoints) apply(p *provider.Provider) error {
 }
 
 func (e *endpoints) fields(c *ui.Context) {
-	widgets.Input(c, "OpenAI Chat", "https://…/v1", &e.chat)
-	widgets.Input(c, "OpenAI Responses", "https://…/v1", &e.responses)
-	widgets.Input(c, "Anthropic Messages", "https://…", &e.anthropic)
-	widgets.Input(c, "Google Gemini", "https://…/v1beta", &e.gemini)
+	for _, row := range [][]struct {
+		name, example string
+		value         *string
+	}{
+		{{"OpenAI Chat", "https://…/v1", &e.chat}, {"OpenAI Responses", "https://…/v1", &e.responses}},
+		{{"Anthropic Messages", "https://…", &e.anthropic}, {"Google Gemini", "https://…/v1beta", &e.gemini}},
+	} {
+		ui.Row(c).FillWidth().Gap(12).Children(func() {
+			for _, f := range row {
+				widgets.Flex(ui.Column(c)).Children(func() { widgets.Input(c, f.name, f.example, f.value) })
+			}
+		})
+	}
 }
 
 func (d *Manager) AddProvider() {
 	if d.Providers.Data == nil {
+		d.Host.Prepare("添加供应商", func(ctx context.Context) (*core.Sheet, error) {
+			return d.providerSheet(provider.Presets()), ctx.Err()
+		})
 		return
 	}
+	d.Host.PromptSheet(d.providerSheet(d.Providers.Data.Presets))
+}
+
+func (d *Manager) providerSheet(presets []provider.PresetDef) *core.Sheet {
 	var p provider.Provider
 	var preset provider.PresetDef
 	var urls endpoints
 	var key, models string
-	presets := d.Providers.Data.Presets
 	names := []string{"自定义供应商"}
 	for _, v := range presets {
 		names = append(names, v.Name+"   /   "+v.ID)
 	}
+	choices := widgets.Values(names)
 	current := names[0]
 	form := &core.Sheet{Title: "添加供应商", Submit: "添加供应商", Width: 580}
 	form.Body = func(c *ui.Context) {
-		ui.Combobox(c.Key("供应商预设"), &current, names).Label("供应商预设").FontSize(14).FillWidth().Height(36).Background(widgets.Soft).Border(1, widgets.Line).OnChange(func() {
-			i := slices.Index(names, current)
+		choose := func(selectedName string) {
+			i := slices.Index(names, selectedName)
 			if i < 0 {
 				return
 			}
@@ -294,10 +367,19 @@ func (d *Manager) AddProvider() {
 			if preset.ID == selected.ID {
 				return
 			}
+			current = selectedName
 			p, preset = next, selected
 			urls = addresses(&p)
 			// Secrets are scoped to the selected endpoint.
 			key, models, form.Issue = "", "", ""
+		}
+		widgets.Row(c, 34).Gap(6).Children(func() {
+			title := current
+			if preset.ID == "" {
+				title = "搜索供应商预设"
+			}
+			widgets.Flex(widgets.PickValue(c, "供应商预设", "03-Providers", title, current, choices, choose))
+			widgets.Segment(c, "自定义供应商", "自定义", preset.ID == "", func() { choose(names[0]) })
 		})
 		c = c.Key(preset.ID)
 		ui.Row(c).FillWidth().Gap(12).Children(func() {
@@ -329,7 +411,7 @@ func (d *Manager) AddProvider() {
 		d.ProviderTab = ""
 		d.Tell("已添加供应商")
 	}
-	d.Host.PromptSheet(form)
+	return form
 }
 
 func (d *Manager) editAddresses(id string) {

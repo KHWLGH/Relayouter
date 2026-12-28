@@ -88,13 +88,26 @@ func ShowData[T any](reload func(), c *ui.Context, target *Dataset[T], render fu
 
 type Collection struct {
 	Selected, Search string
+	FocusSearch      bool
 	Lists            ui.ListState
 	Revealed         string
 }
 
+func (d *Runtime) collectionWidth() float32 {
+	return min(248, max(152, d.ContentWidth*.26))
+}
+
+func (d *Runtime) DetailWidth() float32 {
+	return d.ContentWidth - d.collectionWidth() - 24
+}
+
 func (d *Runtime) Split(c *ui.Context, menu *Collection, title string, items []widgets.Item, selectRow func(string), detail func(string)) {
-	d.splitPane(c, menu, title, min(222, max(152, d.ContentWidth*.26)), func() []widgets.Item {
-		widgets.SearchField(c, "搜索"+title, &menu.Search, "搜索"+title)
+	d.splitPane(c, menu, title, d.collectionWidth(), func() []widgets.Item {
+		field := widgets.SearchField(c, "搜索"+title, &menu.Search, "搜索"+title)
+		if menu.FocusSearch {
+			menu.FocusSearch = false
+			field.Focus()
+		}
 		if menu.Search == "" {
 			return items
 		}

@@ -79,13 +79,13 @@ func (p *UsagePicker) Popup(c *ui.Context, anchor ui.Element, kind, current stri
 	ui.PopoverBase(c, anchor, &p.Open, func(panel ui.Element) {
 		panel.Width(308).Background(Paper).Border(1, Line).Radius(5).Padding(8).MarginTop(5).Shadow(0, 5, 18, 0, ui.RGBA(0, 0, 0, .15))
 		if required {
-			panel.Width(346)
+			panel.Width(290)
 		}
 		if p.needle != p.Search {
 			p.needle = p.Search
 			p.Visible = p.Visible[:0]
 			for _, opt := range p.Options {
-				if opt.ID != "" && Matches(p.Search, opt.ID, opt.Name) {
+				if (required || opt.ID != "") && Matches(p.Search, opt.ID, opt.Name) {
 					p.Visible = append(p.Visible, opt)
 				}
 			}
@@ -137,6 +137,9 @@ func (p *UsagePicker) Popup(c *ui.Context, anchor ui.Element, kind, current stri
 		if p.Cursor != was {
 			p.List.ScrollIntoView(p.Cursor)
 		}
+		if required && len(p.Options) <= 8 && panel.OverlayShortcut(0, ui.KeyEnter) {
+			pick(visible[p.Cursor].ID)
+		}
 		ui.List(c.Key("选项"+kind), &p.List, len(visible), func(i int) {
 			opt := visible[i]
 			on := slices.Contains(picked, opt.ID)
@@ -147,7 +150,7 @@ func (p *UsagePicker) Popup(c *ui.Context, anchor ui.Element, kind, current stri
 			b.Children(func() {
 				if on {
 					Icon(c, "ok", 16, Ink)
-				} else if !required {
+				} else {
 					ui.Box(c).Size(16, 16)
 				}
 				Flex(Label(c, opt.Name, 14, Ink))

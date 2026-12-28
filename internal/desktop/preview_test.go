@@ -163,7 +163,7 @@ func fixture() *desktop {
 		v := preferences.SettingLabels[key]
 		f := preferences.Preference{Key: key, Category: v.Category, Title: v.Title, Value: "默认"}
 		if key == "theme" || key == "contrast" || key == "lang" || key == "tray" {
-			f.Inline = ""
+			f.Inline = map[string]string{"theme": "system", "contrast": "", "lang": "system", "tray": "window"}[key]
 		}
 		if key == "lightweight" || key == "gpuRendering" || key == "keepAwake" || key == "keepAwakeDisplay" {
 			f.Inline = key == "gpuRendering"
@@ -363,6 +363,12 @@ func TestPreview(t *testing.T) {
 	} {
 		d.Section, d.Sub = item.section, item.sub
 		render(item.name, defaultWidth, defaultHeight)
+		if item.name == "providers" || item.name == "agents" || item.name == "gateway" || item.name == "preferences" {
+			render(item.name+"-wide", 1440, 810)
+		}
+		if item.name == "providers" {
+			render("providers-1280", 1280, 720)
+		}
 		if item.name == "requests" {
 			render("requests-client", 887, 593)
 			render("requests-660x460", 660, 460)
@@ -378,6 +384,9 @@ func TestPreview(t *testing.T) {
 		}
 		render(item.name+"-small", minWidth, minHeight)
 	}
+	d.Section, d.Sub = "Advanced", "本机偏好"
+	render("local", defaultWidth, defaultHeight)
+	render("local-small", minWidth, minHeight)
 	d.Section, d.Sub = "Sessions", ""
 	d.BookSelection = map[string]bool{"0": true, "1": true}
 	render("session-selected", defaultWidth, defaultHeight)
@@ -415,6 +424,7 @@ func TestPreview(t *testing.T) {
 	d.Dialog = nil
 	d.ProviderTab = "可用模型"
 	render("models", defaultWidth, defaultHeight)
+	render("models-small", minWidth, minHeight)
 	d.ProviderTab = ""
 	d.AddProvider()
 	render("edit-provider", defaultWidth, defaultHeight)

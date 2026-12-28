@@ -60,7 +60,7 @@ func (k Caller) update(action string, in access.Change) (string, error) {
 }
 
 func (d *Manager) gatewayKeyControls(c *ui.Context, k Caller) {
-	widgets.Button(c, "复制密钥", false, func() {
+	copyKey := func() {
 		if d.Win == nil {
 			return
 		}
@@ -77,10 +77,17 @@ func (d *Manager) gatewayKeyControls(c *ui.Context, k Caller) {
 				d.CopyText(key)
 			})
 		}()
-	}).Disabled(d.Gate.Busy)
-	widgets.Button(c, "请求记录", false, func() {
+	}
+	requests := func() {
 		d.Host.Requests(stats.Query{Period: usage.All, Caller: stats.SessionID("caller", k.ID)})
-	})
+	}
+	if d.Sub == "网关密钥" {
+		widgets.IconButton(c, "copy", "复制密钥", false, copyKey).Disabled(d.Gate.Busy)
+		widgets.Quick(c, "02-Requests", "请求记录", requests)
+	} else {
+		widgets.Quick(c, "copy", "复制密钥 "+k.Name, copyKey).Disabled(d.Gate.Busy)
+		widgets.Quick(c, "02-Requests", "请求记录 "+k.Name, requests)
+	}
 	on := !k.Off
 	ui.Switch(c.Key(k.ID), &on).Label("启用 " + k.Name).Tooltip(widgets.SwitchText(!k.Off) + "密钥").Disabled(d.Saving || d.Gate.Busy).OnChange(func() {
 		d.Host.Change("已"+widgets.SwitchText(!k.Off)+k.Name, func() error {
@@ -182,12 +189,12 @@ func (d *Manager) keyPermissions(c *ui.Context, k Caller) {
 	modes := []widgets.NamedValue{{Value: "", Name: "跟随网关"}, {Value: "on", Name: "开启"}, {Value: "off", Name: "关闭"}}
 	widgets.Row(c, 46).PaddingX(6).Children(func() {
 		widgets.Flex(widgets.Label(c, "请求脱敏", 14, widgets.Ink))
-		widgets.SelectValue(c, "请求脱敏", k.Redact, modes, func(mode string) {
+		widgets.ChoiceBar(c, "请求脱敏", k.Redact, modes, d.Saving || d.Gate.Busy, func(mode string) {
 			d.Host.Change("已更新脱敏模式", func() error {
 				_, err := k.update("redact-key", access.Change{Redact: mode})
 				return err
 			})
-		}).Width(170).Disabled(d.Saving || d.Gate.Busy)
+		})
 	})
 	widgets.Rule(c)
 	for _, flag := range []struct {

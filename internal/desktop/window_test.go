@@ -299,6 +299,56 @@ func TestWindowZoomAndNavigation(t *testing.T) {
 	}
 }
 
+func TestConnectionShortcuts(t *testing.T) {
+	widgets.LoadDesign()
+	for _, width := range []int{minWidth, defaultWidth, 1280, 1440} {
+		d := fixture()
+		d.Section, d.Sub = "03-Providers", ""
+		tt := ui.NewTester(d.view, width, 680)
+		_, models := tt.Find("模型查找")
+		if models != (width >= 1280) || !tt.HasText("添加密钥") {
+			t.Fatalf("width %d detail %v models %v credentials %v", width, d.DetailWidth(), models, tt.HasText("添加密钥"))
+		}
+		tt.Key(ui.Cmd, ui.KeyF)
+		tt.TypeKey(0, ui.KeyM, "mini")
+		tt.Frame()
+		if !tt.HasText("gpt-5.4-mini") || tt.HasText("gpt-5.4-nano") {
+			t.Fatalf("width %d: model search did not filter", width)
+		}
+		clickOn(t, tt, "查看模型请求")
+		if d.Query.Provider != "openai" || d.Query.Model != "gpt-5.4-mini" || d.Section != "02-Requests" {
+			t.Fatalf("wrong model filter: %+v", d.Query)
+		}
+		clickOn(t, tt, "网关")
+		tt.Key(ui.Cmd, ui.KeyN)
+		if d.Dialog == nil || d.Dialog.Title != "新建网关密钥" {
+			t.Fatal("Ctrl N did not open the gateway key editor")
+		}
+	}
+}
+
+func TestSearchableChoices(t *testing.T) {
+	widgets.LoadDesign()
+	var chosen string
+	options := widgets.Values([]string{"Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta", "Iota"})
+	options = append(options, widgets.NamedValue{Value: "", Name: "默认"})
+	tt := ui.NewTester(func(c *ui.Context) {
+		widgets.SelectValue(c, "模型", chosen, options, func(value string) { chosen = value }).Width(180)
+	}, 520, 410)
+	clickOn(t, tt, "模型")
+	tt.TypeKey(0, ui.KeyI, "iot")
+	tt.Key(0, ui.KeyEnter)
+	if chosen != "Iota" {
+		t.Fatalf("did not select filtered model: %q", chosen)
+	}
+	clickOn(t, tt, "模型")
+	tt.TypeKey(0, ui.KeyA, "默认")
+	tt.Key(0, ui.KeyEnter)
+	if chosen != "" {
+		t.Fatal("could not select empty default")
+	}
+}
+
 func TestRequestPeek(t *testing.T) {
 	widgets.LoadDesign()
 	for _, size := range [][2]int{{minWidth, minHeight}, {defaultWidth, defaultHeight}, {1080, 720}} {

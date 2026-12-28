@@ -66,7 +66,6 @@ func currentKey(p ProviderInfo, k provider.KeyInfo) (*provider.Provider, error) 
 func (d *Manager) upstreamRow(c *ui.Context, p ProviderInfo, k provider.KeyInfo, i int) {
 	name := widgets.Fallback(k.Name, fmt.Sprintf("密钥 %02d", i+1))
 	keyID := stats.SessionID("provider", k.ID)
-	narrow := d.ContentWidth < 685
 	enabled := func() {
 		on := k.On
 		ui.Switch(c.Key("启用 "+k.ID), &on).Label("启用 " + name).Tooltip(widgets.SwitchText(k.On) + "密钥").Disabled(d.Saving || d.Providers.Busy).OnChange(func() {
@@ -78,30 +77,35 @@ func (d *Manager) upstreamRow(c *ui.Context, p ProviderInfo, k provider.KeyInfo,
 			})
 		})
 	}
-	actions := func() {
-		link := "请求记录"
-		if d.Page != nil {
-			if u, ok := d.Page.Keys[keyID]; ok {
-				link = widgets.Number(u.Calls) + " 次"
-			}
+	link := "请求记录"
+	if d.Page != nil {
+		if u, ok := d.Page.Keys[keyID]; ok {
+			link = widgets.Number(u.Calls) + " 次"
 		}
-		widgets.Action(c, "上游请求 "+k.ID, func() {
-			d.Host.Requests(stats.Query{Period: d.Query.Period, Provider: p.ID, UpstreamKey: keyID})
-		}).Size(82, 33).Tooltip("查看此密钥的请求").Children(func() {
-			widgets.Label(c, link+" ↗", 13, widgets.Body)
-		})
-		if narrow {
-			ui.Spacer(c)
-		}
-		widgets.Button(c, "替换", false, func() { d.replaceKey(p, k) })
-		widgets.Button(c, "编辑", false, func() { d.manageKey(p, k) })
 	}
-	widgets.Row(c, 57).Gap(8).Children(func() {
-		widgets.Flex(widgets.Action(c, "编辑密钥 "+k.ID, func() { d.manageKey(p, k) })).Justify(ui.Start).Height(49).PaddingX(6).Children(func() {
+	requests := func() {
+		d.Host.Requests(stats.Query{Period: d.Query.Period, Provider: p.ID, UpstreamKey: keyID})
+	}
+	widgets.Row(c, 59).Gap(4).Children(func() {
+		widgets.Flex(widgets.Action(c, "编辑密钥 "+k.ID, func() { d.manageKey(p, k) })).PopoverMenu(func(m *ui.Menu) {
+			if m.Item("查看请求").Chosen() {
+				requests()
+			}
+			if m.Item("编辑密钥").Chosen() {
+				d.manageKey(p, k)
+			}
+			if m.Item("替换密钥").Chosen() {
+				d.replaceKey(p, k)
+			}
+		}).Justify(ui.Start).Height(49).PaddingX(6).Children(func() {
 			widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
 				widgets.Label(c, name, 14, widgets.Ink).FontWeight(600).Tooltip(name)
 				widgets.Label(c, k.Masked, 12, widgets.Body).Font(widgets.Tokens.Font.Mo)
 			})
+		})
+		widgets.Action(c, "上游请求 "+k.ID, requests).Width(73).Height(30).Gap(4).Tooltip("查看此密钥的请求").Children(func() {
+			widgets.Icon(c, "02-Requests", 14, widgets.Body)
+			widgets.Label(c, link, 12, widgets.Ink)
 		})
 		if k.Active {
 			widgets.Label(c, "首选", 13, widgets.Ink).Width(62).TextAlign(ui.Center).FontWeight(650)
@@ -117,14 +121,10 @@ func (d *Manager) upstreamRow(c *ui.Context, p ProviderInfo, k provider.KeyInfo,
 		} else {
 			widgets.Label(c, "已停用", 13, widgets.Body).Width(62).TextAlign(ui.Center)
 		}
-		if !narrow {
-			actions()
-		}
+		widgets.Quick(c, "switch", "替换密钥", func() { d.replaceKey(p, k) })
+		widgets.Quick(c, "edit", "编辑密钥", func() { d.manageKey(p, k) })
 		enabled()
 	})
-	if narrow {
-		widgets.Row(c, 44).Gap(8).PaddingBottom(10).Children(actions)
-	}
 	widgets.Rule(c)
 }
 
@@ -222,7 +222,7 @@ func (d *Manager) accountRow(c *ui.Context, p ProviderInfo, a provider.Login) {
 				d.Host.Change("已切换账号", func() error { return provider.SwitchLogin(p.login, a.User) })
 			}).Disabled(d.Saving || d.Providers.Busy)
 		}
-		widgets.Button(c, "别名", false, func() {
+		widgets.Quick(c, "edit", "设置账号别名", func() {
 			d.Host.EditText("账号别名", "显示名称", p.aliases[a.User], false, func(v string) error { return provider.SetAccountName(p.ID, a.User, v) })
 		})
 		on := a.On

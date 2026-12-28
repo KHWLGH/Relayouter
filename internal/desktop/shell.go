@@ -304,6 +304,9 @@ func (d *desktop) shortcuts(c *ui.Context) {
 		w, _ := c.Size()
 		d.toggleRail(w)
 	}
+	if d.Section == "03-Providers" || d.Section == "Agents" || d.Section == "Gateway" {
+		d.ConnectionShortcuts(c)
+	}
 	if d.Section == "Sessions" && d.Sub == "" {
 		if c.Shortcut(ui.Cmd, ui.KeyF) {
 			d.FocusBookSearch = true

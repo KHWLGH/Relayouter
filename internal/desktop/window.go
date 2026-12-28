@@ -106,11 +106,6 @@ func (d *desktop) view(c *ui.Context) {
 	}
 	available := w - width
 	padding := min(widgets.Tokens.Sizes.PagePadding, max(12, (available-380)*.06))
-	limit := float32(960)
-	if d.Section == "01-Usage" || d.Section == "02-Requests" || d.Section == "Sessions" {
-		limit = 1120
-	}
-	padding = max(padding, (available-limit)/2)
 	d.ContentWidth = available - 2*padding
 	ui.Column(c).Fill().Background(widgets.Paper).Font(widgets.Tokens.Font.En).TextColor(widgets.Ink).FontSize(widgets.Tokens.Type.Body).Children(func() {
 		d.caption(c, width)
@@ -358,7 +353,15 @@ func (d *desktop) preferencePage(c *ui.Context) {
 	widgets.Row(c, 58).Children(func() {
 		widgets.Heading(c, "自动检查本机用量")
 		ui.Spacer(c)
-		widgets.SelectValue(c, "自动刷新间隔", widgets.Fallback(d.Options.RefreshEvery, "5"), refreshChoices, d.setRefreshEvery).Width(150)
+		current := widgets.Fallback(d.Options.RefreshEvery, "5")
+		for _, v := range refreshChoices[:4] {
+			widgets.Segment(c, "间隔 "+v.Name, v.Name, current == v.Value, func() { d.setRefreshEvery(v.Value) })
+		}
+		title := "更多"
+		if d.RefreshInterval() >= time.Minute {
+			title = widgets.NameOf(refreshChoices, current)
+		}
+		widgets.PickValue(c, "自动刷新间隔", "clock", title, current, refreshChoices[4:], d.setRefreshEvery).Width(99).MarginLeft(6)
 	})
 	widgets.Rule(c)
 	widgets.Row(c, 58).Children(func() {

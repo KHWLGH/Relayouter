@@ -199,27 +199,45 @@ func (d *Editor) magpieSettings(c *ui.Context, v *Configuration) {
 			widgets.LinkRow(c, "来源地址限制", widgets.Fallback(strings.Join(v.allowed, "、"), "无限制"), func() { d.editAllowed(v.allowed) })
 			widgets.LinkRow(c, "网关密钥", "管理接入授权", func() { d.Host.Visit("Gateway", "网关密钥") })
 		}
-		count := 0
+		fields := make([]Preference, 0, len(v.Fields))
 		for _, field := range v.Fields {
 			if d.settingsFilter == "" && field.Category != group || !widgets.Matches(d.settingsFilter, field.Key, field.Title, field.Category) {
 				continue
 			}
-			count++
-			if field.Inline != nil {
-				d.inlineSetting(c.Key(field.Key), field)
-				continue
-			}
-			widgets.Action(c, "设置 "+field.Key, func() { d.editPreference(field) }).FillWidth().Height(46).PaddingX(6).Gap(16).Children(func() {
-				widgets.Label(c, field.Title, 14, widgets.Ink).Tooltip(field.Key)
-				widgets.Flex(widgets.Label(c, field.Value, 14, widgets.Body)).TextAlign(ui.End).Tooltip(field.Value)
-				widgets.Icon(c, "next", 16, widgets.Body)
-			})
-			widgets.Rule(c)
+			fields = append(fields, field)
 		}
-		if count == 0 {
+		columns := 1
+		if d.ContentWidth >= 960 {
+			columns = 2
+		}
+		for i := 0; i < len(fields); i += columns {
+			widgets.Row(c, 47).Gap(30).Children(func() {
+				for col := 0; col < columns; col++ {
+					widgets.Flex(ui.Column(c)).Children(func() {
+						if i+col < len(fields) {
+							d.settingRow(c, fields[i+col])
+						}
+					})
+				}
+			})
+		}
+		if len(fields) == 0 {
 			widgets.Empty(c, "暂无匹配的设置")
 		}
 	})
+}
+
+func (d *Editor) settingRow(c *ui.Context, field Preference) {
+	if field.Inline != nil {
+		d.inlineSetting(c.Key(field.Key), field)
+		return
+	}
+	widgets.Action(c, "设置 "+field.Key, func() { d.editPreference(field) }).FillWidth().Height(46).PaddingX(6).Gap(16).Children(func() {
+		widgets.Label(c, field.Title, 14, widgets.Ink).Tooltip(field.Key)
+		widgets.Flex(widgets.Label(c, field.Value, 14, widgets.Body)).TextAlign(ui.End).Tooltip(field.Value)
+		widgets.Icon(c, "next", 16, widgets.Body)
+	})
+	widgets.Rule(c)
 }
 
 func saveSetting(key string, old any, value json.RawMessage) error {
@@ -278,7 +296,7 @@ func (d *Editor) inlineSetting(c *ui.Context, f Preference) {
 			}
 			options = append(options, widgets.NamedValue{Value: value, Name: label})
 		}
-		widgets.SelectValue(c, f.Title, fmt.Sprint(f.Inline), options, func(value string) {
+		choose := func(value string) {
 			d.Host.ChangeAfter("已更新"+f.Title, func() error {
 				data := json.RawMessage(value)
 				if _, isString := f.Inline.(string); isString {
@@ -290,7 +308,14 @@ func (d *Editor) inlineSetting(c *ui.Context, f Preference) {
 					d.Host.InvalidateUsage()
 				}
 			})
-		}).Width(213).Disabled(d.Saving || d.Settings.Busy)
+		}
+		current := fmt.Sprint(f.Inline)
+		busy := d.Saving || d.Settings.Busy
+		if widgets.FitsChoices(c, options, 278) {
+			widgets.ChoiceBar(c, f.Title, current, options, busy, choose)
+		} else {
+			widgets.SelectValue(c, f.Title, current, options, choose).Width(192).Disabled(busy)
+		}
 	})
 	widgets.Rule(c)
 }

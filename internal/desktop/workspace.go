@@ -121,22 +121,22 @@ func (d *desktop) workspaceActions(c *ui.Context) {
 				widgets.Button(c, "测试脱敏", true, func() { d.Visit("Advanced", "脱敏") })
 			}
 		case "Agents":
-			widgets.Button(c, "路由组", false, func() { d.Visit("03-Providers", "路由组") })
-			widgets.Button(c, "供应商", false, func() { d.Visit("03-Providers", "") })
+			widgets.IconButton(c, "路由组", "路由组", false, func() { d.Visit("03-Providers", "路由组") })
+			widgets.IconButton(c, "03-Providers", "供应商", false, func() { d.Visit("03-Providers", "") })
 		case "03-Providers":
 			if d.Sub == "路由组" {
-				widgets.Button(c, "＋  新建路由组", true, func() { d.EditGroup("") }).Disabled(d.Providers.Data == nil)
+				widgets.IconButton(c, "plus", "新建路由组", true, func() { d.EditGroup("") }).Disabled(d.Providers.Data == nil).Tooltip("新建路由组   Ctrl N")
 			} else {
-				widgets.Button(c, "登录订阅", false, d.ChooseLogin)
-				widgets.Button(c, "＋  添加供应商", true, d.AddProvider).Disabled(d.Providers.Data == nil)
+				widgets.IconButton(c, "额度", "登录订阅", false, d.ChooseLogin)
+				widgets.IconButton(c, "plus", "添加供应商", true, d.AddProvider).Disabled(d.Providers.Data == nil).Tooltip("添加供应商   Ctrl N")
 			}
 		case "Gateway":
 			if d.Sub == "网关密钥" {
-				widgets.Button(c, "＋  新建密钥", true, d.CreateKey)
+				widgets.IconButton(c, "Gateway", "网关", false, func() { d.Visit("Gateway", "") })
 			} else {
-				widgets.Button(c, "接入说明", false, d.ConnectGuide).Disabled(d.Gate.Data == nil)
-				widgets.Button(c, "＋  新建密钥", true, d.CreateKey)
+				widgets.IconButton(c, "details", "接入说明", false, d.ConnectGuide).Disabled(d.Gate.Data == nil)
 			}
+			widgets.IconButton(c, "plus", "新建密钥", true, d.CreateKey).Tooltip("新建网关密钥   Ctrl N")
 		case "Sessions":
 			d.BookActions(c)
 		case "Library":

@@ -40,11 +40,10 @@ func (d *Explorer) SplitTrend(by string) {
 func (d *Explorer) trendControls(c *ui.Context, metric string) {
 	widgets.SelectValue(c, "趋势分组", widgets.Fallback(d.TrendDimension(), "total"), trendSplits, d.SplitTrend).Width(143)
 	metrics := []string{"Token", "请求数", "费用", "平均首字", "输出速度", "总流量", "上行流量", "下行流量"}
-	shown := metric
-	ui.Select(c.Key("请求趋势指标"), &shown, metrics).Label("请求趋势指标").Height(32).Width(119).FontSize(14).Border(1, widgets.Line).Background(widgets.Soft).Radius(4).OnChange(func() {
+	widgets.SelectValue(c, "请求趋势指标", metric, widgets.Values(metrics), func(shown string) {
 		d.Options.TrendMetric = shown
 		d.Host.SavePreferences()
-	})
+	}).Width(119)
 	for i, title := range []string{"柱状", "折线"} {
 		widgets.Segment(c, "请求图 "+title, title, d.Options.TrendLines == (i == 1), func() {
 			d.Options.TrendLines = i == 1

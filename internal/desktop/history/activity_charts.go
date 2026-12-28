@@ -45,7 +45,12 @@ func (d *Browser) sessionChart(c *ui.Context, x *sessionstats.SessionActivity) {
 		widgets.Heading(c, title)
 		widgets.Label(c, x.Span.From+" – "+x.Span.To, 13, widgets.Body).MarginLeft(8)
 		ui.Spacer(c)
-		widgets.SelectValue(c, "活动指标", metric, metrics, func(id string) { d.Options.SessionMetric = id; d.Host.SavePreferences() }).Width(125)
+		choose := func(id string) { d.Options.SessionMetric = id; d.Host.SavePreferences() }
+		if widgets.FitsChoices(c, metrics, d.ContentWidth-430) {
+			widgets.ChoiceBar(c, "活动指标", metric, metrics, false, choose)
+		} else {
+			widgets.SelectValue(c, "活动指标", metric, metrics, choose).Width(125)
+		}
 		for i, k := range []string{"柱状", "日历"} {
 			widgets.Segment(c, k, k, cal == (i == 1), func() { d.Options.SessionChart = k; d.Host.SavePreferences() })
 		}

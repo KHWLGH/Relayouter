@@ -168,12 +168,7 @@ func memberPicker(c *ui.Context, cat *ProviderCatalog, id string, members []stri
 			}
 		}
 	}
-	var picked string
-	return ui.Combobox(c.Key("member"), &picked, choices).Label("添加路由成员").Placeholder("＋ 搜索模型或路由组").Height(33).FontSize(14).Background(widgets.Soft).Border(1, widgets.Line).Radius(4).OnChange(func() {
-		if slices.Contains(choices, picked) {
-			add(picked)
-		}
-	})
+	return widgets.PickValue(c, "添加路由成员", "plus", "搜索模型或路由组", "", widgets.Values(choices), add)
 }
 
 func (d *Manager) memberControls(c *ui.Context, g provider.Group, member string) {

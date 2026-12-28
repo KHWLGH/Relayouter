@@ -59,6 +59,9 @@ func (d *desktop) matchingCommands() []command {
 			d.Requests(q)
 		}},
 		{"复制网关地址", "OpenAI", "copy", func() { d.CopyText(gateway.URL() + "/v1") }},
+		{"新建网关密钥", "网关", "网关密钥", func() { d.Visit("Gateway", "网关密钥"); d.CreateKey() }},
+		{"登录订阅", "供应商", "额度", func() { d.Visit("03-Providers", ""); d.ChooseLogin() }},
+		{"添加供应商", "API Key", "plus", func() { d.Visit("03-Providers", ""); d.AddProvider() }},
 		{"退出 Relayouter", "Ctrl Q", "collapse", func() { d.Win.Update(mygo.App.Quit) }},
 		{"恢复默认窗口", "660 × 600", "collapse", d.resetWindow},
 		{"放大界面", "Ctrl +", "up", func() { d.stepZoom(1) }},

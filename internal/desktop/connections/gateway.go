@@ -3,8 +3,6 @@ package connections
 import (
 	"context"
 	"fmt"
-	"net/url"
-	"os"
 	"strconv"
 	"time"
 
@@ -64,75 +62,44 @@ func (d *Manager) GatewayPage(c *ui.Context, g *GatewayView) {
 		d.Split(c, &d.keyMenu, "网关密钥", g.Keys, nil, func(id string) { d.keyDetail(c, g.Callers[id]) })
 		return
 	}
-	state := "未运行"
-	if g.Served.Running {
-		state = "运行中"
-	} else if d.Running != nil {
-		state = "正在启动…"
-	}
-	addr, _ := url.Parse(g.Url)
-	host := g.Address
-	if addr != nil && addr.Hostname() != "" {
-		host = addr.Hostname()
-	}
 	widgets.ScrollPage(c, "gateway", func() {
-		widgets.Row(c, 129).Gap(24).Children(func() {
-			widgets.Flex(ui.Column(c)).Gap(12).Children(func() {
-				widgets.Label(c, "本机网关     /     "+state, 16, widgets.Ink)
-				widgets.Label(c, host, 46, widgets.Ink).LetterSpacing(-2)
-			})
-			ui.Column(c).AlignItems(ui.End).Gap(9).Children(func() {
-				widgets.Label(c, "OpenAI 兼容地址", 14, widgets.Body)
-				widgets.Label(c, g.Url+"/v1", 19, widgets.Ink).Font(widgets.Tokens.Font.Mo).Selectable()
-				widgets.Button(c, "复制地址", false, func() { d.CopyText(g.Url + "/v1") })
-			})
-		})
-		widgets.Rule(c)
-		widgets.Row(c, 54).Gap(20).Children(func() {
-			if g.Served.Running {
-				widgets.Label(c, "Magpie   "+g.Served.Version, 15, widgets.Ink)
-				if g.Served.Pid > 0 {
-					widgets.Label(c, "PID "+strconv.Itoa(g.Served.Pid), 14, widgets.Body)
-				}
-				if g.Counted {
-					widgets.Label(c, fmt.Sprintf("进行中   %d", g.busy), 14, widgets.Body)
-				}
-			} else {
-				widgets.Label(c, "监听地址   "+g.Address, 15, widgets.Body)
-			}
-			ui.Spacer(c)
-			if d.Running != nil {
-				widgets.Button(c, "停止本机网关", false, d.Host.StopGateway).Disabled(d.GatewayBusy)
-			} else if !g.Served.Running {
-				widgets.Button(c, "启动网关", true, d.Host.StartGateway).Disabled(d.GatewayBusy)
-			} else if g.Served.Pid != os.Getpid() {
-				widgets.Label(c, "由其他进程提供服务", 14, widgets.Body)
-			}
-		})
+		d.gatewaySummary(c, g)
 		if d.GatewayFailure != "" {
 			widgets.Paragraph(c, d.GatewayFailure)
 		}
-		widgets.Rule(c)
-		widgets.Row(c, 53).Children(func() {
+		d.endpoints(c, g)
+		widgets.Row(c, 50).Gap(8).Children(func() {
+			widgets.Icon(c, "网关密钥", 17, widgets.Ink)
 			widgets.Heading(c, "网关密钥")
+			widgets.Label(c, strconv.Itoa(len(g.Keys)), 13, widgets.Body)
 			ui.Spacer(c)
-			widgets.Button(c, "管理权限与限额", false, func() { d.Host.Visit("Gateway", "网关密钥") })
+			widgets.IconButton(c, "Advanced", "权限与限额", false, func() { d.Host.Visit("Gateway", "网关密钥") })
 		})
 		if len(g.Keys) == 0 {
-			widgets.Empty(c, "当前没有为应用分配的密钥")
-		} else {
-			widgets.Row(c, 37).Gap(8).PaddingLeft(5).Children(func() {
-				widgets.Flex(widgets.Label(c, "应用 / 密钥", 13, widgets.Body))
-				for _, s := range []string{"本月请求", "本月费用"} {
-					widgets.Label(c, s, 13, widgets.Body).Width(106)
-				}
-				widgets.Label(c, "操作", 13, widgets.Body).Width(220)
+			widgets.Row(c, 44).Children(func() {
+				widgets.Label(c, "还没有为应用分配密钥", 14, widgets.Body)
+				ui.Spacer(c)
+				widgets.IconButton(c, "plus", "创建第一把密钥", false, d.CreateKey)
 			})
-			widgets.Rule(c)
+		} else {
+			widgets.Row(c, 30).Gap(8).PaddingX(5).Children(func() {
+				widgets.Flex(widgets.Label(c, "应用 / 密钥", 13, widgets.Body))
+				if d.ContentWidth >= 800 {
+					widgets.Label(c, "今日请求", 13, widgets.Body).Width(92)
+					widgets.Label(c, "本月 Token", 13, widgets.Body).Width(102)
+				}
+				widgets.Label(c, "本月请求", 13, widgets.Body).Width(85)
+				widgets.Label(c, "本月费用", 13, widgets.Body).Width(96)
+				if d.ContentWidth >= 600 {
+					widgets.Label(c, "额度使用", 13, widgets.Body).Width(108)
+				}
+				widgets.Label(c, "操作", 13, widgets.Body).Width(108)
+			})
 		}
+		widgets.Rule(c)
 		for _, e := range g.Keys {
 			k := g.Callers[e.ID]
-			widgets.Row(c.Key(e.ID), 59).Gap(8).Children(func() {
+			widgets.Row(c.Key(e.ID), 55).Gap(8).PaddingX(5).Children(func() {
 				widgets.Flex(widgets.Action(c, "密钥 "+e.ID, func() { d.keyMenu = core.Collection{Selected: e.ID}; d.Host.Visit("Gateway", "网关密钥") })).Height(52).PaddingX(5).Gap(6).Children(func() {
 					widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
 						widgets.Label(c, k.Name, 15, widgets.Ink).FontWeight(600).Tooltip(k.Name)
@@ -140,16 +107,117 @@ func (d *Manager) GatewayPage(c *ui.Context, g *GatewayView) {
 					})
 					widgets.Icon(c, "next", 16, widgets.Body)
 				})
-				widgets.Label(c, widgets.Number(k.Spend.Month.Calls), 14, widgets.Ink).Width(106)
-				widgets.Label(c, fmt.Sprintf("$%.2f", k.Spend.Month.Cost), 14, widgets.Ink).Width(106)
+				if d.ContentWidth >= 800 {
+					widgets.Label(c, widgets.Number(k.Spend.Today.Calls), 14, widgets.Ink).Width(92)
+					widgets.Label(c, widgets.ShortNum(int(k.Spend.Month.Tokens)), 14, widgets.Ink).Width(102)
+				}
+				widgets.Label(c, widgets.Number(k.Spend.Month.Calls), 14, widgets.Ink).Width(85)
+				widgets.Label(c, fmt.Sprintf("$%.2f", k.Spend.Month.Cost), 14, widgets.Ink).Width(96)
+				if d.ContentWidth >= 600 {
+					budgetUsage(c, k)
+				}
 				d.gatewayKeyControls(c.Key(e.ID), k)
 			})
 			widgets.Rule(c)
 		}
-		widgets.SectionLabel(c, "检查接入")
-		widgets.LinkRow(c, "最近请求", "查看请求、状态与耗时", func() { q := d.Base(); q.Source = usage.SourceGateway; d.Host.Requests(q) })
-		widgets.LinkRow(c, "供应商与模型", "检查上游账号、密钥和可用模型", func() { d.Host.Visit("03-Providers", "") })
-		widgets.LinkRow(c, "隐私脱敏", "预览本机脱敏效果", func() { d.Host.Visit("Advanced", "脱敏") })
+		widgets.Row(c, 52).Gap(7).Children(func() {
+			widgets.IconButton(c, "02-Requests", "最近请求", false, func() { q := d.Base(); q.Source = usage.SourceGateway; d.Host.Requests(q) })
+			widgets.IconButton(c, "Agents", "接入 Agent", false, func() { d.Host.Visit("Agents", "") })
+			widgets.IconButton(c, "03-Providers", "供应商与模型", false, func() { d.Host.Visit("03-Providers", "") })
+			widgets.IconButton(c, "脱敏记录", "隐私脱敏", false, func() { d.Host.Visit("Advanced", "脱敏") })
+		})
+	})
+}
+
+func (d *Manager) gatewaySummary(c *ui.Context, g *GatewayView) {
+	state := "网关未运行"
+	switch {
+	case d.GatewayBusy && d.Running != nil:
+		state = "网关正在停止"
+	case d.GatewayBusy:
+		state = "正在检查网关"
+	case d.Running != nil:
+		state = "内置网关运行中"
+	case g.Served.Running:
+		state = "外部网关运行中"
+	}
+	widgets.Row(c, 68).Gap(11).Children(func() {
+		ui.Box(c).Size(38, 38).Radius(10).Background(widgets.Ink).Center().Children(func() {
+			widgets.Icon(c, "Gateway", 22, widgets.Reverse)
+		})
+		widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
+			widgets.Label(c, state, 16, widgets.Ink).FontWeight(650)
+			details := g.Address
+			if g.Served.Running {
+				details += "   ·   Magpie " + g.Served.Version
+				if g.Served.Pid > 0 {
+					details += "   ·   PID " + strconv.Itoa(g.Served.Pid)
+				}
+			}
+			widgets.Label(c, details, 12, widgets.Body).Tooltip(details)
+		})
+		if g.Counted {
+			widgets.Label(c, fmt.Sprintf("进行中  %d", g.busy), 13, widgets.Body)
+		}
+		widgets.Quick(c, "请求路由", "查看请求路由", func() { d.Host.Visit("02-Requests", "请求路由") })
+		if d.Running != nil {
+			widgets.IconButton(c, "stop", "停止网关", false, d.Host.StopGateway).Disabled(d.GatewayBusy)
+		} else if !g.Served.Running {
+			widgets.IconButton(c, "start", "启动网关", true, d.Host.StartGateway).Disabled(d.GatewayBusy)
+		}
+	})
+}
+
+func (g *GatewayView) endpoints() [][2]string {
+	return [][2]string{{"OpenAI", g.Url + "/v1"}, {"Anthropic", g.Url}, {"Gemini", g.Url + "/v1beta"}, {"模型列表", g.Url + "/v1/models"}}
+}
+
+func (d *Manager) endpoints(c *ui.Context, g *GatewayView) {
+	items := g.endpoints()
+	columns := 2
+	if d.ContentWidth >= 1040 {
+		columns = 4
+	}
+	for start := 0; start < len(items); start += columns {
+		widgets.Row(c, 60).Gap(8).PaddingBottom(6).Children(func() {
+			for _, item := range items[start : start+columns] {
+				name, addr := item[0], item[1]
+				b := widgets.Flex(widgets.Action(c, "复制 "+name+" 地址", func() { d.CopyText(addr) })).Height(54).Gap(6).PaddingX(12).Radius(7).Tooltip("复制 " + addr)
+				if !b.Hovered() {
+					b.Background(widgets.Soft)
+				}
+				b.Children(func() {
+					widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
+						widgets.Label(c, name, 13, widgets.Ink).FontWeight(650)
+						widgets.Label(c, addr, 12, widgets.Body).Font(widgets.Tokens.Font.Mo)
+					})
+					widgets.Icon(c, "copy", 15, widgets.Body)
+				})
+			}
+		})
+	}
+}
+
+func budgetUsage(c *ui.Context, k Caller) {
+	var ratio float64
+	limited := false
+	for _, s := range k.Used {
+		if s.CostLimit > 0 {
+			limited = true
+			ratio = max(ratio, s.Cost/s.CostLimit)
+		}
+		if s.TokenLimit > 0 {
+			limited = true
+			ratio = max(ratio, float64(s.Tokens)/float64(s.TokenLimit))
+		}
+	}
+	ui.Column(c).Width(108).Gap(4).Children(func() {
+		if !limited {
+			widgets.Label(c, "无限额", 13, widgets.Body)
+			return
+		}
+		widgets.Label(c, widgets.Pct(ratio), 12, widgets.Ink).Tooltip("各项限额中最高的使用比例")
+		widgets.Meter(c, ratio, 3)
 	})
 }
 
@@ -160,9 +228,7 @@ func (d *Manager) ConnectGuide() {
 	}
 	d.Host.PromptSheet(&core.Sheet{Title: "接入说明", Body: func(c *ui.Context) {
 		widgets.Paragraph(c, "在客户端填写对应的基础地址，使用网关密钥进行认证。点击地址即可复制。")
-		for _, v := range [][2]string{
-			{"OpenAI", g.Url + "/v1"}, {"Anthropic", g.Url}, {"Gemini", g.Url + "/v1beta"}, {"模型列表", g.Url + "/v1/models"},
-		} {
+		for _, v := range g.endpoints() {
 			widgets.LinkRow(c, v[0], v[1], func() { d.CopyText(v[1]) })
 		}
 		widgets.SectionLabel(c, "客户端配置")

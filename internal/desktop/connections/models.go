@@ -52,15 +52,26 @@ func saveSelection(p ProviderInfo, mode string, ids, patterns []string) error {
 }
 
 func (d *Manager) providerModels(c *ui.Context, p ProviderInfo) {
+	width := d.DetailWidth()
+	if width >= parallelModelsWidth {
+		width -= d.credentialWidth() + 33
+	}
 	models := p.AllModels
 	widgets.Row(c, 56).Gap(8).Children(func() {
-		widgets.Flex(widgets.SearchField(c, "模型查找", &d.modelQuery, fmt.Sprintf("搜索 %d 个模型", len(models))))
-		widgets.Button(c, "拉取模型", false, func() { d.refetchModels(p) }).Disabled(p.login != "")
-		widgets.Button(c, "批量编辑", true, func() { d.editModels(p) })
+		search := widgets.Flex(widgets.SearchField(c, "模型查找", &d.modelQuery, fmt.Sprintf("搜索 %d 个模型", len(models)))).Label("模型查找").Tooltip("搜索模型   Ctrl F")
+		if d.focusModels {
+			search.Focus()
+			d.focusModels = false
+		}
+		if d.modelQuery != "" {
+			widgets.Quick(c, "close", "清除模型搜索", func() { d.modelQuery = "" })
+		}
+		widgets.IconButton(c, "refresh", "拉取模型", false, func() { d.refetchModels(p) }).Disabled(p.login != "")
+		widgets.IconButton(c, "edit", "批量编辑", true, func() { d.editModels(p) })
 	})
 	widgets.Row(c, 43).Gap(8).Children(func() {
-		modes := []widgets.NamedValue{{Value: "listed", Name: "供应商列表"}, {Value: "selected", Name: "仅已选"}, {Value: "none", Name: "仅看用量"}, {Value: "best", Name: "每系列最新"}, {Value: "free", Name: "仅免费"}}
-		widgets.SelectValue(c, "模型范围", p.Mode, modes, func(mode string) {
+		modes := []widgets.NamedValue{{Value: "listed", Name: "全部"}, {Value: "selected", Name: "自选"}, {Value: "best", Name: "系列最新"}, {Value: "free", Name: "免费"}, {Value: "none", Name: "仅统计"}}
+		widgets.ChoiceBar(c, "模型范围", p.Mode, modes, d.Saving || d.Providers.Busy, func(mode string) {
 			var ids []string
 			if mode == "selected" {
 				for _, v := range p.Models {
@@ -72,13 +83,10 @@ func (d *Manager) providerModels(c *ui.Context, p ProviderInfo) {
 				}
 			}
 			d.Host.Change("已更新模型范围", func() error { return saveSelection(p, mode, ids, nil) })
-		}).Width(160).Disabled(d.Saving || d.Providers.Busy)
-		ui.Spacer(c)
-		widgets.Label(c, fmt.Sprintf("可用 %d / %d", len(p.Models), len(models)), 13, widgets.Body)
-		for _, v := range []widgets.NamedValue{{Value: "listed", Name: "全选"}, {Value: "none", Name: "全不选"}} {
-			widgets.Action(c, v.Name, func() {
-				d.Host.Change("已更新模型范围", func() error { return saveSelection(p, v.Value, nil, nil) })
-			}).PaddingX(6).Height(31).Disabled(d.Saving || d.Providers.Busy || p.Mode == v.Value).Children(func() { widgets.Label(c, v.Name, 13, widgets.Ink) })
+		}).Tooltip("选择供 Agent 使用的模型范围，选「仅统计」会停用所有模型")
+		if d.DetailWidth() < parallelModelsWidth && width > 390 {
+			ui.Spacer(c)
+			widgets.Label(c, fmt.Sprintf("%d / %d", len(p.Models), len(models)), 13, widgets.Body)
 		}
 	})
 	widgets.Rule(c)
@@ -97,7 +105,7 @@ func (d *Manager) providerModels(c *ui.Context, p ProviderInfo) {
 	}
 	ui.List(c.Key(d.modelQuery), nil, len(shown), func(i int) {
 		m := shown[i]
-		widgets.Row(c, 52).Gap(9).PaddingX(4).Children(func() {
+		widgets.Row(c.Key(m.ID), 49).Gap(5).PaddingX(3).Children(func() {
 			on := p.Allowed[m.ID]
 			ui.Checkbox(c.Key(m.ID), &on, "").Label("提供 " + m.ID).Disabled(d.Saving || d.Providers.Busy).OnChange(func() {
 				ids := make([]string, 0, len(p.Models)+1)
@@ -116,7 +124,17 @@ func (d *Manager) providerModels(c *ui.Context, p ProviderInfo) {
 					d.Host.Change("已更新可用模型", save)
 				}
 			})
-			widgets.Flex(widgets.Action(c, "复制模型 "+m.ID, func() { d.CopyText(m.ID) })).Height(45).Tooltip("复制 " + m.ID).Children(func() {
+			widgets.Flex(widgets.Action(c, "复制模型 "+m.ID, func() { d.CopyText(m.ID) })).PopoverMenu(func(menu *ui.Menu) {
+				if menu.Item("复制模型 ID").Chosen() {
+					d.CopyText(m.ID)
+				}
+				if menu.Item("复制网关模型 ID").Chosen() {
+					d.CopyText(p.ID + "/" + m.ID)
+				}
+				if menu.Item("复制显示名称").Chosen() {
+					d.CopyText(m.Name)
+				}
+			}).Height(45).Tooltip("复制 " + m.ID).Children(func() {
 				widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
 					widgets.Label(c, m.Name, 14, widgets.Ink).FontWeight(600).Tooltip(m.ID)
 					if m.Name != m.ID {
@@ -126,11 +144,19 @@ func (d *Manager) providerModels(c *ui.Context, p ProviderInfo) {
 					}
 				})
 			})
+			if width >= 420 {
+				widgets.Quick(c, "copy", "复制网关模型 ID", func() { d.CopyText(p.ID + "/" + m.ID) })
+			}
 			if p.Ready && p.Allowed[m.ID] {
 				d.assignModel(c, p.ID+"/"+m.ID)
 			}
-			widgets.Button(c.Key(i), "别名", false, func() { d.modelAlias(p, m) }).Disabled(!p.Allowed[m.ID])
-			widgets.Button(c.Key(i), "测试", false, func() {
+			widgets.Quick(c, "02-Requests", "查看模型请求", func() {
+				q := d.Base()
+				q.Provider, q.Model = p.ID, m.ID
+				d.Host.Requests(q)
+			})
+			widgets.Quick(c, "edit", "设置模型别名", func() { d.modelAlias(p, m) }).Disabled(!p.Allowed[m.ID])
+			widgets.Quick(c, "test", "测试此模型", func() {
 				one := p
 				one.Models = []widgets.Item{m}
 				d.testModel(one)

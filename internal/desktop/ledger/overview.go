@@ -24,7 +24,7 @@ func (d *Explorer) Overview(c *ui.Context, width float32) {
 	visible -= d.Banner(c, p)
 	visible -= d.Host.QuotaStrip(c, width)
 	if p.Sum.Calls == 0 && p.Sum.Tokens == 0 {
-		widgets.Row(c, 130).Gap(18).Children(func() {
+		widgets.Row(c, 88).Gap(10).Children(func() {
 			widgets.Flex(ui.Column(c)).Gap(8).Children(func() {
 				widgets.Heading(c, "这段时间没有计入用量的请求")
 				note := "统计网关、应用上报和已授权的本机会话"
@@ -42,7 +42,23 @@ func (d *Explorer) Overview(c *ui.Context, width float32) {
 				widgets.Button(c, "查看全部历史", false, func() { d.Host.ChoosePeriod(usage.All, string(usage.All)) })
 			}
 		})
-		if len(p.Rows) > 0 {
+		if len(p.Rows) == 0 {
+			widgets.Rule(c)
+			widgets.Row(c, 72).Gap(8).Children(func() {
+				for _, link := range []struct{ icon, title string }{
+					{"03-Providers", "配置供应商"}, {"Agents", "接入 Agent"}, {"Gateway", "网关地址与密钥"},
+				} {
+					b := widgets.Flex(widgets.Action(c, link.title, func() { d.Host.Visit(link.icon, "") })).Height(43).Gap(7).Radius(7)
+					if !b.Hovered() {
+						b.Background(widgets.Soft)
+					}
+					b.Children(func() {
+						widgets.Icon(c, link.icon, 16, widgets.Body)
+						widgets.Label(c, link.title, 14, widgets.Ink)
+					})
+				}
+			})
+		} else {
 			widgets.Rule(c)
 			d.recentRequests(c, p)
 		}

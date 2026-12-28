@@ -145,12 +145,12 @@ func (d *Dashboard) cardCurve(c *ui.Context, q provider.SubscriptionQuota, v quo
 				names = append(names, l.Name)
 			}
 			selected := names[chosen+1]
-			b := widgets.Flex(ui.Select(c.Key("趋势窗口 "+key), &selected, names)).Label("趋势窗口").Height(30).FontSize(13).Background(widgets.Soft).Border(1, widgets.Line).OnChange(func() {
+			b := widgets.Flex(widgets.SelectValue(c, "趋势窗口 "+key, selected, widgets.Values(names), func(selected string) {
 				if selected == names[0] {
 					selected = ""
 				}
 				d.SelectCurve(key, selected)
-			})
+			}))
 			if b.Hovered() && chosen >= 0 {
 				b.Tooltip(legend(v.Lines[chosen]))
 			}

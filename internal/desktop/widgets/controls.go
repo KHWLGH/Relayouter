@@ -1,7 +1,6 @@
 package widgets
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -20,11 +19,6 @@ func Fallback(s, def string) string {
 		return def
 	}
 	return s
-}
-
-func Choice(c *ui.Context, title string, ptr *string, items []string) {
-	Label(c, title, 14, Body).MarginTop(13).MarginBottom(6)
-	ui.Select(c.Key(title), ptr, items).FillWidth().Height(36).Background(Soft).TextColor(Ink).Border(1, Line).Radius(4)
 }
 
 type NamedValue struct{ Value, Name string }
@@ -48,27 +42,6 @@ func NameOf(values []NamedValue, id string) string {
 }
 
 func RouteLabel(id string) string { return NameOf(Routes, id) }
-
-func NamedChoice(c *ui.Context, title string, value *string, values []NamedValue) {
-	current := NameOf(values, *value)
-	var labels []string
-	for _, v := range values {
-		labels = append(labels, v.Name)
-	}
-	if !slices.Contains(labels, current) {
-		labels = append(labels, current)
-	}
-	Label(c, title, 14, Body).MarginTop(16).MarginBottom(8)
-	ui.Select(c.Key(title), &current, labels).FillWidth().Height(44).Border(1, Line).Background(Soft).Radius(4).OnChange(func() {
-		for _, v := range values {
-			if v.Name == current {
-				*value = v.Value
-				return
-			}
-		}
-		*value = current
-	})
-}
 
 const CaptionHeight = 34
 
@@ -147,22 +120,6 @@ func LinkRow(c *ui.Context, title, note string, fn func()) {
 		Icon(c, "next", 17, Ink)
 	})
 	Rule(c)
-}
-
-func SelectValue(c *ui.Context, key, current string, values []NamedValue, change func(string)) ui.Element {
-	labels := make([]string, 0, len(values))
-	for _, v := range values {
-		labels = append(labels, v.Name)
-	}
-	shown := Fallback(NameOf(values, current), "默认")
-	return ui.Select(c.Key(key), &shown, labels).Label(key).Height(29).FontSize(13).Border(1, Line).Background(Soft).Radius(6).OnChange(func() {
-		for _, v := range values {
-			if v.Name == shown && v.Value != current {
-				change(v.Value)
-				return
-			}
-		}
-	})
 }
 
 func Paragraph(c *ui.Context, text string) {

@@ -340,14 +340,14 @@ func (d *Explorer) groupList(c *ui.Context, kind string, groups []stats.Group, t
 		}
 		if !folded {
 			widgets.Label(c, "排序", 13, widgets.Body)
-			choice := by
-			ui.Select(c.Key(kind+"排序"), &choice, []string{"Token", "费用", "请求次数", "首字耗时", "输出速度", "流量", "名称"}).Width(116).Height(32).FontSize(14).Background(widgets.Soft).Border(1, widgets.Line).OnChange(func() {
+			order := []string{"Token", "费用", "请求次数", "首字耗时", "输出速度", "流量", "名称"}
+			widgets.SelectValue(c, kind+"排序", by, widgets.Values(order), func(choice string) {
 				if d.Options.Sorts == nil {
 					d.Options.Sorts = map[string]string{}
 				}
 				d.Options.Sorts[kind] = choice
 				d.Host.SavePreferences()
-			})
+			}).Width(116)
 		}
 	})
 	if folded {
@@ -728,12 +728,12 @@ func (d *Explorer) PriceEditor(model string, now ModelPricing, known []PriceRefe
 			widgets.Row(c, 52).Gap(12).Children(func() {
 				widgets.Label(c, "参照模型", 14, widgets.Body)
 				shown := widgets.Fallback(like, manual)
-				widgets.Flex(ui.Combobox(c.Key("参照模型"), &shown, choices)).Label("参照模型").Height(36).FontSize(14).Border(1, widgets.Line).Background(widgets.Soft).OnChange(func() {
+				widgets.Flex(widgets.SelectValue(c, "参照模型", shown, widgets.Values(choices), func(shown string) {
 					if shown == manual {
 						shown = ""
 					}
 					like = shown
-				})
+				}))
 			})
 			if m := now.Likely; m != nil && like == "" {
 				widgets.Button(c, "使用 "+m.Model+" 的价格", false, func() { like = m.Model }).Tooltip(m.Name)

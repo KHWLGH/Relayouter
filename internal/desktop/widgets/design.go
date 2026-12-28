@@ -76,12 +76,28 @@ func Theme(night bool) {
 	t.Font = "Noto Sans SC"
 }
 
-// Paths from the Navigation and Usage groups of 01-01-Usage.svg.
 func Symbol(path string) *ui.SVG {
 	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path d="` + path + `" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round" stroke-linecap="round"/></svg>`))
 }
 
 var Icons = map[string]*ui.SVG{
+	"close":        CloseIcon,
+	"model":        Symbol("M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5"),
+	"sort":         Symbol("M3 5h12M3 10h9M3 15h5M17 9v12m-4-4 4 4 4-4"),
+	"switch":       Symbol("M4 7h16l-4-4M20 17H4l4 4"),
+	"clock":        Symbol("M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6v6l4 2"),
+	"edit":         Symbol("M4 16 16 4l4 4L8 20H4z M13 7l4 4M13 20h8"),
+	"test":         Symbol("M3 12h5l3-8 4 16 2-8h4"),
+	"start":        Symbol("M6 4l14 8-14 8z"),
+	"stop":         Symbol("M5 5h14v14H5z"),
+	"plus":         Symbol("M12 4v16M4 12h16"),
+	"pin":          Symbol("M9 4h6l-1 6 4 4v1H6v-1l4-4zM12 15v6"),
+	"tray":         Symbol("M3 14l3-9h12l3 9v5H3zM3 14h5l2 2h4l2-2h5"),
+	"sun":          Symbol("M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"),
+	"额度":           Symbol("M3 6h18v14H3zM3 6l14-3v3M21 11h-6v4h6"),
+	"上下文":          Symbol("M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"),
+	"技能":           Symbol("M13 2 4 14h7l-1 8 10-13h-8z"),
+	"MCP 服务":       Symbol("M8 3H3v5h5zM21 3h-5v5h5zM9 16h6v5H9zM5 8v4h14V8M12 12v4"),
 	"collapse":     Symbol("M2 4H22V20H2z M9 4V20 M17 9l-3 3 3 3"),
 	"Agents":       Symbol("M3 3h18v18H3z M7 8l4 4-4 4 M13 16h4"),
 	"Sessions":     Symbol("M3 3h18v14H10l-5 4v-4H3z M7 8h10 M7 12h6"),
@@ -149,6 +165,16 @@ func Action(c *ui.Context, key string, fn func()) ui.Element {
 }
 
 func Button(c *ui.Context, title string, primary bool, fn func()) ui.Element {
+	return IconButton(c, "", title, primary, fn)
+}
+
+func Quick(c *ui.Context, icon, label string, run func()) ui.Element {
+	return Action(c, label, run).Size(28, 28).Shrink(0).Tooltip(label).Children(func() {
+		Icon(c, icon, 16, Body)
+	})
+}
+
+func IconButton(c *ui.Context, icon, title string, primary bool, fn func()) ui.Element {
 	b := Action(c, title, fn).PaddingX(10).Height(Tokens.Sizes.ButtonHeight)
 	color := Ink
 	if primary {
@@ -160,7 +186,12 @@ func Button(c *ui.Context, title string, primary bool, fn func()) ui.Element {
 	} else {
 		b.Border(1, Line)
 	}
-	return b.Children(func() { Label(c, title, 13, color) })
+	return b.Gap(5).Children(func() {
+		if icon != "" {
+			Icon(c, icon, 15, color)
+		}
+		Label(c, title, 13, color)
+	})
 }
 
 func TabButton(c *ui.Context, name string, active bool, fn func()) {

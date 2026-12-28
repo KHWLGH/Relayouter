@@ -38,4 +38,42 @@ type Manager struct {
 	agentMenu      core.Collection
 	keyMenu        core.Collection
 	modelQuery     string
+	focusModels    bool
+}
+
+func (d *Manager) ConnectionShortcuts(c *ui.Context) {
+	if c.Shortcut(ui.Cmd, ui.KeyN) && !d.Saving {
+		switch d.Section {
+		case "03-Providers":
+			if d.Providers.Data == nil {
+				return
+			}
+			if d.Sub == "路由组" {
+				d.EditGroup("")
+			} else {
+				d.AddProvider()
+			}
+		case "Gateway":
+			d.CreateKey()
+		}
+	}
+	if !c.Shortcut(ui.Cmd, ui.KeyF) {
+		return
+	}
+	switch d.Section {
+	case "Agents":
+		d.agentMenu.FocusSearch = true
+	case "Gateway":
+		if d.Sub != "网关密钥" {
+			d.Host.Visit("Gateway", "网关密钥")
+		}
+		d.keyMenu.FocusSearch = true
+	case "03-Providers":
+		if d.Sub == "路由组" {
+			d.GroupMenu.FocusSearch = true
+			return
+		}
+		d.ProviderTab = "可用模型"
+		d.focusModels = true
+	}
 }

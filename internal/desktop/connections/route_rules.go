@@ -189,7 +189,7 @@ func (d *Manager) EditRule(g provider.Group, members []string, index int) {
 			ui.Spacer(c)
 			widgets.Label(c, "满足所有条件时生效", 13, widgets.Body)
 		})
-		ui.Combobox(c.Key("使用成员"), &rule.Use, members).Label("使用成员").Height(36).FillWidth().MarginTop(10).Background(widgets.Soft).Border(1, widgets.Line).FontSize(14)
+		widgets.SelectValue(c, "使用成员", rule.Use, widgets.Values(members), func(id string) { rule.Use = id }).FillWidth().MarginTop(10)
 		if !rule.Pause {
 			ui.Row(c).FillWidth().Gap(12).Children(func() {
 				widgets.Flex(ui.Column(c)).Children(func() { widgets.Input(c, "Token 至少", "不限", &f.tokens) })
