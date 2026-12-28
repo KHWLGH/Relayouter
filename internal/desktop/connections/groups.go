@@ -20,6 +20,11 @@ var affinities = []widgets.NamedValue{
 	{Value: provider.AffinityStrict, Name: "严格保持"}, {Value: provider.AffinityOff, Name: "关闭"},
 }
 
+func (d *Manager) OpenRouteGroup(id string) {
+	d.GroupMenu = core.Collection{Selected: id}
+	d.Host.Visit("03-Providers", "路由组")
+}
+
 func (d *Manager) groupView(c *ui.Context, cat *ProviderCatalog) {
 	if len(cat.GroupItems) == 0 {
 		widgets.Empty(c, "创建路由组后，Agent 可以通过同一个模型 ID 使用多个上游。")

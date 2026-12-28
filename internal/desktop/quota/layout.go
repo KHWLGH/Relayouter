@@ -247,6 +247,13 @@ func (d *Dashboard) quotaGroups(cards []provider.SubscriptionQuota) [][]provider
 	return slices.DeleteFunc(groups, func(group []provider.SubscriptionQuota) bool { return len(group) == 0 })
 }
 
+func (d *Dashboard) OpenProviderQuota(id string) {
+	d.QuotaQuery = id
+	d.QuotaScroll.Y = 0
+	d.QuotaJump = ""
+	d.Host.SelectTab("额度")
+}
+
 func (d *Dashboard) OpenCard(q provider.SubscriptionQuota) {
 	d.QuotaQuery = ""
 	delete(d.Options.FoldProviders, allowance.QuotaGroupID(q))

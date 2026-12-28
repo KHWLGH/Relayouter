@@ -16,7 +16,7 @@ type Host interface {
 	OpenAgentHistory(id string)
 	Reload()
 	Requests(q stats.Query)
-	SelectTab(tab string)
+	OpenProviderQuota(id string)
 	Toggle(c *ui.Context, title string, on bool, apply func() error)
 	Visit(section, sub string)
 }
@@ -26,6 +26,9 @@ type Manager struct {
 	Host           Host
 	Agents         core.Dataset[AgentCatalog]
 	Providers      core.Dataset[ProviderCatalog]
+	ProviderMenu   core.Collection
+	GroupMenu      core.Collection
+	ProviderTab    string
 	Gate           core.Dataset[GatewayView]
 	gatewayFailure string
 	agentMenu      core.Collection

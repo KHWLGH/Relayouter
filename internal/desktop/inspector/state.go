@@ -15,7 +15,9 @@ type Host interface {
 	ChangeAfter(message string, apply func() error, after func())
 	Navigate(to core.Location)
 	OpenConversation(id string)
-	OpenSettings(group string)
+	OpenProvider(id string)
+	OpenRouteGroup(id string)
+	FindSetting(group, query string)
 	RefreshInterval() time.Duration
 	Reload()
 	Requests(q stats.Query)

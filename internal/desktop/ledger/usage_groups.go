@@ -395,10 +395,8 @@ func (d *Explorer) groupName(kind string, g stats.Group) string {
 			return widgets.Fallback(cat.ProviderName(g.ID), widgets.Display(g.ID))
 		}
 	case "订阅账号":
-		for _, card := range d.Quotas {
-			if stats.AccountID(card.Provider, card.User) == g.ID {
-				return d.Host.CardName(card)
-			}
+		if name := d.Host.AccountName(g.ID); name != "" {
+			return name
 		}
 		return g.Provider + " · " + widgets.OpaqueName(g.ID)
 	case "网关密钥":

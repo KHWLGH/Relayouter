@@ -125,8 +125,12 @@ func preferenceValue(key string, v any) string {
 }
 
 func (d *Editor) OpenSettings(group string) {
+	d.FindSetting(group, "")
+}
+
+func (d *Editor) FindSetting(group, query string) {
 	d.settingsGroup = group
-	d.SettingsFilter = ""
+	d.settingsFilter = query
 	d.Host.Visit("Advanced", "Magpie 设置")
 }
 
@@ -172,24 +176,24 @@ func (d *Editor) magpieSettings(c *ui.Context, v *Configuration) {
 	separateSearch := d.ContentWidth < 675
 	widgets.Row(c, 60).Gap(7).Children(func() {
 		for _, tab := range settingsGroups {
-			widgets.TabButton(c, tab, tab == group && d.SettingsFilter == "", func() { d.settingsGroup = tab; d.SettingsFilter = "" })
+			widgets.TabButton(c, tab, tab == group && d.settingsFilter == "", func() { d.settingsGroup = tab; d.settingsFilter = "" })
 		}
 		if !separateSearch {
 			ui.Spacer(c)
-			widgets.SearchField(c, "设置查找", &d.SettingsFilter, "查找设置").Width(173)
+			widgets.SearchField(c, "设置查找", &d.settingsFilter, "查找设置").Width(173)
 		}
 	})
 	if separateSearch {
-		widgets.SearchField(c, "设置查找", &d.SettingsFilter, "查找设置").FillWidth().MarginBottom(13)
+		widgets.SearchField(c, "设置查找", &d.settingsFilter, "查找设置").FillWidth().MarginBottom(13)
 	}
 	widgets.Rule(c)
-	widgets.ScrollPage(c, group+d.SettingsFilter, func() {
-		if group == "隐私与安全" && d.SettingsFilter == "" {
+	widgets.ScrollPage(c, group+d.settingsFilter, func() {
+		if group == "隐私与安全" && d.settingsFilter == "" {
 			widgets.LinkRow(c, "自定义规则", fmt.Sprintf("%d 条", v.ruleCount), d.EditRules)
 			widgets.LinkRow(c, "测试脱敏", "在本机预览", func() { d.Host.Visit("Advanced", "脱敏") })
 			widgets.LinkRow(c, "会话读取权限", "按 Agent 设置", func() { d.Host.Visit("Advanced", "会话权限") })
 		}
-		if group == "网络与共享" && d.SettingsFilter == "" {
+		if group == "网络与共享" && d.settingsFilter == "" {
 			widgets.KeyValue(c, "监听地址", v.address)
 			widgets.KeyValue(c, "局域网共享", widgets.EnabledText(v.lan))
 			widgets.LinkRow(c, "来源地址限制", widgets.Fallback(strings.Join(v.allowed, "、"), "无限制"), func() { d.editAllowed(v.allowed) })
@@ -197,7 +201,7 @@ func (d *Editor) magpieSettings(c *ui.Context, v *Configuration) {
 		}
 		count := 0
 		for _, field := range v.Fields {
-			if d.SettingsFilter == "" && field.Category != group || !widgets.Matches(d.SettingsFilter, field.Key, field.Title, field.Category) {
+			if d.settingsFilter == "" && field.Category != group || !widgets.Matches(d.settingsFilter, field.Key, field.Title, field.Category) {
 				continue
 			}
 			count++

@@ -356,8 +356,7 @@ func (r *PromptReader) render(c *ui.Context, d *Inspector) {
 				widgets.Paragraph(c, magpieapi.HiddenRequestIssue)
 				widgets.Button(c, "打开隐私设置", false, func() {
 					d.Host.PromptSheet(nil)
-					d.Host.OpenSettings("隐私与安全")
-					d.SettingsFilter = "请求正文"
+					d.Host.FindSetting("隐私与安全", "请求正文")
 				})
 			case !r.Reply && r.listIssue != "":
 				ui.Box(c).Height(22)

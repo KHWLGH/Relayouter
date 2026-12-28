@@ -135,6 +135,13 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 	return out, nil
 }
 
+func (d *Manager) OpenProvider(id string) {
+	d.ProviderMenu = core.Collection{Selected: id}
+	d.ProviderTab = ""
+	d.modelQuery = ""
+	d.Host.Visit("03-Providers", "")
+}
+
 func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 	if d.Sub == "路由组" {
 		d.groupView(c, cat)
@@ -190,7 +197,7 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 				if p.login != "" {
 					widgets.Label(c, fmt.Sprintf("%d 个账号", len(p.accounts)), 14, widgets.Body)
 					ui.Spacer(c)
-					widgets.Button(c, "账号额度", false, func() { d.Host.SelectTab("额度") })
+					widgets.Button(c, "账号额度", false, func() { d.Host.OpenProviderQuota(p.ID) })
 					widgets.Button(c, "＋ 登录账号", false, func() { d.startSignIn(p.login, p.Name, p.plugin) })
 				} else {
 					widgets.Label(c, fmt.Sprintf("共 %d 把密钥", len(p.Keys)), 14, widgets.Body)

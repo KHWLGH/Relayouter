@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
@@ -13,7 +12,7 @@ import (
 )
 
 type Host interface {
-	CardName(q provider.SubscriptionQuota) string
+	AccountName(id string) string
 	ChangeAfter(message string, apply func() error, after func())
 	ChoosePeriod(period usage.Period, id string)
 	CurrentProviders() core.ProviderNames

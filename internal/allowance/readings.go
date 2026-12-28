@@ -101,15 +101,26 @@ func WindowReading(w provider.QuotaWindow, used bool, now time.Time) (string, fl
 // A plan and its key balance can arrive as two cards. Keep the raw
 // readings independent for refresh, check-in and historical estimates.
 type QuotaPresentation struct {
-	Cards   []provider.SubscriptionQuota
-	Balance map[string]provider.SubscriptionQuota
-	Shared  map[string]int
+	Cards    []provider.SubscriptionQuota
+	Balance  map[string]provider.SubscriptionQuota
+	Shared   map[string]int
+	Accounts map[string]*provider.SubscriptionQuota
 }
 
 func PrepareQuotaCards(raw []provider.SubscriptionQuota) QuotaPresentation {
 	type source struct{ provider, remote string }
 	cards, more := provider.FoldShared(raw)
-	layout := QuotaPresentation{Balance: map[string]provider.SubscriptionQuota{}, Shared: map[string]int{}}
+	layout := QuotaPresentation{
+		Balance: map[string]provider.SubscriptionQuota{}, Shared: map[string]int{},
+		Accounts: make(map[string]*provider.SubscriptionQuota, len(raw)),
+	}
+	// Resolve names from the first original card, even for combined balances.
+	for i := range raw {
+		id := stats.AccountID(raw[i].Provider, raw[i].User)
+		if layout.Accounts[id] == nil {
+			layout.Accounts[id] = &raw[i]
+		}
+	}
 	plans := map[source]int{}
 	balances := map[source][]int{}
 	for i, q := range cards {

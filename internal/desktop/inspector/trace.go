@@ -329,14 +329,10 @@ func (d *Inspector) TracePage(c *ui.Context, v *TraceView) {
 				widgets.Button(c, "关联请求", true, func() { d.Host.Requests(stats.Query{Period: usage.All, Route: r.ID}) })
 				widgets.Button(c, "上下文", false, func() { d.OpenRequestContext(stats.Request{Route: r.ID, At: r.At, Model: r.Model}) })
 				if r.groupID != "" {
-					widgets.Button(c, "路由组", false, func() { d.GroupMenu = core.Collection{Selected: r.groupID}; d.Host.Visit("03-Providers", "路由组") })
+					widgets.Button(c, "路由组", false, func() { d.Host.OpenRouteGroup(r.groupID) })
 				}
 				if r.Provider != "" {
-					widgets.Button(c, "供应商", false, func() {
-						d.ProviderMenu = core.Collection{Selected: r.Provider}
-						d.ProviderTab = ""
-						d.Host.Visit("03-Providers", "")
-					})
+					widgets.Button(c, "供应商", false, func() { d.Host.OpenProvider(r.Provider) })
 				}
 				if r.masked > 0 {
 					widgets.Button(c, "脱敏记录", false, func() { d.openMask(r.ID) })

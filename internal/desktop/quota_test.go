@@ -104,6 +104,37 @@ func TestResetConfirmationAndReconciliation(t *testing.T) {
 	}
 }
 
+func TestProviderQuotaNavigation(t *testing.T) {
+	d := fixture()
+	q := d.Quotas[0]
+	d.ProviderTab = "可用模型"
+	d.ProviderMenu.Search = "previous"
+	d.OpenProvider(q.Provider)
+	if d.Section != "03-Providers" || d.ProviderMenu.Selected != q.Provider || d.ProviderMenu.Search != "" || d.ProviderTab != "" {
+		t.Fatal("provider shortcut left the old search or model view active")
+	}
+	d.QuotaQuery = "previous"
+	d.QuotaScroll.Y = 275
+	d.OpenProviderQuota(q.Provider)
+	visible := d.VisibleCards()
+	if d.Tab != "额度" || d.QuotaScroll.Y != 0 || len(visible) != 1 || visible[0].Provider != q.Provider {
+		t.Fatal("quota shortcut did not show the targeted provider")
+	}
+	d.Back(false)
+	if d.Section != "03-Providers" || d.ProviderMenu.Selected != q.Provider {
+		t.Fatal("back lost the selected provider")
+	}
+	account := stats.AccountID(q.Provider, q.User)
+	d.Options.RevealAccounts = false
+	if name := d.AccountName(account); name == "" || strings.Contains(name, q.User) {
+		t.Fatal("account lookup must respect the current privacy setting")
+	}
+	d.Options.RevealAccounts = true
+	if !strings.Contains(d.AccountName(account), q.User) {
+		t.Fatal("account name stayed masked after switching display mode")
+	}
+}
+
 func TestQuotaCycleNavigation(t *testing.T) {
 	widgets.LoadDesign()
 	d := fixture()

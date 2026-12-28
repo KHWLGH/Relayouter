@@ -197,6 +197,13 @@ func (d *Dashboard) cardAccount(q provider.SubscriptionQuota) string {
 	return name
 }
 
+func (d *Dashboard) AccountName(id string) string {
+	if card := d.QuotaDisplay.Accounts[id]; card != nil {
+		return d.CardName(*card)
+	}
+	return ""
+}
+
 func (d *Dashboard) CardName(q provider.SubscriptionQuota) string {
 	title := widgets.Fallback(q.Name, q.Provider)
 	name := d.cardAccount(q)
@@ -593,8 +600,7 @@ func (d *Dashboard) cardMenu(q provider.SubscriptionQuota) func(*ui.Menu) {
 			d.cardRequests(q)
 		}
 		if m.Item("管理供应商").Chosen() {
-			d.ProviderMenu = core.Collection{Selected: q.Provider}
-			d.Host.Visit("03-Providers", "")
+			d.Host.OpenProvider(q.Provider)
 		}
 		m.Separator()
 		if m.Item("上移").Chosen() {

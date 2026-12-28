@@ -213,6 +213,7 @@ func fixtureAnalysis(d *desktop, now time.Time) {
 		d.QuotaHistory.Data.Add(history)
 		d.Page.Accounts = append(d.Page.Accounts, stats.Group{ID: stats.AccountID(q.Provider, q.User), Provider: q.Provider, Metrics: d.Page.Models[i].Metrics})
 	}
+	d.QuotaDisplay.Accounts = allowance.PrepareQuotaCards(d.Quotas).Accounts
 	d.Page.Callers = []stats.Group{{ID: stats.SessionID("caller", "0"), Metrics: d.Page.Models[0].Metrics}}
 	choices := []widgets.NamedValue{{Value: d.Page.Callers[0].ID, Name: "CI Runner"}}
 	d.KeyChoices.Data = &choices

@@ -16,10 +16,11 @@ type Host interface {
 
 type Editor struct {
 	*core.Runtime
-	Host          Host
-	Settings      core.Dataset[Configuration]
-	sample        string
-	masked        string
-	settingsGroup string
-	previewBusy   bool
+	Host           Host
+	Settings       core.Dataset[Configuration]
+	sample         string
+	masked         string
+	settingsGroup  string
+	settingsFilter string
+	previewBusy    bool
 }
