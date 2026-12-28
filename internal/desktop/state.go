@@ -25,22 +25,20 @@ type desktop struct {
 	preferences.Editor
 	quota.Dashboard
 	resources.Library
-	Dialog           *core.Sheet
-	cancelSheet      context.CancelFunc
-	originalCache    string
-	cache            *stats.Cache
-	refreshPending   bool
-	workerDone       chan struct{}
-	compact          bool
-	zoomPercent      int
-	observed         *stats.Watch
-	refreshStage     string
-	cancelRefresh    context.CancelFunc
-	cancelMonitor    context.CancelFunc
-	lastScan         time.Time
-	commands         bool
-	focusSearch      bool
-	find             string
+	Dialog         *core.Sheet
+	cancelSheet    context.CancelFunc
+	originalCache  string
+	cache          *stats.Cache
+	refreshPending bool
+	workerDone     chan struct{}
+	compact        bool
+	zoomPercent    int
+	observed       *stats.Watch
+	refreshStage   string
+	cancelRefresh  context.CancelFunc
+	cancelMonitor  context.CancelFunc
+	lastScan       time.Time
+	commandState
 	prefFile         string
 	prefError        string
 	savedWidth       int

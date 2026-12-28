@@ -3,7 +3,6 @@ package ledger
 import (
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -27,6 +26,7 @@ func (d *Explorer) FilterRequests(q stats.Query) {
 		d.keepManualFilters(q)
 	}
 	d.ShowFilters = false
+	d.RequestPeek = false
 	d.Inspected = nil
 	d.Selected, d.SelectedOnRead = 0, 0
 	d.RequestList.ScrollTo(0, ui.Start)
@@ -84,7 +84,7 @@ func (d *Explorer) ResetRequestFilters() {
 }
 
 func (d *Explorer) quickFilters(c *ui.Context, p *stats.Page) {
-	widgets.Row(c, 58).Gap(10).Children(func() {
+	widgets.Row(c, 46).Gap(7).Children(func() {
 		q := d.Query
 		for _, f := range []struct {
 			kind   string
@@ -133,10 +133,11 @@ func (d *Explorer) quickFilters(c *ui.Context, p *stats.Page) {
 			}
 			q.Offset = 0
 			d.FilterRequests(q)
-		}).Width(123).MinWidth(0).Height(35)
+		}).Width(103).MinWidth(0).Height(30)
 		term := d.Query.Search
 		search := widgets.Flex(widgets.SearchField(c, "search", &term, "搜索请求")).Grow(1.25).Label("搜索请求").Tooltip("搜索模型、供应商或 Agent   Ctrl + F").OnChange(func() { d.SearchRequests(term) }).OnSubmit(d.Host.Read)
 		if d.FocusLedgerSearch {
+			d.FocusRequestList = false
 			search.Focus()
 			d.FocusLedgerSearch = false
 		}
@@ -195,7 +196,7 @@ func (d *Explorer) Records(c *ui.Context, width float32) {
 	}
 	d.quickFilters(c, p)
 	small := width < 665
-	widgets.Row(c, 52).Gap(min(6, max(3, (width-510)/20))).Children(func() {
+	widgets.Row(c, 39).Gap(min(6, max(3, (width-510)/20))).Children(func() {
 		for _, t := range outcomes {
 			b := widgets.TabControl(c, t.name, t.name, d.Query.Outcome == t.id, func() { q := d.Query; q.Outcome = t.id; q.Offset = 0; d.FilterRequests(q) })
 			if small {
@@ -211,7 +212,7 @@ func (d *Explorer) Records(c *ui.Context, width float32) {
 		for _, title := range []string{"趋势", "热力图"} {
 			widgets.TabControl(c, "请求"+title, title, d.Options.RequestChart == title, func() { d.toggleRequestChart(title) })
 		}
-		widgets.Button(c, "筛选", !q.Overview(), d.OpenFilters)
+		widgets.Button(c, "筛选", !q.Overview(), d.OpenFilters).Tooltip("更多筛选条件   F")
 		title := "导出 CSV"
 		if d.exporting {
 			title = "导出中…"
@@ -227,13 +228,19 @@ func (d *Explorer) Records(c *ui.Context, width float32) {
 	})
 	d.requestRows(c, p, width)
 	widgets.Rule(c)
-	widgets.Row(c, 49).Gap(7).Children(func() {
+	canPeek := d.peekAvailable()
+	if d.RequestPeek && canPeek {
+		d.peekBar(c, p.Rows[d.Selected])
+		widgets.Rule(c)
+	}
+	widgets.Row(c, 37).Gap(5).Children(func() {
 		start := p.Query.Offset
 		if p.Total > 0 {
 			start++
 		}
 		widgets.Label(c, fmt.Sprintf("%s – %s   /   %s", widgets.Number(start), widgets.Number(p.Query.Offset+len(p.Rows)), widgets.Number(p.Total)), 14, widgets.Body)
 		ui.Spacer(c)
+		widgets.Segment(c, "请求速览", "速览", d.RequestPeek, d.TogglePeek).Disabled(!canPeek).Tooltip("速览所选请求   空格").KeepFocus()
 		last := max(0, (p.Total-1)/stats.PageSize*stats.PageSize)
 		for _, v := range []struct {
 			title  string
@@ -247,7 +254,7 @@ func (d *Explorer) Records(c *ui.Context, width float32) {
 			if disabled {
 				color = widgets.Dim
 			}
-			widgets.Action(c, v.title, func() { q := d.Query; q.Offset = at; d.FilterRequests(q) }).Disabled(disabled).Size(44, 34).Children(func() {
+			widgets.Action(c, v.title, func() { q := d.Query; q.Offset = at; d.FilterRequests(q) }).Disabled(disabled).Size(37, 28).Children(func() {
 				if widgets.Icons[v.title] != nil {
 					widgets.Icon(c, v.title, 19, color)
 				} else {
@@ -267,7 +274,7 @@ func (d *Explorer) requestRows(c *ui.Context, p *stats.Page, width float32) {
 		headers = 2
 		d.RequestList.Header = func(i int) bool { return i < 2 }
 	} else {
-		tableHeader(c, true)
+		d.tableHeader(c)
 	}
 	count := len(p.Rows)
 	if p.Query != d.Query {
@@ -285,7 +292,7 @@ func (d *Explorer) requestRows(c *ui.Context, p *stats.Page, width float32) {
 		case -2:
 			ui.Column(c).FillWidth().Background(widgets.Paper).Children(func() { d.requestChart(c, width) })
 		case -1:
-			ui.Column(c).FillWidth().Background(widgets.Paper).Children(func() { tableHeader(c, true) })
+			ui.Column(c).FillWidth().Background(widgets.Paper).Children(func() { d.tableHeader(c) })
 		default:
 			if count == 0 {
 				msg := "没有符合条件的请求"
@@ -295,16 +302,25 @@ func (d *Explorer) requestRows(c *ui.Context, p *stats.Page, width float32) {
 				widgets.Empty(c, msg)
 				return
 			}
-			d.requestRow(c, i-headers, p.Rows[i-headers], true)
+			d.requestRow(c, i-headers, p.Rows[i-headers])
 		}
 	}).FillWidth().Grow(1).Basis(0).MinHeight(0)
-	if list.Changed() && chosen >= headers && chosen < headers+count {
-		d.Selected = chosen - headers
+	if d.FocusRequestList && !c.FocusTakesText() && d.RequestList.Focus(c) {
+		d.FocusRequestList = false
+	}
+	if chosen >= headers && chosen < headers+count {
+		if list.Changed() {
+			d.Selected = chosen - headers
+		}
+		if list.Submitted() {
+			d.inspectRow(chosen-headers, p.Rows[chosen-headers])
+		}
 	}
 }
 
 func (d *Explorer) LeaveRequest() {
 	d.Inspected = nil
+	d.FocusRequestList = true
 	row := d.Selected
 	if d.Options.RequestChart != "" {
 		row += 2
@@ -339,7 +355,7 @@ func (d *Explorer) MoveInspector(delta int) {
 }
 
 func (d *Explorer) requestInspector(c *ui.Context, r stats.Request) {
-	widgets.Row(c, 54).Gap(12).Children(func() {
+	widgets.Row(c, 43).Gap(8).Children(func() {
 		for i, v := range []string{"上一条", "下一条"} {
 			delta := 2*i - 1
 			widgets.Button(c, v, false, func() { d.MoveInspector(delta) }).Disabled(!d.canMoveInspector(delta)).Tooltip(v + "   " + []string{"←", "→"}[i])
@@ -359,118 +375,18 @@ func (d *Explorer) requestInspector(c *ui.Context, r stats.Request) {
 	})
 }
 
-func fields(c *ui.Context, wide bool, values []string, color ui.Color, size float32, active bool) {
-	weights := []float32{1.45, 2.4, 1.65, 1.0, .72}
-	if wide {
-		weights = []float32{1.6, 2.43, 1.5, 1.02, 1.43, 1.98}
-	}
-	for i, s := range values {
-		align := ui.Start
-		if i == len(values)-1 || i == len(values)-2 || wide && i == 3 {
-			align = ui.End
-		}
-		ui.Row(c).Grow(weights[i]).Basis(0).MinWidth(0).Justify(align).AlignItems(ui.Center).Children(func() {
-			if wide && i == len(values)-1 && size > 13 {
-				bad := strings.HasSuffix(s, "失败") || strings.HasSuffix(s, "拒绝") || strings.HasSuffix(s, "限流")
-				if bad {
-					ui.Box(c).Size(16, 16).Background(widgets.Ink).Radius(2).Center().MarginRight(8).Children(func() { widgets.Label(c, "!", 12, widgets.Reverse).FontWeight(700) })
-				} else if strings.HasSuffix(s, "成功") || s == "本地" {
-					ui.Box(c).Size(16, 16).Border(1, color).Radius(8).Center().MarginRight(8).Children(func() { widgets.Icon(c, "ok", 12, color) })
-				}
-			}
-			t := widgets.Label(c, widgets.Display(s), size, color).MinWidth(0).MarginRight(8)
-			if active && i == 1 {
-				t.FontWeight(700)
-			}
-			if i == 1 || i == 2 {
-				t.Tooltip(widgets.Display(s))
-			}
-		})
-	}
-}
-
-func tableHeader(c *ui.Context, wide bool) {
-	cols := []string{"时间", "模型", "供应商", "耗时", "状态"}
-	if wide {
-		cols = []string{"时间", "模型", "供应商", "Tokens", "耗时", "状态"}
-	}
-	widgets.Row(c, 31).Children(func() { fields(c, wide, cols, widgets.Body, 13, false) })
-	widgets.Rule(c)
-}
-
-func (d *Explorer) requestRow(c *ui.Context, i int, r stats.Request, wide bool) {
-	height := widgets.Tokens.Sizes.LogRow
-	if wide {
-		height = 46
-	}
-	active := d.Section == "02-Requests" && i == d.Selected
-	b := widgets.Action(c, fmt.Sprintf("请求 %d", i+1), func() {
-		if d.Section == "01-Usage" {
-			q := d.Base()
-			q.Through = d.Options.Through
-			d.Host.Navigate(core.Location{Section: "02-Requests", Tab: "请求", Query: q, RequestJump: true, Selected: i, Inspected: &r})
-			return
-		}
-		d.Selected = i
-		d.InspectFirst, d.InspectLast = d.RequestList.Visible()
-		d.Inspected = &r
-	}).FillWidth().Height(height - 1).Justify(ui.Start).Disabled(d.Page.Query != d.Query)
-	color := widgets.Ink
-	if active {
-		b.Background(widgets.Shade)
-	}
-	b.Children(func() {
-		stamp := r.At.Format("15:04:05")
-		if d.Query.Period != usage.Today || d.Query.Pick.Active() {
-			stamp = r.At.Format("01/02 15:04")
-		}
-		status := r.Status
-		if r.Code > 0 {
-			status = strconv.Itoa(r.Code)
-			if wide {
-				status += "   " + r.Status
-			}
-		}
-		values := []string{stamp, r.Model, r.Provider, widgets.Seconds(r.Duration), status}
-		if wide {
-			values = []string{stamp, r.Model, r.Provider, widgets.Number(r.Input + r.Output + r.Read + r.Write), widgets.Seconds(r.Duration), status}
-		}
-		fields(c, wide, values, color, 14, active)
-	})
-	widgets.Rule(c)
-}
-
 func (d *Explorer) detail(c *ui.Context, r stats.Request) {
-	widgets.Row(c, 41).Children(func() {
+	widgets.Row(c, 46).PaddingX(10).Gap(10).Background(widgets.Soft).Children(func() {
 		widgets.Heading(c, "请求详情")
+		d.requestStatus(c, r)
+		widgets.Label(c, sourceName(r.Source), 13, widgets.Body)
 		ui.Spacer(c)
-		widgets.Label(c, sourceName(r.Source), 14, widgets.Body)
-		widgets.Action(c, "请求诊断", func() { d.inspectTiming(r) }).MarginLeft(12).Padding(7).Gap(6).Children(func() {
-			widgets.Label(c, "诊断", 14, widgets.Ink).FontWeight(600)
-			widgets.Icon(c, "next", 16, widgets.Body)
+		widgets.Label(c, r.At.Format(time.DateTime), 13, widgets.Body).Tooltip("请求时间")
+		widgets.Action(c, "请求诊断", func() { d.inspectTiming(r) }).Padding(7).Gap(4).Children(func() {
+			widgets.Label(c, "诊断", 13, widgets.Ink).FontWeight(600)
+			widgets.Icon(c, "next", 14, widgets.Body)
 		})
 	})
-	code := strconv.Itoa(r.Code)
-	if r.Code == 0 {
-		code = "—"
-	}
-	ui.Box(c).FillWidth().Height(63).MarginTop(1).MarginBottom(4).Background(widgets.Sky).Clip().Children(func() {
-		widgets.Echo(c, code, "", 11, 6, 40)
-		widgets.Label(c, r.Status, 14, widgets.SkyInk).FontWeight(700).Absolute().Left(104).Bottom(18)
-		ui.Box(c).Absolute().Right(10).Top(15).Size(66, 33).Draw(func(p *ui.Painter, b ui.Rect) {
-			for i := 0; i < 3; i++ {
-				col := ui.Hex("#FFFFFF")
-				if i == 2 {
-					col = widgets.SkyInk
-				}
-				x, y := b.X+float32(i)*22, b.Y
-				var path ui.Path
-				path.MoveTo(x, y).LineTo(x+6, y).LineTo(x+17, y+16).LineTo(x+6, y+32).LineTo(x, y+32).LineTo(x+11, y+16).Close()
-				p.FillPath(&path, col)
-			}
-		})
-	})
-	widgets.KeyValue(c, "请求时间", r.At.Format(time.DateTime))
 	if r.Kind != "" {
 		widgets.KeyValue(c, "请求用途", purposeLabel(usage.PurposeOf(r.Kind)))
 	}
@@ -480,25 +396,15 @@ func (d *Explorer) detail(c *ui.Context, r stats.Request) {
 			continue
 		}
 		widgets.Action(c, "筛选"+target.name, func() {
-			q := d.Query
-			q.Offset = 0
-			switch target.name {
-			case "模型":
-				q.Model = r.Model
-			case "供应商":
-				q.Provider = r.Provider
-			case "Agent":
-				q.Agent = r.Agent
-			}
-			d.FilterRequests(q)
-		}).FillWidth().Height(36).Gap(8).Tooltip("筛选" + target.name + "   /   " + target.value).Children(func() {
+			d.filterRow(target.name, r)
+		}).FillWidth().Height(31).Gap(8).Tooltip("筛选" + target.name + "   /   " + target.value).Children(func() {
 			widgets.Label(c, target.name, 14, widgets.Body)
 			widgets.Flex(widgets.Label(c, target.value, 14, widgets.Ink)).TextAlign(ui.End)
 			widgets.Icon(c, "next", 14, widgets.Body)
 		})
 	}
 	if r.Route != 0 {
-		widgets.Action(c, "打开请求路由", func() { d.Host.OpenRoute(r) }).FillWidth().Height(36).Gap(10).Children(func() {
+		widgets.Action(c, "打开请求路由", func() { d.Host.OpenRoute(r) }).FillWidth().Height(31).Gap(10).Children(func() {
 			widgets.Label(c, "请求路由", 14, widgets.Body)
 			ui.Spacer(c)
 			widgets.Label(c, "#"+strconv.FormatInt(r.Route, 10), 15, widgets.Ink)
@@ -513,13 +419,7 @@ func (d *Explorer) detail(c *ui.Context, r stats.Request) {
 		widgets.KeyValue(c, "其中推理", widgets.Number(r.Reasoning))
 	}
 	widgets.KeyValue(c, "缓存读取 / 写入", widgets.Number(r.Read)+"   /   "+widgets.Number(r.Write))
-	cost := "暂无价格"
-	if r.Source == usage.SourceProbe || r.Source == usage.SourceSearch || r.Source == usage.SourceMCP || r.Source == "rejected" {
-		cost = "不计入统计"
-	} else if r.Priced {
-		cost = widgets.Money(r.Cost, r.Provider, 6)
-	}
-	widgets.KeyValue(c, "预估费用", cost)
+	widgets.KeyValue(c, "预估费用", requestCost(r))
 	if r.Code == 429 {
 		widgets.Label(c, "上游请求频率受限", 14, widgets.Body).MarginTop(8)
 	}

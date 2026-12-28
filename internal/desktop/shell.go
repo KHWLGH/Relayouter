@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -82,7 +81,7 @@ func (d *desktop) here() core.Location {
 	if d.Inspected != nil {
 		first, last = d.InspectFirst, d.InspectLast
 	}
-	return core.Location{Section: d.Section, Tab: d.Tab, Sub: d.Sub, Query: d.Query, RequestJump: d.RequestJump, Selected: d.Selected, FirstRow: first, LastRow: last, Inspected: d.Inspected, Focus: d.Focus,
+	return core.Location{Section: d.Section, Tab: d.Tab, Sub: d.Sub, Query: d.Query, RequestJump: d.RequestJump, RequestPeek: d.RequestPeek, Selected: d.Selected, FirstRow: first, LastRow: last, Inspected: d.Inspected, Focus: d.Focus,
 		RouteID: d.RouteID, RouteDate: d.TraceDate, Live: d.Live, RouteContext: d.RouteContext, DetailY: max(d.DetailScroll.Y, d.DetailRestoreY), InputOffset: d.ContextInputOffset}
 }
 
@@ -95,6 +94,7 @@ func (d *desktop) rememberRequests(cur core.Location) {
 		}
 		d.LastRequests = cur
 		d.LastRequests.Inspected = nil
+		d.LastRequests.RequestPeek = false
 	}
 }
 
@@ -131,12 +131,14 @@ func (d *desktop) Arrive(to core.Location) {
 	}
 	d.Section, d.Tab, d.Sub = to.Section, to.Tab, to.Sub
 	d.RequestJump = to.RequestJump
+	d.RequestPeek = to.RequestPeek
 	d.Selected = to.Selected
 	d.Inspected = to.Inspected
 	d.Focus = to.Focus
 	if d.Section == "02-Requests" && d.Sub == "" {
 		d.InspectFirst, d.InspectLast = to.FirstRow, to.LastRow
 		d.RequestList = ui.ListState{}
+		d.FocusRequestList = to.Inspected == nil
 		d.RequestList.ScrollTo(max(to.FirstRow, 0), ui.Start)
 	}
 	if d.Sub == "请求路由" {
@@ -271,12 +273,6 @@ func (d *desktop) caption(c *ui.Context, sidebar float32) {
 	})
 }
 
-func (d *desktop) openCommands() {
-	d.commands = true
-	d.focusSearch = true
-	d.find = ""
-}
-
 func (d *desktop) shortcuts(c *ui.Context) {
 	if d.ShowFilters || d.Dialog != nil || d.commands || d.Picker.Open || d.TokenDetailsOpen {
 		return
@@ -309,6 +305,14 @@ func (d *desktop) shortcuts(c *ui.Context) {
 		}
 		if c.Shortcut(ui.Shift, ui.KeyF3) {
 			d.ReaderList.StepMatch(-1)
+		}
+	}
+	if d.Section == "02-Requests" && d.Sub == "" && d.Inspected == nil && !c.FocusTakesText() {
+		if c.Shortcut(0, ui.KeySpace) && !c.ShortcutRepeated() {
+			d.TogglePeek()
+		}
+		if c.Shortcut(0, ui.KeyF) {
+			d.OpenFilters()
 		}
 	}
 	if d.Focus.Active() || d.Inspected != nil {
@@ -351,6 +355,8 @@ func (d *desktop) shortcuts(c *ui.Context) {
 			d.Back(false)
 		} else if d.Inspected != nil {
 			d.LeaveRequest()
+		} else if d.RequestPeek {
+			d.RequestPeek = false
 		} else if d.Focus.Active() {
 			d.CloseContextDetail()
 		} else if d.Section == "02-Requests" && d.Sub == "" && d.Query.Search != "" {
@@ -424,53 +430,7 @@ func (d *desktop) overlays(c *ui.Context, h float32) {
 			ui.Box(c).Absolute().Bottom(24).Right(28).Background(widgets.Ink).Padding(11, 19).Radius(4).Children(func() { widgets.Label(c, d.Notice, 14, widgets.Reverse) })
 		})
 	}
-	if !d.commands {
-		return
+	if d.commands {
+		d.commandPalette(c, h)
 	}
-	ui.DialogBase(c, &d.commands, func(back, panel ui.Element) {
-		back.Background(ui.RGBA(0, 0, 0, .25))
-		panel.Width(555).Padding(18).Background(widgets.Paper).Border(1, widgets.Line).Radius(5)
-		search := ui.TextInput(c.Key("find"), &d.find).FillWidth().Height(46).Placeholder("搜索页面、功能、模型或请求").FontSize(16)
-		if d.focusSearch {
-			search.Focus()
-			d.focusSearch = false
-		}
-		ui.Box(c).Height(12)
-		ui.Scroll(c.Key(d.find)).FillWidth().Height(min(h*.55, 430)).Children(func() {
-			choices := append([]entry{}, navigation...)
-			choices = append(choices,
-				entry{"01-Usage", "额度", "Quota", "额度"}, entry{"01-Usage", "上下文", "Context", "上下文"},
-				entry{"01-Usage", "会话用量", "Sessions", "会话"},
-				entry{"Advanced", "测试脱敏", "Privacy", "脱敏"}, entry{"Advanced", "本机偏好", "Appearance", "本机偏好"},
-				entry{"Advanced", "会话权限", "Permissions", "会话权限"}, entry{"Advanced", "备份与恢复", "Backup", "备份"},
-				entry{"Advanced", "运行诊断", "Diagnostics", "诊断"},
-				entry{"Library", "MCP 服务", "MCP", "MCP 服务"}, entry{"Library", "技能", "Skills", "技能"},
-			)
-			needle := strings.ToLower(strings.TrimSpace(d.find))
-			first := true
-			for _, v := range choices {
-				if !strings.Contains(strings.ToLower(v.name+" "+v.subtitle), needle) {
-					continue
-				}
-				jump := func() { d.openEntry(v) }
-				if first {
-					search.OnSubmit(jump)
-					first = false
-				}
-				widgets.Action(c, "打开 "+v.name, jump).FillWidth().Height(43).PaddingX(14).Gap(13).Children(func() {
-					widgets.Icon(c, v.icon(), 17, widgets.Ink)
-					widgets.Label(c, v.name, 15, widgets.Ink)
-					ui.Spacer(c)
-					widgets.Label(c, v.subtitle, 12, widgets.Body)
-				})
-			}
-			if needle != "" {
-				run := func() { q := d.Base(); q.Search = strings.TrimSpace(d.find); d.Requests(q) }
-				if first {
-					search.OnSubmit(run)
-				}
-				widgets.Button(c, "在请求记录中搜索", true, run).FillWidth()
-			}
-		})
-	})
 }

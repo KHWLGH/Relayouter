@@ -105,9 +105,9 @@ func (d *Explorer) recentRequests(c *ui.Context, p *stats.Page) {
 		})
 	})
 	if len(p.Rows) > 0 {
-		tableHeader(c, true)
+		d.tableHeader(c)
 		for i, r := range p.Rows[:min(4, len(p.Rows))] {
-			d.requestRow(c, i, r, true)
+			d.requestRow(c, i, r)
 		}
 	}
 }

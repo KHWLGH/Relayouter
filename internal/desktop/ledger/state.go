@@ -47,6 +47,8 @@ type Explorer struct {
 	KeyChoices        core.Dataset[[]widgets.NamedValue]
 	exporting         bool
 	Selected          int
+	RequestPeek       bool
+	FocusRequestList  bool
 	RequestList       ui.ListState
 	SelectedOnRead    int
 	otherOpen         bool

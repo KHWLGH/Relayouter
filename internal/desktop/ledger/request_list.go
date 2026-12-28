@@ -1,0 +1,226 @@
+package ledger
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/usage"
+	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/stats"
+)
+
+func requestCost(r stats.Request) string {
+	switch r.Source {
+	case usage.SourceProbe, usage.SourceSearch, usage.SourceMCP, "rejected":
+		return "不计入统计"
+	}
+	if !r.Priced {
+		return "暂无价格"
+	}
+	return widgets.Money(r.Cost, r.Provider, 6)
+}
+
+func (d *Explorer) requestStatus(c *ui.Context, r stats.Request) {
+	label := r.Status
+	if r.Code > 0 {
+		label = strings.TrimSpace(strconv.Itoa(r.Code) + "  " + label)
+	}
+	bad := r.Code >= 400 || r.FailedTry || strings.HasSuffix(label, "失败") || strings.HasSuffix(label, "拒绝") || strings.HasSuffix(label, "限流")
+	if bad {
+		ui.Box(c).Size(14, 14).Background(widgets.Ink).Radius(4).Center().MarginRight(5).Children(func() {
+			widgets.Label(c, "!", 11, widgets.Reverse).FontWeight(700)
+		})
+	}
+	widgets.Label(c, widgets.Display(label), 13, widgets.Ink).MinWidth(0).Tooltip(label)
+}
+
+func (d *Explorer) tableHeader(c *ui.Context) {
+	widgets.Row(c, 26).Children(func() { d.requestCells(c, nil, false) })
+	widgets.Rule(c)
+}
+
+// Header and virtual rows use the same column widths. Keep time and
+// outcome readable even with long model names, large counts or a date.
+func (d *Explorer) requestCells(c *ui.Context, request *stats.Request, selected bool) {
+	color, size := widgets.Ink, float32(13)
+	if request == nil {
+		color, size = widgets.Body, 12
+	}
+	cell := func(value string, width float32, right bool) ui.Element {
+		t := widgets.Label(c, value, size, color).MinWidth(0).Tooltip(value)
+		if width == 0 {
+			widgets.Flex(t)
+		} else {
+			t.Width(width).Shrink(0)
+		}
+		if right {
+			t.TextAlign(ui.End)
+		}
+		return t
+	}
+	date := d.Query.Period != usage.Today || d.Query.Pick.Active()
+	clockWidth := float32(68)
+	if date {
+		clockWidth = 83
+	}
+	stamp, model, provider := "时间", "模型", "供应商"
+	tokens, first, duration, cost := "Tokens", "首字", "耗时", "费用"
+	if request != nil {
+		r := request
+		stamp = r.At.Format("15:04:05")
+		if date {
+			stamp = r.At.Format("01/02 15:04")
+		}
+		model, provider = widgets.Display(r.Model), widgets.Display(r.Provider)
+		tokens = widgets.Number(r.Input + r.Output + r.Read + r.Write)
+		duration = widgets.Seconds(r.Duration)
+		if d.ContentWidth >= 810 {
+			first = widgets.Seconds(r.TTFT)
+		}
+		if d.ContentWidth >= 700 {
+			cost = requestCost(*r)
+		}
+	}
+	ui.Row(c).Fill().AlignItems(ui.Center).Gap(7).PaddingX(4).Children(func() {
+		cell(stamp, clockWidth, false)
+		t := cell(model, 0, false)
+		if selected {
+			t.FontWeight(650)
+		}
+		cell(provider, min(140, d.ContentWidth*.143), false)
+		cell(tokens, min(102, d.ContentWidth*.135), true)
+		if d.ContentWidth >= 810 {
+			cell(first, 68, true)
+		}
+		cell(duration, 62, true)
+		if d.ContentWidth >= 700 {
+			cell(cost, 88, true)
+		}
+		ui.Row(c).Width(84).AlignItems(ui.Center).Justify(ui.End).Children(func() {
+			if request == nil {
+				widgets.Label(c, "状态", size, color)
+				return
+			}
+			d.requestStatus(c, *request)
+		})
+	})
+}
+
+func (d *Explorer) inspectRow(i int, r stats.Request) {
+	d.Selected = i
+	d.InspectFirst, d.InspectLast = d.RequestList.Visible()
+	d.Inspected = &r
+}
+
+func (d *Explorer) requestRow(c *ui.Context, i int, r stats.Request) {
+	inList := d.Section == "02-Requests"
+	active := inList && i == d.Selected
+	b := widgets.Action(c, fmt.Sprintf("请求 %d", i+1), func() {
+		if !inList {
+			q := d.Base()
+			q.Through = d.Options.Through
+			d.Host.Navigate(core.Location{Section: "02-Requests", Tab: "请求", Query: q, RequestJump: true, Selected: i, Inspected: &r})
+			return
+		}
+		if d.RequestPeek {
+			d.Selected = i
+			d.FocusRequestList = true
+			return
+		}
+		d.inspectRow(i, r)
+	}).FillWidth().Height(widgets.Tokens.Sizes.LogRow - 1).Justify(ui.Start).Disabled(d.Page.Query != d.Query)
+	if active {
+		b.Background(widgets.Shade)
+	}
+	if inList {
+		b.PopoverMenu(func(m *ui.Menu) { d.rowMenu(m, i, r) })
+	}
+	b.Children(func() { d.requestCells(c, &r, active) })
+	widgets.Rule(c)
+}
+
+func (d *Explorer) filterRow(kind string, r stats.Request) {
+	q := d.Query
+	q.Offset = 0
+	switch kind {
+	case "模型":
+		q.Model = r.Model
+	case "供应商":
+		q.Provider = r.Provider
+	case "Agent":
+		q.Agent = r.Agent
+	}
+	d.FilterRequests(q)
+}
+
+func (d *Explorer) rowMenu(m *ui.Menu, i int, r stats.Request) {
+	if m.Item("请求详情").Chosen() {
+		d.inspectRow(i, r)
+	}
+	if r.Route > 0 && m.Item("打开请求路由").Chosen() {
+		d.Selected = i
+		d.Host.OpenRoute(r)
+	}
+	if r.Session != "" && m.Item("阅读会话").Chosen() {
+		d.Selected = i
+		d.Host.OpenConversation(r.Session)
+	}
+	if (r.Route > 0 || r.Session != "") && m.Item("查看上下文").Chosen() {
+		d.Selected = i
+		d.Host.OpenRequestContext(r)
+	}
+	m.Separator()
+	for _, target := range []struct{ name, value string }{{"模型", r.Model}, {"供应商", r.Provider}, {"Agent", r.Agent}} {
+		if target.value != "" && m.Item("筛选"+target.name+"  "+target.value).Chosen() {
+			d.filterRow(target.name, r)
+		}
+	}
+}
+
+func (d *Explorer) peekAvailable() bool {
+	return d.Page != nil && d.Page.Query == d.Query && d.Selected >= 0 && d.Selected < len(d.Page.Rows)
+}
+
+func (d *Explorer) TogglePeek() {
+	if !d.peekAvailable() {
+		return
+	}
+	d.RequestPeek = !d.RequestPeek
+	d.FocusRequestList = true
+	if d.RequestPeek {
+		i := d.Selected
+		if d.Options.RequestChart != "" {
+			i += 2
+		}
+		d.RequestList.ScrollIntoView(i)
+	}
+}
+
+func (d *Explorer) peekBar(c *ui.Context, r stats.Request) {
+	ui.Column(c).FillWidth().Background(widgets.Soft).Padding(5, 10).Shrink(0).Children(func() {
+		widgets.Row(c, 30).Gap(7).Children(func() {
+			widgets.Flex(widgets.Heading(c, widgets.Display(r.Model))).Tooltip(r.Model)
+			if r.Route > 0 {
+				widgets.Button(c, "路由", false, func() { d.Host.OpenRoute(r) })
+			}
+			if r.Session != "" {
+				widgets.Button(c, "阅读会话", false, func() { d.Host.OpenConversation(r.Session) })
+			}
+			if r.Route > 0 || r.Session != "" {
+				widgets.Button(c, "上下文", false, func() { d.Host.OpenRequestContext(r) }).Label("速览上下文")
+			}
+			widgets.Button(c, "请求详情", true, func() { d.inspectRow(d.Selected, r) }).Tooltip("打开请求详情   Enter")
+		})
+		widgets.Row(c, 26).Gap(12).Children(func() {
+			widgets.Flex(widgets.Label(c, widgets.Display(r.Agent), 13, widgets.Body)).Tooltip(r.Agent)
+			for _, field := range []struct{ label, value string }{
+				{"首字", widgets.Seconds(r.TTFT)}, {"输入", widgets.ShortNum(r.Input)}, {"输出", widgets.ShortNum(r.Output)}, {"费用", requestCost(r)},
+			} {
+				widgets.Label(c, field.label+"  "+field.value, 13, widgets.Ink).Tooltip(field.value)
+			}
+		})
+	})
+}

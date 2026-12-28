@@ -39,6 +39,7 @@ func (d *Explorer) SearchRequests(term string) {
 		q.Search = term
 		d.keepManualFilters(q)
 	}
+	d.RequestPeek = false
 	d.Query.Search = term
 	d.Query.Offset = 0
 	d.Selected, d.SelectedOnRead = 0, 0

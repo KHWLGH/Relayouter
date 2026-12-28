@@ -298,3 +298,89 @@ func TestWindowZoomAndNavigation(t *testing.T) {
 		clickOn(t, tt, "用量 概览")
 	}
 }
+
+func TestRequestPeek(t *testing.T) {
+	widgets.LoadDesign()
+	for _, size := range [][2]int{{minWidth, minHeight}, {defaultWidth, defaultHeight}, {1080, 720}} {
+		d := fixture()
+		tt := ui.NewTester(d.view, size[0], size[1])
+		clickOn(t, tt, "请求记录")
+		tt.Key(0, ui.KeySpace)
+		if !d.RequestPeek || !tt.HasText("请求详情") {
+			t.Fatalf("%v space did not show peek, flag=%v, page matches=%v", size, d.RequestPeek, d.Page.Query == d.Query)
+		}
+		tt.Key(0, ui.KeyDown)
+		if d.Selected != 1 || d.Inspected != nil {
+			t.Fatalf("arrow lost preview selection: row %d", d.Selected)
+		}
+		tt.Key(0, ui.KeyEnter)
+		if d.Inspected == nil || d.Inspected.Route != d.Page.Rows[1].Route {
+			t.Fatal("Enter inspected the wrong request")
+		}
+		tt.Key(0, ui.KeyEscape)
+		if d.Inspected != nil || !d.RequestPeek {
+			t.Fatal("missing preview on return")
+		}
+		clickOn(t, tt, "请求 1")
+		if d.Selected != 0 || d.Inspected != nil {
+			t.Fatal("preview did not follow the row")
+		}
+		clickOn(t, tt, "速览上下文")
+		if d.Focus.Route != d.Page.Rows[0].Route {
+			t.Fatal("wrong context from preview")
+		}
+		tt.Key(0, ui.KeyEscape)
+		if !d.RequestPeek || d.Section != "02-Requests" {
+			t.Fatal("back lost preview mode")
+		}
+		tt.Key(0, ui.KeyEscape)
+		if d.RequestPeek {
+			t.Fatal("peek still open")
+		}
+		if err := tt.RightClick("请求 2"); err != nil {
+			t.Fatal(err)
+		}
+		clickOn(t, tt, "筛选供应商  anthropic")
+		if d.Query.Provider != "anthropic" || d.Inspected != nil {
+			t.Fatalf("row action used the wrong provider %q", d.Query.Provider)
+		}
+		d.Page.Query = d.Query
+		tt.Frame()
+		tt.Key(0, ui.KeyF)
+		if !d.ShowFilters {
+			t.Fatal("filter shortcut")
+		}
+		clickOn(t, tt, "取消")
+		tt.Key(ui.Cmd, ui.KeyF)
+		tt.TypeKey(0, ui.KeyF, "f")
+		tt.TypeKey(0, ui.KeySpace, " ")
+		if d.RequestPeek || d.ShowFilters || d.Query.Search != "f " {
+			t.Fatalf("intercepted search text %q", d.Query.Search)
+		}
+	}
+}
+
+func TestCommandKeyboard(t *testing.T) {
+	widgets.LoadDesign()
+	d := fixture()
+	tt := ui.NewTester(d.view, minWidth, minHeight)
+	tt.Key(ui.Cmd, ui.KeyK)
+	for range 12 {
+		tt.Key(0, ui.KeyDown)
+	}
+	if d.cursor != 12 {
+		t.Fatalf("cursor %d", d.cursor)
+	}
+	tt.Type("窗口筛选样本")
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyEnter)
+	if d.commands || d.Section != "Sessions" || d.Phrase != "窗口筛选样本" {
+		t.Fatalf("search target %v %s %q", d.commands, d.Section, d.Phrase)
+	}
+	tt.Key(ui.Cmd, ui.KeyK)
+	tt.Type("失败请求")
+	tt.Key(0, ui.KeyEnter)
+	if d.commands || d.Section != "02-Requests" || d.Query.Outcome != "failed" {
+		t.Fatal("failed-request command did not navigate directly")
+	}
+}

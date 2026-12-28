@@ -363,6 +363,14 @@ func TestPreview(t *testing.T) {
 	} {
 		d.Section, d.Sub = item.section, item.sub
 		render(item.name, defaultWidth, defaultHeight)
+		if item.name == "requests" {
+			render("requests-client", 887, 593)
+			render("requests-660x460", 660, 460)
+			d.RequestPeek = true
+			render("requests-peek", defaultWidth, defaultHeight)
+			render("requests-peek-small", minWidth, minHeight)
+			d.RequestPeek = false
+		}
 		if item.name == "usage" {
 			render("wide", 1440, 960)
 			render("short", 892, 476)
@@ -412,6 +420,8 @@ func TestPreview(t *testing.T) {
 	d.Dialog = nil
 	d.openCommands()
 	render("palette", defaultWidth, defaultHeight)
+	d.find = "会话"
+	render("palette-search", defaultWidth, defaultHeight)
 	d.commands = false
 	d.Section = "01-Usage"
 	for _, v := range []widgets.NamedValue{{Value: "概览", Name: "usage"}, {Value: "额度", Name: "quota"}, {Value: "会话", Name: "activity"}, {Value: "上下文", Name: "context"}} {

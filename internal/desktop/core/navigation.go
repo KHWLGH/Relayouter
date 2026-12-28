@@ -23,6 +23,7 @@ type Location struct {
 	Query             stats.Query
 	RequestJump       bool
 	Selected          int
+	RequestPeek       bool
 	FirstRow, LastRow int
 	RouteID           int64
 	RouteContext      bool
