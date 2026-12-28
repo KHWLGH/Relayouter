@@ -17,7 +17,7 @@ func (d *Explorer) Overview(c *ui.Context, width float32) {
 		p = p.Through
 	}
 	_, h := c.Size()
-	visible := h - widgets.CaptionHeight - widgets.UsageHeaderHeight
+	visible := d.ContentHeight - widgets.UsageHeaderHeight
 	if d.Host.WrapPeriodBar(width) {
 		visible -= widgets.PeriodRowHeight
 	}
@@ -154,7 +154,7 @@ func crosses(c *ui.Context) {
 
 func (d *Explorer) Banner(c *ui.Context, p *stats.Page) float32 {
 	w, wh := c.Size()
-	h := min(widgets.Tokens.Sizes.HeroHeight, max(136, min(wh*.25, w*.18)))
+	h := min(widgets.Tokens.Sizes.HeroHeight, max(114, min(wh*.22, w*.185)))
 	k := h / widgets.Tokens.Sizes.HeroHeight
 	ui.Box(c).FillWidth().Height(h).Shrink(0).Background(widgets.Sky).Clip().Children(func() {
 		ui.Image(c, widgets.Art).Absolute().Right(0).Top(0).Size(3*h, h).Fit(ui.Cover)
@@ -192,8 +192,8 @@ func (d *Explorer) Banner(c *ui.Context, p *stats.Page) float32 {
 		if d.Options.Through {
 			source = "经 Magpie"
 		}
-		ui.Row(c).Absolute().Left(28).Top(h * .085).Height(30).Gap(14).AlignItems(ui.Center).Children(func() {
-			widgets.Label(c, title+" Token 总量", 16, widgets.SkyInk).FontWeight(680)
+		ui.Row(c).Absolute().Left(28).Top(h * .065).Height(27).Gap(10).AlignItems(ui.Center).Children(func() {
+			widgets.Label(c, title+" Token 总量", 15, widgets.SkyInk).FontWeight(680).MaxWidth(d.ContentWidth - 265).Tooltip(title)
 			ui.Box(c).Size(1, 14).Background(widgets.SkyInk.Alpha(.32))
 			for _, v := range []struct {
 				key, name, tip string
@@ -427,7 +427,7 @@ func (d *Explorer) summary(c *ui.Context, p *stats.Page, width float32) float32 
 		items[3] = metricTile{"平均首字耗时", widgets.Seconds(m.TTFT), note, requestTip}
 	}
 	_, h := c.Size()
-	height := min(124, max(110, h*.185))
+	height := min(108, max(88, h*.16))
 	widgets.Row(c, height).Gap(min(22, max(10, (width-400)/16))).Children(func() {
 		for i, v := range items {
 			if i > 0 {
@@ -486,8 +486,8 @@ func (d *Explorer) summary(c *ui.Context, p *stats.Page, width float32) float32 
 					item.PopoverMenu(func(m *ui.Menu) { d.metricMenu(m, "reasoning") })
 				}
 			}
-			widgets.Flex(item).Height(87).Gap(6).Justify(ui.Start).Tooltip(v.tip).Children(func() {
-				widgets.Flex(ui.Column(c)).Gap(6).Children(func() {
+			widgets.Flex(item).Height(81).Gap(5).Justify(ui.Start).Tooltip(v.tip).Children(func() {
+				widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 					widgets.Row(c, 20).Gap(5).Children(func() {
 						t := widgets.Label(c, v.title, 14, widgets.Body)
 						if d.TrendMetric == v.title {
@@ -497,7 +497,7 @@ func (d *Explorer) summary(c *ui.Context, p *stats.Page, width float32) float32 
 							ui.Icon(c, widgets.DownIcon).Size(14, 14).TextColor(widgets.Body)
 						}
 					})
-					size := float32(25)
+					size := float32(23)
 					if width < 640 && len(v.value) > 7 {
 						size = 21
 					}

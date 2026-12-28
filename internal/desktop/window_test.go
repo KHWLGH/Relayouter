@@ -2,6 +2,8 @@ package desktop
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -81,12 +83,12 @@ func TestInspectRequest(t *testing.T) {
 }
 
 func TestSmallWindow(t *testing.T) {
-	opts := initialWindow(mygo.Rectangle{Width: 1920, Height: 1040})
-	if opts.Width != 900 || opts.Height != 600 || opts.TitleBarStyle != mygo.TitleBarHidden || !opts.HideWindowButtons {
+	opts := newDesktop().initialWindow(mygo.Rectangle{Width: 1920, Height: 1040})
+	if opts.Width != 660 || opts.Height != 600 || opts.MinWidth != 560 || opts.MinHeight != 420 || opts.TitleBarStyle != mygo.TitleBarHidden || !opts.HideWindowButtons {
 		t.Fatalf("initial window %dx%d, custom caption missing or wrong size", opts.Width, opts.Height)
 	}
 	for _, screen := range []mygo.Rectangle{{Width: 1024, Height: 550}, {Width: 680, Height: 455}} {
-		small := initialWindow(screen)
+		small := newDesktop().initialWindow(screen)
 		if small.Width > screen.Width || small.Height > screen.Height || small.MinWidth > small.Width || small.MinHeight > small.Height {
 			t.Fatal("window outside available space")
 		}
@@ -235,5 +237,64 @@ func TestChartNavigation(t *testing.T) {
 	tester.ClickAt(chart.X+chart.W*.35, chart.Y+chart.H*.5)
 	if d.Section != "02-Requests" || d.Query.Before-d.Query.Since != int64(time.Hour) {
 		t.Fatalf("wrong trend range: %v", d.Query)
+	}
+}
+
+func TestWindowZoomAndNavigation(t *testing.T) {
+	widgets.LoadDesign()
+	dir := t.TempDir()
+	t.Setenv("AppData", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	cfg := filepath.Join(dir, "Relayouter")
+	if err := os.MkdirAll(cfg, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfg, "window.json"), []byte(`{"Width":900,"Height":610,"Zoom":0,"Usage":{"LastTab":"会话"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	d := fixture()
+	d.loadPreferences()
+	work := mygo.Rectangle{Width: 1600, Height: 900}
+	opts := d.initialWindow(work)
+	if opts.Width != 900 || opts.Height != 610 || d.zoomPercent != 100 || d.Options.LastTab != "会话" {
+		t.Fatalf("older window preferences lost: %d × %d, %d%%", opts.Width, opts.Height, d.zoomPercent)
+	}
+	tt := ui.NewTester(d.view, 900, 610)
+	width := d.ContentWidth
+	tt.Key(ui.Cmd, ui.KeyMinus)
+	if d.zoomPercent != 90 || d.ContentWidth <= width {
+		t.Fatal("zoom out did not reflow the view")
+	}
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyEqual)
+	tt.Key(ui.Cmd, ui.KeyEqual)
+	if d.zoomPercent != 110 || d.ContentWidth >= width {
+		t.Fatal("zoom in did not reflow the view")
+	}
+	tt.Key(ui.Cmd, ui.KeyB)
+	if !d.expandRail {
+		t.Fatal("sidebar did not expand")
+	}
+	again := newDesktop()
+	again.loadPreferences()
+	if again.zoomPercent != 110 || !again.expandRail || again.Options.LastTab != "会话" {
+		t.Fatal("restart lost window or usage preferences")
+	}
+	tt.Key(ui.Cmd, ui.Key0)
+	if d.zoomPercent != 100 {
+		t.Fatal("zoom reset failed")
+	}
+	d.resetWindow()
+	if opts = d.initialWindow(work); opts.Width != defaultWidth || opts.Height != defaultHeight || !d.railCollapsed(defaultWidth) {
+		t.Fatal("reset lost the default navigation or size")
+	}
+	for _, zoom := range zoomSteps {
+		d.setZoom(zoom)
+		opts = d.initialWindow(work)
+		tt = ui.NewTester(d.view, opts.MinWidth, opts.MinHeight)
+		clickOn(t, tt, "用量 额度")
+		if d.Tab != "额度" {
+			t.Fatalf("wrong pointer target at %d%%", zoom)
+		}
+		clickOn(t, tt, "用量 概览")
 	}
 }

@@ -9,7 +9,7 @@ import (
 	"github.com/yetone/magpie/internal/usage"
 )
 
-const PeriodRowHeight = 44
+const PeriodRowHeight = 36
 
 func PeriodDisplay(p usage.Period, now time.Time) string {
 	if !p.IsRange() {
@@ -35,19 +35,19 @@ func PeriodDisplay(p usage.Period, now time.Time) string {
 
 const LastDay usage.Period = "last:24h"
 
-const UsageHeaderHeight = 64
+const UsageHeaderHeight = 46
 
 var UsagePeriods = []usage.Period{usage.Today, LastDay, usage.Week, usage.Month, usage.All}
 
 func Segment(c *ui.Context, key, title string, selected bool, choose func()) ui.Element {
 	col := Body
-	b := Action(c, key, choose).Height(32).PaddingX(10)
+	b := Action(c, key, choose).Height(27).PaddingX(8)
 	if selected {
 		b.Background(Ink)
 		col = Reverse
 	}
 	return b.Children(func() {
-		t := Label(c, title, 14, col)
+		t := Label(c, title, 13, col)
 		if selected {
 			t.FontWeight(650)
 		}

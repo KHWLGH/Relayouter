@@ -101,7 +101,7 @@ func (d *desktop) ledgerRange(c *ui.Context, width float32) {
 		hit = hit || chosen
 		b := widgets.Segment(c, name, shown, chosen, func() { d.ChoosePeriod(p, id) }).PopoverMenu(d.rangePins)
 		if width < 610 {
-			b.PaddingX(8)
+			b.PaddingX(6)
 		}
 	}
 	for _, p := range widgets.UsagePeriods {
@@ -119,7 +119,7 @@ func (d *desktop) ledgerRange(c *ui.Context, width float32) {
 		}
 		pick(string(p), widgets.PeriodName(p), shown, p)
 	}
-	b := widgets.Action(c, ledger.CustomPeriod, d.openRange).Size(34, 32).MarginLeft(4).PopoverMenu(d.rangePins)
+	b := widgets.Action(c, ledger.CustomPeriod, d.openRange).Size(29, 28).MarginLeft(3).PopoverMenu(d.rangePins)
 	color, tip := widgets.Body, "自定义日期与小时，右键固定常用范围"
 	if !hit {
 		b.Background(widgets.Ink)

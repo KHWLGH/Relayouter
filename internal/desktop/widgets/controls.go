@@ -110,7 +110,7 @@ func ScrollPage(c *ui.Context, id string, fn func()) {
 type Item struct{ ID, Name, Note string }
 
 func SearchField(c *ui.Context, key string, value *string, hint string) ui.Element {
-	return ui.TextInput(c.Key(key), value).Height(35).FontSize(14).FillWidth().Background(Soft).Border(1, Line).Radius(4).Placeholder(hint)
+	return ui.TextInput(c.Key(key), value).Height(30).FontSize(13).FillWidth().Background(Soft).Border(1, Line).Radius(6).Placeholder(hint)
 }
 
 func Matches(query string, values ...string) bool {
@@ -127,11 +127,11 @@ func Matches(query string, values ...string) bool {
 }
 
 func TitleRow(c *ui.Context, title, sub string, buttons func()) {
-	Row(c, 57).Gap(8).Children(func() {
+	Row(c, 50).Gap(8).Children(func() {
 		Flex(ui.Column(c)).Gap(5).Children(func() {
-			Label(c, title, 20, Ink).LetterSpacing(-.6).FontWeight(700).Tooltip(title)
+			Label(c, title, 18, Ink).LetterSpacing(-.6).FontWeight(700).Tooltip(title)
 			if sub != "" {
-				Label(c, sub, 14, Body).Tooltip(sub)
+				Label(c, sub, 13, Body).Tooltip(sub)
 			}
 		})
 		if buttons != nil {
@@ -155,7 +155,7 @@ func SelectValue(c *ui.Context, key, current string, values []NamedValue, change
 		labels = append(labels, v.Name)
 	}
 	shown := Fallback(NameOf(values, current), "默认")
-	return ui.Select(c.Key(key), &shown, labels).Label(key).Height(32).FontSize(14).Border(1, Line).Background(Soft).Radius(4).OnChange(func() {
+	return ui.Select(c.Key(key), &shown, labels).Label(key).Height(29).FontSize(13).Border(1, Line).Background(Soft).Radius(6).OnChange(func() {
 		for _, v := range values {
 			if v.Name == shown && v.Value != current {
 				change(v.Value)

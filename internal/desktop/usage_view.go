@@ -19,8 +19,8 @@ func (d *desktop) usageTab() string {
 func (d *desktop) usageHeader(c *ui.Context, width float32) {
 	current := d.usageTab()
 	secondRow := (current == "概览" || current == "请求") && d.Inspected == nil && d.WrapPeriodBar(width)
-	tabGap := min(21, max(5, (width-530)/9))
-	widgets.Row(c, widgets.UsageHeaderHeight).PaddingBottom(6).Children(func() {
+	tabGap := min(10, max(2, (width-520)/10))
+	widgets.Row(c, widgets.UsageHeaderHeight).Children(func() {
 		if width >= 875 {
 			widgets.Label(c, "用量", widgets.Tokens.Type.Title, widgets.Ink).FontWeight(720).MarginRight(26)
 		}
@@ -55,7 +55,7 @@ func (d *desktop) usageHeader(c *ui.Context, width float32) {
 		}
 	})
 	if secondRow {
-		widgets.Row(c, widgets.PeriodRowHeight).PaddingBottom(6).Children(func() {
+		widgets.Row(c, widgets.PeriodRowHeight).PaddingBottom(4).Children(func() {
 			ui.Spacer(c)
 			d.ledgerRange(c, width)
 		})

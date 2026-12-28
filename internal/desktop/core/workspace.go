@@ -93,8 +93,7 @@ type Collection struct {
 }
 
 func (d *Runtime) Split(c *ui.Context, menu *Collection, title string, items []widgets.Item, selectRow func(string), detail func(string)) {
-	w, _ := c.Size()
-	d.splitPane(c, menu, title, min(258, max(164, w*.19)), func() []widgets.Item {
+	d.splitPane(c, menu, title, min(222, max(152, d.ContentWidth*.26)), func() []widgets.Item {
 		widgets.SearchField(c, "搜索"+title, &menu.Search, "搜索"+title)
 		if menu.Search == "" {
 			return items
@@ -121,7 +120,7 @@ func (d *Runtime) Split(c *ui.Context, menu *Collection, title string, items []w
 func (d *Runtime) splitPane(c *ui.Context, menu *Collection, title string, width float32, filters func() []widgets.Item, selectRow func(string), detail func(string)) {
 	ui.Row(c.Key(title)).FillWidth().MinHeight(0).Grow(1).Basis(0).AlignItems(ui.Stretch).Children(func() {
 		chosen := ""
-		ui.Column(c).Width(width).PaddingY(15).Gap(11).Children(func() {
+		ui.Column(c).Width(width).PaddingY(10).Gap(8).Children(func() {
 			filtered := filters()
 			if len(filtered) == 0 {
 				return
@@ -148,28 +147,26 @@ func (d *Runtime) splitPane(c *ui.Context, menu *Collection, title string, width
 					if selectRow != nil {
 						selectRow(e.ID)
 					}
-				}).FillWidth().Height(60).PaddingX(11).Gap(6)
-				col, sub := widgets.Ink, widgets.Body
+				}).FillWidth().Height(49).PaddingX(9).Gap(6)
 				if active {
-					b.Background(widgets.Ink)
-					col, sub = widgets.Reverse, widgets.Reverse
+					b.Background(widgets.Shade)
 				}
 				b.Children(func() {
+					if active {
+						ui.Box(c).Absolute().Left(0).Width(3).Height(21).Radius(2).Background(widgets.Ink)
+					}
 					widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
-						widgets.Label(c, e.Name, 15, col).FontWeight(650).Tooltip(e.Name)
+						widgets.Label(c, e.Name, 14, widgets.Ink).FontWeight(650).Tooltip(e.Name)
 						if e.Note != "" {
-							widgets.Label(c, e.Note, 12, sub).Tooltip(e.Note)
+							widgets.Label(c, e.Note, 12, widgets.Body).Tooltip(e.Note)
 						}
 					})
-					if active {
-						widgets.Label(c, "///", 17, col).LetterSpacing(-1)
-					}
 				})
 				widgets.Rule(c)
 			}).Grow(1).Basis(0).FillWidth().MinHeight(0)
 			widgets.Label(c, fmt.Sprintf("%d 项", len(filtered)), 13, widgets.Body)
 		})
-		ui.Box(c).Width(1).Background(widgets.Line).MarginLeft(14).MarginRight(16)
+		ui.Box(c).Width(1).Background(widgets.Line).MarginLeft(11).MarginRight(12)
 		widgets.Flex(ui.Column(c.Key(chosen))).PaddingTop(9).Children(func() {
 			detail(chosen)
 		})

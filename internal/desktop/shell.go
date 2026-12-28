@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,7 +34,8 @@ func (d *desktop) loadPreferences() {
 		if p.Usage.QuotaTable {
 			d.Options.QuotaModeChosen = true
 		}
-		d.compact = p.Compact
+		d.compact, d.expandRail = p.Compact, p.ExpandRail && !p.Compact
+		d.zoomPercent = validZoom(p.Zoom)
 		d.savedWidth, d.savedHeight = p.Width, p.Height
 		widgets.Theme(d.Night)
 	}
@@ -43,7 +45,7 @@ func (d *desktop) SavePreferences() {
 	if d.prefFile == "" {
 		return
 	}
-	data, err := json.Marshal(core.Prefs{Night: d.Night, Compact: d.compact, Width: d.savedWidth, Height: d.savedHeight, Usage: d.Options})
+	data, err := json.Marshal(core.Prefs{Night: d.Night, Compact: d.compact, ExpandRail: d.expandRail, Zoom: d.zoomPercent, Width: d.savedWidth, Height: d.savedHeight, Usage: d.Options})
 	dir := filepath.Dir(d.prefFile)
 	if err == nil {
 		err = os.MkdirAll(dir, 0700)
@@ -188,24 +190,13 @@ var maximizeIcon = widgets.Symbol("M5 5H19V19H5Z")
 
 var minimizeIcon = widgets.Symbol("M4 12H20")
 
-func (d *desktop) railCollapsed(width float32) bool {
-	return d.compact || width < 860 && !d.expandRail
-}
-
-func (d *desktop) toggleRail(width float32) {
-	wasCollapsed := d.railCollapsed(width)
-	d.expandRail = width < 860 && wasCollapsed
-	d.compact = !wasCollapsed
-	d.SavePreferences()
-}
-
 func (d *desktop) historyControls(c *ui.Context) {
 	for i, name := range []string{"后退", "前进"} {
 		enabled := len(d.Previous) > 0 || d.Inspected != nil
 		if i == 1 {
 			enabled = len(d.Next) > 0
 		}
-		widgets.Action(c, name, func() { d.Back(i == 1) }).Size(33, 26).Disabled(!enabled).Tooltip(name).Children(func() {
+		widgets.Action(c, name, func() { d.Back(i == 1) }).Size(28, 26).Disabled(!enabled).Tooltip(name).Children(func() {
 			widgets.Icon(c, []string{"prev", "next"}[i], 16, widgets.Body)
 		})
 	}
@@ -213,32 +204,44 @@ func (d *desktop) historyControls(c *ui.Context) {
 
 func (d *desktop) caption(c *ui.Context, sidebar float32) {
 	w, _ := c.Size()
-	width := w * c.Zoom()
 	// Leave the gutters and the space between controls to native hit testing.
 	widgets.Row(c, widgets.CaptionHeight).Children(func() {
-		ui.Row(c).Width(sidebar).FillHeight().Background(widgets.Rail).AlignItems(ui.Center).Children(func() {
-			if sidebar > 90 {
-				ui.Box(c).Size(17, widgets.CaptionHeight).DragWindow()
-				d.historyControls(c)
-			}
-			widgets.Flex(ui.Box(c)).FillHeight().DragWindow()
-			widgets.Action(c, "切换侧栏", func() { d.toggleRail(width) }).Size(34, 26).MarginRight(14).Tooltip("切换侧栏   Ctrl + B").Children(func() { widgets.Icon(c, "collapse", 18, widgets.Body) })
-			ui.Box(c).Absolute().Right(0).Top(0).Bottom(0).Width(1).Background(widgets.Line)
-		})
-		if sidebar <= 90 {
-			ui.Box(c).Size(8, widgets.CaptionHeight).DragWindow()
-			d.historyControls(c)
+		left := ui.Row(c).FillHeight().AlignItems(ui.Center).PaddingX(6)
+		if sidebar > 0 {
+			left.Width(sidebar).Background(widgets.Rail)
 		}
+		left.Children(func() {
+			widgets.Action(c, "切换侧栏", func() { d.toggleRail(w) }).Size(30, 26).Tooltip("切换侧栏   Ctrl + B").Children(func() { widgets.Icon(c, "collapse", 17, widgets.Body) })
+			d.historyControls(c)
+			if sidebar > 0 {
+				widgets.Flex(ui.Box(c)).FillHeight().DragWindow()
+				ui.Box(c).Absolute().Right(0).Top(0).Bottom(0).Width(1).Background(widgets.Line)
+				return
+			}
+			refresh, tip, glyph := d.ledgerAction()
+			widgets.Action(c, "刷新本机账本", refresh).Size(26, 26).Tooltip(tip).PopoverMenu(d.refreshMenu).Children(func() {
+				if glyph == "" {
+					ui.Icon(c, widgets.CloseIcon).Size(14, 14).TextColor(widgets.Body)
+				} else {
+					ui.Box(c).Size(12, 12).Border(1, widgets.Dim).Radius(6).Center().Children(func() { ui.Box(c).Size(6, 6).Radius(3).Background(widgets.Ink) })
+				}
+			})
+		})
+		widgets.Flex(ui.Box(c)).FillHeight().DragWindow()
+		widgets.Action(c, "快速查找", d.openCommands).Gap(6).Size(min(245, max(104, (w-sidebar)*.23)), 25).PaddingX(9).Radius(6).Background(widgets.Soft).Tooltip("快速查找   Ctrl + K").Children(func() {
+			ui.Icon(c, widgets.SearchIcon).Size(14, 14).TextColor(widgets.Body)
+			widgets.Label(c, "查找", 12, widgets.Body)
+			ui.Spacer(c)
+			widgets.Label(c, "Ctrl K", 11, widgets.Body).Font(widgets.Tokens.Font.Mo)
+		})
 		widgets.Flex(ui.Box(c)).FillHeight().DragWindow()
 		if d.Section == "01-Usage" || d.Section == "02-Requests" && d.Sub == "" {
 			d.refreshControls(c)
 		}
-		widgets.Action(c, "快速查找", d.openCommands).Gap(7).Height(26).PaddingX(10).Tooltip("快速查找   Ctrl + K").Children(func() {
-			ui.Icon(c, widgets.SearchIcon).Size(16, 16).TextColor(widgets.Body)
-			widgets.Label(c, "查找", 13, widgets.Body)
-			widgets.Label(c, "Ctrl K", 11, widgets.Body).Font(widgets.Tokens.Font.Mo)
+		ui.ButtonBase(c.Key("界面缩放")).Label("界面缩放").Size(48, 26).Cursor(ui.CursorPointer).Tooltip("缩放与窗口大小   Ctrl + / − / 0").PopoverMenuButton(d.zoomMenu).Children(func() {
+			widgets.Label(c, fmt.Sprintf("%d%%", d.zoomPercent), 12, widgets.Body)
 		})
-		ui.Box(c).Size(18, widgets.CaptionHeight).DragWindow()
+		ui.Box(c).Size(8, widgets.CaptionHeight).DragWindow()
 		maxed := d.Win != nil && d.Win.IsMaximized()
 		controls := []struct {
 			label string
@@ -254,7 +257,7 @@ func (d *desktop) caption(c *ui.Context, sidebar float32) {
 			controls[1].icon = restoreIcon
 		}
 		for i, item := range controls {
-			b := widgets.Action(c, item.label, item.run).Size(46, widgets.CaptionHeight).Radius(0)
+			b := widgets.Action(c, item.label, item.run).Size(39, widgets.CaptionHeight).Radius(0)
 			if i == 1 {
 				b.MaximizeButton()
 			}
@@ -278,6 +281,14 @@ func (d *desktop) shortcuts(c *ui.Context) {
 	if d.ShowFilters || d.Dialog != nil || d.commands || d.Picker.Open || d.TokenDetailsOpen {
 		return
 	}
+	switch {
+	case c.Shortcut(ui.Cmd, ui.KeyMinus):
+		d.stepZoom(-1)
+	case c.Shortcut(ui.Cmd, ui.KeyEqual), c.Shortcut(ui.Cmd|ui.Shift, ui.KeyEqual):
+		d.stepZoom(1)
+	case c.Shortcut(ui.Cmd, ui.Key0):
+		d.setZoom(100)
+	}
 	if d.SessionRates.Open != "" && c.Shortcut(0, ui.KeyEscape) {
 		d.SessionRates.Open = ""
 		return
@@ -287,7 +298,7 @@ func (d *desktop) shortcuts(c *ui.Context) {
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyB) {
 		w, _ := c.Size()
-		d.toggleRail(w * c.Zoom())
+		d.toggleRail(w)
 	}
 	if d.Section == "Sessions" && d.Sub == "" {
 		if c.Shortcut(ui.Cmd, ui.KeyF) {

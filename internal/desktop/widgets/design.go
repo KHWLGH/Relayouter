@@ -38,10 +38,12 @@ func LoadDesign() {
 	}
 	// The artboards target 1440×960. Tighten spacing in the desktop shell
 	// independently of the text scale used by Windows.
-	Tokens.Sizes.ButtonHeight = 31
-	Tokens.Sizes.LogRow = 39
+	Tokens.Sizes.ButtonHeight = 28
+	Tokens.Sizes.CornerRadius = 6
+	Tokens.Type.Body = 14
+	Tokens.Sizes.LogRow = 34
 	Tokens.Sizes.CompactRow = 32
-	Tokens.Type.Title, Tokens.Type.Heading = 22, 16
+	Tokens.Type.Title, Tokens.Type.Heading = 19, 15
 	for family, data := range map[string][]byte{Tokens.Font.En: assets.Inter, Tokens.Font.Mo: assets.Mono} {
 		if err := ui.RegisterFont(data, family); err != nil {
 			log.Fatal(err)
@@ -147,7 +149,7 @@ func Action(c *ui.Context, key string, fn func()) ui.Element {
 }
 
 func Button(c *ui.Context, title string, primary bool, fn func()) ui.Element {
-	b := Action(c, title, fn).PaddingX(12).Height(Tokens.Sizes.ButtonHeight)
+	b := Action(c, title, fn).PaddingX(10).Height(Tokens.Sizes.ButtonHeight)
 	color := Ink
 	if primary {
 		color = Reverse
@@ -158,7 +160,7 @@ func Button(c *ui.Context, title string, primary bool, fn func()) ui.Element {
 	} else {
 		b.Border(1, Line)
 	}
-	return b.Children(func() { Label(c, title, 14, color) })
+	return b.Children(func() { Label(c, title, 13, color) })
 }
 
 func TabButton(c *ui.Context, name string, active bool, fn func()) {
@@ -170,12 +172,12 @@ func UsageTabButton(c *ui.Context, name string, active bool, fn func()) {
 }
 
 func TabControl(c *ui.Context, key, name string, active bool, fn func()) ui.Element {
-	return Action(c, key, fn).Height(37).PaddingX(7).Children(func() {
+	return Action(c, key, fn).Height(31).PaddingX(6).Children(func() {
 		if active {
-			Label(c, name, 15, Ink).FontWeight(700)
+			Label(c, name, 14, Ink).FontWeight(650)
 			ui.Box(c).Absolute().Left(6).Right(6).Bottom(0).Height(2).Background(Ink)
 		} else {
-			Label(c, name, 15, Body)
+			Label(c, name, 14, Body)
 		}
 	})
 }

@@ -335,8 +335,7 @@ func (d *Browser) SessionView(c *ui.Context, book *Conversations) {
 		d.SessionSub = ""
 		d.readTranscript(id, book.ByID[id])
 	}
-	w, _ := c.Size()
-	width := min(274, max(178, w*.225))
+	width := min(258, max(178, d.ContentWidth*.29))
 	d.bookPane(c, book, width, open, func(id string) {
 		if id == "" {
 			if d.Books.Busy {
@@ -414,7 +413,7 @@ func (d *Browser) SessionView(c *ui.Context, book *Conversations) {
 			d.parts(c, s, tr)
 		}
 		widgets.Rule(c)
-		widgets.Row(c, 48).Gap(10).Children(func() {
+		widgets.Row(c, 40).Gap(7).Children(func() {
 			whole := s.Conversation()
 			widgets.Flex(widgets.Action(c, "会话用量详情", func() { d.sessionDetails(s, book.Tags[id]) })).Height(36).Gap(10).Justify(ui.Start).Tooltip("会话详情   ·   " + widgets.Number(d.sessionTokens(whole.Tokens)) + " Token").Children(func() {
 				widgets.Icon(c, "details", 16, widgets.Body)

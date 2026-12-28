@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"fmt"
-	"math"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -13,8 +12,7 @@ type entry struct {
 	id, name, subtitle, sub string
 }
 
-// On a labelled rail, the adjacent icon is a direct action. The compact
-// rail gives those actions their own place so every destination stays one click away.
+// Both layouts expose the shortcuts beside their parent pages.
 type railRow struct{ primary, shortcut entry }
 
 var railGroups = []struct {
@@ -95,35 +93,34 @@ func (d *desktop) openEntry(v entry) {
 }
 
 func (d *desktop) view(c *ui.Context) {
+	d.applyZoom(c)
 	w, h := c.Size()
-	// Reflow at the minimum window size. Only reduce the type scale if
-	// the display itself is smaller or the rail was explicitly expanded.
-	widthDIP := float32(math.Round(float64(w * c.Zoom())))
-	narrow := d.railCollapsed(widthDIP)
-	required := float32(minWidth)
-	if !narrow {
-		required += 156 - 62
-	}
-	scale := min(1, widthDIP/required, float32(math.Round(float64(h*c.Zoom())))/minHeight)
-	if scale > 0 {
-		c.SetZoom(scale)
-	}
-	w, h = c.Size()
 	c.SetTheme(widgets.WindowTheme)
 	d.shortcuts(c)
-	width := min(widgets.Tokens.Sizes.Sidebar, max(156, w*.173))
-	padding := min(widgets.Tokens.Sizes.PagePadding, max(24, (w-650)*.09))
-	if w >= 860 && d.Section == "01-Usage" {
-		padding = max(padding, 32)
+	width := float32(0)
+	d.ContentHeight = h - widgets.CaptionHeight
+	if d.railCollapsed(w) {
+		d.ContentHeight -= topNavHeight
+	} else {
+		width = min(190, max(sidebarMin, w*.165))
 	}
-	if narrow {
-		width = 62
+	available := w - width
+	padding := min(widgets.Tokens.Sizes.PagePadding, max(12, (available-380)*.06))
+	limit := float32(960)
+	if d.Section == "01-Usage" || d.Section == "02-Requests" || d.Section == "Sessions" {
+		limit = 1120
 	}
-	d.ContentWidth = w - width - 2*padding
+	padding = max(padding, (available-limit)/2)
+	d.ContentWidth = available - 2*padding
 	ui.Column(c).Fill().Background(widgets.Paper).Font(widgets.Tokens.Font.En).TextColor(widgets.Ink).FontSize(widgets.Tokens.Type.Body).Children(func() {
 		d.caption(c, width)
+		if width == 0 {
+			d.topNavigation(c, w)
+		}
 		ui.Row(c).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
-			d.sidebar(c, width, h-widgets.CaptionHeight, narrow)
+			if width > 0 {
+				d.sidebar(c, width, d.ContentHeight)
+			}
 			widgets.Flex(ui.Column(c)).FillHeight().PaddingX(padding).Children(func() {
 				d.header(c, d.ContentWidth)
 				if d.Section == "01-Usage" || d.Section == "02-Requests" && d.Sub == "" {
@@ -138,45 +135,96 @@ func (d *desktop) view(c *ui.Context) {
 	})
 }
 
-func (d *desktop) railButton(c *ui.Context, v entry, h float32, onlyIcon, paired bool) {
+func (d *desktop) ledgerAction() (func(), string, string) {
+	refresh, tip, glyph := d.Refresh, "刷新本机账本   ·   右键设置自动刷新", "refresh"
+	if d.Refreshing {
+		refresh, tip, glyph = d.cancelIndex, d.refreshStage+" · 点击取消", ""
+	} else if d.RefreshError != "" || d.ReadError != "" {
+		refresh, tip = d.retryLedger, widgets.Fallback(d.ReadError, d.RefreshError)
+	}
+	return refresh, tip, glyph
+}
+
+const topNavHeight = 36
+
+// At Magpie's default size the page has the full window width. Keep a
+// stable hit target and accessible name when shortening a tab's text.
+func (d *desktop) topNavigation(c *ui.Context, width float32) {
+	icons := width >= 825
+	room := width - 456
+	if icons {
+		room -= 190
+	}
+	gap := min(float32(11), max(3, room/26))
+	widgets.Row(c, topNavHeight).PaddingX(10).Background(widgets.Rail).Children(func() {
+		ui.Spacer(c)
+		for i, group := range railGroups {
+			if i > 0 {
+				ui.Box(c).Size(1, 13).Background(widgets.Line).MarginX(gap)
+			}
+			for _, row := range group.rows {
+				v := row.primary
+				title := v.name
+				switch v.name {
+				case "用量概览":
+					title = "用量"
+				case "请求记录":
+					title = "请求"
+				case "请求路由":
+					title = "路由"
+				}
+				b := widgets.Action(c, "导航 "+v.name, func() { d.openEntry(v) }).Label(v.name).Height(27).PaddingX(gap).Gap(4).Radius(6)
+				active := d.active(v)
+				color := widgets.Body
+				if active || b.Hovered() {
+					b.Background(widgets.Paper)
+					color = widgets.Ink
+				}
+				b.Children(func() {
+					if icons {
+						widgets.Icon(c, v.icon(), 15, color)
+					}
+					label := widgets.Label(c, title, 13, color)
+					if active {
+						label.FontWeight(680)
+					}
+				})
+				if row.shortcut.id != "" {
+					d.railButton(c, row.shortcut, 27, true)
+				}
+			}
+		}
+		ui.Spacer(c)
+	})
+}
+
+func (d *desktop) railButton(c *ui.Context, v entry, h float32, onlyIcon bool) {
 	b := widgets.Action(c, "导航 "+v.name, func() { d.openEntry(v) }).Label(v.name).Height(h).Shrink(0)
 	color := widgets.Ink
 	if onlyIcon {
-		b.Tooltip(v.name)
-		if paired {
-			b.Width(34)
-			color = widgets.Body
-		} else {
-			b.FillWidth()
-		}
+		b.Tooltip(v.name).Width(30)
+		color = widgets.Body
 	} else {
-		widgets.Flex(b).Justify(ui.Start).PaddingX(9).Gap(8)
+		widgets.Flex(b).Justify(ui.Start).PaddingX(8).Gap(7)
 	}
 	active := d.active(v)
-	if active {
-		b.Background(widgets.Ink)
-		color = widgets.Reverse
-	} else if b.Hovered() {
+	if active || b.Hovered() {
 		b.Background(widgets.Paper)
 		color = widgets.Ink
 	}
 	b.Children(func() {
-		widgets.Icon(c, v.icon(), 17, color)
+		widgets.Icon(c, v.icon(), 16, color)
 		if onlyIcon {
 			return
 		}
-		t := widgets.Label(c, v.name, 14, color).Shrink(0)
+		t := widgets.Label(c, v.name, 13, color).Shrink(0)
 		if active {
 			t.FontWeight(670)
-			if !paired {
-				ui.Spacer(c)
-				widgets.Label(c, "///", 15, color).LetterSpacing(-1)
-			}
 		}
 	})
 }
 
-func (d *desktop) sidebar(c *ui.Context, width, h float32, narrow bool) {
+func (d *desktop) sidebar(c *ui.Context, width, h float32) {
 	ui.Column(c).Width(width).FillHeight().Shrink(0).Background(widgets.Rail).PaddingX(9).Children(func() {
 		ui.Box(c).Absolute().Right(0).Top(0).Bottom(0).Width(1).Background(widgets.Line)
 		footerHeight, groupHeight := float32(63), float32(29)
@@ -184,15 +232,12 @@ func (d *desktop) sidebar(c *ui.Context, width, h float32, narrow bool) {
 		for _, g := range railGroups {
 			n += len(g.rows)
 		}
-		showGroups := !narrow && h >= 475
+		showGroups := h >= 475
 		if !showGroups {
 			footerHeight = 46
 			groupHeight = 12
 		}
-		if narrow {
-			n = len(navigation)
-		}
-		step := min(49, (h-3*groupHeight-footerHeight-20)/float32(n))
+		step := min(34, (h-3*groupHeight-footerHeight-20)/float32(n))
 		for i, g := range railGroups {
 			if g.name == "" {
 				ui.Spacer(c)
@@ -207,19 +252,11 @@ func (d *desktop) sidebar(c *ui.Context, width, h float32, narrow bool) {
 				})
 			}
 			for _, item := range g.rows {
-				if narrow {
-					for _, v := range []entry{item.primary, item.shortcut} {
-						if v.id != "" {
-							widgets.Row(c, step).Children(func() { d.railButton(c, v, step-3, true, false) })
-						}
-					}
-					continue
-				}
 				paired := item.shortcut.id != ""
 				widgets.Row(c, step).Gap(3).Children(func() {
-					d.railButton(c, item.primary, step-4, false, paired)
+					d.railButton(c, item.primary, step-4, false)
 					if paired {
-						d.railButton(c, item.shortcut, step-4, true, true)
+						d.railButton(c, item.shortcut, step-4, true)
 					}
 				})
 			}
@@ -234,19 +271,12 @@ func (d *desktop) sidebar(c *ui.Context, width, h float32, narrow bool) {
 			if d.Reading && d.Page != nil {
 				state = "查询中…"
 			}
-			refresh, tip, glyph := d.Refresh, "刷新本机账本   ·   右键设置自动刷新", "refresh"
-			if d.Refreshing {
-				refresh, tip, glyph = d.cancelIndex, d.refreshStage+" · 点击取消", ""
-			} else if d.RefreshError != "" || d.ReadError != "" {
-				refresh, tip = d.retryLedger, widgets.Fallback(d.ReadError, d.RefreshError)
-			}
+			refresh, tip, glyph := d.ledgerAction()
 			b := widgets.Action(c, "刷新本机账本", refresh).FillWidth().Height(35).Gap(8).Tooltip(tip).PopoverMenu(d.refreshMenu)
 			b.Children(func() {
-				if !narrow {
-					ui.Box(c).Size(14, 14).Border(1, widgets.Dim).Radius(7).Center().Children(func() { ui.Box(c).Size(8, 8).Radius(4).Background(widgets.Ink) })
-					widgets.Label(c, state, 14, widgets.Ink).FontWeight(650)
-					ui.Spacer(c)
-				}
+				ui.Box(c).Size(14, 14).Border(1, widgets.Dim).Radius(7).Center().Children(func() { ui.Box(c).Size(8, 8).Radius(4).Background(widgets.Ink) })
+				widgets.Label(c, state, 13, widgets.Ink).FontWeight(650)
+				ui.Spacer(c)
 				if glyph == "" {
 					ui.Icon(c, widgets.CloseIcon).Size(15, 15).TextColor(widgets.Body)
 				} else {
@@ -269,7 +299,7 @@ func (d *desktop) header(c *ui.Context, width float32) {
 		d.usageHeader(c, width)
 		return
 	}
-	widgets.Row(c, 56).PaddingBottom(4).Children(func() {
+	widgets.Row(c, 46).Children(func() {
 		for _, item := range navigation {
 			if !d.active(item) {
 				continue
@@ -279,9 +309,6 @@ func (d *desktop) header(c *ui.Context, width float32) {
 				title = d.Sub
 			}
 			widgets.Label(c, title, widgets.Tokens.Type.Title, widgets.Ink).LetterSpacing(-.7).FontWeight(740)
-			if width > 800 {
-				widgets.Label(c, "/  "+item.subtitle, 12, widgets.Body).LetterSpacing(1.2).MarginLeft(13).MarginTop(5)
-			}
 			break
 		}
 		ui.Spacer(c)
@@ -293,7 +320,7 @@ func (d *desktop) preferencePage(c *ui.Context) {
 	if d.prefError != "" {
 		widgets.Paragraph(c, d.prefError)
 	}
-	widgets.Row(c, 84).Children(func() {
+	widgets.Row(c, 58).Children(func() {
 		widgets.Heading(c, "外观")
 		ui.Spacer(c)
 		for i, title := range []string{"日间", "夜间"} {
@@ -301,13 +328,22 @@ func (d *desktop) preferencePage(c *ui.Context) {
 		}
 	})
 	widgets.Rule(c)
-	widgets.Row(c, 68).Children(func() {
+	widgets.Row(c, 58).Gap(6).Children(func() {
+		widgets.Heading(c, "界面缩放")
+		ui.Spacer(c)
+		widgets.Button(c, "−", false, func() { d.stepZoom(-1) }).Disabled(d.zoomPercent == zoomSteps[0]).Tooltip("缩小   Ctrl −")
+		widgets.Button(c, fmt.Sprintf("%d%%", d.zoomPercent), false, func() { d.setZoom(100) }).Tooltip("重置缩放   Ctrl 0")
+		widgets.Button(c, "＋", false, func() { d.stepZoom(1) }).Disabled(d.zoomPercent == zoomSteps[len(zoomSteps)-1]).Tooltip("放大   Ctrl +")
+		widgets.Button(c, "恢复默认窗口", false, d.resetWindow).MarginLeft(8)
+	})
+	widgets.Rule(c)
+	widgets.Row(c, 58).Children(func() {
 		widgets.Heading(c, "自动检查本机用量")
 		ui.Spacer(c)
 		widgets.SelectValue(c, "自动刷新间隔", widgets.Fallback(d.Options.RefreshEvery, "5"), refreshChoices, d.setRefreshEvery).Width(150)
 	})
 	widgets.Rule(c)
-	widgets.Row(c, 84).Children(func() {
+	widgets.Row(c, 58).Children(func() {
 		widgets.Heading(c, "本机用量索引")
 		ui.Spacer(c)
 		if d.Page != nil {

@@ -15,25 +15,6 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
-// The Windows screen module and WindowOptions both use DIPs. Apply the
-// available space once, even when the desktop is scaled to 150% or 200%.
-const defaultWidth, defaultHeight = 900, 600
-
-const minWidth, minHeight = 660, 460
-
-func initialWindow(work mygo.Rectangle) mygo.WindowOptions {
-	width, height := defaultWidth, defaultHeight
-	if work.Width > 0 && work.Height > 0 {
-		width = min(width, work.Width*90/100)
-		height = min(height, work.Height*90/100)
-	}
-	return mygo.WindowOptions{
-		Title: "Relayouter", Width: width, Height: height,
-		MinWidth: min(minWidth, width), MinHeight: min(minHeight, height),
-		TitleBarStyle: mygo.TitleBarHidden, HideWindowButtons: true, TitleBarHeight: widgets.CaptionHeight,
-	}
-}
-
 func Run() {
 	widgets.LoadDesign()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -53,11 +34,7 @@ func Run() {
 		}
 		d.Live = true
 		work := mygo.Screen.PrimaryDisplay().WorkArea
-		opts := initialWindow(work)
-		if d.savedWidth >= minWidth && d.savedHeight >= minHeight && work.Width > 0 && work.Height > 0 {
-			opts.Width = min(d.savedWidth, work.Width)
-			opts.Height = min(d.savedHeight, work.Height)
-		}
+		opts := d.initialWindow(work)
 		opts.BackgroundColor, opts.Content = d.paperColor(), ui.View(d.view)
 		d.Win = mygo.NewWindow(opts)
 		d.Win.OnMaximize(d.Win.Invalidate)

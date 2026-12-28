@@ -54,15 +54,15 @@ func (p *UsagePicker) Field(c *ui.Context, kind, current, title string, multi bo
 			return
 		}
 		*p = UsagePicker{Key: key, Open: true, Focus: true}
-	})).Height(35).PaddingX(8).Gap(5).Tooltip(tip)
-	anchor.Border(1, Line)
+	})).Height(30).PaddingX(7).Gap(4).Tooltip(tip)
+	anchor.Background(Soft)
 	if p.Key == key && p.Open || current != "" {
-		anchor.Border(1, Body)
+		anchor.Background(Shade).Border(1, Line)
 	} else if !multi {
 		anchor.MaxWidth(120)
 	}
 	anchor.Children(func() {
-		Flex(Label(c, title, 14, Ink))
+		Flex(Label(c, title, 13, Ink))
 		ui.Icon(c, DownIcon).Size(14, 14).Shrink(0).TextColor(Body)
 	})
 	if p.Key != key || !p.Open {

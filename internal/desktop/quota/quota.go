@@ -156,7 +156,7 @@ func (d *Dashboard) QuotaStrip(c *ui.Context, width float32) float32 {
 	if n == 0 {
 		return 0
 	}
-	height := float32(58)
+	height := float32(46)
 	twoRows := d.Options.ExpandQuota && width < 650
 	if d.Options.ExpandQuota {
 		height = 66
@@ -316,7 +316,7 @@ func (d *Dashboard) quotaMask(c *ui.Context) {
 
 func (d *Dashboard) QuotaToolbar(c *ui.Context) {
 	widgets.Rule(c)
-	widgets.Row(c, 74).Gap(14).Children(func() {
+	widgets.Row(c, 52).Gap(8).Children(func() {
 		search := widgets.Flex(widgets.SearchField(c, "搜索额度", &d.QuotaQuery, "搜索供应商、账号或套餐")).Label("搜索额度").Tooltip("搜索额度   Ctrl + F")
 		search.OnChange(func() { d.QuotaScroll.Y = 0 })
 		if d.FocusQuotaSearch {
@@ -532,11 +532,11 @@ func (d *Dashboard) quotaGrid(c *ui.Context, groups [][]provider.SubscriptionQuo
 	if width >= 1090 {
 		columns = 3
 	}
-	if width < 666 || len(groups) == 1 {
+	if width < 582 || len(groups) == 1 {
 		columns = 1
 	}
 	for start := 0; start < len(groups); start += columns {
-		ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(20).MarginBottom(20).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(12).MarginBottom(12).Children(func() {
 			for i := start; i < start+columns; i++ {
 				if i >= len(groups) {
 					widgets.Flex(ui.Box(c))
@@ -544,7 +544,7 @@ func (d *Dashboard) quotaGrid(c *ui.Context, groups [][]provider.SubscriptionQuo
 				}
 				group := groups[i]
 				key := allowance.CardID(group[0])
-				card := widgets.Flex(ui.Column(c.Key(key))).Padding(17, 19).Background(widgets.Soft).Border(1, widgets.Line).Radius(6)
+				card := widgets.Flex(ui.Column(c.Key(key))).Padding(12, 14).Background(widgets.Soft).Border(1, widgets.Line).Radius(10)
 				if source, ok := ui.DragOver[quotaDrag](card); ok && string(source) != key {
 					card.Border(1, widgets.Ink)
 				}
@@ -591,7 +591,7 @@ func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, expan
 				} else {
 					ui.Icon(c, widgets.DownIcon).Size(14, 14).TextColor(widgets.Body)
 				}
-				widgets.Flex(widgets.Label(c, d.CardName(q), 16, widgets.Ink)).FontWeight(700).Tooltip(d.CardName(q))
+				widgets.Flex(widgets.Label(c, d.CardName(q), 15, widgets.Ink)).FontWeight(700).Tooltip(d.CardName(q))
 			})
 			d.quotaRefreshButton(c, q)
 			widgets.MoreMenu(c, "此账号的操作 "+key, d.cardMenu(q))
@@ -633,7 +633,7 @@ func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, expan
 			}
 			name := w.LineName()
 			canPick := v.history != nil && v.history.lines[name] != nil || d.Options.QuotaRange == "off" && !w.Unlimited && !w.Text && w.Balance == nil
-			b := ui.Column(c.Key(key + name)).FillWidth().Gap(7).PaddingY(10)
+			b := ui.Column(c.Key(key + name)).FillWidth().Gap(4).PaddingY(7)
 			if canPick {
 				b.Cursor(ui.CursorPointer).OnClick(func() {
 					d.selectQuotaWindow(key, name, d.Options.QuotaRange != "off")
@@ -768,7 +768,7 @@ func (d *Dashboard) windowMeter(c *ui.Context, key string, w provider.QuotaWindo
 		d.quotaPercentage(c, key, w, value, elapsed)
 	})
 	if share >= 0 || w.Marker != nil {
-		d.quotaTicks(c, share, w.Marker, elapsed, 20)
+		d.quotaTicks(c, share, w.Marker, elapsed, 14)
 	}
 	if w.Limit > 0 && share >= 0 {
 		count := w.Count(!d.Options.QuotaUsed)

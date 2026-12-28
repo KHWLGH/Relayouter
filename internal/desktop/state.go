@@ -32,6 +32,7 @@ type desktop struct {
 	refreshPending   bool
 	workerDone       chan struct{}
 	compact          bool
+	zoomPercent      int
 	observed         *stats.Watch
 	refreshStage     string
 	cancelRefresh    context.CancelFunc
@@ -52,7 +53,7 @@ type desktop struct {
 // Bind every controller to this window. Host calls route back through
 // the shell, keeping sibling feature packages independent.
 func newDesktop() *desktop {
-	d := &desktop{Runtime: &core.Runtime{}}
+	d := &desktop{Runtime: &core.Runtime{}, zoomPercent: 100}
 	d.Manager = connections.Manager{Runtime: d.Runtime, Host: d}
 	d.Browser = history.Browser{Runtime: d.Runtime, Host: d}
 	d.Inspector = inspector.Inspector{Runtime: d.Runtime, Host: d}

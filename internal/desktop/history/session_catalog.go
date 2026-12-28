@@ -120,7 +120,7 @@ func (d *Browser) bookPane(c *ui.Context, book *Conversations, width float32, op
 	menu := &d.SessionMenu
 	ui.Row(c.Key("会话或项目")).FillWidth().MinHeight(0).Grow(1).Basis(0).AlignItems(ui.Stretch).Children(func() {
 		chosen := ""
-		ui.Column(c).Width(width).PaddingTop(15).PaddingBottom(9).Gap(9).Children(func() {
+		ui.Column(c).Width(width).PaddingTop(9).PaddingBottom(6).Gap(6).Children(func() {
 			d.bookFilters(c, book)
 			rows := d.BookRows(book)
 			visible := d.catalogRows(book, rows)
@@ -165,7 +165,7 @@ func (d *Browser) bookPane(c *ui.Context, book *Conversations, width float32, op
 			}).Grow(1).Basis(0).FillWidth().MinHeight(0)
 			d.bookFooter(c, book, rows, visible)
 		})
-		ui.Box(c).Width(1).Background(widgets.Line).MarginLeft(14).MarginRight(18)
+		ui.Box(c).Width(1).Background(widgets.Line).MarginLeft(11).MarginRight(12)
 		widgets.Flex(ui.Column(c.Key(chosen))).PaddingTop(10).Children(func() { detail(chosen) })
 	})
 }
@@ -178,7 +178,7 @@ func (d *Browser) bookProject(c *ui.Context, book *Conversations, e widgets.Item
 		}
 		d.ClosedProjects[folder] = !closed
 		book.Grouped, book.catalog = nil, nil
-	}).FillWidth().Height(44).Gap(8).PaddingX(7).Tooltip(folder).PopoverMenu(func(m *ui.Menu) {
+	}).FillWidth().Height(28).Gap(6).PaddingX(6).Tooltip(folder).PopoverMenu(func(m *ui.Menu) {
 		if m.Item("选择项目中的会话").Chosen() {
 			d.BookSelection = make(map[string]bool)
 			d.selectionAnchor = ""
@@ -243,9 +243,9 @@ func (d *Browser) bookEntry(c *ui.Context, book *Conversations, e widgets.Item, 
 		}
 		d.conversationMenu(m, s, tags)
 	}
-	height := float32(70)
+	height := float32(52)
 	if other {
-		height += 21
+		height += 18
 	}
 	widgets.Row(c, height).Gap(4).Children(func() {
 		if d.BookSelection != nil {
@@ -262,35 +262,33 @@ func (d *Browser) bookEntry(c *ui.Context, book *Conversations, e widgets.Item, 
 				open()
 			}
 		})).Height(height - 4).PaddingX(10).Gap(5).PopoverMenu(menu)
-		col, sub := widgets.Ink, widgets.Body
 		if active {
-			b.Background(widgets.Ink)
-			col, sub = widgets.Reverse, widgets.Reverse
+			b.Background(widgets.Shade)
 		}
 		b.Children(func() {
-			widgets.Flex(ui.Column(c)).Gap(6).Children(func() {
+			if active {
+				ui.Box(c).Absolute().Left(0).Width(3).Height(21).Radius(2).Background(widgets.Ink)
+			}
+			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 				if other {
-					widgets.Label(c, widgets.ContextAgentName(widgets.Fallback(s.App, s.Agent))+"  ·  "+widgets.SessionLast(s.Last), 12, sub).Tooltip(s.Cwd)
+					widgets.Label(c, widgets.ContextAgentName(widgets.Fallback(s.App, s.Agent))+"  ·  "+widgets.SessionLast(s.Last), 12, widgets.Body).Tooltip(s.Cwd)
 				}
-				widgets.Label(c, e.Name, 15, col).FontWeight(640).Tooltip(e.Name)
+				widgets.Label(c, e.Name, 14, widgets.Ink).FontWeight(640).Tooltip(e.Name)
 				if h, hit := d.bookHit(e.ID); hit && h.Match != "" {
 					before := []rune(h.Before)
 					if len(before) > 5 {
 						before = append([]rune{'…'}, before[len(before)-5:]...)
 					}
 					ui.RichText(c, ui.Span{Text: string(before)}, ui.Span{Text: h.Match, Weight: 700, Underline: true}, ui.Span{Text: h.After}).
-						FontSize(13).Font("Noto Sans SC").TextColor(sub).SingleLine().Tooltip(e.Note)
+						FontSize(13).Font("Noto Sans SC").TextColor(widgets.Body).SingleLine().Tooltip(e.Note)
 					return
 				}
 				note := e.Note
 				if len(tags) > 0 {
 					note = strings.Join(tags, " · ") + "  ·  " + note
 				}
-				widgets.Label(c, note, 12, sub).Tooltip(note)
+				widgets.Label(c, note, 12, widgets.Body).Tooltip(note)
 			})
-			if active && d.BookSelection == nil && d.Phrase == "" {
-				widgets.Label(c, "///", 16, col).LetterSpacing(-1)
-			}
 		})
 	})
 	if reading := d.SessionRates.forSession(&s); reading != nil && d.BookSelection == nil {

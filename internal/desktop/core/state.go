@@ -26,30 +26,31 @@ type ProviderNames interface {
 // Runtime holds state shared across pages of a single window. A feature's
 // own filters, pending work and selection belong to its controller.
 type Runtime struct {
-	Ctx          context.Context
-	Win          *mygo.Window
-	Preview      map[usage.Period]*stats.Page
-	Index        *stats.Index
-	Page         *stats.Page
-	Query        stats.Query
-	CancelRead   context.CancelFunc
-	Reading      bool
-	Refreshing   bool
-	ReadError    string
-	RefreshError string
-	Section      string
-	Tab          string
-	Night        bool
-	Foreground   bool
-	ContentWidth float32
-	Sub          string
-	Previous     []Location
-	Next         []Location
-	Notice       string
-	Expires      time.Time
-	Clients      usageClients
-	Picker       widgets.UsagePicker
-	Options      usagePreferences
-	Saving       bool
-	Running      *LocalGateway
+	Ctx           context.Context
+	Win           *mygo.Window
+	Preview       map[usage.Period]*stats.Page
+	Index         *stats.Index
+	Page          *stats.Page
+	Query         stats.Query
+	CancelRead    context.CancelFunc
+	Reading       bool
+	Refreshing    bool
+	ReadError     string
+	RefreshError  string
+	Section       string
+	Tab           string
+	Night         bool
+	Foreground    bool
+	ContentWidth  float32
+	ContentHeight float32
+	Sub           string
+	Previous      []Location
+	Next          []Location
+	Notice        string
+	Expires       time.Time
+	Clients       usageClients
+	Picker        widgets.UsagePicker
+	Options       usagePreferences
+	Saving        bool
+	Running       *LocalGateway
 }
