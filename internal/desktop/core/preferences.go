@@ -1,0 +1,39 @@
+package core
+
+type Prefs struct {
+	Night, Compact bool
+	Width, Height  int
+	Usage          usagePreferences
+}
+
+// These are presentation choices. Session names, paths, filters and
+// request content stay in memory and are never part of window.json.
+type usagePreferences struct {
+	LastTab, RefreshEvery, SessionChart     string
+	RequestChart, RequestMetric             string
+	RequestSplit, TrendMetric               string
+	ShareKind, ShareMetric                  string
+	TrendLines                              bool
+	QuotaModeChosen, QuotaBasisChosen       bool
+	WithCache, Through, Lines               bool
+	SaidOnly, TypedOnly, GroupByFolder      bool
+	PinnedRanges                            []string
+	LastRange                               string
+	Sorts                                   map[string]string
+	Folded                                  map[string]bool
+	QuotaRange                              string
+	QuotaTable, QuotaUsed, RevealAccounts   bool
+	HiddenCards, HiddenAgents, CardOrder    []string
+	LayoutChosen                            bool
+	HiddenWindows                           []string
+	Bound                                   map[string]string
+	TableOpen                               map[string]bool
+	FoldCards                               bool
+	CardFolds                               map[string]bool
+	FoldProviders                           map[string]bool
+	ExpandQuota                             bool
+	ContextMap                              bool
+	SessionRange, ContextRange              string
+	SessionList                             bool
+	SessionMetric, SessionTop, SessionShape string
+}

@@ -1,0 +1,451 @@
+package history
+
+import (
+	"context"
+	"net/url"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/labels"
+	"github.com/yetone/magpie/internal/sessions"
+	"github.com/yetone/magpie/internal/usage"
+	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/magpieapi"
+	"github.com/yetone/magpie/relayouter/internal/sessionstats"
+	"github.com/yetone/magpie/relayouter/internal/stats"
+)
+
+type Conversations struct {
+	Items            []widgets.Item
+	ByID             map[string]sessions.Session
+	agents           []string
+	folders          []string
+	Marked           labels.View
+	Tags             map[string][]string
+	filter           ConversationFilter
+	filtered         []widgets.Item
+	Grouped          []widgets.Item
+	catalog          []widgets.Item
+	withProjects     bool
+	suggested        *SessionHits
+	cursor           int
+	selectionChecked bool
+}
+
+type ConversationFilter struct {
+	Agent, Folder, Label, Search string
+	Hits                         *SessionHits
+}
+
+func (book *Conversations) matches(e widgets.Item, s sessions.Session, search string) bool {
+	if widgets.Matches(search, e.Name, e.Note, s.Cwd, s.Title, s.Nickname, s.ID) || widgets.Matches(search, book.Tags[e.ID]...) {
+		return true
+	}
+	for _, model := range s.Conversation().Models {
+		if widgets.Matches(search, model.Model) {
+			return true
+		}
+	}
+	return false
+}
+
+// Cache the rows until the query, search results or catalog changes. Keeping
+// the catalog intact lets the next keystroke immediately search all titles.
+func (book *Conversations) Rows(filter ConversationFilter) []widgets.Item {
+	if book.filter == filter {
+		if filter == (ConversationFilter{}) {
+			return book.Items
+		}
+		return book.filtered
+	}
+	book.filter = filter
+	book.Grouped, book.catalog = nil, nil
+	book.selectionChecked = false
+	if filter == (ConversationFilter{}) {
+		return book.Items
+	}
+	book.filtered = book.filtered[:0]
+	for _, e := range book.Items {
+		s := book.ByID[e.ID]
+		if filter.Agent != "" && widgets.Fallback(s.App, s.Agent) != filter.Agent || filter.Folder != "" && s.Cwd != filter.Folder {
+			continue
+		}
+		if filter.Label != "" && !slices.Contains(book.Tags[e.ID], filter.Label) {
+			continue
+		}
+		if hit, ok := filter.Hits.Lookup(e.ID); ok {
+			e.Note = hit.Before + hit.Match + hit.After
+		} else if !book.matches(e, s, filter.Search) {
+			continue
+		}
+		book.filtered = append(book.filtered, e)
+	}
+	return book.filtered
+}
+
+type Transcript struct {
+	sessions.Transcript
+	ID        string
+	find      string
+	hit       sessions.Hit
+	TypedOnly bool
+	LastFrom  int
+}
+
+func ReadSessions(ctx context.Context) (*Conversations, error) {
+	book := &Conversations{ByID: map[string]sessions.Session{}}
+	list := sessions.ForgottenOut(sessions.List(sessions.All))
+	if extra := usage.GatewayBeside(list, sessions.All); extra.Len() > 0 {
+		list = sessions.MergeExternal(list, extra.All())
+	}
+	book.Marked, _ = labels.Read()
+	folders := map[string]bool{}
+	for _, s := range list {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		id := stats.SessionID(s.Agent, s.ID)
+		if id == "" {
+			continue
+		}
+		if s.Gateway {
+			id = "gateway-" + id
+		}
+		if _, ok := book.ByID[id]; ok {
+			continue
+		}
+		agent := widgets.Fallback(s.App, s.Agent)
+		note := widgets.ContextAgentName(agent) + "  ·  " + widgets.SessionLast(s.Last)
+		if s.Cwd != "" {
+			note += "  ·  " + sessionstats.PlaceName(s.Cwd)
+			if !folders[s.Cwd] {
+				folders[s.Cwd] = true
+				book.folders = append(book.folders, s.Cwd)
+			}
+		}
+		book.indexLabels(id, &s)
+		book.Items = append(book.Items, widgets.Item{ID: id, Name: widgets.SessionName(s), Note: note})
+		book.ByID[id] = s
+		if !slices.Contains(book.agents, agent) {
+			book.agents = append(book.agents, agent)
+		}
+	}
+	slices.Sort(book.agents)
+	slices.Sort(book.folders)
+	return book, nil
+}
+
+func (book *Conversations) indexLabels(id string, s *sessions.Session) {
+	if book.Marked.None() {
+		return
+	}
+	var keys [8]labels.Ref
+	refs := keys[:0]
+	sessions.EachGatewayKey(s, func(agent, id string) bool {
+		refs = append(refs, labels.Ref{Agent: agent, ID: id})
+		return true
+	})
+	if names := book.Marked.OfAny(refs...); len(names) > 0 {
+		if book.Tags == nil {
+			book.Tags = make(map[string][]string)
+		}
+		book.Tags[id] = names
+	}
+}
+
+func (d *Browser) OpenConversation(id string) {
+	d.showConversation(id, nil)
+}
+
+func (d *Browser) showConversation(id string, linked *sessions.Session) {
+	d.LinkedSession = linked
+	d.ResetBookNavigation()
+	d.RequestedSession = id
+	d.Host.Visit("Sessions", "")
+}
+
+func (d *Browser) OpenActivityConversation(s *sessionstats.LocalConversation) {
+	current := s.Session
+	d.showConversation(s.Hash(), &current)
+}
+
+func (d *Browser) FromUsage() bool {
+	if len(d.Previous) == 0 {
+		return false
+	}
+	prev := d.Previous[len(d.Previous)-1]
+	return prev.Section == "01-Usage" || prev.Section == "02-Requests"
+}
+
+func (d *Browser) LoadConversations(force bool) {
+	if force || d.Books.Stale || d.RequestedSession != "" && d.Books.Busy {
+		d.Reader.Stale = true
+		force = true
+	}
+	if d.Books.Data == nil && d.LinkedSession != nil && d.RequestedSession != "" {
+		// Open a linked conversation while the sidebar is being indexed.
+		d.Books.Data = &Conversations{}
+		force = true
+	}
+	core.LoadData(d.Runtime, &d.Books, force, ReadSessions)
+	if force && d.Phrase != "" {
+		d.searchBook()
+	}
+}
+
+func (d *Browser) ClearReader() {
+	if d.Reader.Stop != nil {
+		d.Reader.Stop()
+	}
+	d.Reader = core.Dataset[Transcript]{}
+	d.ReadingID = ""
+	d.SessionSub = ""
+	d.ReaderList = transcriptList{}
+}
+
+func (d *Browser) readTranscript(id string, s sessions.Session) {
+	var phrase string
+	hit, matched := d.bookHit(id)
+	if matched && d.SessionSub == "" {
+		phrase = sessions.NeedleOf(d.Phrase)
+		d.LocatedID = id
+	} else {
+		hit = sessions.Hit{}
+	}
+	d.startReader(id, s, phrase, hit)
+}
+
+// A search can finish after the selected transcript was opened. Reuse a
+// loaded match in place. Ask Magpie for the matching chunk only when needed.
+func (d *Browser) locateBookHit(id string, s sessions.Session) {
+	if d.LocatedID == id || d.SessionSub != "" || d.Reader.Busy {
+		return
+	}
+	hit, ok := d.bookHit(id)
+	if !ok {
+		return
+	}
+	if tr := d.Reader.Data; tr != nil && tr.ID == id && tr.From == 0 {
+		matched := *tr
+		matched.find, matched.hit = sessions.NeedleOf(d.Phrase), hit
+		matched.TypedOnly = d.Options.TypedOnly
+		d.ReaderList.Entry = nil
+		d.ReaderList.index(&matched, d.Options.SaidOnly, matched.find)
+		if d.ReaderList.Match >= 0 {
+			d.Reader.Data = &matched
+			d.LocatedID = id
+			return
+		}
+	}
+	d.readTranscript(id, s)
+}
+
+func (d *Browser) startReader(id string, s sessions.Session, phrase string, hit sessions.Hit) {
+	core.DiscardData(&d.Reader)
+	d.ReadingID = id
+	d.ReaderList = transcriptList{}
+	sub, typedOnly := d.SessionSub, d.Options.TypedOnly
+	core.LoadData(d.Runtime, &d.Reader, true, func(ctx context.Context) (*Transcript, error) {
+		tr, err := ReadSessionTranscript(ctx, id, s, 0, phrase, sub)
+		if err == nil {
+			tr.hit = hit
+			tr.TypedOnly = typedOnly
+		}
+		return tr, err
+	})
+}
+
+func ReadSessionTranscript(ctx context.Context, id string, s sessions.Session, from int, phrase, sub string) (*Transcript, error) {
+	// Magpie re-resolves the ID, even for old rankings without a file path.
+	q := url.Values{"agent": {s.Agent}, "id": {s.ID}, "after": {strconv.Itoa(from)}}
+	if sub != "" {
+		q.Set("sub", sub)
+	} else if phrase != "" && from == 0 {
+		q.Set("find", phrase)
+	}
+	var tr sessions.Transcript
+	if err := magpieapi.Local.Call(ctx, "sessions/transcript", q, nil, &tr); err != nil {
+		return nil, err
+	}
+	return &Transcript{Transcript: tr, ID: id, find: phrase, LastFrom: tr.From}, nil
+}
+
+func (book *Conversations) IncludeLinked(extra *sessions.Session, id string) {
+	if extra == nil || stats.SessionID(extra.Agent, extra.ID) != id {
+		return
+	}
+	if _, ok := book.ByID[id]; ok {
+		return
+	}
+	if book.ByID == nil {
+		book.ByID = make(map[string]sessions.Session)
+	}
+	book.ByID[id] = *extra
+	book.indexLabels(id, extra)
+	book.Grouped, book.catalog = nil, nil
+	book.filter = ConversationFilter{}
+	book.selectionChecked = false
+	note := widgets.ContextAgentName(extra.Agent) + "  ·  " + widgets.SessionLast(extra.Last)
+	book.Items = append([]widgets.Item{{ID: id, Name: widgets.SessionName(*extra), Note: note}}, book.Items...)
+	agent := widgets.Fallback(extra.App, extra.Agent)
+	if !slices.Contains(book.agents, agent) {
+		book.agents = append(book.agents, agent)
+		slices.Sort(book.agents)
+	}
+	if extra.Cwd != "" && !slices.Contains(book.folders, extra.Cwd) {
+		book.folders = append(book.folders, extra.Cwd)
+		slices.Sort(book.folders)
+	}
+}
+
+func (d *Browser) SessionView(c *ui.Context, book *Conversations) {
+	d.updateSessionSpeeds(c)
+	if d.LinkedSession != nil {
+		book.IncludeLinked(d.LinkedSession, widgets.Fallback(d.RequestedSession, d.SessionMenu.Selected))
+		if !d.Books.Busy {
+			d.LinkedSession = nil
+		}
+	}
+	if id := d.RequestedSession; id != "" {
+		if _, ok := book.ByID[id]; !ok {
+			if _, exists := book.ByID["gateway-"+id]; exists {
+				id = "gateway-" + id
+			} else if d.Books.Busy {
+				IndexProgress(c, "正在定位会话…")
+				return
+			}
+		}
+		if _, ok := book.ByID[id]; !ok {
+			widgets.Empty(c, "当前可读会话中未找到该请求的正文")
+			widgets.Row(c, 44).Gap(10).Children(func() {
+				widgets.Button(c, "返回", true, func() { d.Host.Back(false) })
+				widgets.Button(c, "查看全部会话", false, func() { d.RequestedSession = "" })
+				widgets.Button(c, "读取权限", false, func() { d.Host.Visit("Advanced", "会话权限") })
+			})
+			return
+		}
+		d.SessionMenu = core.Collection{Selected: id}
+		d.RequestedSession = ""
+	}
+	open := func(id string) {
+		d.SessionSub = ""
+		d.readTranscript(id, book.ByID[id])
+	}
+	w, _ := c.Size()
+	width := min(274, max(178, w*.225))
+	d.bookPane(c, book, width, open, func(id string) {
+		if id == "" {
+			if d.Books.Busy {
+				IndexProgress(c, "正在读取会话…")
+				return
+			}
+			if d.BookHits.Busy || d.OtherHits.Busy || !d.SearchDue.IsZero() {
+				IndexProgress(c, "正在查找正文…")
+				return
+			}
+			widgets.Empty(c, "未找到匹配的会话")
+			if len(book.Items) == 0 {
+				widgets.Button(c, "管理读取权限", false, func() { d.Host.Visit("Advanced", "会话权限") })
+			} else {
+				widgets.Button(c, "清除筛选", false, d.ResetBookNavigation)
+			}
+			return
+		}
+		s := book.ByID[id]
+		if id != d.ReadingID && d.Win != nil && (!d.Books.Busy || d.LinkedSession != nil) && (d.Phrase == "" || id == d.SessionMenu.Selected) {
+			open(id)
+		} else if id == d.ReadingID && d.Reader.Stale && !d.Books.Busy && !d.Reader.Busy {
+			d.refreshTranscript(id, s)
+		} else if id == d.ReadingID {
+			d.locateBookHit(id, s)
+		}
+		line := widgets.ContextAgentName(widgets.Fallback(s.App, s.Agent))
+		if s.Cwd != "" {
+			line += "   /   " + filepath.Base(s.Cwd)
+		}
+		if len(s.Models) > 0 {
+			line += "   /   " + s.Models[0].Model
+		}
+		if tags := book.Tags[id]; len(tags) > 0 {
+			line += "   /   " + strings.Join(tags, " · ")
+		}
+		widgets.TitleRow(c, widgets.SessionName(s), line, func() {
+			d.resumeButton(c, s, true)
+			widgets.MoreMenu(c, "会话更多操作", func(m *ui.Menu) { d.conversationMenu(m, s, book.Tags[id]) })
+		})
+		widgets.Rule(c)
+		if len(s.Subagents) > 0 {
+			choices := []widgets.NamedValue{{Value: "", Name: "主会话"}}
+			for _, sub := range s.Subagents {
+				choices = append(choices, widgets.NamedValue{Value: sub.ID, Name: widgets.Fallback(sub.Title, widgets.Fallback(sub.Kind, sub.ID))})
+			}
+			widgets.Row(c, 46).Gap(14).Children(func() {
+				widgets.Label(c, "子 Agent", 14, widgets.Body)
+				widgets.Flex(widgets.SelectValue(c, "会话分支", d.SessionSub, choices, func(value string) {
+					d.SessionSub = value
+					d.readTranscript(id, s)
+				}))
+			})
+		}
+		if id != d.ReadingID {
+			widgets.ScrollPage(c, "session-info", func() {
+				widgets.KeyValue(c, "最后活动", s.Last.Local().Format("2006-01-02 15:04:05"))
+				widgets.KeyValue(c, "工作目录", s.Cwd)
+				widgets.KeyValue(c, "模型数", widgets.Number(len(s.Models)))
+				widgets.Button(c, "打开会话正文", true, func() { open(id) }).MarginTop(20)
+			})
+		} else if d.Reader.Data == nil && (d.Reader.Busy || d.Reader.Issue != "") {
+			widgets.ScrollPage(c, "reader-status", func() {
+				if d.Reader.Busy {
+					widgets.Empty(c, "正在读取会话…")
+					return
+				}
+				widgets.Paragraph(c, d.Reader.Issue)
+				widgets.Button(c, "重新读取", false, func() { d.readTranscript(id, s) })
+			})
+		} else if tr := d.Reader.Data; tr != nil && tr.ID == id {
+			if d.Reader.Issue != "" {
+				widgets.LinkRow(c, "重新读取", d.Reader.Issue, func() { d.refreshTranscript(id, s) })
+			}
+			d.parts(c, s, tr)
+		}
+		widgets.Rule(c)
+		widgets.Row(c, 48).Gap(10).Children(func() {
+			whole := s.Conversation()
+			widgets.Flex(widgets.Action(c, "会话用量详情", func() { d.sessionDetails(s, book.Tags[id]) })).Height(36).Gap(10).Justify(ui.Start).Tooltip("会话详情   ·   " + widgets.Number(d.sessionTokens(whole.Tokens)) + " Token").Children(func() {
+				widgets.Icon(c, "details", 16, widgets.Body)
+				widgets.Label(c, widgets.ShortNum(d.sessionTokens(whole.Tokens))+" Token", 14, widgets.Ink)
+				widgets.Label(c, widgets.SessionCost(whole.Cost, whole.Unpriced > 0), 14, widgets.Body)
+			})
+			widgets.Button(c, "上下文", false, func() { d.Host.OpenSessionContext(&sessionstats.LocalConversation{Session: s}) })
+			widgets.Button(c, "会话请求", false, func() {
+				d.Host.Requests(stats.Query{Period: usage.All, Session: stats.SessionID(s.Agent, s.ID)})
+			})
+		})
+	})
+}
+
+func (d *Browser) refreshTranscript(id string, s sessions.Session) {
+	if d.SessionSub != "" && !slices.ContainsFunc(s.Subagents, func(sub sessions.Subagent) bool { return sub.ID == d.SessionSub }) {
+		d.SessionSub = ""
+		d.readTranscript(id, s)
+		return
+	}
+	previous := d.Reader.Data
+	if previous == nil {
+		d.readTranscript(id, s)
+		return
+	}
+	d.loadTranscriptTail(s, previous, previous.LastFrom)
+}
+
+func (d *Browser) OpenAgentHistory(id string) {
+	d.RequestedSession = ""
+	d.ResetBookNavigation()
+	d.SessionAgent = id
+	d.Host.Visit("Sessions", "")
+}

@@ -1,0 +1,62 @@
+package desktop
+
+import (
+	"context"
+	"time"
+
+	"github.com/yetone/magpie/internal/usage"
+	"github.com/yetone/magpie/relayouter/internal/desktop/connections"
+	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/desktop/history"
+	"github.com/yetone/magpie/relayouter/internal/desktop/inspector"
+	"github.com/yetone/magpie/relayouter/internal/desktop/ledger"
+	"github.com/yetone/magpie/relayouter/internal/desktop/preferences"
+	"github.com/yetone/magpie/relayouter/internal/desktop/quota"
+	"github.com/yetone/magpie/relayouter/internal/desktop/resources"
+	"github.com/yetone/magpie/relayouter/internal/stats"
+)
+
+type desktop struct {
+	*core.Runtime
+	connections.Manager
+	history.Browser
+	inspector.Inspector
+	ledger.Explorer
+	preferences.Editor
+	quota.Dashboard
+	resources.Library
+	originalCache    string
+	cache            *stats.Cache
+	refreshPending   bool
+	workerDone       chan struct{}
+	compact          bool
+	observed         *stats.Watch
+	refreshStage     string
+	cancelRefresh    context.CancelFunc
+	cancelMonitor    context.CancelFunc
+	lastScan         time.Time
+	commands         bool
+	focusSearch      bool
+	find             string
+	prefFile         string
+	prefError        string
+	savedWidth       int
+	savedHeight      int
+	expandRail       bool
+	preferredPeriod  usage.Period
+	analysisRevision int64
+}
+
+// Bind every controller to this window. Host calls route back through
+// the shell, keeping sibling feature packages independent.
+func newDesktop() *desktop {
+	d := &desktop{Runtime: &core.Runtime{}}
+	d.Manager = connections.Manager{Runtime: d.Runtime, Host: d}
+	d.Browser = history.Browser{Runtime: d.Runtime, Host: d}
+	d.Inspector = inspector.Inspector{Runtime: d.Runtime, Host: d}
+	d.Explorer = ledger.Explorer{Runtime: d.Runtime, Host: d}
+	d.Editor = preferences.Editor{Runtime: d.Runtime, Host: d}
+	d.Dashboard = quota.Dashboard{Runtime: d.Runtime, Host: d}
+	d.Library = resources.Library{Runtime: d.Runtime, Host: d}
+	return d
+}

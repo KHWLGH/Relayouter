@@ -1,0 +1,473 @@
+package history
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/sessions"
+	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/usage"
+	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/magpieapi"
+	"github.com/yetone/magpie/relayouter/internal/sessionstats"
+)
+
+type sessionManagement struct {
+	Trash     core.Dataset[[]sessions.Trashed]
+	trashList ui.ListState
+	MoveUndo  []sessions.CodexMove
+}
+
+func (d *Browser) codexSelected() bool {
+	if book := d.Books.Data; book != nil {
+		for id := range d.BookSelection {
+			if canMoveCodex(book.ByID[id]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (d *Browser) BookActions(c *ui.Context) {
+	if d.Sub == "回收站" {
+		widgets.Button(c, "返回会话", false, d.LeaveTrash).Tooltip("返回会话   Esc")
+		if rows := d.Trash.Data; rows != nil && len(*rows) != 0 {
+			widgets.Button(c, "清空回收站", false, func() { d.AskPurge(*rows) }).Disabled(d.SessionWorking || d.Trash.Busy)
+		}
+		return
+	}
+	if d.FromUsage() {
+		widgets.Button(c, "返回用量", false, func() { d.Host.Back(false) }).Tooltip("返回刚才的位置   Esc")
+	}
+	switch {
+	case d.codexSelected():
+		widgets.Button(c, "迁移 Codex 会话", false, func() {
+			book := d.Books.Data
+			d.planCodexMove(d.checkedSessions(book, d.BookRows(book)))
+		}).Disabled(d.Saving)
+	case len(d.MoveUndo) > 0:
+		widgets.Button(c, "撤销迁移", false, d.UndoCodexMove).Disabled(d.Saving)
+	default:
+		widgets.Action(c, "网关记录", d.gatewayRecording).Height(32).PaddingX(7).Tooltip("设置网关会话正文的本机记录").Children(func() {
+			widgets.Label(c, "网关记录", 14, widgets.Body)
+		})
+	}
+	widgets.Button(c, "回收站", false, func() {
+		d.BookSelection = nil
+		d.Host.Visit("Sessions", "回收站")
+	})
+	widgets.Button(c, "读取权限", false, func() { d.Host.Visit("Advanced", "会话权限") })
+	if !d.FromUsage() || d.Previous[len(d.Previous)-1].Tab != "会话" {
+		widgets.Button(c, "会话用量", true, func() { d.Host.SelectTab("会话") })
+	}
+}
+
+// File operations can change both the session catalog and Usage › Sessions.
+// Keep the current project, query and statistical filters while reloading.
+func (d *Browser) sessionsChanged() {
+	d.Books.Stale, d.Activity.Stale = true, true
+	d.LinkedSession = nil
+	d.BookSelection = nil
+	d.CloseTopSession()
+	d.CloseRecentDetail()
+	if d.Section == "Sessions" {
+		d.Host.FetchSection(true)
+	} else if d.Section == "01-Usage" && d.Tab == "会话" {
+		d.LoadActivity(true)
+	}
+	if d.Index != nil {
+		d.Host.Refresh()
+	}
+}
+
+// Ask Magpie to classify just the selected rows. Its management view knows
+// which files can move to trash, which can only be forgotten, and which
+// need the installed agent's own permanent delete command.
+type sessionRef struct{ agent, id string }
+
+func ManagedSelection(ctx context.Context, list []sessions.Session) ([]sessions.Managed, error) {
+	if len(list) == 0 {
+		return nil, errors.New("请先选择会话")
+	}
+	native := make(map[sessionRef]sessions.Managed, len(list))
+	gateway := map[sessionRef]bool{}
+	for _, s := range list {
+		ref := sessionRef{s.Agent, s.ID}
+		if s.Gateway {
+			gateway[ref] = false
+		} else {
+			native[ref] = sessions.Managed{}
+		}
+	}
+	if len(native) != 0 {
+		view := sessions.Manage(sessions.ManageAsk{
+			Pick: func([]sessions.AgentCount) string { return sessions.EveryAgent },
+			Page: func(rows sessions.ManagedRows) []int {
+				var selected []int
+				for i := range rows.Len() {
+					if _, ok := native[sessionRef{rows.Agent(i), rows.ID(i)}]; ok {
+						selected = append(selected, i)
+					}
+				}
+				return selected
+			},
+		})
+		for _, row := range view.Sessions {
+			native[sessionRef{row.Agent, row.ID}] = row
+		}
+	}
+	if len(gateway) > 0 {
+		agents := map[string]bool{}
+		for k := range gateway {
+			agents[k.agent] = true
+		}
+		kept := sessions.NativeIDs(agents)
+		hidden := sessions.GatewayHidden()
+		for _, g := range usage.GatewayLasts() {
+			ref := sessionRef{g.Agent, g.ID}
+			if _, ok := gateway[ref]; ok && !kept[g.Agent][g.ID] && !hidden(g.Agent, g.ID, g.Last) {
+				gateway[ref] = true
+			}
+		}
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	out := make([]sessions.Managed, 0, len(list))
+	for _, s := range list {
+		ref := sessionRef{s.Agent, s.ID}
+		if s.Gateway && gateway[ref] {
+			out = append(out, sessions.Managed{Session: s, Deletable: true})
+		} else if row, ok := native[ref]; !s.Gateway && ok && row.ID != "" {
+			out = append(out, row)
+		} else {
+			return nil, errors.New("会话来源已变化，请刷新后重新选择")
+		}
+	}
+	return out, nil
+}
+
+type sessionOutcome struct {
+	done   int
+	issues []string
+}
+
+func (o *sessionOutcome) reject(name, reason string) {
+	o.issues = append(o.issues, name+" · "+core.ErrorText(errors.New(reason)))
+}
+
+func (d *Browser) reportSessionOutcome(message string, out sessionOutcome) {
+	if len(out.issues) == 0 {
+		d.Tell(message)
+		return
+	}
+	d.Host.PromptSheet(&core.Sheet{Title: "会话处理结果", Body: func(c *ui.Context) {
+		widgets.Paragraph(c, message)
+		widgets.SectionLabel(c, "未处理 "+widgets.Number(len(out.issues))+" 项")
+		for _, reason := range out.issues[:min(len(out.issues), 30)] {
+			widgets.Paragraph(c, reason)
+		}
+		if len(out.issues) > 30 {
+			widgets.Label(c, "还有 "+widgets.Number(len(out.issues)-30)+" 项", 14, widgets.Body)
+		}
+	}})
+}
+
+func deleteManaged(ctx context.Context, rows []sessions.Managed) sessionOutcome {
+	var out sessionOutcome
+	groups := map[string][]string{}
+	names := map[sessionRef]string{}
+	var agents []string
+	for _, s := range rows {
+		name := widgets.SessionName(s.Session)
+		if !s.Deletable {
+			reason := "此会话只读"
+			if s.Undeletable == "cursor-editor" {
+				reason = "请在 Cursor 编辑器中删除此对话"
+			}
+			out.reject(name, reason)
+			continue
+		}
+		if groups[s.Agent] == nil {
+			agents = append(agents, s.Agent)
+		}
+		groups[s.Agent] = append(groups[s.Agent], s.ID)
+		names[sessionRef{s.Agent, s.ID}] = name
+	}
+	for _, agent := range agents {
+		ids := groups[agent]
+		reply, err := magpieapi.Local.DeleteSessions(ctx, agent, ids)
+		if err != nil {
+			for _, id := range ids {
+				out.reject(names[sessionRef{agent, id}], err.Error())
+			}
+			continue
+		}
+		out.done += len(reply.Deleted)
+		for _, item := range reply.Refused {
+			reason := item.Error
+			if item.Active {
+				reason = "最近一分钟仍在写入，请稍后再试"
+			}
+			out.reject(names[sessionRef{agent, item.ID}], reason)
+		}
+	}
+	return out
+}
+
+func (d *Browser) planSessionDelete(list []sessions.Session) {
+	d.Host.Prepare("删除会话", func(ctx context.Context) (*core.Sheet, error) {
+		rows, err := ManagedSelection(ctx, list)
+		if err != nil {
+			return nil, err
+		}
+		return d.DeleteSheet(rows), nil
+	})
+}
+
+func (d *Browser) DeleteSheet(rows []sessions.Managed) *core.Sheet {
+	var regular, permanent, gateway, forget, readonly int
+	var total int64
+	for _, s := range rows {
+		switch {
+		case !s.Deletable:
+			readonly++
+		case s.Permanent:
+			permanent++
+		case s.Gateway:
+			gateway++
+		case s.Forget:
+			forget++
+		default:
+			total += s.Size
+			regular++
+		}
+	}
+	title, verb := "删除会话", "移入回收站"
+	if permanent != 0 {
+		title, verb = "确认永久删除", "永久删除"
+	} else if forget == len(rows)-readonly {
+		verb = "从列表移除"
+	}
+	form := &core.Sheet{Title: title, Submit: verb, Transient: true, Body: func(c *ui.Context) {
+		if permanent > 0 {
+			widgets.Paragraph(c, fmt.Sprintf("将调用 OpenCode 永久删除 %d 个会话及其子会话。此操作无法撤销。", permanent))
+		}
+		if regular > 0 {
+			widgets.Paragraph(c, fmt.Sprintf("%d 个会话的文件将移入 Magpie 回收站，可随时还原。", regular))
+			widgets.KeyValue(c, "文件大小", widgets.ByteLabel(total))
+		}
+		if gateway > 0 {
+			widgets.Paragraph(c, fmt.Sprintf("将移除 %d 个网关会话，已记录的对话正文移入回收站。用量统计保留。", gateway))
+		}
+		if forget > 0 {
+			widgets.Paragraph(c, fmt.Sprintf("%d 个已卸载 Agent 的会话会从列表移除，可在回收站恢复显示。", forget))
+		}
+		if readonly > 0 {
+			widgets.Paragraph(c, fmt.Sprintf("%d 个只读会话将跳过。", readonly))
+		}
+		if readonly < len(rows) {
+			widgets.Paragraph(c, "最近一分钟仍在写入的会话会自动跳过。")
+		}
+		widgets.SectionLabel(c, "已选 "+widgets.Number(len(rows))+" 个会话")
+		for _, s := range rows[:min(len(rows), 12)] {
+			widgets.KeyValue(c, widgets.ContextAgentName(s.Agent), widgets.SessionName(s.Session))
+		}
+		if len(rows) > 12 {
+			widgets.Label(c, "还有 "+widgets.Number(len(rows)-12)+" 个会话", 14, widgets.Body)
+		}
+	}}
+	if readonly == len(rows) {
+		return form
+	}
+	var out sessionOutcome
+	form.Apply = func(ctx context.Context) (string, error) {
+		// Recheck the target type after confirmation. A newly installed
+		// agent must never turn a reversible removal into a permanent one.
+		selected := make([]sessions.Session, len(rows))
+		for i, row := range rows {
+			selected[i] = row.Session
+		}
+		fresh, err := ManagedSelection(ctx, selected)
+		if err != nil {
+			return "", err
+		}
+		for i, s := range fresh {
+			old := rows[i]
+			if s.Deletable != old.Deletable || s.Permanent != old.Permanent || s.Forget != old.Forget || s.Path != old.Path {
+				return "", errors.New("会话的文件或删除方式已变化，请重新选择")
+			}
+		}
+		out = deleteManaged(ctx, fresh)
+		return "", nil
+	}
+	form.Success = func(string) {
+		if out.done > 0 {
+			d.ClearReader()
+			d.sessionsChanged()
+		}
+		message := fmt.Sprintf("已处理 %d 个会话", out.done)
+		if permanent == 0 && forget == 0 {
+			message = fmt.Sprintf("%d 个会话已移入回收站", out.done)
+		}
+		d.reportSessionOutcome(message, out)
+	}
+	return form
+}
+
+func (d *Browser) LoadTrash() {
+	core.LoadData(d.Runtime, &d.Trash, true, func(ctx context.Context) (*[]sessions.Trashed, error) {
+		rows := sessions.Trash()
+		return &rows, ctx.Err()
+	})
+}
+
+func (d *Browser) LeaveTrash() {
+	if n := len(d.Previous); n > 0 && d.Previous[n-1].Section == "Sessions" {
+		d.Host.Back(false)
+		return
+	}
+	d.Host.Visit("Sessions", "")
+}
+
+func (d *Browser) TrashView(c *ui.Context, rows *[]sessions.Trashed) {
+	items := *rows
+	if len(items) == 0 {
+		widgets.Empty(c, "回收站为空")
+		return
+	}
+	widgets.Row(c, 56).Gap(14).Children(func() {
+		widgets.Heading(c, widgets.Number(len(items))+" 个会话")
+		ui.Spacer(c)
+		widgets.Action(c, "复制回收站路径", func() { d.CopyText(sessions.TrashDir()) }).Height(32).Gap(7).Tooltip(sessions.TrashDir()).Children(func() {
+			widgets.Icon(c, "folder", 16, widgets.Body)
+			widgets.Label(c, "复制回收站路径", 14, widgets.Body)
+		})
+	})
+	widgets.Rule(c)
+	d.trashList.Key = func(i int) any { return items[i].Key }
+	ui.List(c.Key("已删除的会话"), &d.trashList, len(items), func(i int) {
+		s := items[i]
+		name := widgets.Fallback(s.Title, s.ID)
+		info := []string{widgets.ContextAgentName(s.Agent), s.Deleted.Local().Format("2006/01/02 15:04")}
+		if s.Gateway {
+			info = append(info, "网关记录")
+		} else if s.Forgot {
+			info = append(info, "已从列表移除")
+		} else if s.Cwd != "" {
+			info = append(info, sessionstats.PlaceName(s.Cwd))
+		}
+		widgets.Row(c, 78).Gap(16).Children(func() {
+			widgets.Flex(ui.Column(c)).Gap(7).Children(func() {
+				widgets.Label(c, name, 15, widgets.Ink).FontWeight(640).Tooltip(name)
+				widgets.Label(c, strings.Join(info, "   ·   "), 13, widgets.Body).Tooltip(s.Cwd)
+			})
+			if s.Size > 0 {
+				widgets.Label(c, widgets.ByteLabel(s.Size), 13, widgets.Body)
+			}
+			busy := d.SessionWorking || d.Trash.Busy || d.Saving
+			widgets.Button(c, "还原", false, func() { d.restoreSession(s) }).Disabled(busy).Tooltip("还原到原位置")
+			widgets.Action(c, "永久删除 "+s.Key, func() { d.AskPurge([]sessions.Trashed{s}) }).Disabled(busy).Height(32).PaddingX(6).Children(func() { widgets.Label(c, "永久删除", 14, widgets.Body) })
+		})
+		widgets.Rule(c)
+	}).FillWidth().MinHeight(0).Grow(1).Basis(0)
+	if slices.ContainsFunc(items, func(s sessions.Trashed) bool { return s.Gateway }) {
+		widgets.Row(c, 42).Children(func() { widgets.Label(c, "网关对话正文仍按记录保留期限清理。", 13, widgets.Body) })
+	}
+}
+
+func (d *Browser) restoreSession(s sessions.Trashed) {
+	d.runSessionAction(func(ctx context.Context) (string, error) {
+		return "会话已还原", magpieapi.Local.Call(ctx, "sessions/restore", nil, map[string]string{"key": s.Key}, nil)
+	}, d.sessionsChanged)
+}
+
+func (d *Browser) AskPurge(rows []sessions.Trashed) {
+	if len(rows) == 0 {
+		return
+	}
+	keys := make([]string, 0, len(rows))
+	titles := make(map[string]string, len(rows))
+	for _, row := range rows {
+		keys = append(keys, row.Key)
+		titles[row.Key] = widgets.Fallback(row.Title, row.ID)
+	}
+	var out sessionOutcome
+	d.Host.PromptSheet(&core.Sheet{Title: "永久删除会话", Submit: "永久删除", Transient: true, Body: func(c *ui.Context) {
+		widgets.Paragraph(c, fmt.Sprintf("将从回收站永久删除 %d 个会话及其文件。此操作无法撤销。", len(keys)))
+		for _, key := range keys[:min(8, len(keys))] {
+			widgets.KeyValue(c, "会话", titles[key])
+		}
+	}, Apply: func(ctx context.Context) (string, error) {
+		// Send the exact set the user reviewed, even for Empty Trash.
+		var reply struct {
+			Purged  []string
+			Refused []struct{ Key, Error string }
+		}
+		if err := magpieapi.Local.Call(ctx, "sessions/purge", nil, map[string]any{"keys": keys}, &reply); err != nil {
+			return "", err
+		}
+		out = sessionOutcome{done: len(reply.Purged)}
+		for _, r := range reply.Refused {
+			out.reject(titles[r.Key], r.Error)
+		}
+		return "", nil
+	}, Success: func(string) {
+		d.LoadTrash()
+		d.reportSessionOutcome(fmt.Sprintf("已永久删除 %d 个会话", out.done), out)
+	}})
+}
+
+func (d *Browser) gatewayRecording() {
+	d.Host.Prepare("网关会话记录", func(ctx context.Context) (*core.Sheet, error) {
+		cfg := settings.Load()
+		available := sessions.HasGatewayConversations()
+		keep, limit := "长期保留", "不限"
+		if span, ok := cfg.GatewayKeep(); ok {
+			keep = fmt.Sprintf("%d 天", int(span/(24*time.Hour)))
+		}
+		if n, ok := cfg.GatewayKeepBytes(); ok {
+			limit = widgets.ByteLabel(n)
+		}
+		on := cfg.GatewayConversations
+		return &core.Sheet{Title: "网关会话记录", Submit: widgets.SwitchText(on) + "记录", Transient: true, Body: func(c *ui.Context) {
+			widgets.KeyValue(c, "在本机记录", widgets.EnabledText(on))
+			widgets.KeyValue(c, "保留时间", keep)
+			widgets.KeyValue(c, "空间上限", limit)
+			widgets.Rule(c)
+			ui.Box(c).Height(16)
+			widgets.Paragraph(c, "开启后，网关会在本机保存经它转发的对话正文，可能包含敏感信息。停用后，已记录的正文按保留期限清理。")
+			if available {
+				widgets.Button(c, "停用并清除记录…", false, d.clearGatewayRecording)
+			}
+		}, Apply: func(ctx context.Context) (string, error) {
+			if settings.Load().GatewayConversations != on {
+				return "", core.ErrChanged
+			}
+			return "", magpieapi.Local.Call(ctx, "sessions/recording", nil, map[string]bool{"on": !on}, nil)
+		}, Success: func(string) {
+			d.Host.InvalidateSettings()
+			d.Tell("本机网关会话记录" + widgets.EnabledText(!on))
+		}}, ctx.Err()
+	})
+}
+
+func (d *Browser) clearGatewayRecording() {
+	d.Host.PromptSheet(&core.Sheet{Title: "清除网关会话记录", Submit: "停用并清除", Transient: true, Body: func(c *ui.Context) {
+		widgets.Paragraph(c, "将停用记录并永久清除本机保存的网关对话正文，包括回收站内的正文。用量统计与 Agent 自己的会话文件会保留。")
+	}, Apply: func(ctx context.Context) (string, error) {
+		return "", magpieapi.Local.Call(ctx, "sessions/recording", nil, map[string]bool{"clear": true}, nil)
+	}, Success: func(string) {
+		d.Host.InvalidateSettings()
+		core.DiscardData(&d.Trash)
+		d.Host.InvalidateUsage()
+		d.Tell("已停用记录并清除网关正文")
+	}})
+}

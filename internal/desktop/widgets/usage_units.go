@@ -1,0 +1,102 @@
+package widgets
+
+import (
+	"fmt"
+	"math"
+	"strings"
+	"sync/atomic"
+
+	"github.com/yetone/magpie/internal/fx"
+	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/usage"
+	"github.com/yetone/magpie/relayouter/internal/stats"
+)
+
+// Only the presentation layer uses these choices. Budgets, prices, index
+// records and CSV amounts retain their own units. Background readers may
+// format a label while the window adopts updated preferences.
+type DisplayUnits struct {
+	Chinese, totalCNY, ByProvider bool
+	Yuan                          map[string]bool
+	Rate                          fx.Rate
+}
+
+var UsageUnits atomic.Pointer[DisplayUnits]
+
+func ReadUnits(s *settings.Settings) *DisplayUnits {
+	u := &DisplayUnits{Chinese: s.ChineseUnits, totalCNY: s.TotalCostIn() == "cny", ByProvider: s.Currency == settings.CurrencyByProvider}
+	if u.ByProvider {
+		u.Yuan = provider.YuanPricedSet()
+	}
+	if u.totalCNY || len(u.Yuan) > 0 {
+		u.Rate = fx.Soon()
+	}
+	return u
+}
+
+func (u *DisplayUnits) convert(usd float64, vendor string) (string, float64) {
+	if u == nil {
+		return "$", usd
+	}
+	yuan := u.totalCNY
+	if u.ByProvider && vendor != "" && !strings.Contains(vendor, usage.PickSep) {
+		yuan = u.Yuan[vendor]
+	}
+	if yuan && u.Rate.CNYPerUSD > 0 {
+		return "¥", usd * u.Rate.CNYPerUSD
+	}
+	return "$", usd
+}
+
+func Money(usd float64, vendor string, decimals int) string {
+	units := UsageUnits.Load()
+	sign, value := units.convert(usd, vendor)
+	if decimals < 0 {
+		decimals = 2
+		if value >= 10000 || value >= 1000 && (units == nil || !units.Chinese) {
+			return sign + ShortNum(int(math.Round(value)))
+		}
+		if value > 0 && value < .01 {
+			decimals = 4
+		}
+	}
+	return fmt.Sprintf("%s%.*f", sign, decimals, value)
+}
+
+func RankedVendor(provider string, key stats.RankPick) string {
+	switch key.By {
+	case "modelAt":
+		return key.Provider
+	case "provider":
+		return key.ID
+	}
+	return provider
+}
+
+func EstimatedCost(cost float64, unpriced bool, vendor string) string {
+	if unpriced && cost == 0 {
+		return "—"
+	}
+	value := Money(cost, vendor, -1)
+	if unpriced {
+		value += "+"
+	}
+	return value
+}
+
+func CostDetails(usd float64, vendor string) string {
+	u := UsageUnits.Load()
+	sign, value := u.convert(usd, vendor)
+	if sign == "$" {
+		return fmt.Sprintf("已计价 $%.5f", usd)
+	}
+	source := "离线参考汇率"
+	if !u.Rate.At.IsZero() {
+		source = u.Rate.At.Local().Format("01/02 15:04")
+		if u.Rate.Stale() {
+			source += " 缓存"
+		}
+	}
+	return fmt.Sprintf("已计价 ¥%.5f · $%.5f\n1 USD ≈ %.4f CNY · %s", value, usd, u.Rate.CNYPerUSD, source)
+}

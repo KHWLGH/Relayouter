@@ -13,19 +13,36 @@ Windows 原生桌面客户端。MyGo 负责窗口与绘制，Magpie 提供网关
 | `.\build.ps1 -Task Build` | 直接构建，适合本地迭代 |
 | `go run -tags nogui .` | 在控制台启动原生客户端 |
 
-`nogui` 控制 Magpie 的原版 GUI。Relayouter 的 MyGo 窗口由根包启动。
+`nogui` 控制 Magpie 的原版 GUI。运行 `go test -trimpath -tags nogui ./...` 可以覆盖所有包，单独运行界面集成测试可指定 `./internal/desktop`。
 
 ## 代码入口
 
 | 位置 | 职责 |
 | --- | --- |
-| [main.go](main.go)、[shell.go](shell.go)、[window.go](window.go) | 应用生命周期、导航、快捷键和窗口布局 |
-| [workspace.go](workspace.go) | 异步加载、过期请求取消、跨页面失效 |
+| [main.go](main.go) | 根据启动参数进入桌面程序或索引子进程 |
+| [internal/desktop](internal/desktop) | 窗口生命周期、页面组装、导航、快捷键和跨页回归测试 |
+| [desktop/core](internal/desktop/core) | 同一窗口的共享状态、偏好、异步加载与取消、对话框协议 |
+| [desktop/widgets](internal/desktop/widgets) | 主题、控件、选择器、图表与数字格式 |
 | [internal/magpieapi](internal/magpieapi) | 进程内管理接口、JSON、增量响应头、归档错误映射 |
-| [worker.go](worker.go)、[internal/stats](internal/stats) | 子进程读取账本、发布 SQLite 索引，主进程读取快照和分页结果 |
-| [usage_view.go](usage_view.go) | 用量入口。概览见 `overview.go`，额度见 `quota*.go`，会话统计见 `activity_*.go`，上下文见 `context_*.go` |
-| [conversations.go](conversations.go) | 会话管理、搜索与阅读，相关实现位于 `session_*.go` |
+| [internal/indexworker](internal/indexworker)、[internal/stats](internal/stats) | 子进程读取账本、发布 SQLite 索引，主进程读取快照和分页结果 |
+| [internal/allowance](internal/allowance) | 额度读数合并、窗口有效性、共享余额和多池汇总 |
+| [internal/sessionstats](internal/sessionstats) | 增量会话列表、区间读取、按项目和时段聚合 |
+| [internal/testenv](internal/testenv) | 为写入配置的测试提供隔离目录 |
 | [assets](assets)、[design](design) | 嵌入程序的插画与字体、原始设计资料 |
+
+### 页面与依赖方向
+
+每个页面包通过自己的 `state.go` 定义控制器和所需的 `Host` 接口。[窗口组装入口](internal/desktop/state.go) 为同一窗口的控制器绑定共享的 `core.Runtime`。页面的筛选、选择和加载状态由该页面持有，跨页操作交给 `Host`。例如会话页调用 `Host.OpenSessionContext`，上下文检查器通过 `sessionstats` 读取会话数据。
+
+| 页面包 | 功能范围 |
+| --- | --- |
+| [ledger](internal/desktop/ledger) | 概览、请求、趋势、排行、过滤和导出 |
+| [quota](internal/desktop/quota) | 额度卡片、表格、周期趋势、预算和账号操作 |
+| [history](internal/desktop/history) | 会话统计、搜索、阅读、标签、迁移和回收站 |
+| [inspector](internal/desktop/inspector) | 上下文、调优建议、路由追踪和脱敏记录 |
+| [connections](internal/desktop/connections) | Agent 接入、供应商、凭据、模型、路由组和网关 |
+| [resources](internal/desktop/resources) | 资源库、资源编辑和作品 |
+| [preferences](internal/desktop/preferences) | 设置、权限、插件和备份 |
 
 模块路径位于 `github.com/yetone/magpie` 下，以满足 Go 对上游 `internal` 包的导入限制。升级 Magpie 时，先跑 `TestUsageHandler` 检查管理接口，再跑 `TestSnapshotMatchesMagpie` 对照统计口径。部分页面仍直接依赖上游数据类型和业务函数。
 
@@ -34,8 +51,8 @@ Windows 原生桌面客户端。MyGo 负责窗口与绘制，Magpie 提供网关
 以下命令分别在独立的 PowerShell 会话中运行。界面预览使用合成数据，账本对照读取本机历史，在临时目录建立测试索引。
 
 ```powershell
-$env:RELAYOUTER_PREVIEWS = 'dist\previews'
-go test -trimpath -tags nogui -count=1 -run '^TestPreview$' .
+$env:RELAYOUTER_PREVIEWS = Join-Path $PWD 'dist\previews'
+go test -trimpath -tags nogui -count=1 -run '^TestPreview$' ./internal/desktop
 ```
 
 ```powershell

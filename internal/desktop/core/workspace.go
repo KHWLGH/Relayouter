@@ -1,0 +1,200 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/redact"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+)
+
+type Dataset[T any] struct {
+	Data        *T
+	Busy, Stale bool
+	Issue       string
+	Stop        context.CancelFunc
+}
+
+// A tab keeps its last good view during a refresh. Interrupting a different
+// selection drops its callback even when the underlying reader can't cancel.
+func LoadData[T any](d *Runtime, target *Dataset[T], force bool, read func(context.Context) (*T, error)) {
+	if d.Win == nil {
+		return
+	}
+	if !force && (target.Busy || target.Data != nil && !target.Stale) {
+		return
+	}
+	target.Stale = false
+	if target.Stop != nil {
+		target.Stop()
+	}
+	ctx, cancel := context.WithCancel(d.Ctx)
+	target.Stop = cancel
+	target.Busy = true
+	target.Issue = ""
+	go func() {
+		data, err := read(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		d.Win.Update(func() {
+			if ctx.Err() != nil {
+				return
+			}
+			target.Busy = false
+			if err != nil {
+				target.Issue = ErrorText(err)
+				return
+			}
+			target.Data = data
+		})
+	}()
+}
+
+func DiscardData[T any](s *Dataset[T]) {
+	if s.Stop != nil {
+		s.Stop()
+	}
+	*s = Dataset[T]{}
+}
+
+func ErrorText(err error) string {
+	if err == nil {
+		return ""
+	}
+	s := []rune(strings.Join(strings.Fields(redact.Scrub(err.Error())), " "))
+	if len(s) > 210 {
+		return string(s[:210]) + "…"
+	}
+	return string(s)
+}
+
+func ShowData[T any](reload func(), c *ui.Context, target *Dataset[T], render func(*ui.Context, *T)) {
+	if target.Issue != "" {
+		widgets.Action(c, "重试", reload).FillWidth().Height(48).Background(widgets.Shade).Children(func() {
+			widgets.Label(c, target.Issue+"   ·   点击重试", 14, widgets.Ink)
+		})
+	}
+	if target.Busy && target.Data == nil {
+		widgets.Row(c, 32).Children(func() { widgets.Label(c, "正在读取本机数据…", 13, widgets.Body) })
+	}
+	if target.Data != nil {
+		render(c, target.Data)
+	}
+}
+
+type Collection struct {
+	Selected, Search string
+	Lists            ui.ListState
+	Revealed         string
+}
+
+func (d *Runtime) Split(c *ui.Context, menu *Collection, title string, items []widgets.Item, selectRow func(string), detail func(string)) {
+	w, _ := c.Size()
+	d.splitPane(c, menu, title, min(258, max(164, w*.19)), func() []widgets.Item {
+		widgets.SearchField(c, "搜索"+title, &menu.Search, "搜索"+title)
+		if menu.Search == "" {
+			return items
+		}
+		var filtered []widgets.Item
+		for _, e := range items {
+			if widgets.Matches(menu.Search, e.Name, e.Note, e.ID) {
+				filtered = append(filtered, e)
+			}
+		}
+		if len(items) > 0 && len(filtered) == 0 {
+			widgets.Empty(c, "暂无匹配的"+title)
+		}
+		return filtered
+	}, selectRow, func(id string) {
+		if id != "" {
+			detail(id)
+		} else if len(items) == 0 {
+			widgets.Empty(c, "尚未添加"+title)
+		}
+	})
+}
+
+func (d *Runtime) splitPane(c *ui.Context, menu *Collection, title string, width float32, filters func() []widgets.Item, selectRow func(string), detail func(string)) {
+	ui.Row(c.Key(title)).FillWidth().MinHeight(0).Grow(1).Basis(0).AlignItems(ui.Stretch).Children(func() {
+		chosen := ""
+		ui.Column(c).Width(width).PaddingY(15).Gap(11).Children(func() {
+			filtered := filters()
+			if len(filtered) == 0 {
+				return
+			}
+			chosen = filtered[0].ID
+			if menu.Selected != "" {
+				for i, e := range filtered {
+					if e.ID != menu.Selected {
+						continue
+					}
+					chosen = e.ID
+					if menu.Revealed != e.ID {
+						menu.Lists.ScrollIntoView(i)
+						menu.Revealed = e.ID
+					}
+					break
+				}
+			}
+			ui.List(c.Key(menu.Search), &menu.Lists, len(filtered), func(i int) {
+				e := filtered[i]
+				active := chosen == e.ID
+				b := widgets.Action(c, "选择 "+e.ID, func() {
+					menu.Selected = e.ID
+					if selectRow != nil {
+						selectRow(e.ID)
+					}
+				}).FillWidth().Height(60).PaddingX(11).Gap(6)
+				col, sub := widgets.Ink, widgets.Body
+				if active {
+					b.Background(widgets.Ink)
+					col, sub = widgets.Reverse, widgets.Reverse
+				}
+				b.Children(func() {
+					widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
+						widgets.Label(c, e.Name, 15, col).FontWeight(650).Tooltip(e.Name)
+						if e.Note != "" {
+							widgets.Label(c, e.Note, 12, sub).Tooltip(e.Note)
+						}
+					})
+					if active {
+						widgets.Label(c, "///", 17, col).LetterSpacing(-1)
+					}
+				})
+				widgets.Rule(c)
+			}).Grow(1).Basis(0).FillWidth().MinHeight(0)
+			widgets.Label(c, fmt.Sprintf("%d 项", len(filtered)), 13, widgets.Body)
+		})
+		ui.Box(c).Width(1).Background(widgets.Line).MarginLeft(14).MarginRight(16)
+		widgets.Flex(ui.Column(c.Key(chosen))).PaddingTop(9).Children(func() {
+			detail(chosen)
+		})
+	})
+}
+
+// DialogHost is implemented by the desktop so all pages share the same
+// modal lifecycle, including cancellation of pending background reads.
+type DialogHost interface {
+	Prepare(title string, read func(context.Context) (*Sheet, error))
+	PromptSheet(s *Sheet)
+}
+
+type Sheet struct {
+	Title, Submit, Issue string
+	Body                 func(*ui.Context)
+	FullBody             func(*ui.Context)
+	Apply                func(context.Context) (string, error)
+	SubmitLocal          func()
+	Success              func(string)
+	Working              bool
+	Dismiss              func()
+	Opened               func()
+	Transient            bool
+	Width                float32
+}
+
+var ErrChanged = errors.New("配置已在其他窗口更新，请刷新后重试")

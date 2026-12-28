@@ -1,0 +1,214 @@
+package desktop
+
+import (
+	"context"
+	"strconv"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/usage"
+	"github.com/yetone/magpie/relayouter/internal/desktop/history"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+)
+
+var refreshChoices = []widgets.NamedValue{
+	{Value: "0", Name: "关闭"}, {Value: "5", Name: "5 秒"}, {Value: "10", Name: "10 秒"}, {Value: "30", Name: "30 秒"},
+	{Value: "60", Name: "1 分钟"}, {Value: "300", Name: "5 分钟"}, {Value: "900", Name: "15 分钟"}, {Value: "1800", Name: "30 分钟"},
+}
+
+func (d *desktop) RefreshInterval() time.Duration {
+	for _, v := range refreshChoices {
+		if v.Value == d.Options.RefreshEvery {
+			n, _ := strconv.Atoi(v.Value)
+			return time.Duration(n) * time.Second
+		}
+	}
+	return 5 * time.Second
+}
+
+func (d *desktop) setRefreshEvery(id string) {
+	d.Options.RefreshEvery = id
+	d.SavePreferences()
+	d.startMonitor(false)
+}
+
+func (d *desktop) refreshMenu(m *ui.Menu) {
+	m.Item("自动刷新间隔").Disabled(true)
+	for _, v := range refreshChoices {
+		if m.Item(v.Name).Radio(v.Value == widgets.Fallback(d.Options.RefreshEvery, "5")).Chosen() {
+			d.setRefreshEvery(v.Value)
+		}
+	}
+}
+
+func (d *desktop) refreshControls(c *ui.Context) {
+	tip, name := "刷新当前页", "刷新当前页"
+	busy := d.Refreshing
+	var updated time.Time
+	switch d.usageTab() {
+	case "额度":
+		name, tip = "刷新额度", "向所有供应商重新查询额度"
+		busy, updated = d.QuotaLoading, d.QuotaReadAt
+	case "会话":
+		busy, updated = d.Activity.Busy, d.ActivityChecked
+	case "上下文":
+		busy = d.ContextDetail.Busy || d.ContextReport.Busy || d.Tuning.Busy
+		if !d.Focus.Active() && d.ContextReport.Data != nil && d.ContextReport.Issue == "" {
+			updated = d.ContextChecked
+		}
+	default:
+		if d.usageTab() == "概览" {
+			tip = "刷新用量和所有账号的额度"
+			busy = busy || d.QuotaLoading
+		}
+		if d.Page != nil {
+			updated = d.Page.Updated
+		}
+	}
+	tip += "   F5"
+	if !updated.IsZero() {
+		tip += "\n上次更新 " + updated.Local().Format("01/02 15:04:05")
+	}
+	if busy {
+		tip = "正在刷新…\n" + tip
+	}
+	widgets.Action(c, name, d.Reload).Size(28, 26).Tooltip(tip).PopoverMenu(d.refreshMenu).Children(func() {
+		color := widgets.Body
+		if busy {
+			color = widgets.Dim
+		}
+		widgets.Icon(c, "refresh", 15, color)
+	})
+	choice := widgets.NameOf(refreshChoices, widgets.Fallback(d.Options.RefreshEvery, "5"))
+	ui.ButtonBase(c.Key("用量刷新间隔")).Label("用量刷新间隔").Height(26).PaddingX(4).Gap(4).Cursor(ui.CursorPointer).Tooltip("更改自动刷新间隔").PopoverMenuButton(d.refreshMenu).Children(func() {
+		widgets.Label(c, choice, 13, widgets.Body)
+		ui.Icon(c, widgets.DownIcon).Size(12, 12).TextColor(widgets.Body)
+	})
+	ui.Box(c).Size(1, 13).Background(widgets.Line).MarginX(9)
+}
+
+func (d *desktop) stopMonitor() {
+	if d.cancelMonitor != nil {
+		d.cancelMonitor()
+		d.cancelMonitor = nil
+	}
+}
+
+func (d *desktop) pauseMonitor() {
+	d.Foreground = false
+	d.stopMonitor()
+}
+
+func (d *desktop) resumeMonitor() {
+	d.Foreground = true
+	d.startMonitor(true)
+}
+
+func (d *desktop) watchingContext() bool {
+	return d.Section == "01-Usage" && d.Tab == "上下文" && !d.Focus.Active()
+}
+
+// Only touch metadata while the window is active. Avoid waking the renderer
+// on an idle poll. A cancelled monitor can never start another writer.
+func (d *desktop) startMonitor(immediate bool) {
+	d.stopMonitor()
+	interval := d.RefreshInterval()
+	if !d.Foreground || d.Refreshing || d.Win == nil || d.Ctx.Err() != nil || interval == 0 {
+		return
+	}
+	observed := d.observed
+	if observed == nil && d.Page == nil {
+		return
+	}
+	ctx, stop := context.WithCancel(d.Ctx)
+	d.cancelMonitor = stop
+	page, last, paused := d.Page, d.lastScan, d.RefreshError != ""
+	checkContext := d.watchingContext()
+	go func() {
+		delay := interval
+		if immediate {
+			delay = 0
+		}
+		timer := time.NewTimer(delay)
+		defer timer.Stop()
+		lastMinute := time.Now().Truncate(time.Minute)
+		sessionCheck := time.Now().Add(history.ActivityInterval)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-timer.C:
+				changed, invalid := false, false
+				if observed != nil {
+					changed, invalid = observed.Check(now)
+				} else if page != nil {
+					invalid = !page.Current()
+				}
+				// A full inventory also discovers an older session being
+				// resumed or a newly created directory outside the hot set.
+				due := now.Sub(last) >= 5*time.Minute
+				if invalid || !paused && (due || changed) {
+					d.Win.Update(func() {
+						if ctx.Err() != nil {
+							return
+						}
+						if invalid {
+							if d.Options.LastRange != "" {
+								active := d.Query.Period == d.preferredPeriod
+								d.preferredPeriod = periodAt(d.Options.LastRange, now.In(usage.Zone("")))
+								if active {
+									d.Query.Period = d.preferredPeriod
+								}
+							}
+							d.InvalidateUsage()
+						} else {
+							d.startRefresh(false)
+						}
+					})
+					return
+				}
+				minute := now.Truncate(time.Minute)
+				checkPage := minute != lastMinute || delay == 0
+				checkActivity := !now.Before(sessionCheck) || delay == 0
+				if checkActivity {
+					sessionCheck = now.Add(history.ActivityInterval)
+				}
+				if checkPage || checkActivity || checkContext {
+					lastMinute = minute
+					delay = interval
+					d.Win.Update(func() {
+						if ctx.Err() != nil {
+							return
+						}
+						if checkActivity && d.Section == "01-Usage" && d.Tab == "会话" && !d.Activity.Busy {
+							d.LoadActivity(false)
+						}
+						if checkContext && d.watchingContext() {
+							d.LoadContext(false)
+						}
+						if !checkPage {
+							return
+						}
+						if d.Query.Period.Last() > 0 && !d.Reading {
+							d.Read()
+						}
+						if d.Section == "01-Usage" && (d.Tab == "额度" || d.Tab == "概览") {
+							d.ReadQuota(false)
+						}
+					})
+				}
+				timer.Reset(interval)
+			}
+		}
+	}()
+}
+
+func (d *desktop) cancelIndex() {
+	if d.cancelRefresh == nil {
+		return
+	}
+	d.refreshPending = false
+	d.refreshStage = "正在取消更新…"
+	d.cancelRefresh()
+	d.cancelRefresh = nil
+}

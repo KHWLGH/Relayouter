@@ -1,0 +1,330 @@
+package connections
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+)
+
+var affinities = []widgets.NamedValue{
+	{Value: "", Name: "默认"}, {Value: provider.AffinitySession, Name: "同一会话"}, {Value: provider.AffinityTurn, Name: "同一轮次"},
+	{Value: provider.AffinityStrict, Name: "严格保持"}, {Value: provider.AffinityOff, Name: "关闭"},
+}
+
+func (d *Manager) groupView(c *ui.Context, cat *ProviderCatalog) {
+	if len(cat.GroupItems) == 0 {
+		widgets.Empty(c, "创建路由组后，Agent 可以通过同一个模型 ID 使用多个上游。")
+		widgets.Button(c, "创建第一个路由组", true, func() { d.EditGroup("") })
+		return
+	}
+	d.Split(c, &d.GroupMenu, "路由组", cat.GroupItems, nil, func(id string) {
+		g := cat.Groups[id]
+		original, stored := cat.Stored[id]
+		busy := d.Saving || d.Providers.Busy
+		ref := g.Ref()
+		assign := func() {
+			if !g.Disabled {
+				d.assignModel(c, ref)
+			}
+			if stored {
+				pin := "置顶"
+				if g.Pinned {
+					pin = "取消置顶"
+				}
+				widgets.Button(c, pin, false, func() {
+					d.Host.Change("已"+pin+g.Name, func() error { return provider.PinGroup(id, !g.Pinned) })
+				}).Disabled(busy)
+			}
+		}
+		narrow := d.ContentWidth < 735
+		widgets.TitleRow(c, widgets.Fallback(g.Name, id), ref, func() {
+			if !narrow {
+				assign()
+			}
+			widgets.Button(c, "编辑路由组", true, func() { d.EditGroup(id) }).Disabled(busy)
+			if stored {
+				enabled := !g.Disabled
+				ui.Switch(c.Key(id), &enabled).Label("启用路由组").Tooltip(widgets.SwitchText(enabled) + "路由组").Disabled(busy).OnChange(func() {
+					d.Host.Change("已"+widgets.SwitchText(!g.Disabled)+g.Name, func() error { return provider.SwitchGroup(id, g.Disabled) })
+				})
+			}
+		})
+		widgets.Rule(c)
+		widgets.ScrollPage(c, "group", func() {
+			if narrow && (!g.Disabled || stored) {
+				widgets.Row(c, 50).Gap(10).Children(assign)
+			}
+			if stored {
+				widgets.Row(c, 60).Gap(10).Children(func() {
+					widgets.Label(c, "分配策略", 14, widgets.Body)
+					widgets.Flex(widgets.SelectValue(c, "分配策略", g.Routing, widgets.Routes, func(value string) {
+						next := original
+						next.Routing = value
+						if value == provider.Manual && next.Pick == "" {
+							for _, member := range next.Members {
+								if !next.IsOff(member) {
+									next.Pick = member
+									break
+								}
+							}
+						}
+						d.updateGroup(original, next, "已更新分配策略")
+					})).Disabled(busy)
+					widgets.Label(c, "会话亲和性", 14, widgets.Body)
+					widgets.Flex(widgets.SelectValue(c, "会话亲和性", g.Affinity, affinities, func(value string) {
+						next := original
+						next.Affinity = value
+						d.updateGroup(original, next, "已更新会话亲和性")
+					})).Disabled(busy)
+				})
+				widgets.Rule(c)
+			} else {
+				widgets.KeyValue(c, "分配策略", widgets.RouteLabel(g.Routing))
+				widgets.KeyValue(c, "会话亲和性", widgets.NameOf(affinities, g.Affinity))
+			}
+			if g.Note != "" {
+				widgets.Paragraph(c, g.Note)
+			}
+			if g.Auto {
+				widgets.KeyValue(c, "来源", "Magpie 自动发现")
+			}
+			widgets.Row(c, 48).Gap(14).Children(func() {
+				widgets.Heading(c, "成员与优先级")
+				ui.Spacer(c)
+				if stored {
+					memberPicker(c, cat, g.ID, g.Members, func(ref string) {
+						next := original
+						next.Members = append(slices.Clone(original.Members), ref)
+						d.updateGroup(original, next, "已添加成员")
+					}).Width(min(250, d.ContentWidth-345)).MinWidth(0).Disabled(busy)
+				}
+			})
+			widgets.Rule(c)
+			for i, m := range g.Members {
+				widgets.Row(c.Key(m), 42).Gap(6).Children(func() {
+					widgets.Label(c, fmt.Sprintf("%02d", i+1), 13, widgets.Body).Font(widgets.Tokens.Font.Mo)
+					widgets.Flex(widgets.Label(c, m, 14, widgets.Ink)).Tooltip(m)
+					if stored && slices.Contains(original.Members, m) {
+						d.memberControls(c, original, m)
+						widgets.Action(c, "移除成员 "+m, func() {
+							d.Host.Confirm("移除成员", "从 "+widgets.Fallback(g.Name, id)+" 移除 "+m+"。", "移除", func() error {
+								next := original
+								next.Members = slices.DeleteFunc(slices.Clone(original.Members), func(v string) bool { return v == m })
+								_, err := saveGroup(original, next, true)
+								return err
+							})
+						}).Size(25, 29).Tooltip("移除成员").Disabled(busy || len(original.Members) == 1 && len(original.Match) == 0).Children(func() { ui.Icon(c, widgets.CloseIcon).Size(14, 14).TextColor(widgets.Body) })
+					} else {
+						widgets.Label(c, widgets.EnabledText(!g.IsOff(m)), 14, widgets.Body)
+					}
+				})
+				widgets.Rule(c)
+			}
+			if stored {
+				d.groupRules(c, original, g.Members)
+				widgets.LinkRow(c, "删除路由组", id, func() {
+					d.Host.Confirm("删除路由组", "移除 "+g.Name+"，Magpie 将调整引用此组的任务。", "删除", func() error {
+						_, err := agent.DeleteGroup(id)
+						return err
+					})
+				})
+			}
+		})
+	})
+}
+
+func memberPicker(c *ui.Context, cat *ProviderCatalog, id string, members []string, add func(string)) ui.Element {
+	skip := map[string]bool{provider.GroupPrefix + id: true}
+	for _, ref := range members {
+		skip[ref] = true
+	}
+	var choices []string
+	for _, group := range cat.GroupItems {
+		ref := provider.GroupPrefix + group.ID
+		if !skip[ref] {
+			choices = append(choices, ref)
+		}
+	}
+	for _, e := range cat.Items {
+		p := cat.Sources[e.ID]
+		for _, model := range p.Models {
+			ref := p.ID + "/" + model.ID
+			if !skip[ref] {
+				choices = append(choices, ref)
+			}
+		}
+	}
+	var picked string
+	return ui.Combobox(c.Key("member"), &picked, choices).Label("添加路由成员").Placeholder("＋ 搜索模型或路由组").Height(33).FontSize(14).Background(widgets.Soft).Border(1, widgets.Line).Radius(4).OnChange(func() {
+		if slices.Contains(choices, picked) {
+			add(picked)
+		}
+	})
+}
+
+func (d *Manager) memberControls(c *ui.Context, g provider.Group, member string) {
+	busy := d.Saving || d.Providers.Busy
+	if g.Routing == provider.Manual {
+		if member == g.Picked() {
+			widgets.Label(c, "当前指定", 14, widgets.Ink).FontWeight(650)
+		} else {
+			widgets.Button(c, "指定", false, func() {
+				d.Host.Change("已指定 "+member, func() error { return provider.PickGroup(g.ID, member) })
+			}).Disabled(busy)
+		}
+		return
+	}
+	if g.Routing == provider.Weighted {
+		weight := fmt.Sprintf("%g", g.MemberWeight(member))
+		widgets.Button(c, "权重 "+weight, false, func() {
+			d.Host.EditText("调整权重", member, weight, false, func(value string) error {
+				w, err := provider.ParseWeight(value)
+				if err != nil {
+					return err
+				}
+				next := g
+				next.SetMemberWeight(member, w)
+				_, err = saveGroup(g, next, true)
+				return err
+			})
+		}).Disabled(busy)
+	}
+	i := slices.Index(g.Members, member)
+	for _, step := range []int{-1, 1} {
+		title, arrow := "上移", "↑"
+		if step == 1 {
+			title, arrow = "下移", "↓"
+		}
+		j := i + step
+		widgets.Action(c, title+" "+member, func() {
+			next := g
+			next.Members = slices.Clone(g.Members)
+			next.Members[i], next.Members[j] = next.Members[j], next.Members[i]
+			d.updateGroup(g, next, "已调整成员顺序")
+		}).Size(28, 30).Tooltip(title).Disabled(busy || j < 0 || j >= len(g.Members)).Children(func() {
+			colour := widgets.Ink
+			if j < 0 || j >= len(g.Members) {
+				colour = widgets.Dim
+			}
+			widgets.Label(c, arrow, 16, colour)
+		})
+	}
+	on := !g.IsOff(member)
+	ui.Switch(c.Key(member), &on).Label("启用成员 " + member).Disabled(busy).OnChange(func() {
+		next := g
+		next.Off = slices.Clone(g.Off)
+		if g.IsOff(member) {
+			next.Off = slices.DeleteFunc(next.Off, func(s string) bool { return s == member })
+		} else {
+			next.Off = append(next.Off, member)
+		}
+		d.updateGroup(g, next, "已更新成员状态")
+	})
+}
+
+func (d *Manager) updateGroup(original, next provider.Group, message string) {
+	d.Host.Change(message, func() error {
+		_, err := saveGroup(original, next, true)
+		return err
+	})
+}
+
+func saveGroup(original, proposed provider.Group, stored bool) (string, error) {
+	clean, err := provider.CheckGroup(proposed)
+	if err != nil {
+		return "", err
+	}
+	fresh, err := provider.StoredGroups()
+	if err != nil {
+		return "", err
+	}
+	i := slices.IndexFunc(fresh, func(hit provider.Group) bool { return hit.ID == clean.ID && !hit.Hidden })
+	if stored != (i >= 0) || stored && !reflect.DeepEqual(fresh[i], original) {
+		return "", core.ErrChanged
+	}
+	_, err = agent.SaveGroupPinnedSince(clean)
+	return clean.ID, err
+}
+
+func (d *Manager) EditGroup(id string) {
+	cat := d.Providers.Data
+	if cat == nil {
+		return
+	}
+	original, stored := cat.Stored[id]
+	g := original
+	title := "新建路由组"
+	if id != "" {
+		title = "编辑路由组"
+		if !stored {
+			g = cat.Groups[id]
+			g.Auto = false
+		}
+	}
+	members := strings.Join(g.Members, "\n")
+	data, _ := json.MarshalIndent(g.Rules, "", "  ")
+	rules := string(data)
+	if len(g.Rules) == 0 {
+		rules = ""
+	}
+	showRules := false
+	d.Host.PromptSheet(&core.Sheet{Title: title, Body: func(c *ui.Context) {
+		ui.Row(c).FillWidth().Gap(12).Children(func() {
+			widgets.Flex(ui.Column(c)).Children(func() { widgets.Input(c, "名称", "路由组名称", &g.Name) })
+			widgets.Flex(ui.Column(c)).Children(func() {
+				if id == "" {
+					widgets.Input(c, "路由组 ID", "留空时根据名称生成", &g.ID)
+				} else {
+					widgets.Label(c, "路由组 ID", 14, widgets.Body).MarginTop(14).MarginBottom(8)
+					widgets.Label(c, id, 15, widgets.Ink).Tooltip(id)
+				}
+			})
+		})
+		ui.Row(c).FillWidth().Gap(12).Children(func() {
+			widgets.Flex(ui.Column(c)).Children(func() { widgets.NamedChoice(c, "路由策略", &g.Routing, widgets.Routes) })
+			widgets.Flex(ui.Column(c)).Children(func() { widgets.NamedChoice(c, "会话亲和性", &g.Affinity, affinities) })
+		})
+		widgets.Label(c, "添加成员", 14, widgets.Body).MarginTop(14).MarginBottom(7)
+		memberPicker(c, cat, id, widgets.SplitList(members), func(ref string) {
+			members = strings.Join(append(widgets.SplitList(members), ref), "\n")
+		}).FillWidth()
+		widgets.Area(c, "有序成员   /   每行一个模型或路由组 ID", &members, 106)
+		if g.Routing == provider.Manual {
+			widgets.Choice(c, "指定成员", &g.Pick, widgets.SplitList(members))
+		}
+		widgets.Input(c, "备注", "选填", &g.Note)
+		widgets.Checked(c, fmt.Sprintf("编辑条件规则   ·   %d 条", len(g.Rules)), &showRules)
+		if showRules {
+			widgets.Area(c, "Magpie 路由规则   /   JSON 数组", &rules, 168)
+		}
+	}, Apply: func(context.Context) (string, error) {
+		proposed := g
+		proposed.Members = widgets.SplitList(members)
+		if showRules {
+			proposed.Rules = nil
+			if strings.TrimSpace(rules) != "" {
+				dec := json.NewDecoder(strings.NewReader(rules))
+				dec.DisallowUnknownFields()
+				if !json.Valid([]byte(rules)) || dec.Decode(&proposed.Rules) != nil {
+					return "", fmt.Errorf("请检查路由规则的 JSON 数组与字段名称")
+				}
+			}
+		}
+		if proposed.Routing == provider.Manual && proposed.Pick == "" && len(proposed.Members) > 0 {
+			proposed.Pick = proposed.Members[0]
+		}
+		if proposed.Routing != provider.Manual {
+			proposed.Pick = ""
+		}
+		return saveGroup(original, proposed, stored)
+	}, Success: func(id string) { d.GroupMenu = core.Collection{Selected: id}; d.Tell("已保存路由组") }})
+}

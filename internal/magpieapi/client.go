@@ -18,6 +18,9 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 )
 
+// Local uses the process-wide handler shared by read and management calls.
+var Local Client
+
 var localHandler = sync.OnceValue(func() http.Handler { return gui.Handler(nil, nil) })
 
 const HiddenRequestIssue = "已关闭请求正文显示"
