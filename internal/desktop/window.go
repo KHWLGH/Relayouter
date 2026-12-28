@@ -237,6 +237,8 @@ func (d *desktop) sidebar(c *ui.Context, width, h float32, narrow bool) {
 			refresh, tip, glyph := d.Refresh, "刷新本机账本   ·   右键设置自动刷新", "refresh"
 			if d.Refreshing {
 				refresh, tip, glyph = d.cancelIndex, d.refreshStage+" · 点击取消", ""
+			} else if d.RefreshError != "" || d.ReadError != "" {
+				refresh, tip = d.retryLedger, widgets.Fallback(d.ReadError, d.RefreshError)
 			}
 			b := widgets.Action(c, "刷新本机账本", refresh).FillWidth().Height(35).Gap(8).Tooltip(tip).PopoverMenu(d.refreshMenu)
 			b.Children(func() {

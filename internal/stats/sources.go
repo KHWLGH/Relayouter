@@ -32,6 +32,10 @@ type sourceState struct {
 	listing      *sessions.CallSourceList
 }
 
+func stampFile(h hash.Hash, name string, info fs.FileInfo) {
+	fmt.Fprintf(h, "%q/%d/%d;", name, info.Size(), info.ModTime().UnixNano())
+}
+
 func stampFiles(h hash.Hash, path string) (bool, error) {
 	found := false
 	err := filepath.WalkDir(path, func(name string, e fs.DirEntry, err error) error {
@@ -48,7 +52,7 @@ func stampFiles(h hash.Hash, path string) (bool, error) {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(h, "%q/%d/%d;", name, info.Size(), info.ModTime().UnixNano())
+		stampFile(h, name, info)
 		found = true
 		return nil
 	})
@@ -61,13 +65,24 @@ func sourceFingerprint(ctx context.Context, zone *time.Location) (sourceState, e
 	var state sourceState
 	h := sha256.New()
 	fmt.Fprintf(h, "projection-%d/%d/%x/%s/", projectionVersion, PageSize, clearDigest(), usage.SummaryStateKey(zone))
-	for _, path := range []string{usage.Path(), filepath.Join(filepath.Dir(usage.Path()), "usage-archive")} {
-		found, err := stampFiles(h, path)
-		if err != nil {
-			return state, err
+	// The active log is one file. Treating it as a directory tree would
+	// make an empty directory indistinguishable from a missing log.
+	logPath := usage.Path()
+	info, err := os.Stat(logPath)
+	if err == nil {
+		if !info.Mode().IsRegular() {
+			return state, ErrLedgerRead
 		}
-		state.hasLog = state.hasLog || found
+		stampFile(h, logPath, info)
+		state.hasLog = true
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return state, fmt.Errorf("%w: %w", ErrLedgerRead, err)
 	}
+	archived, err := stampFiles(h, filepath.Join(filepath.Dir(logPath), "usage-archive"))
+	if err != nil {
+		return state, fmt.Errorf("%w: %w", ErrLedgerRead, err)
+	}
+	state.hasLog = state.hasLog || archived
 	state.gateway = h.Sum(nil)
 	if ctx.Err() != nil {
 		return state, ctx.Err()

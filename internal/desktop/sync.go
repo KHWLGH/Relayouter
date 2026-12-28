@@ -1,0 +1,240 @@
+package desktop
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+
+	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/usage"
+	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/desktop/ledger"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/indexworker"
+	"github.com/yetone/magpie/relayouter/internal/stats"
+)
+
+func (d *desktop) Refresh() { d.startRefresh(true) }
+
+func (d *desktop) retryLedger() {
+	if d.ReadError != "" && d.RefreshError == "" && d.Index != nil {
+		d.Read()
+		return
+	}
+	d.Refresh()
+}
+
+func (d *desktop) InvalidateUsage() {
+	if d.CancelRead != nil {
+		d.CancelRead()
+	}
+	d.observed = nil
+	d.Page = nil
+	d.Preview = nil
+	d.Picker = widgets.UsagePicker{}
+	d.Inspected = nil
+	d.LastRequests = core.Location{}
+	d.Previous, d.Next = nil, nil
+	d.clearAnalysis()
+	core.DiscardData(&d.Books)
+	d.ResetBookNavigation()
+	d.RequestedSession = ""
+	d.FocusBookSearch = false
+	d.LinkedSession = nil
+	d.ClearReader()
+	d.Reading = false
+	d.Refresh()
+	if d.Section == "01-Usage" && d.Index != nil {
+		d.LoadAnalysis(true)
+	}
+	if d.Section == "Sessions" {
+		d.FetchSection(true)
+	}
+}
+
+func (d *desktop) startRefresh(force bool) {
+	if d.Refreshing {
+		d.refreshPending = d.refreshPending || force
+		return
+	}
+	d.Refreshing = true
+	d.stopMonitor()
+	d.refreshStage = "正在核对本机用量索引…"
+	d.ReadError, d.RefreshError = "", ""
+	ctx, stop := context.WithCancel(d.Ctx)
+	d.cancelRefresh = stop
+	done := make(chan struct{})
+	d.workerDone = done
+	idx, cache := d.Index, d.cache
+	go func() {
+		defer close(done)
+		if idx == nil {
+			var err error
+			if cache == nil {
+				var opened stats.Cache
+				opened, err = stats.Open()
+				if err == nil {
+					cache = &opened
+				}
+			}
+			if err == nil {
+				idx, err = cache.Index()
+			}
+			units := widgets.ReadUnits(settings.Ref())
+			d.Win.Update(func() {
+				d.ApplyUnits(units)
+				d.cache = cache
+				d.Index = idx
+				if idx == nil {
+					d.finishRefresh(indexworker.FailureMessage(err, "无法打开本机索引，点击重试"))
+				} else {
+					d.Read()
+				}
+				d.loadSection()
+			})
+			if err != nil {
+				return
+			}
+		}
+		var observed *stats.Watch
+		err := indexworker.Refresh(ctx, force, d.originalCache, func(event stats.Update) {
+			if event.Watch != nil {
+				observed = event.Watch
+			}
+			d.Win.Update(func() {
+				if d.refreshPending || ctx.Err() != nil {
+					return
+				}
+				d.refreshStage = event.Stage
+				p := event.Page
+				if p == nil {
+					return
+				}
+				if d.Preview == nil {
+					d.Preview = make(map[usage.Period]*stats.Page)
+				}
+				d.Preview[p.Query.Period] = p
+				if d.Query == p.Query {
+					d.Page = p
+				}
+			})
+		})
+		if d.Ctx.Err() != nil {
+			return
+		}
+		d.Win.Update(func() {
+			if ctx.Err() != nil {
+				d.finishRefresh("更新已取消，点击继续")
+			} else if err != nil {
+				d.finishRefresh(indexworker.FailureMessage(err, "账本更新失败，点击重试"))
+			} else {
+				d.observed = observed
+				d.lastScan = time.Now()
+				d.finishRefresh("")
+			}
+		})
+	}()
+}
+
+func (d *desktop) finishRefresh(issue string) {
+	if d.cancelRefresh != nil {
+		d.cancelRefresh()
+		d.cancelRefresh = nil
+	}
+	d.Refreshing = false
+	d.RefreshError = issue
+	if issue != "" && d.Page != nil && d.Preview[d.Page.Query.Period] == d.Page {
+		d.Page = nil
+	}
+	d.Preview = nil
+	if d.refreshPending {
+		d.refreshPending = false
+		d.Refresh()
+		return
+	}
+	if issue == "" {
+		d.Read()
+	}
+	d.startMonitor(issue != "")
+}
+
+func (d *desktop) Read() {
+	if d.SearchTimer != nil {
+		d.SearchTimer.Stop()
+		d.SearchTimer = nil
+	}
+	if d.Index == nil {
+		return
+	}
+	if d.CancelRead != nil {
+		d.CancelRead()
+	}
+	ctx, cancel := context.WithCancel(d.Ctx)
+	d.CancelRead = cancel
+	d.Reading = true
+	d.ReadError = ""
+	q := d.Query
+	idx := d.Index
+	go func() {
+		p, err := idx.Read(ctx, q)
+		if ctx.Err() != nil {
+			return
+		}
+		d.Win.Update(func() {
+			if ctx.Err() != nil || d.Query != q {
+				return
+			}
+			d.Reading = false
+			if err != nil {
+				d.readFailed(err)
+				return
+			}
+			// Keep the selected request pinned when a refresh adds newer rows.
+			selected := min(d.SelectedOnRead, max(0, len(p.Rows)-1))
+			d.SelectedOnRead = 0
+			current := d.Inspected
+			if current == nil && d.Page != nil && d.Page.Query == q && d.Section == "02-Requests" && d.Sub == "" && d.Selected >= 0 && d.Selected < len(d.Page.Rows) {
+				current = &d.Page.Rows[d.Selected]
+			}
+			if current != nil {
+				for i, r := range p.Rows {
+					if ledger.SameRequest(r, *current) {
+						selected = i
+						if d.Inspected != nil {
+							d.Inspected = &p.Rows[i]
+						}
+						break
+					}
+				}
+			}
+			d.Selected = selected
+			d.Page = p
+			d.Query = p.Query
+			if len(p.Callers) > 0 {
+				d.ReadKeyChoices(false)
+			}
+			d.refreshAnalysis(p.Revision)
+			d.LoadRequestPlot()
+		})
+	}()
+}
+
+func (d *desktop) readFailed(err error) {
+	if errors.Is(err, sql.ErrNoRows) {
+		// A missing snapshot may reflect revoked permissions. Never fall
+		// back to a publication made under a previous scope.
+		d.Page = nil
+		p := d.Preview[d.Query.Period]
+		if p != nil && p.Query == d.Query && p.Current() {
+			d.Page = p
+		} else if !d.Refreshing && d.RefreshError == "" {
+			d.startRefresh(false)
+		}
+		return
+	}
+	if d.Page != nil && (d.Page.Query != d.Query || !d.Page.Current()) {
+		d.Page = nil
+	}
+	d.ReadError = indexworker.FailureMessage(err, "暂时无法读取统计，点击重试")
+}

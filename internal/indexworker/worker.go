@@ -14,6 +14,45 @@ import (
 
 const Command = "--refresh-usage-index"
 
+// The window and worker run the same executable. Pass only recognized
+// failures across the process boundary. Raw errors can contain local paths.
+var failures = []struct {
+	code    int
+	cause   error
+	message string
+}{
+	{10, stats.ErrIndexBusy, "另一个窗口正在同步，请稍后重试"},
+	{11, stats.ErrScopeChanged, "统计范围已变更，点击按新范围同步"},
+	{12, os.ErrPermission, "访问受限，请检查账本和缓存目录的读写权限"},
+	{13, stats.ErrLedgerRead, "网关日志读取失败，请检查日志文件后重试"},
+}
+
+func ExitCode(err error) int {
+	if err == nil {
+		return 0
+	}
+	for _, f := range failures {
+		if errors.Is(err, f.cause) {
+			return f.code
+		}
+	}
+	return 1
+}
+
+func FailureMessage(err error, fallback string) string {
+	code := ExitCode(err)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		code = exit.ExitCode()
+	}
+	for _, f := range failures {
+		if code == f.code {
+			return f.message
+		}
+	}
+	return fallback
+}
+
 // A full Magpie ledger can occupy several hundred MB. Keep its parsers,
 // packed request cache and price tables out of the long-lived UI process.
 func Run(force bool) error {

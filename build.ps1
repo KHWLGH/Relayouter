@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Check', 'Build', 'Release')]
+    [ValidateSet('Check', 'Build', 'Smoke', 'Release')]
     [string]$Task = 'Release'
 )
 
@@ -16,7 +16,7 @@ function Invoke-Go {
 
 Push-Location -LiteralPath $PSScriptRoot
 try {
-    if ($Task -ne 'Build') {
+    if ($Task -in 'Check', 'Release') {
         $unformatted = & gofmt -l .
         if ($LASTEXITCODE -ne 0) {
             throw 'gofmt failed'
@@ -31,6 +31,10 @@ try {
 
     if ($Task -ne 'Check') {
         Invoke-Go build -trimpath -tags nogui -ldflags '-s -w -H=windowsgui' -o dist/Relayouter.exe .
+    }
+
+    if ($Task -in 'Smoke', 'Release') {
+        Invoke-Go test -trimpath -tags 'nogui,smoke' -count=1 ./internal/indexworker
     }
 } finally {
     Pop-Location

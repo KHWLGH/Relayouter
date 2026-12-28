@@ -90,12 +90,18 @@ func clearDigest() [32]byte {
 	return sha256.Sum256(data)
 }
 
+var (
+	ErrIndexBusy    = errors.New("另一个窗口正在更新用量")
+	ErrScopeChanged = errors.New("统计范围已变更")
+	ErrLedgerRead   = errors.New("无法读取网关日志")
+)
+
 // Refresh runs in the index process. Serialize the entire read, not only
 // the SQLite commit: a slower reader must never overwrite a newer source.
 func (x *Index) Refresh(ctx context.Context, force bool, report func(Update)) error {
 	unlock, held := filelock.Lock(filepath.Join(x.cache.dir, "publish.lock"), 2*time.Minute)
 	if !held {
-		return errors.New("另一个窗口正在更新用量")
+		return ErrIndexBusy
 	}
 	defer unlock()
 	if err := x.cache.UpdatePrices(); err != nil {
@@ -125,7 +131,7 @@ func (x *Index) Refresh(ctx context.Context, force bool, report func(Update)) er
 	}
 	ledger := readLedger(now)
 	if fault := usage.LogUnread(); fault != nil {
-		return fault
+		return fmt.Errorf("%w: %w", ErrLedgerRead, fault)
 	}
 	if report != nil {
 		report(Update{Stage: fmt.Sprintf("正在汇总 %d 条用量记录", len(ledger.Rows))})
@@ -228,11 +234,11 @@ func (x *Index) publish(ctx context.Context, rows []usage.Row, now time.Time, cl
 	if _, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO probe_cache VALUES(1,?,?)", extra.stamp, details); err != nil {
 		return err
 	}
-	if err := replaceDays(ctx, tx, rows, extra.rows, now.Location(), project); err != nil {
+	if err := replaceDays(ctx, tx, rows, extra.rows, now.Location(), project, preview); err != nil {
 		return err
 	}
 	if clears != clearDigest() {
-		return errors.New("统计范围已变更")
+		return ErrScopeChanged
 	}
 	return tx.Commit()
 }
@@ -326,7 +332,7 @@ func measures(r Request) (tokens, cost any, input bool) {
 	return r.Input + r.Output + r.Read + r.Write, cost, r.Status != "转交" && r.Input+r.Read+r.Write > 0
 }
 
-func replaceDays(ctx context.Context, tx *sql.Tx, rows []usage.Row, extra []Request, zone *time.Location, project *rowProjector) error {
+func replaceDays(ctx context.Context, tx *sql.Tx, rows []usage.Row, extra []Request, zone *time.Location, project *rowProjector, report func(Update)) error {
 	old := map[string][]byte{}
 	saved, err := tx.Query("SELECT day,digest FROM daily")
 	if err != nil {
@@ -361,6 +367,20 @@ func replaceDays(ctx context.Context, tx *sql.Tx, rows []usage.Row, extra []Requ
 	encoder := json.NewEncoder(&encoded)
 	var starts []int
 	h := sha256.New()
+	// Include unchanged days and diagnostic requests in the same count.
+	// Bound redraws even on large imports and keep the committed page
+	// authoritative until the transaction succeeds.
+	total := len(rows) + len(extra)
+	step := max(1000, (total+19)/20)
+	processed, nextReport := 0, step
+	progress := func(count int) {
+		processed += count
+		if report == nil || processed < nextReport && processed < total {
+			return
+		}
+		report(Update{Stage: fmt.Sprintf("正在建立请求索引 · %d / %d", processed, total)})
+		nextReport = processed + step
+	}
 	for more {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -390,6 +410,7 @@ func replaceDays(ctx context.Context, tx *sql.Tx, rows []usage.Row, extra []Requ
 		same := bytes.Equal(old[day], digest)
 		delete(old, day)
 		if same {
+			progress(len(chunk))
 			continue
 		}
 		if _, err = tx.ExecContext(ctx, "DELETE FROM facts WHERE day=?", day); err != nil {
@@ -424,6 +445,7 @@ func replaceDays(ctx context.Context, tx *sql.Tx, rows []usage.Row, extra []Requ
 				r.Read, r.Write, r.cacheKnown(), r.Reasoning); err != nil {
 				return err
 			}
+			progress(1)
 		}
 		sums, err := encodeHours(chunk, zone)
 		if err != nil {

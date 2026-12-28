@@ -2,6 +2,7 @@ package stats
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"os"
 	"slices"
@@ -27,8 +28,14 @@ func TestPublication(t *testing.T) {
 	}
 	query := Query{Period: usage.All}
 	for range 2 {
-		if err := index.publish(t.Context(), rows, now, clearDigest(), probes{}, nil, nil); err != nil {
+		var lastStage string
+		if err := index.publish(t.Context(), rows, now, clearDigest(), probes{}, nil, func(event Update) {
+			lastStage = event.Stage
+		}); err != nil {
 			t.Fatal(err)
+		}
+		if lastStage != fmt.Sprintf("正在建立请求索引 · %d / %d", len(rows), len(rows)) {
+			t.Fatal("index progress missed inserted or unchanged rows")
 		}
 		q := Query{Period: usage.All, Offset: PageSize, Model: "m", Provider: "p"}
 		p, err := index.Read(t.Context(), q)
