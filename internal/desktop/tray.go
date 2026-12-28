@@ -1,0 +1,93 @@
+package desktop
+
+import (
+	"github.com/egoist/mygo"
+	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/relayouter/assets"
+)
+
+func (d *desktop) closeToTray() bool {
+	return d.tray != nil && !d.quitOnClose && !d.quitting
+}
+
+func (d *desktop) revealWindow() {
+	if d.Win == nil || d.quitting {
+		return
+	}
+	d.Win.Show()
+	if d.Win.IsMinimized() {
+		d.Win.Restore()
+	}
+	d.Win.Focus()
+}
+
+func (d *desktop) installTray() {
+	tray, err := mygo.NewTray(mygo.TrayOptions{ID: "Relayouter", Icon: assets.Icon, ToolTip: "Relayouter"})
+	if err != nil {
+		d.Tell("无法创建系统托盘，关闭窗口将退出程序")
+		return
+	}
+	d.tray = tray
+	tray.OnClick(d.revealWindow)
+	// MyGo on Windows displays the menu immediately after this callback.
+	tray.OnRightClick(d.updateTray)
+}
+
+func (d *desktop) gatewayStatus() string {
+	switch {
+	case d.GatewayBusy && d.Running != nil:
+		return "网关正在停止"
+	case d.GatewayBusy:
+		return "正在检查网关"
+	case d.Running != nil:
+		return "内置网关运行中"
+	case d.externalGateway:
+		return "其他进程正在提供网关"
+	case d.GatewayFailure != "":
+		return "网关启动失败"
+	default:
+		return "网关未运行"
+	}
+}
+
+func trayAction(label string, run func()) *mygo.MenuItem {
+	return &mygo.MenuItem{Label: label, Click: func(*mygo.MenuItem, *mygo.Window) { run() }}
+}
+
+func (d *desktop) updateTray() {
+	if d.tray == nil {
+		return
+	}
+	d.tray.SetToolTip("Relayouter  ·  " + d.gatewayStatus())
+	show := func(fn func()) func() {
+		return func() {
+			d.revealWindow()
+			if d.Dialog == nil && !d.Saving {
+				fn()
+				d.Win.Invalidate()
+			}
+		}
+	}
+	items := []*mygo.MenuItem{trayAction("打开 Relayouter", d.revealWindow)}
+	if d.Win.IsVisible() && !d.Win.IsMinimized() {
+		items = append(items, trayAction("隐藏到托盘", d.Win.Hide))
+	}
+	items = append(items, mygo.Separator())
+	for _, tab := range []string{"概览", "额度", "请求", "会话", "上下文"} {
+		items = append(items, trayAction(tab, show(func() { d.SelectTab(tab) })))
+	}
+	items = append(items, mygo.Separator(),
+		trayAction(d.gatewayStatus()+"   ·   "+gateway.Addr(), show(func() { d.Visit("Gateway", "") })),
+		trayAction("复制 OpenAI 兼容地址", func() { d.CopyText(gateway.URL() + "/v1") }))
+	if !d.GatewayBusy && !d.externalGateway {
+		if d.Running != nil {
+			items = append(items, trayAction("停止本机网关", d.StopGateway))
+		} else {
+			items = append(items, trayAction("启动网关", d.StartGateway))
+		}
+	}
+	items = append(items, mygo.Separator(),
+		trayAction("本机偏好", show(func() { d.Visit("Advanced", "本机偏好") })),
+		trayAction("退出 Relayouter", mygo.App.Quit))
+	d.tray.SetMenu(mygo.NewMenu(items))
+}

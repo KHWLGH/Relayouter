@@ -3,7 +3,9 @@ package desktop
 import (
 	"strings"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
@@ -56,6 +58,8 @@ func (d *desktop) matchingCommands() []command {
 			q.Outcome = "failed"
 			d.Requests(q)
 		}},
+		{"复制网关地址", "OpenAI", "copy", func() { d.CopyText(gateway.URL() + "/v1") }},
+		{"退出 Relayouter", "Ctrl Q", "collapse", func() { d.Win.Update(mygo.App.Quit) }},
 		{"恢复默认窗口", "660 × 600", "collapse", d.resetWindow},
 		{"放大界面", "Ctrl +", "up", func() { d.stepZoom(1) }},
 		{"缩小界面", "Ctrl −", "down", func() { d.stepZoom(-1) }},

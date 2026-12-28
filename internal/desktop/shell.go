@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/history"
@@ -28,6 +29,7 @@ func (d *desktop) loadPreferences() {
 	p.Usage.QuotaBasisChosen = true
 	if err == nil && json.Unmarshal(data, &p) == nil {
 		d.Night = p.Night
+		d.quitOnClose, d.manualGateway = p.QuitOnClose, p.ManualGateway
 		d.Options = p.Usage
 		d.ActivityListMode = d.Options.SessionList
 		if p.Usage.QuotaTable {
@@ -44,7 +46,7 @@ func (d *desktop) SavePreferences() {
 	if d.prefFile == "" {
 		return
 	}
-	data, err := json.Marshal(core.Prefs{Night: d.Night, Compact: d.compact, ExpandRail: d.expandRail, Zoom: d.zoomPercent, Width: d.savedWidth, Height: d.savedHeight, Usage: d.Options})
+	data, err := json.Marshal(core.Prefs{Night: d.Night, QuitOnClose: d.quitOnClose, ManualGateway: d.manualGateway, Compact: d.compact, ExpandRail: d.expandRail, Zoom: d.zoomPercent, Width: d.savedWidth, Height: d.savedHeight, Usage: d.Options})
 	dir := filepath.Dir(d.prefFile)
 	if err == nil {
 		err = os.MkdirAll(dir, 0700)
@@ -260,6 +262,9 @@ func (d *desktop) caption(c *ui.Context, sidebar float32) {
 		}
 		for i, item := range controls {
 			b := widgets.Action(c, item.label, item.run).Size(39, widgets.CaptionHeight).Radius(0)
+			if i == 2 && d.closeToTray() {
+				b.Tooltip("隐藏到托盘   ·   Ctrl Q 退出")
+			}
 			if i == 1 {
 				b.MaximizeButton()
 			}
@@ -278,6 +283,9 @@ func (d *desktop) shortcuts(c *ui.Context) {
 		return
 	}
 	switch {
+	case c.Shortcut(ui.Cmd, ui.KeyQ):
+		d.Win.Update(mygo.App.Quit)
+		return
 	case c.Shortcut(ui.Cmd, ui.KeyMinus):
 		d.stepZoom(-1)
 	case c.Shortcut(ui.Cmd, ui.KeyEqual), c.Shortcut(ui.Cmd|ui.Shift, ui.KeyEqual):

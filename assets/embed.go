@@ -4,6 +4,9 @@ import (
 	_ "embed"
 )
 
+//go:embed relayouter.png
+var Icon []byte
+
 //go:embed overhead.png
 var Overhead []byte
 

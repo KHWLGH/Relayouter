@@ -10,18 +10,29 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/fx"
 	"github.com/yetone/magpie/internal/usage"
+	"github.com/yetone/magpie/relayouter/assets"
+	"github.com/yetone/magpie/relayouter/internal/backend"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
 func Run() {
+	mygo.App.SetName("Relayouter")
+	if !mygo.App.RequestSingleInstanceLock() {
+		return
+	}
+	backend.Initialize()
+	defer backend.Shutdown()
 	widgets.LoadDesign()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	d := newDesktop()
 	d.Ctx, d.originalCache = ctx, os.Getenv("XDG_CACHE_HOME")
 	d.Section, d.Tab, d.Query = "01-Usage", "概览", stats.Query{Period: usage.Today}
+	mygo.App.OnSecondInstance(func([]string, string) { d.revealWindow() })
+	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { d.quitting = true })
+	mygo.App.OnQuitCanceled(func() { d.quitting = false })
 	mygo.App.WhenReady(func() {
 		d.loadPreferences()
 		d.preferredPeriod = periodAt(d.Options.LastRange, time.Now().In(usage.Zone("")))
@@ -37,9 +48,15 @@ func Run() {
 		opts := d.initialWindow(work)
 		opts.BackgroundColor, opts.Content = d.paperColor(), ui.View(d.view)
 		d.Win = mygo.NewWindow(opts)
+		_ = d.Win.SetIcon(assets.Icon)
+		d.installTray()
 		d.Win.OnMaximize(d.Win.Invalidate)
 		d.Win.OnUnmaximize(d.Win.Invalidate)
-		d.Win.OnClose(func(*mygo.CloseEvent) {
+		d.Win.OnClose(func(e *mygo.CloseEvent) {
+			if d.closeToTray() {
+				e.PreventDefault()
+				d.Win.Hide()
+			}
 			if d.Win.IsMinimized() || d.Win.IsMaximized() || d.Win.IsFullScreen() {
 				return
 			}
@@ -49,18 +66,24 @@ func Run() {
 				d.SavePreferences()
 			}
 		})
-		d.Win.OnClosed(cancel)
+		d.Win.OnClosed(func() {
+			cancel()
+			if d.tray != nil {
+				d.tray.Destroy()
+				d.tray = nil
+			}
+		})
 		d.Foreground = d.Win.IsFocused()
 		d.Win.OnFocus(d.resumeMonitor)
 		d.Win.OnBlur(d.pauseMonitor)
-		d.startRefresh(false)
+		d.boot()
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
 	cancel()
-	if d.Running != nil {
-		<-d.Running.Done
+	if d.gatewayDone != nil {
+		<-d.gatewayDone
 	}
 	if d.workerDone != nil {
 		<-d.workerDone

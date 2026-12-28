@@ -19,6 +19,8 @@ type Host interface {
 	OpenProviderQuota(id string)
 	Showing(s *core.Sheet) bool
 	Toggle(c *ui.Context, title string, on bool, apply func() error)
+	StartGateway()
+	StopGateway()
 	Visit(section, sub string)
 }
 
@@ -31,7 +33,8 @@ type Manager struct {
 	GroupMenu      core.Collection
 	ProviderTab    string
 	Gate           core.Dataset[GatewayView]
-	gatewayFailure string
+	GatewayFailure string
+	GatewayBusy    bool
 	agentMenu      core.Collection
 	keyMenu        core.Collection
 	modelQuery     string

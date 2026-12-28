@@ -337,6 +337,24 @@ func (d *desktop) preferencePage(c *ui.Context) {
 		widgets.Button(c, "恢复默认窗口", false, d.resetWindow).MarginLeft(8)
 	})
 	widgets.Rule(c)
+	for _, pref := range []struct {
+		title string
+		off   *bool
+	}{
+		{"关闭窗口后驻留托盘", &d.quitOnClose},
+		{"启动时自动运行内置网关", &d.manualGateway},
+	} {
+		widgets.Row(c, 48).Children(func() {
+			widgets.Label(c, pref.title, 14, widgets.Ink)
+			ui.Spacer(c)
+			enabled := !*pref.off
+			ui.Switch(c.Key(pref.title), &enabled).Label(pref.title).OnChange(func() {
+				*pref.off = !enabled
+				d.SavePreferences()
+			})
+		})
+		widgets.Rule(c)
+	}
 	widgets.Row(c, 58).Children(func() {
 		widgets.Heading(c, "自动检查本机用量")
 		ui.Spacer(c)

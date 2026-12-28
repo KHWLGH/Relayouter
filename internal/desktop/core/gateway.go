@@ -9,5 +9,4 @@ import (
 type LocalGateway struct {
 	Server *gateway.Server
 	Stop   context.CancelFunc
-	Done   chan struct{}
 }

@@ -34,7 +34,7 @@ try {
     }
 
     if ($Task -in 'Smoke', 'Release') {
-        Invoke-Go test -trimpath -tags 'nogui,smoke' -count=1 ./internal/indexworker
+        Invoke-Go test -trimpath -tags 'nogui,smoke' -count=1 ./internal/indexworker ./internal/backend
     }
 } finally {
     Pop-Location

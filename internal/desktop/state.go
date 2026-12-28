@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/egoist/mygo"
+
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/desktop/connections"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
@@ -25,19 +27,23 @@ type desktop struct {
 	preferences.Editor
 	quota.Dashboard
 	resources.Library
-	Dialog         *core.Sheet
-	cancelSheet    context.CancelFunc
-	originalCache  string
-	cache          *stats.Cache
-	refreshPending bool
-	workerDone     chan struct{}
-	compact        bool
-	zoomPercent    int
-	observed       *stats.Watch
-	refreshStage   string
-	cancelRefresh  context.CancelFunc
-	cancelMonitor  context.CancelFunc
-	lastScan       time.Time
+	Dialog                               *core.Sheet
+	cancelSheet                          context.CancelFunc
+	originalCache                        string
+	cache                                *stats.Cache
+	refreshPending                       bool
+	workerDone                           chan struct{}
+	tray                                 *mygo.Tray
+	quitting, quitOnClose, manualGateway bool
+	gatewayDone                          chan struct{}
+	externalGateway                      bool
+	compact                              bool
+	zoomPercent                          int
+	observed                             *stats.Watch
+	refreshStage                         string
+	cancelRefresh                        context.CancelFunc
+	cancelMonitor                        context.CancelFunc
+	lastScan                             time.Time
 	commandState
 	prefFile         string
 	prefError        string

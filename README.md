@@ -2,6 +2,10 @@
 
 Windows 原生桌面客户端。MyGo 负责窗口与绘制，Magpie 提供网关、供应商和会话能力，Relayouter 维护本地用量索引。
 
+直接启动 `dist\Relayouter.exe` 即可使用内置 Magpie。初次使用可以在「供应商」添加 API 或登录订阅，再到「Agents」接入客户端。已有 Magpie 的用户共用供应商、密钥、路由和账本。若其他进程已提供网关，Relayouter 使用现有服务，端口释放后按本机偏好接管。
+
+关窗默认驻留托盘，左键恢复，右键可进入用量页面、复制地址、启停内置网关或退出。再次启动也会唤回窗口。按 Ctrl+Q 完全退出并关闭本进程的网关。「设置 → 本机偏好」可调整关窗行为与启动时自动运行网关。Magpie 已暂停网关时，需手动启动。
+
 ## 本地开发
 
 在 Windows PowerShell 或 PowerShell 7 中运行。Go 版本要求见 [go.mod](go.mod)，当前在 Windows amd64、Go 1.27.4 下验证。
@@ -11,7 +15,7 @@ Windows 原生桌面客户端。MyGo 负责窗口与绘制，Magpie 提供网关
 | `.\build.ps1` | 完整检查、构建 `dist\Relayouter.exe`，并用生成的程序验证索引流程 |
 | `.\build.ps1 -Task Check` | 检查格式、依赖、静态分析并运行测试 |
 | `.\build.ps1 -Task Build` | 直接构建，适合本地迭代 |
-| `.\build.ps1 -Task Smoke` | 构建并在临时目录验证首次启动索引、重复启动、日志读取失败和新增请求导入 |
+| `.\build.ps1 -Task Smoke` | 构建并在临时目录验证独立启动、托盘、网关转发、索引更新与错误恢复 |
 | `go run -tags nogui .` | 在控制台启动原生客户端 |
 
 `nogui` 控制 Magpie 的原版 GUI。运行 `go test -trimpath -tags nogui ./...` 可以覆盖所有包，单独运行界面集成测试可指定 `./internal/desktop`。
@@ -21,6 +25,7 @@ Windows 原生桌面客户端。MyGo 负责窗口与绘制，Magpie 提供网关
 | 位置 | 职责 |
 | --- | --- |
 | [main.go](main.go) | 根据启动参数进入桌面程序或索引子进程 |
+| [internal/backend](internal/backend) | Magpie 运行时、内置插件、Agent 辅助命令与网关监听 |
 | [internal/desktop](internal/desktop) | 窗口生命周期、页面组装、导航、快捷键和跨页回归测试 |
 | [desktop/core](internal/desktop/core) | 同一窗口的共享状态、偏好、异步加载与取消、对话框协议 |
 | [desktop/widgets](internal/desktop/widgets) | 主题、控件、选择器、图表与数字格式 |

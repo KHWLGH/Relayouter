@@ -12,7 +12,6 @@ import (
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/budget"
 	"github.com/yetone/magpie/internal/gateway"
-	"github.com/yetone/magpie/internal/pluginrt"
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
@@ -53,69 +52,6 @@ func ReadGateway(ctx context.Context) (*GatewayView, error) {
 		}
 	}
 	return info, nil
-}
-
-func (d *Manager) startGateway(g *GatewayView) {
-	if d.Running != nil || g.Served.Running {
-		return
-	}
-	d.Host.PromptSheet(&core.Sheet{Title: "启动本机网关", Submit: "启动", Body: func(c *ui.Context) {
-		widgets.KeyValue(c, "监听地址", g.Address)
-		widgets.Paragraph(c, "使用本机 Magpie 的供应商、密钥和路由设置。退出 Relayouter 后，此网关将关闭。")
-	}, Apply: func(ctx context.Context) (string, error) {
-		if gateway.Addr() != g.Address {
-			return "", core.ErrChanged
-		}
-		if gateway.Running() {
-			return "", fmt.Errorf("已有网关在运行，请刷新页面")
-		}
-		_, err := pluginrt.Refresh()
-		return "", err
-	}, Success: func(string) {
-		ctx, stop := context.WithCancel(d.Ctx)
-		run := &core.LocalGateway{Stop: stop, Done: make(chan struct{}), Server: gateway.New()}
-		d.Running = run
-		d.gatewayFailure = ""
-		go func() {
-			defer close(run.Done)
-			err := run.Server.ListenAndServe(ctx)
-			stop()
-			if d.Ctx.Err() != nil {
-				return
-			}
-			d.Win.Update(func() {
-				if d.Running != run {
-					return
-				}
-				d.Running = nil
-				if err != nil && err != context.Canceled {
-					d.gatewayFailure = core.ErrorText(err)
-				} else {
-					d.Tell("网关已停止")
-				}
-				core.LoadData(d.Runtime, &d.Gate, true, ReadGateway)
-			})
-		}()
-		go func() {
-			ticker := time.NewTicker(200 * time.Millisecond)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-ticker.C:
-					if gateway.Running() {
-						d.Win.Update(func() {
-							if d.Running == run {
-								core.LoadData(d.Runtime, &d.Gate, true, ReadGateway)
-							}
-						})
-						return
-					}
-				}
-			}
-		}()
-	}})
 }
 
 func (d *Manager) GatewayPage(c *ui.Context, g *GatewayView) {
@@ -166,18 +102,15 @@ func (d *Manager) GatewayPage(c *ui.Context, g *GatewayView) {
 			}
 			ui.Spacer(c)
 			if d.Running != nil {
-				run := d.Running
-				widgets.Button(c, "停止本机网关", false, func() {
-					d.Host.Confirm("停止本机网关", "停止 Relayouter 启动的网关。正在连接的 Agent 将无法继续发送请求。", "停止", func() error { run.Stop(); <-run.Done; return nil })
-				})
+				widgets.Button(c, "停止本机网关", false, d.Host.StopGateway).Disabled(d.GatewayBusy)
 			} else if !g.Served.Running {
-				widgets.Button(c, "启动网关", true, func() { d.startGateway(g) })
+				widgets.Button(c, "启动网关", true, d.Host.StartGateway).Disabled(d.GatewayBusy)
 			} else if g.Served.Pid != os.Getpid() {
 				widgets.Label(c, "由其他进程提供服务", 14, widgets.Body)
 			}
 		})
-		if d.gatewayFailure != "" {
-			widgets.Paragraph(c, d.gatewayFailure)
+		if d.GatewayFailure != "" {
+			widgets.Paragraph(c, d.GatewayFailure)
 		}
 		widgets.Rule(c)
 		widgets.Row(c, 53).Children(func() {

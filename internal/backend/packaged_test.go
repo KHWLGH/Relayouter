@@ -1,0 +1,198 @@
+//go:build windows && smoke
+
+package backend_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"hash/fnv"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/provider"
+	"golang.org/x/sys/windows"
+)
+
+func waitUntil(t *testing.T, label string, check func() bool) {
+	t.Helper()
+	until := time.Now().Add(15 * time.Second)
+	for time.Now().Before(until) {
+		if check() {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatal(label)
+}
+
+func TestPackagedDesktop(t *testing.T) {
+	exe, err := filepath.Abs("../../dist/Relayouter.exe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	for _, name := range []string{"USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR", "TEMP", "TMP", "CODEX_HOME", "CLAUDE_CONFIG_DIR"} {
+		t.Setenv(name, root)
+	}
+	t.Setenv("PATH", filepath.Join(os.Getenv("SystemRoot"), "System32"))
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	ln.Close()
+	t.Setenv("MAGPIE_ADDR", addr)
+	ctx, cancel := context.WithTimeout(t.Context(), 24*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe)
+	cmd.Dir = root
+	var log bytes.Buffer
+	cmd.Stderr = &log
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if cmd.ProcessState == nil {
+			cmd.Process.Kill()
+			cmd.Wait()
+		}
+		if t.Failed() {
+			t.Log(log.String())
+		}
+	}()
+	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: time.Second}
+	alive := func() bool {
+		res, err := client.Get("http://" + addr + "/")
+		if err != nil {
+			return false
+		}
+		defer res.Body.Close()
+		var status struct {
+			Name, Version string
+			PID           int
+			Window        bool
+		}
+		return json.NewDecoder(res.Body).Decode(&status) == nil && status.Name == "magpie" &&
+			status.PID == cmd.Process.Pid && status.Window && status.Version != "" && status.Version != "dev"
+	}
+	waitUntil(t, "no embedded Magpie listener", alive)
+	if data, err := os.ReadFile(filepath.Join(root, "magpie", "plugins.yml")); err != nil || !bytes.Contains(data, []byte("preset: all")) {
+		t.Fatalf("built-in plugins missing: %v", err)
+	}
+	if out, err := exec.CommandContext(ctx, exe, "healthcheck").CombinedOutput(); err != nil {
+		t.Fatalf("helper did not reach the gateway: %v %s", err, out)
+	}
+
+	var win, app, popup windows.HWND
+	enum := windows.NewCallback(func(hwnd windows.HWND, _ uintptr) uintptr {
+		var pid uint32
+		windows.GetWindowThreadProcessId(hwnd, &pid)
+		if int(pid) == cmd.Process.Pid {
+			var name [80]uint16
+			windows.GetClassName(hwnd, &name[0], int32(len(name)))
+			switch windows.UTF16ToString(name[:]) {
+			case "MyGoWindow":
+				win = hwnd
+			case "#32768":
+				popup = hwnd
+			case "MyGoApp":
+				app = hwnd
+			}
+		}
+		return 1
+	})
+	waitUntil(t, "desktop window missing", func() bool {
+		windows.EnumWindows(enum, nil)
+		return app != 0 && win != 0 && windows.IsWindowVisible(win)
+	})
+	user32 := windows.NewLazySystemDLL("user32.dll")
+	post := user32.NewProc("PostMessageW")
+	hide := func() {
+		post.Call(uintptr(win), 0x10, 0, 0) // WM_CLOSE
+		waitUntil(t, "close did not hide the window", func() bool { return !windows.IsWindowVisible(win) })
+		if !alive() {
+			t.Fatal("hiding the window stopped the gateway")
+		}
+	}
+	hide()
+	checkForwarding(t, root, addr)
+	// The MyGo Windows backend assigns the high bit plus FNV-1a of the
+	// stable icon ID. Exercise the same callback as a notification-area click.
+	hash := fnv.New32a()
+	hash.Write([]byte("Relayouter"))
+	id := hash.Sum32() | 1<<31
+	post.Call(uintptr(app), 0x8003, uintptr(id), 0x202)
+	waitUntil(t, "tray click did not restore the window", func() bool { return windows.IsWindowVisible(win) })
+	hide()
+	if err := exec.CommandContext(ctx, exe).Run(); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "second launch did not restore the window", func() bool { return windows.IsWindowVisible(win) })
+	if !alive() {
+		t.Fatal("second launch replaced the gateway")
+	}
+	// Select the final item of this process's tray menu, without injecting
+	// input into the user's active application.
+	post.Call(uintptr(app), 0x8003, uintptr(id), 0x205)
+	waitUntil(t, "menu missing", func() bool {
+		windows.EnumWindows(enum, nil)
+		return popup != 0 && windows.IsWindowVisible(popup)
+	})
+	send := user32.NewProc("SendMessageW")
+	menu, _, _ := send.Call(uintptr(popup), 0x1e1, 0, 0) // MN_GETHMENU
+	count, _, _ := user32.NewProc("GetMenuItemCount").Call(menu)
+	if count < 1 || count > 32 {
+		t.Fatal("invalid tray menu")
+	}
+	send.Call(uintptr(popup), 0x1E5, count-1, 0) // MN_SELECTITEM
+	post.Call(uintptr(popup), 0x100, 0x0D, 0x1C0001)
+	post.Call(uintptr(popup), 0x102, 0x0D, 0x1C0001)
+	waitUntil(t, "menu ignored enter", func() bool {
+		return !windows.IsWindowVisible(win)
+	})
+	if err := cmd.Wait(); err != nil || alive() {
+		t.Fatalf("tray exit did not release the listener: %v", err)
+	}
+}
+
+// Start empty, add a provider while the app is hidden, then make a real
+// request to the local listener. The only upstream is in this test.
+func checkForwarding(t *testing.T, root, addr string) {
+	t.Helper()
+	if appdir.Config() != filepath.Join(root, "magpie") {
+		t.Fatal("expected a fresh configuration")
+	}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer sample-key" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"id":"test","model":"demo","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"relay-ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":2,"total_tokens":3}}`)
+	}))
+	defer upstream.Close()
+	if err := provider.Save(provider.Provider{ID: "localtest", Name: "Local", Chat: upstream.URL + "/v1", Key: "sample-key", Models: []string{"demo"}}); err != nil {
+		t.Fatal(err)
+	}
+	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 4 * time.Second}
+	body := `{"model":"localtest/demo","messages":[{"role":"user","content":"ping"}]}`
+	res, err := client.Post("http://"+addr+"/v1/chat/completions", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	reply, err := io.ReadAll(res.Body)
+	if err != nil || res.StatusCode != 200 || !bytes.Contains(reply, []byte("relay-ok")) {
+		t.Fatalf("gateway returned %d %s: %v", res.StatusCode, reply, err)
+	}
+}
