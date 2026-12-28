@@ -29,7 +29,7 @@ Windows 原生桌面客户端。MyGo 负责窗口与绘制，Magpie 提供网关
 | [internal/allowance](internal/allowance) | 读取并合并供应商额度、处理超时、计算窗口有效性、共享余额和多池汇总 |
 | [internal/sessionstats](internal/sessionstats) | 增量会话列表、区间读取、按项目和时段聚合 |
 | [internal/testenv](internal/testenv) | 为写入配置的测试提供隔离目录 |
-| [assets](assets)、[design](design) | 嵌入程序的插画与字体、原始设计资料 |
+| [assets](assets) | 嵌入程序的原画、字体、字体许可和主题参数 |
 
 ### 页面与依赖方向
 
