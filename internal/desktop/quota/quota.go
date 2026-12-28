@@ -1,7 +1,6 @@
 package quota
 
 import (
-	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -9,182 +8,11 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/provider"
-	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/allowance"
-	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
-	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
-
-type quotaView struct {
-	AccountAPI                     magpieapi.Client
-	QuotaDisplay                   allowance.QuotaPresentation
-	QuotaReadAt                    time.Time
-	QuotaEpoch                     uint64
-	Budgets                        core.Dataset[[]SpendCap]
-	checkinAuto                    map[string]bool
-	QuotaHistory                   core.Dataset[QuotaArchive]
-	QuotaJump                      string
-	TableExpanded                  map[string]bool
-	TableAll                       bool
-	showOffCheckins                bool
-	offCheckins                    []provider.SubscriptionQuota
-	quotaExcluded, quotaExcludedBy []string
-	checking                       bool
-	checkProgress                  string
-	checkResults                   []checkinResult
-	resetSince                     map[quotaAccount]time.Time
-	QueuedQuota                    *provider.SubscriptionQuota
-	queuedAll                      bool
-	QuotaQuery                     string
-	FocusQuotaSearch               bool
-	ShowHiddenCards                bool
-	QuotaSort                      string
-	quotaDesc                      bool
-	CardLine                       map[string]string
-	CardCycle                      map[string]int64
-	ZoomCurve                      string
-	quotaIssue                     string
-	quotaRequest                   string
-}
-
-func (d *Dashboard) ReadQuota(force bool) {
-	stale := force || time.Since(d.QuotaReadAt) >= 30*time.Second
-	d.loadQuotaHistory(stale)
-	d.readBudgets(stale)
-	if !force && time.Since(d.QuotaReadAt) < 30*time.Second {
-		return
-	}
-	d.FetchQuota(false, nil)
-}
-
-// Opening a page reads the last known values immediately. The refresh
-// buttons ask the provider for the specific account or for every card.
-func (d *Dashboard) FetchQuota(ask bool, one *provider.SubscriptionQuota) {
-	if d.QuotaLoading || d.checking {
-		// A confirmed reset can finish while the periodic cache read is in flight.
-		// The new account reading must start after that read has been published.
-		if ask && one != nil {
-			d.QueuedQuota = one
-		} else if ask {
-			d.queuedAll = true
-		}
-		return
-	}
-	if d.Win == nil {
-		return
-	}
-	d.QuotaLoading = true
-	d.quotaIssue = ""
-	if ask {
-		d.quotaRequest = "all"
-	}
-	if one != nil {
-		d.quotaRequest = allowance.CardID(*one)
-	}
-	old, epoch := d.Quotas, d.QuotaEpoch
-	go func() {
-		ctx, cancel := context.WithTimeout(d.Ctx, 45*time.Second)
-		defer cancel()
-		if one != nil {
-			provider.RefreshUsage(ctx, one.Provider, one.User)
-		} else if ask {
-			provider.ReadAllCards(ctx)
-		}
-		now := time.Now()
-		cards := provider.CachedCards(now)
-		// The persisted peer view deliberately omits local plugin actions.
-		// Recover them only from a subscription read the user asked for.
-		// KeptOnly may start discovery when its process cache is empty.
-		// Only a refresh of every account is allowed to populate that cache.
-		if ask && one == nil && ctx.Err() == nil {
-			actionCards := provider.SubscriptionUsage(provider.KeptOnly(ctx))
-			for _, sub := range actionCards {
-				if len(sub.Actions) == 0 || sub.From != "" {
-					continue
-				}
-				for i, q := range cards {
-					if q.From == "" && q.Provider == sub.Provider && strings.EqualFold(q.User, sub.User) {
-						cards[i].Actions = sub.Actions
-					}
-				}
-			}
-		}
-		cards = allowance.MergeQuotaRefresh(old, cards, one)
-		cards = provider.InProviderOrder(provider.WithCheckins(cards))
-		cards = provider.WithWindowStarts(cards, now)
-		cards = provider.WithWindowPeriods(cards)
-		cards = provider.WithHeldWindows(cards, now)
-		cards = provider.WithModelsOff(cards)
-		cards = provider.WithAccountsOff(cards)
-		cards = provider.WithCappedList(provider.WithModelScope(cards))
-		prepared := allowance.PrepareQuotaCards(cards)
-		if ask {
-			provider.FlushQuotaHistory()
-		}
-		set := settings.Load()
-		units := widgets.ReadUnits(&set)
-		clients := core.ClientNames(&set)
-		off := provider.OffCheckins()
-		auto := make(map[string]bool)
-		for _, q := range cards {
-			if q.Checkins {
-				auto[q.CheckinBy] = vendorAuto(q.CheckinBy, &set)
-			}
-		}
-		if d.Ctx.Err() != nil {
-			return
-		}
-		issue := ""
-		if ctx.Err() != nil {
-			issue = "额度读取超时，已保留最近一次读数"
-		}
-		d.Win.Update(func() {
-			d.QuotaLoading = false
-			d.quotaRequest = ""
-			defer d.DrainQuotaRefresh()
-			if epoch != d.QuotaEpoch {
-				if d.Section == "01-Usage" && (d.Tab == "额度" || d.Tab == "概览") || d.Section == "02-Requests" && d.Sub == "" {
-					d.ReadQuota(true)
-				}
-				return
-			}
-			d.quotaIssue = issue
-			d.Host.ApplyUnits(units)
-			d.QuotaReadAt = now
-			d.Quotas, d.QuotaDisplay = cards, prepared
-			d.ReconcileResets(cards)
-			if !d.Options.QuotaModeChosen {
-				d.Options.QuotaTable = len(prepared.Cards) >= 2
-			}
-			d.Clients = clients
-			d.offCheckins = off
-			d.checkinAuto = auto
-			d.quotaExcluded, d.quotaExcludedBy = set.CheckinAllOff, set.CheckinAllOffBy
-			d.InheritLayout(&set)
-			if ask {
-				d.loadQuotaHistory(true)
-				d.readBudgets(true)
-			}
-		})
-	}()
-}
-
-func (d *Dashboard) DrainQuotaRefresh() {
-	if d.QuotaLoading || d.checking {
-		return
-	}
-	if d.QueuedQuota != nil {
-		q := d.QueuedQuota
-		d.QueuedQuota = nil
-		d.FetchQuota(true, q)
-	} else if d.queuedAll {
-		d.queuedAll = false
-		d.FetchQuota(true, nil)
-	}
-}
 
 func (d *Dashboard) cardAccount(q provider.SubscriptionQuota) string {
 	name := widgets.Fallback(q.Alias, widgets.Fallback(q.User, q.Seat))
@@ -535,8 +363,14 @@ func (d *Dashboard) RestoreQuotaLayout() {
 }
 
 func (d *Dashboard) Quota(c *ui.Context, width float32) {
-	if d.quotaIssue != "" {
-		widgets.Paragraph(c, d.quotaIssue)
+	if d.timedOut && !d.QuotaLoading {
+		title := "重试全部额度"
+		message := "查询超时，已保留最近一次读数"
+		if d.retry != nil {
+			title = "重试此账号"
+			message = d.CardName(*d.retry) + " · " + message
+		}
+		widgets.LinkRow(c, title, message, func() { d.FetchQuota(true, d.retry) })
 	}
 	if d.QuotaHistory.Issue != "" {
 		widgets.LinkRow(c, "重试读取趋势", d.QuotaHistory.Issue, func() { d.loadQuotaHistory(true) })
@@ -586,7 +420,7 @@ func (d *Dashboard) Quota(c *ui.Context, width float32) {
 
 func (d *Dashboard) cardMenu(q provider.SubscriptionQuota) func(*ui.Menu) {
 	return func(m *ui.Menu) {
-		if m.Item("刷新此账号").Disabled(d.QuotaLoading || d.checking).Chosen() {
+		if m.Item("刷新此账号").Disabled(d.RefreshStatus(&q) != "").Chosen() {
 			d.FetchQuota(true, &q)
 		}
 		if m.Item("额度明细与估算").Chosen() {
@@ -735,11 +569,14 @@ func (d *Dashboard) quotaGrid(c *ui.Context, groups [][]provider.SubscriptionQuo
 
 func (d *Dashboard) quotaRefreshButton(c *ui.Context, q provider.SubscriptionQuota) {
 	key := allowance.CardID(q)
-	tip := "刷新此账号"
-	if d.quotaRequest == key || d.quotaRequest == "all" {
-		tip = "正在刷新…"
+	status := d.RefreshStatus(&q)
+	tip, color := "刷新此账号", widgets.Body
+	if status != "" {
+		tip, color = status, widgets.Dim
+	} else if d.QuotaLoading || d.checking {
+		tip = "加入刷新队列"
 	}
-	widgets.Action(c, "刷新额度 "+key, func() { d.FetchQuota(true, &q) }).Disabled(d.QuotaLoading || d.checking).Size(32, 32).Tooltip(tip).Children(func() { widgets.Icon(c, "refresh", 16, widgets.Body) })
+	widgets.Action(c, "刷新额度 "+key, func() { d.FetchQuota(true, &q) }).Disabled(status != "").Size(32, 32).Tooltip(tip).Children(func() { widgets.Icon(c, "refresh", 16, color) })
 }
 
 func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, expandedRow bool) {
@@ -829,8 +666,8 @@ func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, expan
 			last = "截至 " + at.Local().Format("01/02 15:04")
 		}
 	}
-	if d.quotaRequest == key || d.quotaRequest == "all" {
-		last = "正在刷新…"
+	if status := d.RefreshStatus(&q); status != "" {
+		last = status
 	}
 	widgets.Row(c, 34).PaddingTop(4).Children(func() {
 		widgets.Flex(widgets.Label(c, last, 13, widgets.Body))

@@ -15,7 +15,7 @@ func CardID(q provider.SubscriptionQuota) string {
 	return stats.SessionID("quota", strings.Join([]string{provider.QuotaHideKey(q), q.From, q.Kind}, "\x00"))
 }
 
-func MergeQuotaRefresh(old, fresh []provider.SubscriptionQuota, one *provider.SubscriptionQuota) []provider.SubscriptionQuota {
+func MergeQuotaRefresh(old, fresh []provider.SubscriptionQuota, one *provider.SubscriptionQuota, timedOut bool) []provider.SubscriptionQuota {
 	if len(old) == 0 {
 		return fresh
 	}
@@ -61,12 +61,14 @@ func MergeQuotaRefresh(old, fresh []provider.SubscriptionQuota, one *provider.Su
 			out[i].Actions = prev.Actions
 		}
 	}
-	if one != nil {
+	// A partial reply cannot establish that a previously visible account
+	// was removed. Only a complete inventory can drop an unmatched card.
+	if one != nil || timedOut {
 		for i, q := range old {
 			if matched[i] {
 				continue
 			}
-			if byAccount(q) == byAccount(*one) {
+			if one == nil || byAccount(q) == byAccount(*one) {
 				q.ReadError = "该账号没有返回新读数，显示上次记录"
 				q.Actions = nil
 				if q.AsOf == nil {

@@ -76,27 +76,39 @@ func (d *Dashboard) OrderedCards() []provider.SubscriptionQuota {
 	if source == nil {
 		source = d.Quotas
 	}
-	cards := slices.Clone(source)
-	if !d.ShowHiddenCards && len(d.Options.HiddenCards) > 0 {
+	cards := source
+	if !d.ShowHiddenCards && len(d.Options.HiddenCards) > 0 && len(d.QuotaDisplay.Balance) > 0 {
+		cards = slices.Clone(source)
 		for i, q := range cards {
 			key := allowance.CardID(q)
 			if b, ok := d.QuotaDisplay.Balance[key]; ok && slices.Contains(d.Options.HiddenCards, key) {
 				cards[i] = b
 			}
 		}
-	}
-	if len(d.Options.CardOrder) == 0 {
-		return cards
+		if len(d.Options.CardOrder) == 0 {
+			return cards
+		}
+	} else if len(d.Options.CardOrder) == 0 {
+		return slices.Clone(source)
 	}
 	order := map[string]int{}
 	for i, key := range d.Options.CardOrder {
 		order[key] = i + 1
 	}
-	rank := func(q provider.SubscriptionQuota) int {
-		return cmp.Or(order[allowance.CardID(q)], len(d.Options.CardOrder)+1)
+	// Rank once per card. Sorting the full account records repeatedly
+	// copies large structs and recomputes the same display IDs.
+	type position struct{ index, rank int }
+	positions := make([]position, len(cards))
+	for i := range cards {
+		rank := cmp.Or(order[allowance.CardID(cards[i])], len(d.Options.CardOrder)+1)
+		positions[i] = position{i, rank}
 	}
-	slices.SortStableFunc(cards, func(a, b provider.SubscriptionQuota) int { return rank(a) - rank(b) })
-	return cards
+	slices.SortStableFunc(positions, func(a, b position) int { return a.rank - b.rank })
+	sorted := make([]provider.SubscriptionQuota, len(cards))
+	for i, pos := range positions {
+		sorted[i] = cards[pos.index]
+	}
+	return sorted
 }
 
 func (d *Dashboard) VisibleCards() []provider.SubscriptionQuota {
@@ -105,16 +117,20 @@ func (d *Dashboard) VisibleCards() []provider.SubscriptionQuota {
 	now := time.Now()
 	out := cards[:0]
 	for _, q := range cards {
-		if d.Tab == "额度" && !widgets.Matches(d.QuotaQuery, d.CardName(q), q.Provider, q.Plan, q.From, q.Alias, q.User, q.Seat) {
+		if d.Tab == "额度" && d.QuotaQuery != "" && !widgets.Matches(d.QuotaQuery, d.CardName(q), q.Provider, q.Plan, q.From, q.Alias, q.User, q.Seat) {
 			continue
 		}
+		var key string
+		if len(d.Options.HiddenCards) > 0 || len(d.QuotaDisplay.Balance) > 0 {
+			key = allowance.CardID(q)
+		}
 		if !d.ShowHiddenCards {
-			if slices.Contains(d.Options.HiddenCards, allowance.CardID(q)) {
+			if slices.Contains(d.Options.HiddenCards, key) {
 				continue
 			}
 			q = provider.QuotaRowsShown(q, &vis)
 		}
-		if b, ok := d.QuotaDisplay.Balance[allowance.CardID(q)]; ok && (d.ShowHiddenCards || !slices.Contains(d.Options.HiddenCards, allowance.CardID(b))) {
+		if b, ok := d.QuotaDisplay.Balance[key]; ok && (d.ShowHiddenCards || !slices.Contains(d.Options.HiddenCards, allowance.CardID(b))) {
 			q.Balance, q.BalanceParts, q.BalanceSplit = b.Balance, b.BalanceParts, b.BalanceSplit
 			q.BalanceTrend, q.SharedBalance, q.MaybeShared = b.BalanceTrend, b.SharedBalance, b.MaybeShared
 			if b.CreditsPool != "" {

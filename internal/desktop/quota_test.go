@@ -60,7 +60,7 @@ func TestResetConfirmationAndReconciliation(t *testing.T) {
 	d.Dialog = nil
 	d.QuotaLoading = true
 	form.Success(msg)
-	if d.QueuedQuota == nil || d.QueuedQuota.User != q.User || !d.AwaitingReset(q) {
+	if d.RefreshStatus(&q) != "等待刷新" || !d.AwaitingReset(q) {
 		t.Fatal("a concurrent cache read dropped the verification")
 	}
 	d.QuotaLoading = false
@@ -132,6 +132,27 @@ func TestProviderQuotaNavigation(t *testing.T) {
 	d.Options.RevealAccounts = true
 	if !strings.Contains(d.AccountName(account), q.User) {
 		t.Fatal("account name stayed masked after switching display mode")
+	}
+}
+
+func TestQueueAccountRefreshFromTable(t *testing.T) {
+	widgets.LoadDesign()
+	d := fixture()
+	d.Tab = "额度"
+	d.Options.QuotaTable = true
+	d.QuotaLoading = true
+	tt := ui.NewTester(d.view, defaultWidth, defaultHeight)
+	for i := range 2 {
+		card := &d.Quotas[i]
+		clickOn(t, tt, "刷新额度 "+allowance.CardID(*card))
+	}
+	for i := range 2 {
+		if d.RefreshStatus(&d.Quotas[i]) != "等待刷新" {
+			t.Fatal("clicking a second account dropped a pending refresh")
+		}
+	}
+	if !tt.HasText("等待刷新") || d.RefreshStatus(&d.Quotas[2]) != "" {
+		t.Fatal("the table should mark only the queued accounts")
 	}
 }
 
@@ -317,7 +338,7 @@ func TestQuotaPlanAndKeyVisibility(t *testing.T) {
 	if len(d.Options.HiddenWindows) != 0 || len(d.Options.HiddenCards) != 0 {
 		t.Fatal("restore left hidden entries")
 	}
-	refreshed := allowance.MergeQuotaRefresh(raw, []provider.SubscriptionQuota{plan, otherPlan, otherKey}, &plan)
+	refreshed := allowance.MergeQuotaRefresh(raw, []provider.SubscriptionQuota{plan, otherPlan, otherKey}, &plan, false)
 	if len(refreshed) != 4 || refreshed[3].Balance != key.Balance || refreshed[3].ReadError == "" {
 		t.Fatal("refresh lost one of two readings for the same key")
 	}

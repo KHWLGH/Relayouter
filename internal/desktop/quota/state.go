@@ -5,8 +5,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/relayouter/internal/allowance"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -30,8 +32,31 @@ type Dashboard struct {
 	Host        Host
 	QuotaScroll ui.ScrollState
 	Quotas      []provider.SubscriptionQuota
-	quotaView
-	QuotaLoading bool
+	quotaRefresh
+	AccountAPI                     magpieapi.Client
+	QuotaDisplay                   allowance.QuotaPresentation
+	QuotaReadAt                    time.Time
+	Budgets                        core.Dataset[[]SpendCap]
+	checkinAuto                    map[string]bool
+	QuotaHistory                   core.Dataset[QuotaArchive]
+	QuotaJump                      string
+	TableExpanded                  map[string]bool
+	TableAll                       bool
+	showOffCheckins                bool
+	offCheckins                    []provider.SubscriptionQuota
+	quotaExcluded, quotaExcludedBy []string
+	checking                       bool
+	checkProgress                  string
+	checkResults                   []checkinResult
+	resetSince                     map[quotaAccount]time.Time
+	QuotaQuery                     string
+	FocusQuotaSearch               bool
+	ShowHiddenCards                bool
+	QuotaSort                      string
+	quotaDesc                      bool
+	CardLine                       map[string]string
+	CardCycle                      map[string]int64
+	ZoomCurve                      string
 }
 
 func (d *Dashboard) QuotaUpdated() time.Time { return d.QuotaReadAt }

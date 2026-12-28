@@ -1,0 +1,93 @@
+package allowance
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
+)
+
+type Snapshot struct {
+	ReadAt      time.Time
+	Cards       []provider.SubscriptionQuota
+	Display     QuotaPresentation
+	Settings    settings.Settings
+	OffCheckins []provider.SubscriptionQuota
+	Automatic   map[string]bool
+	TimedOut    bool
+}
+
+// The cache path never asks a vendor for new readings. A single-account
+// request also skips plugin discovery, which may query other accounts.
+func Load(ctx context.Context, previous []provider.SubscriptionQuota, ask bool, one *provider.SubscriptionQuota) *Snapshot {
+	if one != nil {
+		provider.RefreshUsage(ctx, one.Provider, one.User)
+	} else if ask {
+		provider.ReadAllCards(ctx)
+	}
+	now := time.Now()
+	cards := provider.CachedCards(now)
+	if ask && one == nil && ctx.Err() == nil {
+		attachActions(cards, provider.SubscriptionUsage(provider.KeptOnly(ctx)))
+	}
+	timedOut := ctx.Err() == context.DeadlineExceeded
+	cards = MergeQuotaRefresh(previous, cards, one, timedOut)
+	cards = provider.InProviderOrder(provider.WithCheckins(cards))
+	cards = provider.WithWindowStarts(cards, now)
+	cards = provider.WithWindowPeriods(cards)
+	cards = provider.WithHeldWindows(cards, now)
+	cards = provider.WithModelsOff(cards)
+	cards = provider.WithAccountsOff(cards)
+	cards = provider.WithCappedList(provider.WithModelScope(cards))
+	if ask {
+		provider.FlushQuotaHistory()
+	}
+	result := &Snapshot{
+		ReadAt: now, Cards: cards, Display: PrepareQuotaCards(cards),
+		Settings: settings.Load(), OffCheckins: provider.OffCheckins(),
+		Automatic: make(map[string]bool), TimedOut: timedOut,
+	}
+	for _, q := range cards {
+		if q.Checkins {
+			result.Automatic[q.CheckinBy] = vendorAuto(q.CheckinBy, &result.Settings)
+		}
+	}
+	return result
+}
+
+// The persisted peer view omits action buttons. Restore only those returned
+// by a local subscription for the matching account.
+func attachActions(cards, subscriptions []provider.SubscriptionQuota) {
+	for _, sub := range subscriptions {
+		if len(sub.Actions) == 0 || sub.From != "" {
+			continue
+		}
+		for i, q := range cards {
+			if q.From == "" && q.Provider == sub.Provider && strings.EqualFold(q.User, sub.User) {
+				cards[i].Actions = sub.Actions
+			}
+		}
+	}
+}
+
+func vendorAuto(by string, s *settings.Settings) bool {
+	if id, ok := strings.CutPrefix(by, "plugin:"); ok {
+		return provider.PluginCheckinOn(*s, id)
+	}
+	if id, ok := strings.CutPrefix(by, "relay:"); ok {
+		return provider.RelayCheckinOn(*s, id)
+	}
+	switch by {
+	case "trae":
+		return s.TraeCheckin
+	case "minimax":
+		return s.MiniMaxCheckin
+	case "qoder":
+		return s.QoderCheckin
+	case "", "workbuddy":
+		return s.WorkBuddyCheckin
+	}
+	return false
+}

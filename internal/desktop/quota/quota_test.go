@@ -189,24 +189,49 @@ func TestQuotaRefreshQueue(t *testing.T) {
 	d.QuotaLoading = true
 	q := provider.SubscriptionQuota{Provider: "p", User: "a"}
 	d.FetchQuota(false, nil)
-	if d.queuedAll || d.QueuedQuota != nil {
+	if d.queuedAll || len(d.pending) != 0 {
 		t.Fatal("scheduled reads must not enqueue an account request")
 	}
 	d.FetchQuota(true, &q)
+	second := provider.SubscriptionQuota{Provider: "p", User: "b"}
+	d.FetchQuota(true, &second)
+	d.FetchQuota(true, &provider.SubscriptionQuota{Provider: "p", User: "A"})
+	if len(d.pending) != 2 || d.RefreshStatus(&second) != "等待刷新" {
+		t.Fatal("repeated clicks must coalesce without losing a different account")
+	}
 	d.FetchQuota(true, nil)
 	d.FetchQuota(true, nil)
 	d.DrainQuotaRefresh()
-	if !d.queuedAll || d.QueuedQuota != &q {
+	if !d.queuedAll || len(d.pending) != 2 || d.pending[0] != &q {
 		t.Fatal("refresh during cache read was lost")
 	}
 	d.QuotaLoading = false
 	d.DrainQuotaRefresh()
-	if !d.queuedAll || d.QueuedQuota != nil {
-		t.Fatal("specific account should be next")
+	if !d.queuedAll || len(d.pending) != 1 || d.pending[0] != &second {
+		t.Fatal("specific accounts should be refreshed in order")
+	}
+	d.DrainQuotaRefresh()
+	if !d.queuedAll || len(d.pending) != 0 {
+		t.Fatal("global refresh should follow the individual requests")
 	}
 	d.DrainQuotaRefresh()
 	if d.queuedAll {
 		t.Fatal("global refresh should be coalesced")
+	}
+	d.QuotaLoading, d.activeAll = true, true
+	d.FetchQuota(true, nil)
+	d.FetchQuota(true, &q)
+	if d.queuedAll || len(d.pending) != 0 || d.RefreshStatus(&q) != "正在刷新…" {
+		t.Fatal("clicks during an all-account refresh must not start another round")
+	}
+	d.resetSince = map[quotaAccount]time.Time{resetAccount(q): time.Now()}
+	d.FetchQuota(true, &q)
+	if len(d.pending) != 1 {
+		t.Fatal("a reset needs a reading started after the operation")
+	}
+	d.InvalidateQuota()
+	if len(d.pending) != 0 || d.activeAll || !d.QuotaLoading {
+		t.Fatal("invalidating the account list must discard stale targets but keep the worker lock")
 	}
 }
 
@@ -252,13 +277,13 @@ func TestQuotaUpdates(t *testing.T) {
 	next := provider.SubscriptionQuota{Provider: q.Provider, User: q.User, Error: "failed"}
 	other := provider.SubscriptionQuota{Provider: "p", User: "other", Balance: "$35"}
 	old := []provider.SubscriptionQuota{q, other}
-	changed := allowance.MergeQuotaRefresh(old, []provider.SubscriptionQuota{next}, &q)
+	changed := allowance.MergeQuotaRefresh(old, []provider.SubscriptionQuota{next}, &q, false)
 	if len(changed) != 2 || changed[0].Balance != q.Balance || changed[0].ReadError == "" || changed[0].AsOf == nil || len(changed[0].Actions) != 0 || changed[1].Balance != other.Balance {
 		t.Fatal("failed refresh lost a cached reading or kept stale actions")
 	}
 	next.Error = ""
 	next.Balance = "$19"
-	changed = allowance.MergeQuotaRefresh(old, []provider.SubscriptionQuota{next}, &q)
+	changed = allowance.MergeQuotaRefresh(old, []provider.SubscriptionQuota{next}, &q, false)
 	if len(changed[0].Actions) != 1 || old[0].Balance != "$20" {
 		t.Fatal("successful single refresh discarded the action or edited its source")
 	}

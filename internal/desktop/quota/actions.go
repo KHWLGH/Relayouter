@@ -177,26 +177,6 @@ func (d *Dashboard) quotaCheckin(c *ui.Context, q provider.SubscriptionQuota) {
 	})
 }
 
-func vendorAuto(by string, s *settings.Settings) bool {
-	if id, ok := strings.CutPrefix(by, "plugin:"); ok {
-		return provider.PluginCheckinOn(*s, id)
-	}
-	if id, ok := strings.CutPrefix(by, "relay:"); ok {
-		return provider.RelayCheckinOn(*s, id)
-	}
-	switch by {
-	case "trae":
-		return s.TraeCheckin
-	case "minimax":
-		return s.MiniMaxCheckin
-	case "qoder":
-		return s.QoderCheckin
-	case "", "workbuddy":
-		return s.WorkBuddyCheckin
-	}
-	return false
-}
-
 func (d *Dashboard) checkinOptions(m *ui.Menu, q provider.SubscriptionQuota) {
 	if q.From != "" || !q.Checkins || q.CheckinKey == "" {
 		return
@@ -334,7 +314,7 @@ func (d *Dashboard) runCheckins(cards []provider.SubscriptionQuota) {
 			d.checkProgress = ""
 			d.checkResults = completed
 			d.Tell(strings.Join(summary, " · "))
-			if d.QueuedQuota != nil || d.queuedAll {
+			if len(d.pending) > 0 || d.queuedAll {
 				d.DrainQuotaRefresh()
 			} else {
 				d.FetchQuota(false, nil)
@@ -385,7 +365,7 @@ func (d *Dashboard) resetAction(c *ui.Context, q provider.SubscriptionQuota) {
 	if d.AwaitingReset(q) {
 		widgets.Row(c, 42).Gap(8).Children(func() {
 			widgets.Flex(widgets.Label(c, "重置次数待核实", 14, widgets.Body))
-			widgets.Button(c, "重新查询", false, func() { d.FetchQuota(true, &q) }).Disabled(d.QuotaLoading || d.checking)
+			widgets.Button(c, "重新查询", false, func() { d.FetchQuota(true, &q) }).Disabled(d.RefreshStatus(&q) != "")
 		})
 		return
 	}

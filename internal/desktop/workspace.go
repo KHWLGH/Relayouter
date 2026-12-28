@@ -3,10 +3,8 @@ package desktop
 import (
 	"context"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/yetone/magpie/relayouter/internal/allowance"
 	"github.com/yetone/magpie/relayouter/internal/desktop/connections"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/history"
@@ -36,12 +34,7 @@ func (d *desktop) InvalidateRelated() {
 	d.Settings.Stale = true
 	d.KeyChoices.Stale = true
 	d.Rankings = nil
-	core.DiscardData(&d.Budgets)
-	d.QuotaEpoch++
-	core.DiscardData(&d.QuotaHistory)
-	d.Quotas = nil
-	d.QuotaDisplay = allowance.QuotaPresentation{}
-	d.QuotaReadAt = time.Time{}
+	d.InvalidateQuota()
 }
 
 func (d *desktop) Reload() {

@@ -311,15 +311,16 @@ func (d *Dashboard) tableAccount(c *ui.Context, item allowance.QuotaRow, columns
 				if !bare {
 					status = q.Balance
 				}
+				refresh := d.RefreshStatus(&q)
 				switch {
+				case refresh != "":
+					status = refresh
 				case d.AwaitingReset(q):
 					status = "重置次数待核实"
 				case q.Error != "":
 					status = "读取失败"
 				case q.ReadError != "":
 					status = "沿用上次读数"
-				case d.quotaRequest == key || d.quotaRequest == "all":
-					status = "正在刷新…"
 				case q.ReadDeferred && !q.ReadWhenAsked:
 					status = strings.TrimSpace(status + "  缓存读数")
 				}
