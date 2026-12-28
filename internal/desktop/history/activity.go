@@ -221,11 +221,17 @@ func (d *Browser) activityFilters(c *ui.Context, x *sessionstats.SessionActivity
 	}
 	searchAndView := func() {
 		search := widgets.Flex(widgets.SearchField(c, "搜索会话用量", &d.ActivitySearch, "搜索会话")).Grow(1.8).Label("搜索会话用量")
-		search.Tooltip("搜索标题、目录、标签、模型或 ID   Ctrl + F").OnChange(func() {
+		search.Tooltip("搜索标题、目录、标签、模型或 ID   Ctrl + F\n只有一条结果时按 Enter 阅读").OnChange(func() {
 			d.CloseRecentDetail()
 			d.ActivityListMode = true
 			d.SessionRows.ScrollTo(0, ui.Start)
-		}).OnSubmit(d.FindActivity)
+		}).OnSubmit(func() {
+			if rows := d.filteredSessions(x); len(rows) == 1 && strings.TrimSpace(d.ActivitySearch) != "" && !d.Activity.Busy {
+				d.OpenActivityConversation(rows[0])
+				return
+			}
+			d.FindActivity()
+		})
 		if d.focusActivitySearch {
 			search.Focus()
 			d.focusActivitySearch = false
@@ -250,12 +256,12 @@ func (d *Browser) activityFilters(c *ui.Context, x *sessionstats.SessionActivity
 	}
 	// On a small display, give selected values a full row. The search
 	// and view controls stay together even with long paths and model ids.
-	if width < 635 || filtered && width < 940 {
-		widgets.Row(c, 58).PaddingTop(6).Gap(14).Children(facets)
-		widgets.Row(c, 56).PaddingBottom(10).Gap(14).Children(searchAndView)
+	if filtered && width < 770 {
+		widgets.Row(c, 41).PaddingTop(5).Gap(7).Children(facets)
+		widgets.Row(c, 44).PaddingBottom(6).Gap(7).Children(searchAndView)
 		return
 	}
-	widgets.Row(c, 74).Gap(12).Children(func() {
+	widgets.Row(c, 48).Gap(6).Children(func() {
 		facets()
 		searchAndView()
 	})
@@ -333,7 +339,7 @@ func (d *Browser) sessionTotals(c *ui.Context, x *sessionstats.SessionActivity) 
 		{"项目", widgets.Number(x.Projects), projectNote, ""},
 	}
 	gap := min(18, max(9, (d.ContentWidth-480)/9))
-	widgets.Row(c, 108).Gap(gap).Children(func() {
+	widgets.Row(c, 92).Gap(gap).Children(func() {
 		for i, v := range items[:3] {
 			if i > 0 {
 				ui.Box(c).Size(1, 64).Background(widgets.Line)
@@ -364,12 +370,12 @@ func (d *Browser) sessionTotals(c *ui.Context, x *sessionstats.SessionActivity) 
 						ui.Icon(c, widgets.DownIcon).Size(13, 13).TextColor(widgets.Body)
 					}
 				})
-				widgets.Label(c, v.value, 27, widgets.Ink).FontWeight(700).LetterSpacing(-.6).Tooltip(v.value)
+				widgets.Label(c, v.value, 23, widgets.Ink).FontWeight(700).LetterSpacing(-.6).Tooltip(v.value)
 				widgets.Label(c, v.note, 13, widgets.Body).Tooltip(v.note)
 			})
 		}
 	})
-	widgets.Row(c, 51).Gap(gap).Children(func() {
+	widgets.Row(c, 40).Gap(gap).Children(func() {
 		for i, v := range items[3:] {
 			if i > 0 {
 				ui.Box(c).Size(1, 18).Background(widgets.Line)
@@ -494,7 +500,6 @@ func (d *Browser) filteredSessions(x *sessionstats.SessionActivity) []*sessionst
 
 func (d *Browser) sessionList(c *ui.Context, x *sessionstats.SessionActivity) {
 	list := d.filteredSessions(x)
-	_, height := c.Size()
 	d.SessionRows.Key = func(i int) any {
 		if i == 0 {
 			return "recent"
@@ -507,10 +512,10 @@ func (d *Browser) sessionList(c *ui.Context, x *sessionstats.SessionActivity) {
 			d.sessionRow(c, list[i-1])
 			return
 		}
-		if d.ActivitySearch == "" && height >= 540 {
+		d.recentHead(c, len(list), x.Filter.Agent)
+		if d.showActivityHours && d.ActivitySearch == "" {
 			d.sessionAgentHours(c, x)
 		}
-		d.recentHead(c, len(list), x.Filter.Agent)
 		if len(list) == 0 {
 			widgets.Empty(c, "没有符合搜索条件的会话")
 		}
@@ -519,10 +524,13 @@ func (d *Browser) sessionList(c *ui.Context, x *sessionstats.SessionActivity) {
 
 func (d *Browser) recentHead(c *ui.Context, count int, agent string) {
 	widgets.Rule(c)
-	widgets.Row(c, 59).Gap(12).Children(func() {
+	widgets.Row(c, 42).Gap(9).Children(func() {
 		widgets.Heading(c, "最近活动")
 		widgets.Label(c, widgets.Number(count), 14, widgets.Body)
 		ui.Spacer(c)
+		if d.ActivityListMode && d.ActivitySearch == "" && len(d.Activity.Data.AgentHours) > 0 {
+			widgets.Segment(c, "切换活跃时段", "活跃时段", d.showActivityHours, func() { d.showActivityHours = !d.showActivityHours })
+		}
 		widgets.Button(c, "全部会话", false, func() {
 			d.RequestedSession = ""
 			d.ResetBookNavigation()
@@ -568,14 +576,14 @@ func (d *Browser) sessionRow(c *ui.Context, s *sessionstats.LocalConversation) {
 		m.Separator()
 		d.conversationMenu(m, s.Session, s.Labels)
 	}
-	widgets.Row(c, 82).Gap(9).Children(func() {
-		widgets.Flex(widgets.Action(c, "阅读 "+id, open)).Height(66).Gap(10).PopoverMenu(menu).Children(func() {
+	widgets.Row(c, 60).Gap(5).Children(func() {
+		widgets.Flex(widgets.Action(c, "阅读 "+id, open)).Height(56).Gap(7).PopoverMenu(menu).Children(func() {
 			widgets.Flex(ui.Column(c)).Gap(6).Children(func() {
 				title := widgets.SessionName(s.Session)
 				if s.Gateway && s.Title == "" && s.Nickname == "" {
 					title = "未记录提示词的网关会话"
 				}
-				widgets.Label(c, title, 15, widgets.Ink).FontWeight(640).Tooltip(title + "\n点击阅读会话")
+				widgets.Label(c, title, 14, widgets.Ink).FontWeight(640).Tooltip(title + "\n点击阅读会话")
 				widgets.Label(c, strings.Join(sub, " · "), 13, widgets.Body).Tooltip(strings.Join(sub, " · ") + "\n" + s.Cwd)
 			})
 		})
@@ -591,14 +599,14 @@ func (d *Browser) sessionRow(c *ui.Context, s *sessionstats.LocalConversation) {
 					}
 				}
 			}
-		}).Height(62).Gap(10).PaddingX(4).Tooltip("整段会话用量，点击查看输入、输出、缓存和工具调用")
+		}).Height(54).Gap(6).PaddingX(3).Tooltip("整段会话用量，点击查看输入、输出、缓存和工具调用")
 		expense.Children(func() {
-			ui.Column(c).Width(114).Gap(5).AlignItems(ui.End).Children(func() {
-				widgets.Label(c, widgets.ShortNum(d.sessionTokens(whole.Tokens))+" Token", 14, widgets.Ink).FontWeight(570)
+			ui.Column(c).Width(110).Gap(5).AlignItems(ui.End).Children(func() {
+				widgets.Label(c, widgets.ShortNum(d.sessionTokens(whole.Tokens))+" Token", 13, widgets.Ink).FontWeight(570)
 				widgets.Label(c, widgets.SessionLast(s.Last), 13, widgets.Body).Tooltip(s.Last.Local().Format(time.DateTime))
 			})
 			cost := widgets.SessionCost(whole.Cost, whole.Unpriced > 0)
-			widgets.Label(c, cost, 14, widgets.Ink).Width(68).TextAlign(ui.End).Tooltip(cost)
+			widgets.Label(c, cost, 13, widgets.Ink).Width(60).TextAlign(ui.End).Tooltip(cost)
 			if expanded {
 				ui.Icon(c, widgets.DownIcon).Size(14, 14).TextColor(widgets.Body)
 			} else {

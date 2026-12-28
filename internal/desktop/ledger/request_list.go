@@ -214,6 +214,11 @@ func (d *Explorer) peekBar(c *ui.Context, r stats.Request) {
 			}
 			widgets.Button(c, "请求详情", true, func() { d.inspectRow(d.Selected, r) }).Tooltip("打开请求详情   Enter")
 		})
+		// A short window with pinned periods and active filters needs
+		// space for a selectable row even with the preview open.
+		if d.ContentHeight < 400 && d.Host.WrapPeriodBar(d.ContentWidth) && !d.Query.Overview() {
+			return
+		}
 		widgets.Row(c, 26).Gap(12).Children(func() {
 			widgets.Flex(widgets.Label(c, widgets.Display(r.Agent), 13, widgets.Body)).Tooltip(r.Agent)
 			for _, field := range []struct{ label, value string }{

@@ -128,20 +128,13 @@ func (d *Inspector) tuneView(c *ui.Context) {
 	}
 	d.contextSections(c, "调优建议").Children(func() {
 		widgets.Heading(c, "为你调优").Tooltip("根据本机会话回放估算加权 Token")
-		ui.Spacer(c)
-		if r := d.ContextReport.Data; r != nil && len(r.Agents) > 0 && d.hasTuning() {
-			widgets.Action(c, "定位 Agent 画像", func() { d.ContextJump = "Agent 画像" }).Height(34).PaddingX(6).Children(func() { widgets.Label(c, "Agent 画像", 14, widgets.Ink) })
-			if len(r.Sessions) > 0 {
-				d.focusSessionsButton(c)
-			}
-		}
 	})
 	if !d.hasTuning() {
 		widgets.Empty(c, "当前时段没有足够的本机会话可供分析")
 		return
 	}
 	for _, a := range report.Agents {
-		widgets.Row(c, 44).Gap(9).Children(func() {
+		widgets.Row(c, 32).Gap(9).Children(func() {
 			widgets.Label(c, widgets.ContextAgentName(a.Agent), 16, widgets.Ink).FontWeight(670)
 			widgets.Label(c, widgets.Number(a.Calls)+" 次调用", 13, widgets.Body)
 			if len(a.Advice) == 0 {
@@ -152,7 +145,7 @@ func (d *Inspector) tuneView(c *ui.Context) {
 		for _, ad := range a.Advice {
 			d.adviceRow(c, a.Agent, ad)
 		}
-		ui.Box(c).Height(14)
+		ui.Box(c).Height(7)
 	}
 }
 
@@ -182,14 +175,14 @@ func (d *Inspector) adviceRow(c *ui.Context, id string, a TuneAdvice) {
 	}
 	widgets.Rule(c)
 	send := func(path, knob, value string) { d.sendTune(id, path, knob, a.Model, value) }
-	widgets.Row(c, 72).Gap(10).Children(func() {
+	widgets.Row(c, 56).Gap(10).Children(func() {
 		widgets.Flex(widgets.Action(c, "查看回放 "+key, func() {
 			if open {
 				d.ExpandedAdvice = ""
 			} else {
 				d.ExpandedAdvice = key
 			}
-		})).Height(62).Gap(12).Children(func() {
+		})).Height(52).Gap(9).Children(func() {
 			if open {
 				ui.Icon(c, widgets.DownIcon).Size(15, 15).TextColor(widgets.Body)
 			} else {

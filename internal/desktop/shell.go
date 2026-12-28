@@ -395,6 +395,7 @@ func (d *desktop) shortcuts(c *ui.Context) {
 					d.ContextExpanded = ""
 				} else if d.ContextQuery != "" {
 					d.ContextQuery = ""
+					d.ContextJump = "会话窗口"
 					d.ContextLimit = 0
 				}
 			case "额度":

@@ -173,6 +173,7 @@ func (d *desktop) usagePage(c *ui.Context, width float32) {
 		d.QuotaToolbar(c)
 		state = &d.QuotaScroll
 	case "上下文":
+		d.ContextToolbar(c)
 		state = &d.ContextScroll
 	}
 	key := "用量 " + tab

@@ -372,6 +372,7 @@ func TestPreview(t *testing.T) {
 			d.RequestPeek = false
 		}
 		if item.name == "usage" {
+			render("usage-660x460", 660, 460)
 			render("wide", 1440, 960)
 			render("short", 892, 476)
 		}

@@ -33,6 +33,7 @@ type activityView struct {
 	cachedRanks                     map[string]activityOrder
 	ActivitySearch                  string
 	ActivityListMode                bool
+	showActivityHours               bool
 	activitySections                map[string]bool
 	ActivityRows                    []*sessionstats.LocalConversation
 	activityShown                   *sessionstats.SessionActivity

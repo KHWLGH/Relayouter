@@ -241,6 +241,9 @@ func (d *Explorer) Records(c *ui.Context, width float32) {
 		widgets.Label(c, fmt.Sprintf("%s – %s   /   %s", widgets.Number(start), widgets.Number(p.Query.Offset+len(p.Rows)), widgets.Number(p.Total)), 14, widgets.Body)
 		ui.Spacer(c)
 		widgets.Segment(c, "请求速览", "速览", d.RequestPeek, d.TogglePeek).Disabled(!canPeek).Tooltip("速览所选请求   空格").KeepFocus()
+		if width >= 590 {
+			widgets.Label(c, "Space", 11, widgets.Body).Font(widgets.Tokens.Font.Mo).MarginRight(10)
+		}
 		last := max(0, (p.Total-1)/stats.PageSize*stats.PageSize)
 		for _, v := range []struct {
 			title  string

@@ -235,3 +235,40 @@ func TestPromptLayoutSwitch(t *testing.T) {
 		t.Fatal("old prompt reused after navigating to another request")
 	}
 }
+
+func TestQuickSessionLookup(t *testing.T) {
+	widgets.LoadDesign()
+	d := fixture()
+	tt := ui.NewTester(d.view, minWidth, minHeight)
+	clickOn(t, tt, "用量 上下文")
+	tt.Key(ui.Cmd, ui.KeyF)
+	tt.Type("修复窗口")
+	tt.Frame()
+	if d.ContextQuery != "修复窗口" {
+		t.Fatalf("context query %q", d.ContextQuery)
+	}
+	session := d.ContextReport.Data.Sessions[1]
+	row, ok := tt.Find("展开会话 " + session.Agent + "\x00" + session.Key)
+	if !ok || row.Y < 150 || row.Y+row.H > minHeight {
+		t.Fatalf("result offscreen: %+v", row)
+	}
+	tt.Key(0, ui.KeyEnter)
+	if d.Focus.Key != session.Key {
+		t.Fatalf("selected context %q", d.Focus.Key)
+	}
+	tt.Key(0, ui.KeyEscape)
+	if d.Focus.Active() || d.ContextQuery != "修复窗口" {
+		t.Fatal("back lost the matched context")
+	}
+	clickOn(t, tt, "用量 会话")
+	tt.Key(ui.Cmd, ui.KeyF)
+	tt.Type("修复窗口")
+	if len(d.ActivityRows) != 1 {
+		t.Fatalf("activity has %d results", len(d.ActivityRows))
+	}
+	id := d.ActivityRows[0].Hash()
+	tt.Key(0, ui.KeyEnter)
+	if d.Section != "Sessions" || d.SessionMenu.Selected != id {
+		t.Fatalf("wrong conversation %s %q", d.Section, d.SessionMenu.Selected)
+	}
+}

@@ -177,7 +177,7 @@ func (d *Dashboard) quotaTable(c *ui.Context, cards []provider.SubscriptionQuota
 		widgets.Flex(widgets.Action(c, "按"+name+"排序", func() { d.SortQuota(name) })).Height(34).Justify(ui.Start).Children(func() { widgets.Label(c, caption, 14, widgets.Body).Tooltip(caption) })
 	}
 	widgets.Rule(c)
-	widgets.Row(c, 45).Gap(18).Children(func() {
+	widgets.Row(c, 36).Gap(18).Children(func() {
 		widgets.Flex(ui.Row(c)).Grow(accountColumn).Gap(10).AlignItems(ui.Center).Children(func() {
 			head("订阅")
 			ui.Box(c).Size(1, 14).Background(widgets.Line)
@@ -217,7 +217,7 @@ func (d *Dashboard) tableGroup(c *ui.Context, g quotaGroup, initial bool) bool {
 		}
 		d.Options.TableOpen[id] = !open
 		d.Host.SavePreferences()
-	}).FillWidth().Height(76).Gap(18).Children(func() {
+	}).FillWidth().Height(59).Gap(18).Children(func() {
 		widgets.Flex(ui.Row(c)).Grow(accountColumn).Gap(8).AlignItems(ui.Center).Children(func() {
 			if open {
 				ui.Icon(c, widgets.DownIcon).Size(15, 15).TextColor(widgets.Body)
@@ -226,7 +226,7 @@ func (d *Dashboard) tableGroup(c *ui.Context, g quotaGroup, initial bool) bool {
 			}
 			name := widgets.Fallback(g.Quota.Name, g.Quota.Provider)
 			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
-				widgets.Label(c, name, 15, widgets.Ink).FontWeight(650).Tooltip(name)
+				widgets.Label(c, name, 14, widgets.Ink).FontWeight(650).Tooltip(name)
 				note := fmt.Sprintf("%d 个账号", len(g.Accounts))
 				if g.Quota.From != "" {
 					note += " · " + g.Quota.From
@@ -277,7 +277,7 @@ func (d *Dashboard) tableAccount(c *ui.Context, item allowance.QuotaRow, columns
 	open := d.TableExpanded[key] != d.TableAll
 	bare := len(columns) == 0 || q.Balance != "" && len(q.Windows) == 0
 	widgets.Rule(c)
-	wrap := ui.Row(c.Key("额度行 " + key)).FillWidth().AlignItems(ui.Center).Gap(18).PaddingY(14).MinHeight(92).PopoverMenu(d.cardMenu(q))
+	wrap := ui.Row(c.Key("额度行 " + key)).FillWidth().AlignItems(ui.Center).Gap(18).PaddingY(8).MinHeight(64).PopoverMenu(d.cardMenu(q))
 	d.jumpToCard(wrap, q)
 	wrap.Children(func() {
 		widgets.Flex(widgets.Action(c, "额度详情 "+key, func() {
@@ -285,7 +285,7 @@ func (d *Dashboard) tableAccount(c *ui.Context, item allowance.QuotaRow, columns
 			if !open {
 				d.QuotaJump = key
 			}
-		})).Grow(accountColumn).MinHeight(60).Gap(8).Children(func() {
+		})).Grow(accountColumn).MinHeight(46).Gap(8).Children(func() {
 			if open {
 				ui.Icon(c, widgets.DownIcon).Size(14, 14).TextColor(widgets.Body)
 			} else {
@@ -296,7 +296,7 @@ func (d *Dashboard) tableAccount(c *ui.Context, item allowance.QuotaRow, columns
 				if grouped {
 					name = widgets.Fallback(item.Account, name)
 				}
-				widgets.Label(c, name, 15, widgets.Ink).FontWeight(650).Tooltip(d.CardName(q))
+				widgets.Label(c, name, 14, widgets.Ink).FontWeight(650).Tooltip(d.CardName(q))
 				sub := q.Plan
 				if !grouped && item.Account != "" && item.Account != name {
 					sub = strings.TrimSpace(item.Account + "   " + sub)
@@ -393,7 +393,7 @@ func (d *Dashboard) quotaTableWindow(c *ui.Context, q provider.SubscriptionQuota
 	if reset := resetText(w, now); reset != "" {
 		tip += "\n" + reset
 	}
-	btn := ui.Column(c.Key("额度窗口 " + key + " " + name)).Label("额度窗口 " + key + " " + name).FillWidth().Gap(8).Cursor(ui.CursorPointer)
+	btn := ui.Column(c.Key("额度窗口 " + key + " " + name)).Label("额度窗口 " + key + " " + name).FillWidth().Gap(5).Cursor(ui.CursorPointer)
 	open := d.TableExpanded[key] != d.TableAll
 	active := open && d.CardCycle[key] == 0 && d.Options.QuotaRange != "off"
 	if active && d.CardLine[key] == name {
@@ -423,7 +423,7 @@ func (d *Dashboard) quotaTableWindow(c *ui.Context, q provider.SubscriptionQuota
 			}
 		})
 		if share >= 0 || w.Marker != nil {
-			d.quotaTicks(c, share, w.Marker, elapsed, 20)
+			d.quotaTicks(c, share, w.Marker, elapsed, 14)
 		}
 		if w.Limit > 0 && share >= 0 {
 			widgets.Label(c, w.Count(!d.Options.QuotaUsed), 13, widgets.Body)
