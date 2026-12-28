@@ -362,6 +362,35 @@ func TestConnectionShortcuts(t *testing.T) {
 	}
 }
 
+func TestLibraryShortcuts(t *testing.T) {
+	widgets.LoadDesign()
+	for _, width := range []int{minWidth, defaultWidth, 1440} {
+		d := fixture()
+		d.Section = "Library"
+		tt := ui.NewTester(d.view, width, 600)
+		if _, ok := tt.Find("将 工作日志 分配给 Codex"); !ok {
+			t.Fatalf("missing inline assignment at width %d", width)
+		}
+		clickOn(t, tt, "资源分配 未分配")
+		if !tt.HasText("测试报告") || tt.HasText("代码审查") {
+			t.Fatal("unassigned filter returned an assigned item")
+		}
+		clickOn(t, tt, "资源分配 全部")
+		tt.Key(ui.Cmd, ui.KeyF)
+		tt.TypeKey(0, ui.KeyC, "codex")
+		tt.Frame()
+		if tt.HasText("工作日志") || !tt.HasText("代码审查") {
+			t.Fatal("agent search returned the wrong items")
+		}
+		tt.Key(0, ui.KeyEscape)
+		clickOn(t, tt, "安装技能")
+		clickOn(t, tt, "选择 Codex")
+		if d.Dialog == nil || d.Dialog.Title != "安装技能" {
+			t.Fatal("selecting an agent should keep the install form open")
+		}
+	}
+}
+
 func TestSearchableChoices(t *testing.T) {
 	widgets.LoadDesign()
 	var chosen string

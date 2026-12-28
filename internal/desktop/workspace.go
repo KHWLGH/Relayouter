@@ -72,8 +72,7 @@ func (d *desktop) FetchSection(force bool) {
 		core.LoadData(d.Runtime, &d.Gate, force, connections.ReadGateway)
 	case "Library":
 		if d.Sub != "" && d.ResourceMenu.Selected != d.Sub {
-			d.ResourceMenu = core.Collection{Selected: d.Sub}
-			d.ResourceQuery = ""
+			d.OpenResourceKind(d.Sub)
 		}
 		core.LoadData(d.Runtime, &d.Shelf, force, resources.ReadLibrary)
 	case "Sessions":
@@ -140,8 +139,8 @@ func (d *desktop) workspaceActions(c *ui.Context) {
 		case "Sessions":
 			d.BookActions(c)
 		case "Library":
-			widgets.Button(c, "扫描本机资源", false, d.Discover).Disabled(d.Shelf.Busy)
-			widgets.Button(c, "同步分配", true, d.SyncLibrary).Disabled(d.Shelf.Data == nil)
+			widgets.IconButton(c, "folder", "扫描本机资源", false, d.Discover).Disabled(d.Shelf.Busy || d.Saving)
+			widgets.IconButton(c, "switch", "同步分配", true, d.SyncLibrary).Disabled(d.Shelf.Data == nil || d.Shelf.Busy || d.Saving)
 		case "Artifacts":
 			for _, name := range []string{"当前作品", "已归档"} {
 				widgets.TabButton(c, name, (d.ArtifactTab == "已归档") == (name == "已归档"), func() { d.ArtifactTab = name })

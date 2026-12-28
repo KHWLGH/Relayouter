@@ -307,6 +307,14 @@ func (d *desktop) shortcuts(c *ui.Context) {
 	if d.Section == "03-Providers" || d.Section == "Agents" || d.Section == "Gateway" {
 		d.ConnectionShortcuts(c)
 	}
+	if d.Section == "Library" {
+		if c.Shortcut(ui.Cmd, ui.KeyF) {
+			d.FocusResource = true
+		}
+		if c.Shortcut(0, ui.KeyEscape) {
+			d.ResourceQuery = ""
+		}
+	}
 	if d.Section == "Sessions" && d.Sub == "" {
 		if c.Shortcut(ui.Cmd, ui.KeyF) {
 			d.FocusBookSearch = true

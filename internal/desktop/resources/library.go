@@ -20,6 +20,7 @@ type ResourceLibrary struct {
 	Menu       []widgets.Item
 	Categories map[string][]Resource
 	Agents     []widgets.Item
+	Targets    map[string][]widgets.Item
 	projects   []*library.Project
 }
 
@@ -49,12 +50,24 @@ func ReadLibrary(ctx context.Context) (*ResourceLibrary, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &ResourceLibrary{Categories: map[string][]Resource{}}
+	out := &ResourceLibrary{Categories: map[string][]Resource{}, Targets: map[string][]widgets.Item{}}
+	hidden := settings.Ref().AgentsHidden
 	for _, t := range library.Targets() {
 		if t.Gone || t.Agent == nil {
 			continue
 		}
-		out.Agents = append(out.Agents, widgets.Item{ID: t.Agent.ID, Name: t.Agent.Name, Note: ""})
+		agent := widgets.Item{ID: t.Agent.ID, Name: t.Agent.Name}
+		out.Agents = append(out.Agents, agent)
+		view := library.AgentView{ID: agent.ID, Covers: t.Covers, SharedBy: t.SharedBy}
+		if view.HiddenIn(hidden) || t.Unreached != nil {
+			continue
+		}
+		if t.Skills != "" {
+			out.Targets["技能"] = append(out.Targets["技能"], agent)
+		}
+		if t.MCP != nil {
+			out.Targets["MCP 服务"] = append(out.Targets["MCP 服务"], agent)
+		}
 	}
 	add := func(kind, name, note string, agents []string) {
 		out.Categories[kind] = append(out.Categories[kind], Resource{name, note, agents})
@@ -109,29 +122,32 @@ func ReadLibrary(ctx context.Context) (*ResourceLibrary, error) {
 		add("指令集", s.Name, s.ID, s.Agents)
 	}
 	for _, kind := range []string{"技能", "指令集", "MCP 服务", "项目", "子 Agent", "命令", "规则", "Hooks", "环境变量", "插件"} {
-		note := fmt.Sprintf("%d 项", len(out.Categories[kind]))
-		if kind == "指令集" && len(out.Categories[kind]) == 0 {
-			note = "共享指令"
-		}
+		note := widgets.Number(len(out.Categories[kind]))
 		out.Menu = append(out.Menu, widgets.Item{ID: kind, Name: kind, Note: note})
 	}
 	return out, ctx.Err()
 }
 
+func (d *Library) OpenResourceKind(kind string) {
+	d.ResourceMenu.Selected, d.Sub = kind, kind
+	d.ResourceMenu.Search, d.ResourceQuery, d.resourceFilter = "", "", ""
+}
+
 func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
-	d.Split(c, &d.ResourceMenu, "资源类型", lib.Menu, func(name string) { d.ResourceQuery = ""; d.Sub = name }, func(kind string) {
+	d.ResourceMenu.CategoryIcons = true
+	d.Split(c, &d.ResourceMenu, "资源类型", lib.Menu, d.OpenResourceKind, func(kind string) {
 		items := lib.Categories[kind]
 		widgets.TitleRow(c, kind, fmt.Sprintf("本机资源   /   %d 项", len(items)), func() {
 			switch kind {
 			case "技能":
-				widgets.Button(c, "新建技能", false, d.newSkill)
-				widgets.Button(c, "安装技能", true, d.installSkill)
+				widgets.IconButton(c, "plus", "新建技能", false, func() { d.newSkill(lib) })
+				widgets.IconButton(c, "export", "安装技能", true, func() { d.installSkill(lib) })
 			case "MCP 服务":
-				widgets.Button(c, "＋  添加服务", true, func() { d.editServer("") })
+				widgets.IconButton(c, "plus", "添加服务", true, func() { d.editServer("") })
 			case "指令集":
-				widgets.Button(c, "编辑共享指令", true, func() { d.editInstructions("") })
+				widgets.IconButton(c, "edit", "编辑共享指令", true, func() { d.editInstructions("") })
 			case "项目":
-				widgets.Button(c, "添加项目", true, func() {
+				widgets.IconButton(c, "folder", "添加项目", true, func() {
 					d.Host.EditText("添加项目", "本机项目目录", "", false, func(v string) error {
 						if !filepath.IsAbs(v) {
 							return fmt.Errorf("请填写完整的本机目录")
@@ -140,39 +156,73 @@ func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 					})
 				})
 			case "规则", "命令", "环境变量", "Hooks", "子 Agent":
-				widgets.Button(c, "＋  新建"+kind, true, func() { d.editResource(kind, "") })
+				widgets.IconButton(c, "plus", "新建"+kind, true, func() { d.editResource(kind, "") })
+			case "插件":
+				widgets.IconButton(c, "插件", "管理插件", false, func() { d.Host.Visit("Advanced", "插件") })
 			}
 		})
 		widgets.Rule(c)
-		widgets.Row(c, 71).Gap(12).Children(func() {
-			widgets.Flex(widgets.SearchField(c, "本机资源查询", &d.ResourceQuery, "搜索"+kind+"或分配的 Agent"))
-			if kind == "插件" {
-				widgets.Button(c, "管理插件", false, func() { d.Host.Visit("Advanced", "插件") })
+		filter := ""
+		widgets.Row(c, 51).Gap(8).Children(func() {
+			search := widgets.Flex(widgets.SearchField(c, "本机资源查询", &d.ResourceQuery, "搜索"+kind+"或 Agent")).Tooltip("搜索资源   Ctrl F")
+			if d.FocusResource {
+				d.FocusResource = false
+				search.Focus()
+			}
+			if kind != "项目" {
+				widgets.ChoiceBar(c, "资源分配", d.resourceFilter, resourceFilters, false, func(value string) { d.resourceFilter = value })
+				filter = d.resourceFilter
 			}
 		})
 		shown := items
-		if d.ResourceQuery != "" {
+		if d.ResourceQuery != "" || filter != "" {
 			shown = nil
 			for _, v := range items {
-				if widgets.Matches(d.ResourceQuery, v.Name, v.Note, strings.Join(v.Agents, " ")) {
+				if filter == "assigned" && len(v.Agents) == 0 || filter == "free" && len(v.Agents) > 0 {
+					continue
+				}
+				if lib.matches(v, d.ResourceQuery) {
 					shown = append(shown, v)
 				}
 			}
 		}
 		if len(shown) == 0 {
 			widgets.Empty(c, "暂无匹配的"+kind)
-			if kind == "技能" || kind == "MCP 服务" {
-				widgets.Button(c, "发现本机资源", false, d.Discover)
+			if len(items) > 0 {
+				widgets.IconButton(c, "close", "清除筛选", false, func() { d.ResourceQuery, d.resourceFilter = "", "" })
+			} else if kind == "技能" || kind == "MCP 服务" {
+				widgets.IconButton(c, "folder", "发现本机资源", false, d.Discover)
 			}
 			return
 		}
-		ui.List(c.Key(d.ResourceQuery), nil, len(shown), func(i int) {
-			d.resourceRow(c, lib, kind, shown[i])
+		room := d.DetailWidth() - 234
+		if kind == "MCP 服务" {
+			room -= 35
+		}
+		quick := quickTargets(c, lib.Targets[kind], room)
+		ui.List(c.Key(filter).Key(d.ResourceQuery), nil, len(shown), func(i int) {
+			d.resourceRow(c, lib, kind, shown[i], quick)
 		}).FillWidth().MinHeight(0).Basis(0).Grow(1)
 	})
 }
 
-func (d *Library) resourceRow(c *ui.Context, lib *ResourceLibrary, kind string, r Resource) {
+var resourceFilters = []widgets.NamedValue{{Name: "全部"}, {Value: "assigned", Name: "已分配"}, {Value: "free", Name: "未分配"}}
+
+func (lib *ResourceLibrary) matches(r Resource, query string) bool {
+	if widgets.Matches(query, r.Name, r.Note) {
+		return true
+	}
+	for _, id := range r.Agents {
+		if widgets.Matches(query, id) || slices.ContainsFunc(lib.Agents, func(a widgets.Item) bool {
+			return a.ID == id && widgets.Matches(query, a.Name)
+		}) {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *Library) resourceRow(c *ui.Context, lib *ResourceLibrary, kind string, r Resource, quick []quickTarget) {
 	edit := func() {
 		switch kind {
 		case "技能":
@@ -194,32 +244,30 @@ func (d *Library) resourceRow(c *ui.Context, lib *ResourceLibrary, kind string, 
 			d.editResource(kind, r.Name)
 		}
 	}
-	widgets.Row(c.Key(kind+r.Name+r.Note), 62).Gap(7).Children(func() {
-		widgets.Flex(widgets.Action(c, "打开 "+r.Name, edit)).Height(54).Justify(ui.Start).PaddingX(6).Children(func() {
+	c = c.Key(kind + r.Name + r.Note)
+	widgets.Row(c, 55).Gap(6).Children(func() {
+		widgets.Flex(widgets.Action(c, "打开 "+r.Name, edit)).Height(49).Justify(ui.Start).PaddingX(5).Children(func() {
 			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 				widgets.Label(c, r.Name, 15, widgets.Ink).FontWeight(600).Tooltip(r.Name)
 				note := r.Note
 				if kind != "项目" {
-					assigned := widgets.Fallback(strings.Join(r.Agents, "、"), "未分配")
-					if note == "" || kind == "指令集" {
-						note = assigned
-					} else {
-						note = assigned + "   /   " + note
-					}
+					note = assignmentNote(kind, r, quick)
 				}
 				widgets.Label(c, note, 13, widgets.Body).Tooltip(note)
 			})
 		})
+		for _, target := range quick {
+			d.quickAssignment(c, kind, r, target)
+		}
 		if kind == "MCP 服务" {
-			widgets.Button(c, "检查", false, func() { d.checkServer(r.Name) })
+			widgets.Quick(c, "test", "检查 "+r.Name, func() { d.checkServer(r.Name) })
 		}
-		verb := "编辑"
-		if kind == "项目" || kind == "插件" {
-			verb = "管理"
-		}
-		widgets.Button(c, verb, false, edit)
+		widgets.Quick(c, "edit", "编辑 "+r.Name, edit)
 		if assignResource[kind] != nil {
-			widgets.Button(c, "分配", false, func() { d.manageResource(lib, kind, r) })
+			widgets.Action(c, "分配 "+r.Name, func() { d.manageResource(lib, kind, r) }).Height(29).PaddingX(5).Gap(4).Tooltip("管理 Agent 与项目分配").Disabled(d.Saving || d.Shelf.Busy).Children(func() {
+				widgets.Icon(c, "路由组", 15, widgets.Body)
+				widgets.Label(c, "分配", 13, widgets.Ink)
+			})
 		}
 	})
 	widgets.Rule(c)
@@ -286,130 +334,5 @@ func (d *Library) Discover() {
 				})
 			}
 		}})
-	}})
-}
-
-type assignment struct {
-	agent widgets.Item
-	on    bool
-}
-
-func assignments(lib *ResourceLibrary, current []string) []assignment {
-	var out []assignment
-	candidates := slices.Clone(lib.Agents)
-	for _, id := range current {
-		if !slices.ContainsFunc(candidates, func(a widgets.Item) bool { return a.ID == id }) {
-			candidates = append(candidates, widgets.Item{ID: id, Name: id, Note: ""})
-		}
-	}
-	for _, a := range candidates {
-		out = append(out, assignment{a, slices.Contains(current, a.ID)})
-	}
-	return out
-}
-
-func chosenAgents(options []assignment) []string {
-	out := []string{}
-	for _, a := range options {
-		if a.on {
-			out = append(out, a.agent.ID)
-		}
-	}
-	return out
-}
-
-func pickAgents(c *ui.Context, options []assignment) {
-	widgets.SectionLabel(c, "分配给 Agent")
-	for i := range options {
-		a := &options[i]
-		widgets.Checked(c.Key(a.agent.ID), a.agent.Name, &a.on)
-	}
-	if len(options) == 0 {
-		widgets.Empty(c, "尚未检测到可分配的 Agent")
-	}
-}
-
-var assignResource = map[string]func(string, []string) (*library.Result, error){
-	"技能": library.SkillAgents, "MCP 服务": library.ServerAgents, "Hooks": library.HookAgents,
-	"规则": library.RuleAgentsSet, "子 Agent": library.SubagentAgentsSet,
-	"环境变量": library.EnvAgents, "命令": library.CommandAgentsSet, "插件": library.PluginAgents,
-}
-
-func (d *Library) manageResource(lib *ResourceLibrary, kind string, r Resource) {
-	options := assignments(lib, r.Agents)
-	d.Host.PromptSheet(&core.Sheet{Title: r.Name, Submit: "保存分配", Body: func(c *ui.Context) {
-		widgets.KeyValue(c, "资源类型", kind)
-		if r.Note != "" {
-			widgets.Paragraph(c, r.Note)
-		}
-		pickAgents(c, options)
-		if (kind == "技能" || kind == "MCP 服务") && len(lib.projects) > 0 {
-			widgets.SectionLabel(c, "项目分配")
-			for _, p := range lib.projects {
-				widgets.LinkRow(c, filepath.Base(p.Dir), p.Dir, func() { d.assignProject(lib, p, kind, r.Name) })
-			}
-		}
-		if kind == "技能" || kind == "MCP 服务" {
-			widgets.SectionLabel(c, "移除资源")
-			widgets.LinkRow(c, "移除"+kind, "从资源库和 Agent 移除", func() {
-				d.Host.Confirm("移除"+kind, "移除 "+r.Name+" 的本机副本和分配。", "移除", func() error {
-					if kind == "技能" {
-						return libraryResult(library.RemoveSkill(r.Name))
-					}
-					return libraryResult(library.RemoveServer(r.Name))
-				})
-			})
-		}
-	}, Apply: func(context.Context) (string, error) {
-		save, ok := assignResource[kind]
-		if !ok {
-			return "", fmt.Errorf("此资源没有可编辑的分配")
-		}
-		return "", libraryResult(save(r.Name, chosenAgents(options)))
-	}})
-}
-
-func (d *Library) project(lib *ResourceLibrary, p *library.Project) {
-	d.Host.PromptSheet(&core.Sheet{Title: filepath.Base(p.Dir), Body: func(c *ui.Context) {
-		widgets.Paragraph(c, p.Dir)
-		widgets.LinkRow(c, "项目指令", "编辑此项目的专用指令", func() {
-			content := p.Instr
-			opts := assignments(lib, p.InstrAgents)
-			d.Host.PromptSheet(&core.Sheet{Title: "项目指令", Body: func(c *ui.Context) {
-				widgets.Area(c, "指令正文", &content, 224)
-				pickAgents(c, opts)
-			}, Apply: func(context.Context) (string, error) {
-				ids := chosenAgents(opts)
-				return "", libraryResult(library.ProjectInstructions(p.Dir, library.ProjectInstr{Text: &content, Agents: &ids}))
-			}})
-		})
-		for _, kind := range []string{"技能", "MCP 服务"} {
-			widgets.SectionLabel(c, kind)
-			for _, r := range lib.Categories[kind] {
-				ids := p.Skills[r.Name]
-				if kind == "MCP 服务" {
-					ids = p.Servers[r.Name]
-				}
-				widgets.LinkRow(c.Key(kind+r.Name), r.Name, widgets.Fallback(strings.Join(ids, "、"), "未分配"), func() { d.assignProject(lib, p, kind, r.Name) })
-			}
-		}
-	}})
-}
-
-func (d *Library) assignProject(lib *ResourceLibrary, p *library.Project, kind, name string) {
-	ids := p.Skills[name]
-	if kind == "MCP 服务" {
-		ids = p.Servers[name]
-	}
-	opts := assignments(lib, ids)
-	d.Host.PromptSheet(&core.Sheet{Title: "项目分配", Submit: "应用到项目", Body: func(c *ui.Context) {
-		widgets.KeyValue(c, kind, name)
-		widgets.Paragraph(c, p.Dir)
-		pickAgents(c, opts)
-	}, Apply: func(context.Context) (string, error) {
-		if kind == "技能" {
-			return "", libraryResult(library.ProjectSkill(p.Dir, name, chosenAgents(opts)))
-		}
-		return "", libraryResult(library.ProjectServer(p.Dir, name, chosenAgents(opts)))
 	}})
 }

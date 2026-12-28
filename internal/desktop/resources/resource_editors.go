@@ -14,29 +14,32 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
 
-func (d *Library) newSkill() {
+func (d *Library) newSkill(lib *ResourceLibrary) {
 	name, description := "", ""
+	options := assignments(lib.agentsFor("技能"), nil)
 	d.Host.PromptSheet(&core.Sheet{Title: "新建技能", Submit: "创建", Body: func(c *ui.Context) {
 		widgets.Input(c, "技能名称", "例如 code-review", &name)
 		widgets.Area(c, "说明", &description, 165)
+		pickAgents(c, options)
 	}, Apply: func(context.Context) (string, error) {
-		return "", libraryResult(library.CreateSkill(strings.TrimSpace(name), description, nil))
+		return "", libraryResult(library.CreateSkill(strings.TrimSpace(name), description, chosenAgents(options)))
 	}, Success: func(string) { d.editSkill(strings.TrimSpace(name), "") }})
 }
 
-func (d *Library) installSkill() {
+func (d *Library) installSkill(lib *ResourceLibrary) {
 	path, sub := "", ""
+	options := assignments(lib.agentsFor("技能"), nil)
 	d.Host.PromptSheet(&core.Sheet{Title: "安装技能", Submit: "安装到资源库", Body: func(c *ui.Context) {
 		widgets.Input(c, "技能来源", "仓库地址或本机目录", &path)
 		widgets.Area(c, "子目录   /   每行一个，选填", &sub, 132)
-		widgets.Paragraph(c, "安装后可从技能列表选择要分配的 Agent。")
+		pickAgents(c, options)
 	}, Apply: func(ctx context.Context) (string, error) {
 		if strings.TrimSpace(path) == "" {
 			return "", fmt.Errorf("请填写技能来源")
 		}
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
-		return "", libraryResult(library.InstallSkillsCtx(ctx, strings.TrimSpace(path), widgets.SplitList(sub), nil))
+		return "", libraryResult(library.InstallSkillsCtx(ctx, strings.TrimSpace(path), widgets.SplitList(sub), chosenAgents(options)))
 	}})
 }
 
@@ -88,11 +91,11 @@ func (d *Library) editInstructions(id string) {
 			}
 			name, current, assigned = set.Name, set.Text, set.Agents
 		}
-		opts := &ResourceLibrary{}
+		var agents []widgets.Item
 		for _, a := range v.Agents {
-			opts.Agents = append(opts.Agents, widgets.Item{ID: a.Agent, Name: a.Name, Note: ""})
+			agents = append(agents, widgets.Item{ID: a.Agent, Name: a.Name})
 		}
-		options := assignments(opts, assigned)
+		options := assignments(agents, assigned)
 		text := current
 		return &core.Sheet{Title: name, Width: 750, Body: func(c *ui.Context) {
 			widgets.Area(c, "指令内容", &text, 335)

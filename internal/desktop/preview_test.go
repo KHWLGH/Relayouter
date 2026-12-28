@@ -147,8 +147,10 @@ func fixture() *desktop {
 		d.Gate.Data.Callers[id] = k
 	}
 	lib := &resources.ResourceLibrary{Categories: map[string][]resources.Resource{}, Agents: []widgets.Item{{ID: "Codex", Name: "Codex", Note: ""}, {ID: "Claude Code", Name: "Claude Code", Note: ""}}}
+	lib.Agents = append(lib.Agents, widgets.Item{ID: "gemini", Name: "Gemini CLI"}, widgets.Item{ID: "opencode", Name: "OpenCode"})
+	lib.Targets = map[string][]widgets.Item{"技能": lib.Agents, "MCP 服务": lib.Agents}
 	for i, k := range []string{"技能", "指令集", "MCP 服务", "项目", "子 Agent", "命令", "规则", "Hooks", "环境变量", "插件"} {
-		lib.Menu = append(lib.Menu, widgets.Item{ID: k, Name: k, Note: fmt.Sprintf("%d 项", []int{4, 2, 3, 1, 2, 0, 0, 0, 0, 0}[i])})
+		lib.Menu = append(lib.Menu, widgets.Item{ID: k, Name: k, Note: widgets.Number([]int{4, 2, 3, 1, 2, 0, 0, 0, 0, 0}[i])})
 	}
 	for i, name := range []string{"代码审查", "工作日志", "文档索引", "测试报告"} {
 		lib.Categories["技能"] = append(lib.Categories["技能"], resources.Resource{Name: name, Note: []string{"检查变更并给出审查意见", "整理每日工作进度", "搜索项目技术文档", "生成本机测试报告"}[i], Agents: [][]string{{"Codex", "Claude Code"}, {"Claude Code"}, {"Codex"}, nil}[i]})
@@ -370,7 +372,7 @@ func TestPreview(t *testing.T) {
 	} {
 		d.Section, d.Sub = item.section, item.sub
 		render(item.name, defaultWidth, defaultHeight)
-		if item.name == "providers" || item.name == "agents" || item.name == "gateway" || item.name == "preferences" {
+		if item.name == "providers" || item.name == "agents" || item.name == "gateway" || item.name == "preferences" || item.name == "library" {
 			render(item.name+"-wide", 1440, 810)
 		}
 		if item.name == "providers" {

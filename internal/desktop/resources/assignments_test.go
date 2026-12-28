@@ -1,0 +1,62 @@
+package resources
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/library"
+	"github.com/yetone/magpie/relayouter/internal/testenv"
+)
+
+// A click changes one pairing. A second agent added to the library after the
+// page was read must survive both the first click and its reversal.
+func TestQuickAssignment(t *testing.T) {
+	testenv.IsolateMagpie(t)
+	root := t.TempDir()
+	for _, name := range []string{"USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA", "PATH"} {
+		t.Setenv(name, root)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(root, ".claude"))
+	t.Setenv("CODEX_HOME", filepath.Join(root, ".codex"))
+	if appdir.CodexHome() != filepath.Join(root, ".codex") || appdir.ClaudeDir() != filepath.Join(root, ".claude") {
+		t.Fatal("expected isolated agent directories")
+	}
+	for _, name := range []string{"codex.exe", "claude.exe", ".codex/config.toml", ".claude/settings.json"} {
+		file := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const name = "relay-sample"
+	if err := libraryResult(library.CreateSkill(name, "Local test", []string{"claude"})); err != nil {
+		t.Fatal(err)
+	}
+	server := library.Server{Name: name, Transport: "stdio", Command: "example", Agents: []string{"claude"}}
+	if err := libraryResult(library.SaveServer("", server)); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"技能", "MCP 服务"} {
+		for _, on := range []bool{true, false} {
+			if err := setAssignment(kind, name, "codex", on); err != nil {
+				t.Fatal(kind, err)
+			}
+			lib, err := ReadLibrary(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(lib.Categories[kind]) != 1 {
+				t.Fatal("missing saved resource", kind)
+			}
+			agents := lib.Categories[kind][0].Agents
+			if !slices.Contains(agents, "claude") || slices.Contains(agents, "codex") != on {
+				t.Fatalf("%s toggle %v: %v", kind, on, agents)
+			}
+		}
+	}
+}

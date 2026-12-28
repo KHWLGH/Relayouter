@@ -89,6 +89,7 @@ func ShowData[T any](reload func(), c *ui.Context, target *Dataset[T], render fu
 type Collection struct {
 	Selected, Search string
 	FocusSearch      bool
+	CategoryIcons    bool
 	Lists            ui.ListState
 	Revealed         string
 }
@@ -155,18 +156,28 @@ func (d *Runtime) splitPane(c *ui.Context, menu *Collection, title string, width
 			ui.List(c.Key(menu.Search), &menu.Lists, len(filtered), func(i int) {
 				e := filtered[i]
 				active := chosen == e.ID
+				height := float32(49)
+				if menu.CategoryIcons {
+					height = 36
+				}
 				b := widgets.Action(c, "选择 "+e.ID, func() {
 					menu.Selected = e.ID
 					if selectRow != nil {
 						selectRow(e.ID)
 					}
-				}).FillWidth().Height(49).PaddingX(9).Gap(6)
+				}).FillWidth().Height(height).PaddingX(9).Gap(6)
 				if active {
 					b.Background(widgets.Shade)
 				}
 				b.Children(func() {
 					if active {
 						ui.Box(c).Absolute().Left(0).Width(3).Height(21).Radius(2).Background(widgets.Ink)
+					}
+					if menu.CategoryIcons {
+						widgets.Icon(c, e.ID, 15, widgets.Body)
+						widgets.Flex(widgets.Label(c, e.Name, 13, widgets.Ink)).FontWeight(600).Tooltip(e.Name)
+						widgets.Label(c, e.Note, 12, widgets.Body).MaxWidth(45).Tooltip(e.Note)
+						return
 					}
 					widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 						widgets.Label(c, e.Name, 14, widgets.Ink).FontWeight(650).Tooltip(e.Name)

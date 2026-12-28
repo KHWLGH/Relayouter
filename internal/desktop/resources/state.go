@@ -15,11 +15,13 @@ type Host interface {
 
 type Library struct {
 	*core.Runtime
-	Host          Host
-	Shelf         core.Dataset[ResourceLibrary]
-	Works         core.Dataset[ArtCollection]
-	artMenu       core.Collection
-	ResourceMenu  core.Collection
-	ResourceQuery string
-	ArtifactTab   string
+	Host           Host
+	Shelf          core.Dataset[ResourceLibrary]
+	Works          core.Dataset[ArtCollection]
+	artMenu        core.Collection
+	ResourceMenu   core.Collection
+	ResourceQuery  string
+	resourceFilter string
+	FocusResource  bool
+	ArtifactTab    string
 }
