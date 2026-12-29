@@ -304,11 +304,11 @@ func (d *Browser) parts(c *ui.Context, s sessions.Session, t *Transcript) {
 		})
 	} else {
 		key := fmt.Sprintf("parts/%s/%s/%d/%t", t.ID, d.SessionSub, t.From, r.saidOnly)
-		ui.List(c.Key(key), &r.List, len(r.Rows), func(i int) {
+		widgets.List(c.Key(key), &r.List, len(r.Rows), func(i int) {
 			idx := r.Rows[i]
 			part := t.Parts[idx]
 			d.message(c, r, s, part, idx)
-		}).FillWidth().Grow(1).Basis(0).MinHeight(0)
+		})
 	}
 	next := t.Next()
 	if next > t.From || t.From > 0 || t.Source == "gateway" && t.Cut {

@@ -168,5 +168,5 @@ func (e *keyAliases) view(c *ui.Context) {
 			}), "移除别名")
 		})
 		widgets.Rule(c)
-	}).FillWidth().Height(min(float32(len(e.visible))*49, max(98, h-289)))
+	}).PaddingRight(widgets.ScrollGutter).FillWidth().Height(min(float32(len(e.visible))*49, max(98, h-289)))
 }

@@ -212,7 +212,7 @@ func (d *Browser) CodexMoveSheet(changes []CodexChange, undo bool) *core.Sheet {
 					widgets.Label(c, mv.From+" → "+mv.To, 14, widgets.Body)
 				})
 			})
-		}).FillWidth().Height(float32(min(5, len(changes)) * 62))
+		}).PaddingRight(widgets.ScrollGutter).FillWidth().Height(float32(min(5, len(changes)) * 62))
 	}, Apply: func(ctx context.Context) (string, error) {
 		var chosen []CodexChange
 		for i, mv := range changes {

@@ -83,6 +83,7 @@ func ApplyAppearance(night, contrast bool, family, mono string) {
 	}
 	t := WindowTheme
 	t.TooltipDelay = TipDelay
+	t.ScrollbarStyle = ui.ScrollbarStyle{TrackWidth: ScrollGutter, ThumbWidth: 5}
 	t.Background, t.Surface, t.SurfaceHover, t.SurfacePressed = Paper, Soft, Shade, Line
 	t.Text, t.TextMuted, t.Border = Ink, Body, Line
 	t.Accent, t.AccentHover, t.AccentPressed, t.AccentText = Ink, Body, Dim, Reverse

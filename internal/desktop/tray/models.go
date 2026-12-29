@@ -214,7 +214,7 @@ func (s *Switcher) directory(c *ui.Context, catalog *connections.AgentCatalog, m
 	} else {
 		ui.List(c.Key("tray-directory"), &s.list, len(s.visible), func(i int) {
 			s.row(c, at(i), i == s.cursor)
-		}).Height(float32(min(9, len(s.visible))) * 33).FillWidth()
+		}).PaddingRight(widgets.ScrollGutter).Height(float32(min(9, len(s.visible))) * 33).FillWidth()
 	}
 	widgets.Row(c, 34).Children(func() { s.status(c, "↑ ↓  选择     Enter  打开     Esc  返回") })
 }
@@ -370,7 +370,7 @@ func (s *Switcher) View(c *ui.Context, catalog *connections.AgentCatalog, blocke
 					widgets.Tip(c, widgets.Label(c, source, 12, widgets.Body).MaxWidth(102), source)
 				}
 			})
-		}).Height(float32(min(8, len(options))) * 36).FillWidth()
+		}).PaddingRight(widgets.ScrollGutter).Height(float32(min(8, len(options))) * 36).FillWidth()
 	}
 	widgets.Rule(c)
 	widgets.Row(c, 36).Gap(5).Children(func() {

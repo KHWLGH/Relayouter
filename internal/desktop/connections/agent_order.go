@@ -186,5 +186,5 @@ func (e *agentOrder) view(c *ui.Context) {
 			}
 		})
 		widgets.Rule(c)
-	}).FillWidth().Height(min(float32(len(e.ids))*54, max(108, height-225)))
+	}).PaddingRight(widgets.ScrollGutter).FillWidth().Height(min(float32(len(e.ids))*54, max(108, height-225)))
 }

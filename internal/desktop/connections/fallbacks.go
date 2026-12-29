@@ -247,7 +247,7 @@ func (e *fallbackEditor) view(c *ui.Context) {
 				}), "移除")
 			})
 			widgets.Rule(c)
-		}).FillWidth().Height(min(float32(len(e.order))*52, max(104, h-298)))
+		}).PaddingRight(widgets.ScrollGutter).FillWidth().Height(min(float32(len(e.order))*52, max(104, h-298)))
 	}
 	if e.after != "" {
 		widgets.Row(c, 45).Gap(12).Children(func() {

@@ -173,7 +173,7 @@ func (d *Manager) agentModels(c *ui.Context, a AgentInfo, field widgets.Item) {
 		widgets.Empty(c, "没有匹配的模型")
 		return
 	}
-	ui.List(c.Key(*search), nil, count, func(i int) {
+	widgets.List(c.Key(*search), nil, count, func(i int) {
 		if filtered != nil {
 			i = filtered[i]
 		}
@@ -219,7 +219,7 @@ func (d *Manager) agentModels(c *ui.Context, a AgentInfo, field widgets.Item) {
 				widgets.Icon(c, "next", 15, widgets.Body)
 			}
 		})
-	}).FillWidth().Grow(1).Basis(0).MinHeight(0)
+	})
 }
 
 func (d *Manager) showUsage(c *ui.Context, id string, byAgent bool, width float32) {

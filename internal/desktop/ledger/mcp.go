@@ -209,13 +209,13 @@ func (d *Explorer) mcpSheet(p *stats.Page) *core.Sheet {
 			column("最近调用", 93)
 			column("失败", 55)
 		})
-		ui.List(c.Key("MCP 工具列表"), &list, max(1, len(visible)), func(i int) {
+		widgets.List(c.Key("MCP 工具列表"), &list, max(1, len(visible)), func(i int) {
 			if len(visible) == 0 {
 				widgets.Empty(c, "没有符合条件的 MCP 调用")
 				return
 			}
 			d.mcpToolRow(c, q, visible[i])
-		}).FillWidth().Grow(1).Basis(0).MinHeight(0)
+		})
 		widgets.Rule(c)
 		widgets.Row(c, 54).Gap(9).Children(func() {
 			widgets.IconButton(c, "export", "导出统计 CSV", false, func() {

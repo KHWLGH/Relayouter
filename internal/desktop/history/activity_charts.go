@@ -207,7 +207,7 @@ func (d *Browser) activityCalendar(c *ui.Context, days []sessionstats.DayTotal, 
 		if cols <= 53 {
 			draw(widgets.Flex(ui.Box(c.Key("每日活动图"))))
 		} else {
-			widgets.Flex(ui.ScrollHorizontal(c.Key("会话日历"))).Height(height + 9).TrackScroll(&d.calendarScroll).Children(func() {
+			widgets.Flex(ui.ScrollHorizontal(c.Key("会话日历"))).Height(height + widgets.ScrollGutter).TrackScroll(&d.calendarScroll).Children(func() {
 				draw(ui.Box(c.Key("每日活动图")).Width(widgets.WeekdayWidth + float32(cols)*16).Shrink(0))
 			})
 		}

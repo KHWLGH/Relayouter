@@ -236,7 +236,7 @@ func (d *desktop) commandPalette(c *ui.Context, height float32) {
 				widgets.Tip(c, widgets.Flex(widgets.Label(c, v.title, 14, widgets.Ink)), v.title)
 				widgets.Tip(c, widgets.Label(c, v.note, 12, widgets.Body).MaxWidth(180), v.note)
 			})
-		}).FillWidth().Height(float32(rows * 35)).MarginY(6)
+		}).PaddingRight(widgets.ScrollGutter).FillWidth().Height(float32(rows * 35)).MarginY(6)
 		widgets.Rule(c)
 		widgets.Row(c, 27).PaddingX(9).Children(func() {
 			widgets.Label(c, "↑ ↓  选择      Enter  打开", 12, widgets.Body)

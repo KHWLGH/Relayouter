@@ -339,7 +339,7 @@ func (e *keyScope) view(c *ui.Context) {
 			}
 		})
 		widgets.Rule(c)
-	}).FillWidth().Height(min(float32(len(e.filtered))*50, max(100, height-302)))
+	}).PaddingRight(widgets.ScrollGutter).FillWidth().Height(min(float32(len(e.filtered))*50, max(100, height-302)))
 }
 
 func (e *keyScope) accountRow(c *ui.Context, item widgets.Item) {

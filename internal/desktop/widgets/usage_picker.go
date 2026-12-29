@@ -158,6 +158,6 @@ func (p *UsagePicker) Popup(c *ui.Context, anchor ui.Element, kind, current stri
 					Label(c, opt.Note, 13, Body)
 				}
 			})
-		}).FillWidth().Height(float32(min(len(visible), 6)) * 37).MarginTop(6)
+		}).PaddingRight(ScrollGutter).FillWidth().Height(float32(min(len(visible), 6)) * 37).MarginTop(6)
 	})
 }

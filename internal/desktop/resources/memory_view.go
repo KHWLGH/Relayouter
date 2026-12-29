@@ -49,7 +49,7 @@ func (d *Library) memoryView(c *ui.Context, lib *ResourceLibrary) {
 			widgets.Empty(c, "暂无匹配的记忆")
 			return
 		}
-		ui.List(c.Key(tab+"\x00"+scope+"\x00"+d.ResourceQuery), nil, len(shown), func(i int) {
+		widgets.List(c.Key(tab+"\x00"+scope+"\x00"+d.ResourceQuery), nil, len(shown), func(i int) {
 			m := shown[i].item
 			row := c.Key(m.ID)
 			widgets.Row(row, 55).Gap(5).Children(func() {
@@ -74,7 +74,7 @@ func (d *Library) memoryView(c *ui.Context, lib *ResourceLibrary) {
 				d.memoryStatusButton(row, b, m).Disabled(data.Busy)
 			})
 			widgets.Rule(row)
-		}).FillWidth().MinHeight(0).Basis(0).Grow(1)
+		})
 	})
 }
 

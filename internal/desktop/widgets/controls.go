@@ -75,8 +75,24 @@ func Empty(c *ui.Context, msg string) {
 	Row(c, 110).Center().Children(func() { Label(c, msg, 15, Body) })
 }
 
+// MyGo overlays the thumb and its full hit target on the scroll viewport.
+// Use the existing gap beside a page or pane for both. Equal padding keeps
+// rows aligned with the fixed toolbar even while the thumb is hidden.
+const ScrollGutter = 10
+
+func scrollPane(e ui.Element) ui.Element {
+	return e.AlignSelf(ui.Stretch).MarginRight(-ScrollGutter).PaddingRight(ScrollGutter).
+		MinHeight(0).Basis(0).Grow(1)
+}
+
+func Scroll(c *ui.Context) ui.Element { return scrollPane(ui.Scroll(c)) }
+
+func List(c *ui.Context, state *ui.ListState, count int, row func(int)) ui.Element {
+	return scrollPane(ui.List(c, state, count, row))
+}
+
 func ScrollPage(c *ui.Context, id string, fn func()) {
-	ui.Scroll(c.Key(id)).FillWidth().MinHeight(0).Basis(0).Grow(1).Children(func() {
+	Scroll(c.Key(id)).Children(func() {
 		ui.Column(c).FillWidth().PaddingBottom(28).Shrink(0).Children(fn)
 	})
 }

@@ -297,5 +297,5 @@ func (e *providerAccess) view(c *ui.Context) {
 			}).Width(188).Disabled(busy)
 		})
 		widgets.Rule(c)
-	}).FillWidth().Height(min(float32(len(e.filtered))*50, max(100, height-303)))
+	}).PaddingRight(widgets.ScrollGutter).FillWidth().Height(min(float32(len(e.filtered))*50, max(100, height-303)))
 }

@@ -176,7 +176,7 @@ func (d *Browser) bookPane(c *ui.Context, book *Conversations, width float32, op
 			if chosen != "" && d.SearchDue.IsZero() && !d.BookHits.Busy {
 				menu.Selected = chosen
 			}
-			ui.List(c.Key("会话目录"), &menu.Lists, len(visible), func(i int) {
+			widgets.List(c.Key("会话目录"), &menu.Lists, len(visible), func(i int) {
 				e := visible[i]
 				if e.ID == otherAgentsHeader {
 					widgets.Row(c, 39).Gap(7).PaddingX(6).Children(func() {
@@ -194,7 +194,7 @@ func (d *Browser) bookPane(c *ui.Context, book *Conversations, width float32, op
 					menu.Selected, menu.Revealed = e.ID, e.ID
 					open(e.ID)
 				})
-			}).Grow(1).Basis(0).FillWidth().MinHeight(0)
+			})
 			d.bookFooter(c, book, rows, visible)
 		})
 		ui.Box(c).Width(1).Background(widgets.Line).MarginLeft(11).MarginRight(12)

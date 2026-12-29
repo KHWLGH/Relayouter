@@ -194,7 +194,7 @@ func (d *Explorer) rankList(c *ui.Context, metric string, width, height float32,
 			}
 			widgets.Label(c, BinLabel(g.Total, metric, vendor), 13, widgets.Body).Shrink(0)
 		})
-	}).Width(width).Height(height).Shrink(0)
+	}).PaddingRight(widgets.ScrollGutter).Width(width).Height(height).Shrink(0)
 }
 
 // Durations and median rates cannot be stacked. A hovered or selected

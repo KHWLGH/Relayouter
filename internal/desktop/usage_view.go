@@ -195,7 +195,7 @@ func (d *desktop) usagePage(c *ui.Context, width float32) {
 			d.DetailRestoreY = 0
 		}
 	}
-	scroll := ui.Scroll(c.Key(key)).FillWidth().Grow(1).Basis(0).MinHeight(0).TrackScroll(state)
+	scroll := widgets.Scroll(c.Key(key)).TrackScroll(state)
 	scroll.Children(func() {
 		ui.Column(c).FillWidth().Shrink(0).PaddingBottom(28).Children(func() {
 			switch tab {

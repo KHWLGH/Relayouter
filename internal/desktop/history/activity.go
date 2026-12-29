@@ -98,7 +98,7 @@ func (d *Browser) Sessions(c *ui.Context, width float32) {
 		d.sessionList(c, x)
 		return
 	}
-	ui.Scroll(c.Key("会话统计")).FillWidth().MinHeight(0).Grow(1).Basis(0).TrackScroll(&d.SessionScroll).Children(func() {
+	widgets.Scroll(c.Key("会话统计")).TrackScroll(&d.SessionScroll).Children(func() {
 		ui.Column(c).FillWidth().Shrink(0).PaddingBottom(28).Children(func() { d.sessionStats(c, x) })
 	})
 }
@@ -514,7 +514,7 @@ func (d *Browser) sessionList(c *ui.Context, x *sessionstats.SessionActivity) {
 		}
 		return list[i-1].Key()
 	}
-	ui.List(c.Key("活动会话"), &d.SessionRows, len(list)+1, func(i int) {
+	widgets.List(c.Key("活动会话"), &d.SessionRows, len(list)+1, func(i int) {
 		if i > 0 {
 			widgets.Rule(c)
 			d.sessionRow(c, list[i-1])
@@ -527,7 +527,7 @@ func (d *Browser) sessionList(c *ui.Context, x *sessionstats.SessionActivity) {
 		if len(list) == 0 {
 			widgets.Empty(c, "没有符合搜索条件的会话")
 		}
-	}).FillWidth().MinHeight(0).Grow(1).Basis(0)
+	})
 }
 
 func (d *Browser) recentHead(c *ui.Context, count int, agent string) {

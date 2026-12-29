@@ -335,13 +335,13 @@ func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 				quick = quickTargets(targets, room)
 			}
 		}
-		ui.List(c.Key(kind).Key(d.resourceFilter).Key(d.ResourceQuery).Key(d.AgentFilter).Key(d.projectFilter), nil, len(shown), func(i int) {
+		widgets.List(c.Key(kind).Key(d.resourceFilter).Key(d.ResourceQuery).Key(d.AgentFilter).Key(d.projectFilter), nil, len(shown), func(i int) {
 			if kind == trashKind {
 				d.trashRow(c, lib, shown[i])
 				return
 			}
 			d.resourceRow(c, lib, kind, shown[i], quick)
-		}).FillWidth().MinHeight(0).Basis(0).Grow(1)
+		})
 	})
 }
 

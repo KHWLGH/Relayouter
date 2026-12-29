@@ -161,7 +161,7 @@ func (d *Runtime) splitPane(c *ui.Context, menu *Collection, title string, width
 					break
 				}
 			}
-			ui.List(c.Key(menu.Search), &menu.Lists, len(filtered), func(i int) {
+			widgets.List(c.Key(menu.Search), &menu.Lists, len(filtered), func(i int) {
 				e := filtered[i]
 				active := chosen == e.ID
 				height := float32(49)
@@ -201,7 +201,7 @@ func (d *Runtime) splitPane(c *ui.Context, menu *Collection, title string, width
 					})
 				})
 				widgets.Rule(c)
-			}).Grow(1).Basis(0).FillWidth().MinHeight(0)
+			})
 			widgets.Label(c, fmt.Sprintf("%d 项", len(filtered)), 13, widgets.Body)
 		})
 		ui.Box(c).Width(1).Background(widgets.Line).MarginLeft(11).MarginRight(12)

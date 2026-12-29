@@ -376,7 +376,7 @@ func (d *Browser) TrashView(c *ui.Context, rows *[]sessions.Trashed) {
 	})
 	widgets.Rule(c)
 	d.trashList.Key = func(i int) any { return items[i].Key }
-	ui.List(c.Key("已删除的会话"), &d.trashList, len(items), func(i int) {
+	widgets.List(c.Key("已删除的会话"), &d.trashList, len(items), func(i int) {
 		s := items[i]
 		name := widgets.Fallback(s.Title, s.ID)
 		info := []string{widgets.ContextAgentName(s.Agent), s.Deleted.Local().Format("2006/01/02 15:04")}
@@ -400,7 +400,7 @@ func (d *Browser) TrashView(c *ui.Context, rows *[]sessions.Trashed) {
 			widgets.Action(c, "永久删除 "+s.Key, func() { d.AskPurge([]sessions.Trashed{s}) }).Disabled(busy).Height(32).PaddingX(6).Children(func() { widgets.Label(c, "永久删除", 14, widgets.Body) })
 		})
 		widgets.Rule(c)
-	}).FillWidth().MinHeight(0).Grow(1).Basis(0)
+	})
 	if slices.ContainsFunc(items, func(s sessions.Trashed) bool { return s.Gateway }) {
 		widgets.Row(c, 42).Children(func() { widgets.Label(c, "网关对话正文仍按记录保留期限清理。", 13, widgets.Body) })
 	}

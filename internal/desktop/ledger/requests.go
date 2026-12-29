@@ -320,7 +320,7 @@ func (d *Explorer) requestRows(c *ui.Context, p *stats.Page, width float32) {
 	}
 	d.RequestList.SelectionColor = widgets.Shade
 	d.RequestList.SelectionTextColor = widgets.Ink
-	list := ui.List(c.Key("请求结果"), &d.RequestList, headers+max(1, count), func(i int) {
+	list := widgets.List(c.Key("请求结果"), &d.RequestList, headers+max(1, count), func(i int) {
 		switch i - headers {
 		case -2:
 			ui.Column(c).FillWidth().Background(widgets.Paper).Children(func() { d.requestChart(c, width) })
@@ -337,7 +337,7 @@ func (d *Explorer) requestRows(c *ui.Context, p *stats.Page, width float32) {
 			}
 			d.requestRow(c, i-headers, p.Rows[i-headers])
 		}
-	}).FillWidth().Grow(1).Basis(0).MinHeight(0)
+	})
 	if d.FocusRequestList && !c.FocusTakesText() && d.RequestList.Focus(c) {
 		d.FocusRequestList = false
 	}
@@ -567,7 +567,7 @@ func (d *Explorer) Drawer(c *ui.Context, h float32) {
 			widgets.Action(c, "关闭", func() { d.ShowFilters = false }).Size(36, 36).Children(func() { widgets.Label(c, "×", 24, widgets.Ink) })
 		})
 		widgets.Rule(c)
-		ui.Scroll(c).FillWidth().Grow(1).Basis(0).Children(func() {
+		widgets.Scroll(c).Children(func() {
 			f, p := &d.Filters, d.Page
 			var periodsList []string
 			for _, k := range widgets.UsagePeriods {

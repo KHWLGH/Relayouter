@@ -271,5 +271,5 @@ func (l *agentModelList) view(c *ui.Context) {
 			}).Disabled(l.order[0] == index), "移到列表首位")
 		})
 		widgets.Rule(c)
-	}).FillWidth().Height(min(float32(len(l.filtered))*50, max(100, height-300)))
+	}).PaddingRight(widgets.ScrollGutter).FillWidth().Height(min(float32(len(l.filtered))*50, max(100, height-300)))
 }
