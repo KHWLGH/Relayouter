@@ -22,6 +22,7 @@ import (
 	"github.com/yetone/magpie/internal/maskrec"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/sessions"
+	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/tune"
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/allowance"
@@ -160,20 +161,7 @@ func fixture() *desktop {
 	d.Books.Data = &history.Conversations{Items: []widgets.Item{{ID: "0", Name: "用量页首次打开优化", Note: "Codex   /   17:02"}, {ID: "1", Name: "调整图表刻度", Note: "Claude Code   /   昨天"}}, ByID: map[string]sessions.Session{"0": {ID: "0", Agent: "Codex", Title: "用量页首次打开优化", Cwd: "Relayouter", Resume: "codex resume <id>", Cost: 4.34, Tokens: sessions.Tokens{Input: 86201}}}}
 	d.Reader.Data = &history.Transcript{ID: "0", Transcript: sessions.Transcript{Parts: []sessions.Part{{Role: "user", Text: "用量页首次打开时，能不能先看到今天的数字，再在后台同步？"}, {Role: "assistant", Text: "可以。先读取已保存的用量概览，再在后台找出新增记录。\n\n这样即使有很长的历史记录，也能先看今日统计。\n\n~~~go\nsummary := cache.Today()\n~~~"}, {Role: "user", Text: "保留近 7 天和全部历史的切换。"}}}}
 	d.ReadingID = "0"
-	cfg := &preferences.Configuration{}
-	cfg.Fields = append(cfg.Fields, preferences.Preference{Key: "openInTray", Category: "通用", Title: "启动时仅显示托盘图标", Inline: false})
-	for _, key := range []string{"theme", "contrast", "colorblind", "lang", "uiFont", "codeFont", "tray", "lightweight", "gpuRendering", "keepAwake", "keepAwakeDisplay", "sessionTerminal"} {
-		v := preferences.SettingLabels[key]
-		f := preferences.Preference{Key: key, Category: v.Category, Title: v.Title, Value: "默认"}
-		if key == "theme" || key == "contrast" || key == "lang" || key == "tray" {
-			f.Inline = map[string]string{"theme": "system", "contrast": "", "lang": "system", "tray": "panel"}[key]
-		}
-		if key == "lightweight" || key == "gpuRendering" || key == "keepAwake" || key == "keepAwakeDisplay" {
-			f.Inline = key == "gpuRendering"
-		}
-		cfg.Fields = append(cfg.Fields, f)
-	}
-	d.Settings.Data = cfg
+	d.Settings.Data = &preferences.Configuration{Fields: preferences.SettingsFields(settings.Defaults())}
 	var state gateway.TraceState
 	for i, r := range p.Rows {
 		state.Routes = append([]gateway.Route{{ID: r.Route, Model: r.Model, Time: r.At, Status: r.Code, Done: true, Agent: r.Agent, Provider: r.Provider, Millis: r.Duration, TTFT: r.TTFT, Tokens: r.Input + r.Output, Group: &gateway.GroupRef{ID: "group-1", Name: "默认路由"}, Tries: []gateway.Try{{ID: "a", Status: r.Code, Model: r.Model, TTFT: r.TTFT, Done: true, Millis: r.Duration}}}}, state.Routes...)

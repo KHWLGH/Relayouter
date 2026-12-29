@@ -123,7 +123,7 @@ func LinkRow(c *ui.Context, title, note string, fn func()) {
 }
 
 func Paragraph(c *ui.Context, text string) {
-	ui.Text(c, text).FillWidth().Font("Noto Sans SC").FontSize(15).LineHeight(1.6).TextColor(Ink).MarginBottom(14).Selectable()
+	ui.Text(c, text).FillWidth().Font(c.Theme().Font).FontSize(15).LineHeight(1.6).TextColor(Ink).MarginBottom(14).Selectable()
 }
 
 func Input(c *ui.Context, title, hint string, value *string) ui.Element {

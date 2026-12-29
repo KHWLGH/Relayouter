@@ -280,7 +280,7 @@ func (d *Browser) bookEntry(c *ui.Context, book *Conversations, e widgets.Item, 
 						before = append([]rune{'…'}, before[len(before)-5:]...)
 					}
 					ui.RichText(c, ui.Span{Text: string(before)}, ui.Span{Text: h.Match, Weight: 700, Underline: true}, ui.Span{Text: h.After}).
-						FontSize(13).Font("Noto Sans SC").TextColor(widgets.Body).SingleLine().Tooltip(e.Note)
+						FontSize(13).Font(c.Theme().Font).TextColor(widgets.Body).SingleLine().Tooltip(e.Note)
 					return
 				}
 				note := e.Note

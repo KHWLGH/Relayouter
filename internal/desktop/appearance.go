@@ -1,0 +1,86 @@
+package desktop
+
+import (
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+)
+
+type appearance struct {
+	contrast, family, mono string
+	onTop                  bool
+}
+
+func (d *desktop) loadAppearance(s *settings.Settings) {
+	old := d.appearance
+	d.ThemeMode = s.Theme
+	d.appearance = appearance{contrast: s.Contrast, onTop: s.OnTop}
+	if s.UIFont != nil {
+		d.appearance.family = s.UIFont.Family
+	}
+	if s.CodeFont != nil {
+		d.appearance.mono = s.CodeFont.Family
+	}
+	// Earlier versions had a local night switch. Keep it until the first
+	// explicit theme choice, without writing to Magpie during startup.
+	if s.Theme != "system" {
+		d.LegacyNight = false
+	}
+	source := mygo.ThemeSource(d.SelectedTheme())
+	if d.Win != nil && d.appearance == old && mygo.Theme.Source() == source {
+		return
+	}
+	if mygo.Theme.Source() != source {
+		mygo.Theme.SetSource(source)
+	}
+	if d.Win != nil && old.onTop != d.appearance.onTop {
+		d.Win.SetAlwaysOnTop(d.appearance.onTop)
+	}
+	d.applyAppearance()
+}
+
+func (d *desktop) applyAppearance() {
+	a := d.appearance
+	d.Night = mygo.Theme.IsDark()
+	more := a.contrast == settings.ContrastMore || a.contrast == "" && mygo.Theme.Preferences().HighContrast
+	widgets.ApplyAppearance(d.Night, more, a.family, a.mono)
+	if d.Win != nil {
+		_ = d.Win.SetBackgroundColor(d.paperColor())
+		d.Win.Invalidate()
+	}
+	if d.trayPanel != nil {
+		_ = d.trayPanel.SetBackgroundColor(d.paperColor())
+		d.trayPanel.Invalidate()
+	}
+}
+
+// Display choices do not invalidate accounts, session readers or query caches.
+func (d *desktop) ChangeDisplay(key, message string, apply func() error) {
+	d.writeChange(message, apply, func(ok bool) {
+		if ok && key == "theme" && d.LegacyNight {
+			d.LegacyNight = false
+			d.SavePreferences()
+		}
+		d.loadAppearance(settings.Ref())
+		d.Settings.Stale = true
+		if d.Section == "Advanced" && d.Sub != "本机偏好" {
+			d.FetchSection(true)
+		}
+	})
+}
+
+func (d *desktop) pinButton(c *ui.Context) {
+	on := d.appearance.onTop
+	title, color := "置顶窗口", widgets.Body
+	if on {
+		title, color = "取消窗口置顶", widgets.Reverse
+	}
+	button := widgets.Action(c, title, func() {
+		d.ChangeDisplay("onTop", "已"+title, func() error { return settings.SetOnTop(!on) })
+	}).Size(27, 25).Tooltip(title).Disabled(d.Saving)
+	if on {
+		button.Background(widgets.Ink)
+	}
+	button.Children(func() { widgets.Icon(c, "pin", 15, color) })
+}

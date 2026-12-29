@@ -376,7 +376,7 @@ func (d *Browser) message(c *ui.Context, r *transcriptList, s sessions.Session, 
 	})
 	if open {
 		if p.Role == "assistant" && spokenPart(p) && p.Text != "" {
-			markdown.View(c.Key(idx), p.Text, nil)
+			markdown.View(c.Key(idx), p.Text, &markdown.Options{Theme: &markdown.Theme{CodeFont: widgets.Tokens.Font.Mo}})
 		} else {
 			widgets.Paragraph(c, widgets.Fallback(p.Text, p.Kind))
 		}

@@ -36,6 +36,9 @@ func Run() {
 	mygo.App.OnQuitCanceled(func() { d.quitting = false })
 	mygo.App.WhenReady(func() {
 		d.loadPreferences()
+		prefs := settings.Ref()
+		d.loadAppearance(prefs)
+		stopAppearance := mygo.Theme.OnUpdated(d.applyAppearance)
 		d.preferredPeriod = periodAt(d.Options.LastRange, time.Now().In(usage.Zone("")))
 		d.Query.Period = d.preferredPeriod
 		switch tab := d.Options.LastTab; tab {
@@ -47,7 +50,7 @@ func Run() {
 		d.Live = true
 		work := mygo.Screen.PrimaryDisplay().WorkArea
 		opts := d.initialWindow(work)
-		opts.Hidden = settings.Ref().OpenInTray
+		opts.Hidden, opts.AlwaysOnTop = prefs.OpenInTray, prefs.OnTop
 		opts.BackgroundColor, opts.Content = d.paperColor(), ui.View(d.view)
 		d.Win = mygo.NewWindow(opts)
 		_ = d.Win.SetIcon(assets.Icon)
@@ -72,6 +75,7 @@ func Run() {
 			}
 		})
 		d.Win.OnClosed(func() {
+			stopAppearance()
 			cancel()
 			if d.trayPanel != nil {
 				d.trayPanel.Close()
@@ -82,7 +86,12 @@ func Run() {
 			}
 		})
 		d.Foreground = d.Win.IsFocused()
-		d.Win.OnFocus(d.resumeMonitor)
+		d.Win.OnFocus(func() {
+			if s := settings.RefWhole(); s != nil {
+				d.loadAppearance(s)
+			}
+			d.resumeMonitor()
+		})
 		d.Win.OnBlur(d.pauseMonitor)
 		d.boot()
 	})

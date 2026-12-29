@@ -8,6 +8,7 @@ import (
 type Host interface {
 	core.DialogHost
 	ChangeAfter(message string, apply func() error, after func())
+	ChangeDisplay(key, message string, apply func() error)
 	InvalidateUsage()
 	Refresh()
 	Toggle(c *ui.Context, title string, on bool, apply func() error)
@@ -18,6 +19,8 @@ type Editor struct {
 	*core.Runtime
 	Host           Host
 	Settings       core.Dataset[Configuration]
+	ThemeMode      string
+	LegacyNight    bool
 	sample         string
 	masked         string
 	settingsGroup  string

@@ -146,6 +146,9 @@ func (d *desktop) workspaceActions(c *ui.Context) {
 				widgets.TabButton(c, name, (d.ArtifactTab == "已归档") == (name == "已归档"), func() { d.ArtifactTab = name })
 			}
 		case "Advanced":
+			if d.Sub == "Magpie 设置" || d.Sub == "" {
+				d.SettingsSearch(c)
+			}
 			for _, v := range []widgets.NamedValue{{Value: "Magpie 设置", Name: "设置"}, {Value: "本机偏好", Name: "本机偏好"}, {Value: "备份", Name: "备份恢复"}, {Value: "诊断", Name: "诊断"}} {
 				if d.Sub != v.Value {
 					widgets.Button(c, v.Name, false, func() { d.Visit("Advanced", v.Value) })
@@ -198,6 +201,18 @@ func (d *desktop) Change(message string, apply func() error) {
 }
 
 func (d *desktop) ChangeAfter(message string, apply func() error, after func()) {
+	d.writeChange(message, apply, func(ok bool) {
+		if ok {
+			d.InvalidateRelated()
+			if after != nil {
+				after()
+			}
+		}
+		d.FetchSection(true)
+	})
+}
+
+func (d *desktop) writeChange(message string, apply func() error, done func(bool)) {
 	if d.Saving || d.Win == nil {
 		return
 	}
@@ -213,12 +228,8 @@ func (d *desktop) ChangeAfter(message string, apply func() error, after func()) 
 				d.Tell(core.ErrorText(err))
 			} else {
 				d.Tell(message)
-				d.InvalidateRelated()
-				if after != nil {
-					after()
-				}
 			}
-			d.FetchSection(true)
+			done(err == nil)
 		})
 	}()
 }

@@ -1,0 +1,163 @@
+package preferences
+
+import (
+	"encoding/json"
+	"fmt"
+	"sync"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/fonts"
+	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/settingsapi"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+)
+
+// MyGo enumerates the families its renderer can use. Build the menu once
+// on the settings reader, keeping font discovery off the startup path.
+var fontOptions = sync.OnceValue(func() map[string][]widgets.NamedValue {
+	uiFonts := []widgets.NamedValue{{Name: "默认字体"}}
+	codeFonts := []widgets.NamedValue{{Name: "默认字体"}}
+	for _, family := range ui.FontFamilies() {
+		if family.Registered || family.Name == "" || fonts.ValidateFamily(family.Name) != nil {
+			continue
+		}
+		item := widgets.NamedValue{Value: family.Name, Name: family.Name}
+		uiFonts = append(uiFonts, item)
+		if family.Monospaced {
+			codeFonts = append(codeFonts, item)
+		}
+	}
+	return map[string][]widgets.NamedValue{"uiFont": uiFonts, "codeFont": codeFonts}
+})
+
+func SettingsFields(s settings.Settings) []Preference {
+	fields := []Preference{{Key: "openInTray", Category: "托盘", Title: "启动时仅显示托盘图标", Inline: s.OpenInTray}}
+	var original []Preference
+	for _, key := range settingsapi.Keys {
+		if key == "trayUsage" { // compatibility alias for the first entry in trayUsages
+			continue
+		}
+		raw, ok := settingsapi.Value(s, key)
+		if !ok {
+			continue
+		}
+		meta := SettingLabels[key]
+		f := Preference{Key: key, Category: meta.Category, Title: widgets.Fallback(meta.Title, key)}
+		switch raw.(type) {
+		case bool, *fonts.Face:
+			f.Inline = raw
+		default:
+			if len(settingsapi.Choices[key]) > 0 {
+				f.Inline = raw
+			} else {
+				f.Value = preferenceValue(key, raw)
+			}
+		}
+		if f.Category == "Magpie" || f.Category == "" {
+			f.Category = "Magpie"
+			original = append(original, f)
+			continue
+		}
+		fields = append(fields, f)
+	}
+	return append(fields, original...)
+}
+
+func (d *Editor) SettingsSearch(c *ui.Context) {
+	width := min(float32(255), max(120, d.ContentWidth-382))
+	field := widgets.SearchField(c, "设置查找", &d.settingsFilter, "查找设置").Label("查找设置").Width(width).Tooltip("查找设置   Ctrl F")
+	if c.Shortcut(ui.Cmd, ui.KeyF) {
+		field.Focus()
+	}
+}
+
+func (d *Editor) SelectedTheme() string {
+	if d.LegacyNight && d.ThemeMode == "system" {
+		return "dark"
+	}
+	return widgets.Fallback(d.ThemeMode, "system")
+}
+
+func (d *Editor) ThemeRow(c *ui.Context) {
+	d.inlineSetting(c, Preference{Key: "theme", Title: "主题", Inline: widgets.Fallback(d.ThemeMode, "system")})
+}
+
+func (d *Editor) fontRow(c *ui.Context, field Preference, face *fonts.Face) {
+	current := ""
+	if face != nil {
+		current = face.Family
+	}
+	widgets.Row(c, 46).PaddingX(6).Gap(12).Children(func() {
+		widgets.Label(c, field.Title, 14, widgets.Ink)
+		preview := "Aa 用量 123"
+		family := c.Theme().Font
+		if field.Key == "codeFont" {
+			preview, family = "0O 1l {} =>", widgets.Tokens.Font.Mo
+		}
+		widgets.Flex(widgets.Label(c, preview, 13, widgets.Body)).Font(family)
+		widgets.SelectValue(c, field.Title, current, fontOptions()[field.Key], func(value string) {
+			d.chooseSetting(field, value)
+		}).Width(208).Disabled(d.Saving || d.Settings.Busy)
+	})
+	widgets.Rule(c)
+}
+
+func settingValue(f Preference, value string) json.RawMessage {
+	var data []byte
+	switch f.Inline.(type) {
+	case *fonts.Face:
+		if value == "" {
+			return json.RawMessage("null")
+		}
+		data, _ = json.Marshal(fonts.Face{Family: value, Name: "Regular", Weight: 400, Style: "normal", Stretch: 100})
+	case string:
+		data, _ = json.Marshal(value)
+	default:
+		data = []byte(value)
+	}
+	return data
+}
+
+func (d *Editor) chooseSetting(f Preference, value string) {
+	apply := func() error { return saveSetting(f.Key, f.Inline, settingValue(f, value)) }
+	message := "已更新" + f.Title
+	switch f.Key {
+	case "theme", "contrast", "uiFont", "codeFont":
+		d.Host.ChangeDisplay(f.Key, message, apply)
+	case "dayStart":
+		d.Host.ChangeAfter(message, apply, d.Host.InvalidateUsage)
+	default:
+		d.Host.ChangeAfter(message, apply, nil)
+	}
+}
+
+func settingOptions(key string) []widgets.NamedValue {
+	choices := settingsapi.Choices[key]
+	options := make([]widgets.NamedValue, 0, len(choices)+1)
+	if key == "trayCurrency" {
+		options = append(options, widgets.NamedValue{Name: "跟随总费用"})
+	}
+	for _, value := range choices {
+		label := widgets.Fallback(value, "默认")
+		switch key {
+		case "theme":
+			label = map[string]string{"light": "浅色", "dark": "深色", "system": "跟随系统"}[value]
+		case "lang":
+			label = map[string]string{"system": "跟随系统", "en": "English", "zh": "简体中文", "zh-TW": "繁體中文", "ja": "日本語", "de": "Deutsch", "ko": "한국어"}[value]
+		case "tray":
+			label = map[string]string{"panel": "快速面板", "window": "主窗口"}[value]
+		case "trayUsageEvery":
+			label = value + " 分钟"
+		case "currency", "totalCurrency", "trayCurrency":
+			label = map[string]string{"usd": "美元", "cny": "人民币", settings.CurrencyByProvider: "跟随供应商"}[value]
+		case "dayStart":
+			label = fmt.Sprintf("%02s:00", value)
+		case "contrast":
+			label = map[string]string{"": "跟随系统", settings.ContrastMore: "高对比度", settings.ContrastNormal: "标准"}[value]
+		case "codexWarmup", "claudeWarmup":
+			label = map[string]string{"off": "关闭", "week": "每周", "all": "全部"}[value]
+		}
+		options = append(options, widgets.NamedValue{Value: value, Name: widgets.Fallback(label, value)})
+	}
+	return options
+}

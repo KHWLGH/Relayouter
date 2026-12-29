@@ -28,7 +28,7 @@ func (d *desktop) loadPreferences() {
 	// Earlier versions always persisted QuotaUsed. Keep that choice on upgrade.
 	p.Usage.QuotaBasisChosen = true
 	if err == nil && json.Unmarshal(data, &p) == nil {
-		d.Night = p.Night
+		d.LegacyNight = p.Night
 		d.quitOnClose, d.manualGateway = p.QuitOnClose, p.ManualGateway
 		d.Options = p.Usage
 		d.ActivityListMode = d.Options.SessionList
@@ -38,7 +38,6 @@ func (d *desktop) loadPreferences() {
 		d.compact, d.expandRail = p.Compact, p.ExpandRail && !p.Compact
 		d.zoomPercent = validZoom(p.Zoom)
 		d.savedWidth, d.savedHeight = p.Width, p.Height
-		widgets.Theme(d.Night)
 	}
 }
 
@@ -46,7 +45,7 @@ func (d *desktop) SavePreferences() {
 	if d.prefFile == "" {
 		return
 	}
-	data, err := json.Marshal(core.Prefs{Night: d.Night, QuitOnClose: d.quitOnClose, ManualGateway: d.manualGateway, Compact: d.compact, ExpandRail: d.expandRail, Zoom: d.zoomPercent, Width: d.savedWidth, Height: d.savedHeight, Usage: d.Options})
+	data, err := json.Marshal(core.Prefs{Night: d.LegacyNight, QuitOnClose: d.quitOnClose, ManualGateway: d.manualGateway, Compact: d.compact, ExpandRail: d.expandRail, Zoom: d.zoomPercent, Width: d.savedWidth, Height: d.savedHeight, Usage: d.Options})
 	dir := filepath.Dir(d.prefFile)
 	if err == nil {
 		err = os.MkdirAll(dir, 0700)
@@ -232,11 +231,17 @@ func (d *desktop) caption(c *ui.Context, sidebar float32) {
 			})
 		})
 		widgets.Flex(ui.Box(c)).FillHeight().DragWindow()
-		widgets.Action(c, "快速查找", d.openCommands).Gap(6).Size(min(245, max(104, (w-sidebar)*.23)), 25).PaddingX(9).Radius(6).Background(widgets.Soft).Tooltip("快速查找   Ctrl + K").Children(func() {
+		searchWidth := min(float32(245), max(104, (w-sidebar)*.23))
+		if w-sidebar < 630 {
+			searchWidth = 72
+		}
+		widgets.Action(c, "快速查找", d.openCommands).Gap(6).Size(searchWidth, 25).PaddingX(9).Radius(6).Background(widgets.Soft).Tooltip("快速查找   Ctrl + K").Children(func() {
 			ui.Icon(c, widgets.SearchIcon).Size(14, 14).TextColor(widgets.Body)
 			widgets.Label(c, "查找", 12, widgets.Body)
-			ui.Spacer(c)
-			widgets.Label(c, "Ctrl K", 11, widgets.Body).Font(widgets.Tokens.Font.Mo)
+			if searchWidth > 100 {
+				ui.Spacer(c)
+				widgets.Label(c, "Ctrl K", 11, widgets.Body).Font(widgets.Tokens.Font.Mo)
+			}
 		})
 		widgets.Flex(ui.Box(c)).FillHeight().DragWindow()
 		if d.Section == "01-Usage" || d.Section == "02-Requests" && d.Sub == "" {
@@ -245,6 +250,7 @@ func (d *desktop) caption(c *ui.Context, sidebar float32) {
 		ui.ButtonBase(c.Key("界面缩放")).Label("界面缩放").Size(48, 26).Cursor(ui.CursorPointer).Tooltip("缩放与窗口大小   Ctrl + / − / 0").PopoverMenuButton(d.zoomMenu).Children(func() {
 			widgets.Label(c, fmt.Sprintf("%d%%", d.zoomPercent), 12, widgets.Body)
 		})
+		d.pinButton(c)
 		ui.Box(c).Size(8, widgets.CaptionHeight).DragWindow()
 		maxed := d.Win != nil && d.Win.IsMaximized()
 		controls := []struct {

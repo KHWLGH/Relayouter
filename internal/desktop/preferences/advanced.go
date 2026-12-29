@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/fonts"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/pluginrt"
@@ -57,20 +58,8 @@ func ReadSettings(ctx context.Context) (*Configuration, error) {
 		return nil, err
 	}
 	v := &Configuration{address: gateway.Addr(), lan: s.LAN, allowed: s.AllowIPs, ruleCount: len(s.RedactRules), enabled: !s.MaskingOff}
-	// Magpie keeps this machine-specific switch out of the general settings API.
-	v.Fields = append(v.Fields, Preference{Key: "openInTray", Category: "通用", Title: "启动时仅显示托盘图标", Inline: s.OpenInTray})
-	for _, key := range settingsapi.Keys {
-		raw, ok := settingsapi.Value(s, key)
-		if !ok {
-			continue
-		}
-		meta := SettingLabels[key]
-		f := Preference{Key: key, Category: widgets.Fallback(meta.Category, "通用"), Title: widgets.Fallback(meta.Title, key), Value: preferenceValue(key, raw)}
-		if _, isBool := raw.(bool); isBool || len(settingsapi.Choices[key]) > 0 {
-			f.Inline = raw
-		}
-		v.Fields = append(v.Fields, f)
-	}
+	v.Fields = SettingsFields(s)
+	fontOptions()
 	if s.SessionReads != nil {
 		v.future = s.SessionReads.All
 	}
@@ -175,19 +164,17 @@ func (d *Editor) SettingView(c *ui.Context, v *Configuration) {
 
 func (d *Editor) magpieSettings(c *ui.Context, v *Configuration) {
 	group := widgets.Fallback(d.settingsGroup, "通用")
-	separateSearch := d.ContentWidth < 675
-	widgets.Row(c, 60).Gap(7).Children(func() {
+	widgets.Row(c, 46).Gap(5).Children(func() {
 		for _, tab := range settingsGroups {
-			widgets.TabButton(c, tab, tab == group && d.settingsFilter == "", func() { d.settingsGroup = tab; d.settingsFilter = "" })
-		}
-		if !separateSearch {
-			ui.Spacer(c)
-			widgets.SearchField(c, "设置查找", &d.settingsFilter, "查找设置").Width(173)
+			name := tab
+			if d.ContentWidth < 600 {
+				name = widgets.Fallback(shortGroups[tab], tab)
+			}
+			widgets.TabControl(c, tab, name, tab == group && d.settingsFilter == "", func() {
+				d.settingsGroup, d.settingsFilter = tab, ""
+			})
 		}
 	})
-	if separateSearch {
-		widgets.SearchField(c, "设置查找", &d.settingsFilter, "查找设置").FillWidth().MarginBottom(13)
-	}
 	widgets.Rule(c)
 	widgets.ScrollPage(c, group+d.settingsFilter, func() {
 		if group == "隐私与安全" && d.settingsFilter == "" {
@@ -201,35 +188,51 @@ func (d *Editor) magpieSettings(c *ui.Context, v *Configuration) {
 			widgets.LinkRow(c, "来源地址限制", widgets.Fallback(strings.Join(v.allowed, "、"), "无限制"), func() { d.editAllowed(v.allowed) })
 			widgets.LinkRow(c, "网关密钥", "管理接入授权", func() { d.Host.Visit("Gateway", "网关密钥") })
 		}
-		fields := make([]Preference, 0, len(v.Fields))
+		var fields, original []Preference
 		for _, field := range v.Fields {
 			if d.settingsFilter == "" && field.Category != group || !widgets.Matches(d.settingsFilter, field.Key, field.Title, field.Category) {
 				continue
 			}
-			fields = append(fields, field)
+			if field.Category == "Magpie" {
+				original = append(original, field)
+			} else {
+				fields = append(fields, field)
+			}
 		}
-		columns := 1
-		if d.ContentWidth >= 960 {
-			columns = 2
+		d.fieldRows(c, fields)
+		if len(original) > 0 {
+			widgets.SectionLabel(c, "Magpie 客户端专用设置")
+			d.fieldRows(c, original)
 		}
-		for i := 0; i < len(fields); i += columns {
-			widgets.Row(c, 47).Gap(30).Children(func() {
-				for col := 0; col < columns; col++ {
-					widgets.Flex(ui.Column(c)).Children(func() {
-						if i+col < len(fields) {
-							d.settingRow(c, fields[i+col])
-						}
-					})
-				}
-			})
-		}
-		if len(fields) == 0 {
+		if len(fields)+len(original) == 0 {
 			widgets.Empty(c, "暂无匹配的设置")
 		}
 	})
 }
 
+func (d *Editor) fieldRows(c *ui.Context, fields []Preference) {
+	columns := 1
+	if d.ContentWidth >= 960 {
+		columns = 2
+	}
+	for i := 0; i < len(fields); i += columns {
+		widgets.Row(c, 47).Gap(30).Children(func() {
+			for col := 0; col < columns; col++ {
+				widgets.Flex(ui.Column(c)).Children(func() {
+					if i+col < len(fields) {
+						d.settingRow(c, fields[i+col])
+					}
+				})
+			}
+		})
+	}
+}
+
 func (d *Editor) settingRow(c *ui.Context, field Preference) {
+	if face, ok := field.Inline.(*fonts.Face); ok {
+		d.fontRow(c.Key(field.Key), field, face)
+		return
+	}
 	if field.Inline != nil {
 		d.inlineSetting(c.Key(field.Key), field)
 		return
@@ -285,42 +288,12 @@ func (d *Editor) inlineSetting(c *ui.Context, f Preference) {
 	}
 	widgets.Row(c, 46).PaddingX(6).Children(func() {
 		widgets.Flex(widgets.Label(c, f.Title, 14, widgets.Ink)).Tooltip(f.Key)
-		choices := settingsapi.Choices[f.Key]
-		options := make([]widgets.NamedValue, 0, len(choices))
-		for _, value := range choices {
-			label := widgets.Fallback(value, "默认")
-			switch f.Key {
-			case "theme":
-				label = widgets.Fallback(map[string]string{"light": "浅色", "dark": "深色", "system": "跟随系统"}[value], label)
-			case "lang":
-				label = widgets.Fallback(map[string]string{"system": "跟随系统", "en": "English", "zh": "简体中文", "zh-TW": "繁體中文", "ja": "日本語", "de": "Deutsch", "ko": "한국어"}[value], label)
-			case "tray":
-				label = widgets.Fallback(map[string]string{"panel": "快速面板", "window": "主窗口"}[value], label)
-			case "currency", "totalCurrency", "trayCurrency":
-				label = widgets.Fallback(map[string]string{"usd": "美元", "cny": "人民币", "provider": "跟随供应商"}[value], label)
-			case "dayStart":
-				label = fmt.Sprintf("%02s:00", value)
-			case "contrast":
-				label = widgets.Fallback(map[string]string{settings.ContrastMore: "高对比度", settings.ContrastNormal: "标准"}[value], label)
-			case "codexWarmup", "claudeWarmup":
-				label = widgets.Fallback(map[string]string{"off": "关闭", "week": "每周", "all": "全部"}[value], label)
-			}
-			options = append(options, widgets.NamedValue{Value: value, Name: label})
-		}
-		choose := func(value string) {
-			d.Host.ChangeAfter("已更新"+f.Title, func() error {
-				data := json.RawMessage(value)
-				if _, isString := f.Inline.(string); isString {
-					data, _ = json.Marshal(value)
-				}
-				return saveSetting(f.Key, f.Inline, data)
-			}, func() {
-				if f.Key == "dayStart" {
-					d.Host.InvalidateUsage()
-				}
-			})
-		}
+		options := settingOptions(f.Key)
+		choose := func(value string) { d.chooseSetting(f, value) }
 		current := fmt.Sprint(f.Inline)
+		if f.Key == "theme" && d.LegacyNight && current == "system" {
+			current = "dark"
+		}
 		busy := d.Saving || d.Settings.Busy
 		if widgets.FitsChoices(c, options, 278) {
 			widgets.ChoiceBar(c, f.Title, current, options, busy, choose)

@@ -315,14 +315,7 @@ func (d *desktop) preferencePage(c *ui.Context) {
 	if d.prefError != "" {
 		widgets.Paragraph(c, d.prefError)
 	}
-	widgets.Row(c, 58).Children(func() {
-		widgets.Heading(c, "外观")
-		ui.Spacer(c)
-		for i, title := range []string{"日间", "夜间"} {
-			widgets.TabButton(c, title, d.Night == (i == 1), func() { d.Night = i == 1; widgets.Theme(d.Night); d.SavePreferences() })
-		}
-	})
-	widgets.Rule(c)
+	d.ThemeRow(c)
 	widgets.Row(c, 58).Gap(6).Children(func() {
 		widgets.Heading(c, "界面缩放")
 		ui.Spacer(c)

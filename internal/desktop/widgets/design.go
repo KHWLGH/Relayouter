@@ -30,6 +30,8 @@ var Art ui.ImageSource
 
 var WindowTheme *ui.Theme
 
+var defaultUI, defaultMono string
+
 var Paper, Rail, Ink, Body, Line, Dim, Shade, Soft, Sky, SkyInk, Reverse ui.Color
 
 func LoadDesign() {
@@ -44,6 +46,7 @@ func LoadDesign() {
 	Tokens.Sizes.LogRow = 34
 	Tokens.Sizes.CompactRow = 32
 	Tokens.Type.Title, Tokens.Type.Heading = 19, 15
+	defaultUI, defaultMono = Tokens.Font.En, Tokens.Font.Mo
 	for family, data := range map[string][]byte{Tokens.Font.En: assets.Inter, Tokens.Font.Mo: assets.Mono} {
 		if err := ui.RegisterFont(data, family); err != nil {
 			log.Fatal(err)
@@ -58,12 +61,22 @@ func LoadDesign() {
 }
 
 func Theme(night bool) {
+	ApplyAppearance(night, false, "", "")
+}
+
+// All windows draw on MyGo's main thread. Start from the original palette
+// on every change so switching back also resets fonts and contrast.
+func ApplyAppearance(night, contrast bool, family, mono string) {
 	p := Tokens.Color.Day
 	if night {
 		p = Tokens.Color.Night
 	}
 	Paper, Rail, Ink, Body, Line = ui.Hex(p.Paper), ui.Hex(p.Rail), ui.Hex(p.Ink), ui.Hex(p.Text), ui.Hex(p.Line)
 	Dim, Shade, Soft, Sky, SkyInk, Reverse = ui.Hex(p.Dim), ui.Hex(p.Shade), ui.Hex(p.Soft), ui.Hex(p.Sky), ui.Hex(p.SkyInk), ui.Hex(p.Reverse)
+	if contrast {
+		Body, Dim = Body.Mix(Ink, .55), Dim.Mix(Ink, .55)
+		Line, Shade = Line.Mix(Ink, .45), Shade.Mix(Ink, .10)
+	}
 	WindowTheme = ui.LightTheme()
 	if night {
 		WindowTheme = ui.DarkTheme()
@@ -73,7 +86,8 @@ func Theme(night bool) {
 	t.Text, t.TextMuted, t.Border = Ink, Body, Line
 	t.Accent, t.AccentHover, t.AccentPressed, t.AccentText = Ink, Body, Dim, Reverse
 	t.Focus, t.Selection, t.Radius = Ink, Dim.Alpha(.32), 4
-	t.Font = "Noto Sans SC"
+	t.Font = Fallback(family, "Noto Sans SC")
+	Tokens.Font.En, Tokens.Font.Mo = Fallback(family, defaultUI), Fallback(mono, defaultMono)
 }
 
 func Symbol(path string) *ui.SVG {
@@ -144,7 +158,7 @@ func Label(c *ui.Context, s string, size float32, color ui.Color) ui.Element {
 	t := ui.Text(c, s).FontSize(size).TextColor(color).SingleLine()
 	for _, r := range s {
 		if unicode.Is(unicode.Han, r) {
-			t.Font("Noto Sans SC")
+			t.Font(c.Theme().Font)
 			break
 		}
 	}

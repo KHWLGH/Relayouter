@@ -53,6 +53,11 @@ func TestPackagedDesktop(t *testing.T) {
 	addr := ln.Addr().String()
 	ln.Close()
 	t.Setenv("MAGPIE_ADDR", addr)
+	initial := settings.Defaults()
+	initial.OnTop, initial.Theme, initial.Contrast = true, "dark", settings.ContrastMore
+	if err := settings.Save(initial); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 24*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe)
@@ -119,6 +124,12 @@ func TestPackagedDesktop(t *testing.T) {
 		return app != 0 && win != 0 && windows.IsWindowVisible(win)
 	})
 	user32 := windows.NewLazySystemDLL("user32.dll")
+	style := user32.NewProc("GetWindowLongW")
+	pinned := func() bool {
+		exStyle, _, _ := style.Call(uintptr(win), ^uintptr(19)) // GWL_EXSTYLE
+		return exStyle&0x00000008 != 0                          // WS_EX_TOPMOST
+	}
+	waitUntil(t, "saved pin was not applied on startup", pinned)
 	post := user32.NewProc("PostMessageW")
 	hide := func() {
 		post.Call(uintptr(win), 0x10, 0, 0) // WM_CLOSE
@@ -149,11 +160,13 @@ func TestPackagedDesktop(t *testing.T) {
 		t.Fatal(err)
 	}
 	selection.Tray = "window"
+	selection.OnTop, selection.Theme = false, "light"
 	if err := settings.Save(selection); err != nil {
 		t.Fatal(err)
 	}
 	post.Call(uintptr(app), 0x8003, uintptr(id), 0x202)
 	waitUntil(t, "tray ignored the window setting", func() bool { return windows.IsWindowVisible(win) })
+	waitUntil(t, "restoring did not apply updated pin preference", func() bool { return !pinned() })
 	hide()
 	if err := exec.CommandContext(ctx, exe).Run(); err != nil {
 		t.Fatal(err)

@@ -36,7 +36,7 @@ func FitsChoices(c *ui.Context, values []NamedValue, available float32) bool {
 		return false
 	}
 	for _, v := range values {
-		width, _ := c.MeasureText(0, ui.Span{Text: v.Name, Size: 13, Font: "Noto Sans SC"})
+		width, _ := c.MeasureText(0, ui.Span{Text: v.Name, Size: 13, Font: c.Theme().Font})
 		available -= width + 21
 	}
 	return available >= 6
