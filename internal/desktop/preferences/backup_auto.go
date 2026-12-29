@@ -53,12 +53,12 @@ func (p *backupPage) autoRows(c *ui.Context, v backup.AutoView) {
 	if v.On {
 		schedule = backupInterval(v.Hours)
 	}
-	widgets.Row(c, 40).Gap(7).Children(func() {
+	widgets.Row(c, 40).PaddingX(widgets.SettingInset).Gap(7).Children(func() {
 		widgets.Icon(c, "clock", 16, widgets.Body)
 		widgets.Flex(widgets.Label(c, "自动备份", 14, widgets.Ink))
 		widgets.Label(c, fmt.Sprintf("%s  ·  每类保留 %d 份", schedule, v.Keep), 13, widgets.Body)
 	})
-	widgets.Row(c, 32).Gap(7).Children(func() {
+	widgets.Row(c, 32).PaddingX(widgets.SettingInset).Gap(7).Children(func() {
 		widgets.Icon(c, "folder", 16, widgets.Body)
 		widgets.Tip(c, widgets.Flex(widgets.Label(c, v.Dir, 13, widgets.Body)), v.Dir)
 		widgets.Quick(c, "next", "打开备份目录", func() { p.openFolder(v.Dir) })
@@ -72,13 +72,13 @@ func (p *backupPage) autoRows(c *ui.Context, v backup.AutoView) {
 	}
 	if size == 0 {
 		if v.Unread == 0 && v.Error == "" {
-			widgets.Row(c, 40).Children(func() {
+			widgets.Row(c, 40).PaddingX(widgets.SettingInset).Children(func() {
 				widgets.Label(c, "暂无快照。创建后可在这里预览和恢复。", 13, widgets.Body)
 			})
 		}
 		return
 	}
-	widgets.Row(c, 39).Gap(8).Children(func() {
+	widgets.Row(c, 39).PaddingX(widgets.SettingInset).Gap(8).Children(func() {
 		widgets.Label(c, "快照记录", 14, widgets.Ink).FontWeight(650)
 		widgets.Flex(widgets.Label(c, fmt.Sprintf("共 %d 份", size), 13, widgets.Body))
 		if size > 3 {
@@ -98,7 +98,7 @@ func (p *backupPage) autoRows(c *ui.Context, v backup.AutoView) {
 		stamp = "2006-01-02 15:04:05"
 	}
 	for _, b := range v.Backups[:size] {
-		widgets.Action(c, "预览 "+b.Name, func() { p.previewAuto(v.Dir, b) }).FillWidth().Height(36).Gap(7).PaddingX(4).Children(func() {
+		widgets.Action(c, "预览 "+b.Name, func() { p.previewAuto(v.Dir, b) }).FillWidth().Height(32).MarginY(2).Gap(7).PaddingX(widgets.SettingInset).Children(func() {
 			widgets.Tip(c, widgets.Label(c, b.Made.Local().Format(stamp), 13, widgets.Ink), b.Name)
 			widgets.Flex(widgets.Label(c, backupKind(b), 13, widgets.Ink))
 			if p.width >= 440 {

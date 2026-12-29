@@ -57,7 +57,7 @@ func (d *Editor) backups(c *ui.Context, width float32) {
 }
 
 func (p *backupPage) rows(c *ui.Context) {
-	widgets.Row(c, 52).Gap(8).Children(func() {
+	widgets.Row(c, 52).PaddingX(widgets.SettingInset).Gap(8).Children(func() {
 		widgets.Heading(c, "本机快照")
 		scope := "不含密钥"
 		if p.status.Data != nil && p.status.Data.auto.SignIns {
@@ -71,9 +71,9 @@ func (p *backupPage) rows(c *ui.Context) {
 	core.ShowData(p.refresh, c, &p.status, func(c *ui.Context, v *backupStatus) {
 		p.autoRows(c, v.auto)
 	})
-	widgets.SectionLabel(c, "加密备份文件")
-	widgets.LinkRow(c, "导出加密备份", "选择内容并保存到文件", p.exportBackup)
-	widgets.LinkRow(c, "导入加密备份", "解密预览，按需恢复", p.importBackup)
+	settingHeading(c, "加密备份文件")
+	settingLink(c, "导出加密备份", "选择内容并保存到文件", p.exportBackup)
+	settingLink(c, "导入加密备份", "解密预览，按需恢复", p.importBackup)
 	if v := p.status.Data; v != nil {
 		p.syncRows(c, v.sync)
 	}

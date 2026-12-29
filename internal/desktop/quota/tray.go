@@ -181,7 +181,7 @@ func traySelection(current []string, id string, on bool) []string {
 
 func (d *Dashboard) TraySettings(c *ui.Context, width float32) {
 	cards := d.TrayCards(d.TrayPrefs.Hidden)
-	widgets.Row(c, 49).Gap(7).Children(func() {
+	widgets.Row(c, 49).PaddingX(widgets.SettingInset).Gap(7).Children(func() {
 		widgets.Icon(c, "额度", 17, widgets.Ink)
 		widgets.Heading(c, "快速面板额度")
 		ui.Spacer(c)
@@ -195,7 +195,7 @@ func (d *Dashboard) TraySettings(c *ui.Context, width float32) {
 		if d.QuotaLoading {
 			label = "正在读取账号额度…"
 		}
-		widgets.Label(c, label, 14, widgets.Body)
+		widgets.Label(c, label, 14, widgets.Body).MarginLeft(widgets.SettingInset)
 		return
 	}
 	var ordered []provider.SubscriptionQuota
@@ -212,9 +212,9 @@ func (d *Dashboard) TraySettings(c *ui.Context, width float32) {
 		}
 	}
 	if len(d.TrayPrefs.Picks) == 0 {
-		widgets.Label(c, "默认显示前三个账号，固定后只显示所选账号。", 13, widgets.Body).MarginBottom(6)
+		widgets.Label(c, "默认显示前三个账号，固定后只显示所选账号。", 13, widgets.Body).MarginLeft(widgets.SettingInset).MarginBottom(6)
 	} else if pinned < len(d.TrayPrefs.Picks) {
-		widgets.Label(c, "可在「托盘显示」管理跟随账号和暂不可用的固定项。", 13, widgets.Body).MarginBottom(6)
+		widgets.Label(c, "可在「托盘显示」管理跟随账号和暂不可用的固定项。", 13, widgets.Body).MarginLeft(widgets.SettingInset).MarginBottom(6)
 	}
 	columns := 1
 	if width >= 840 {
@@ -247,7 +247,7 @@ func (d *Dashboard) TrayCardName(q provider.SubscriptionQuota) string {
 func (d *Dashboard) trayCardRow(c *ui.Context, q provider.SubscriptionQuota, index, pinned int) {
 	key := allowance.CardID(q)
 	c = c.Key(key)
-	widgets.Row(c, 43).PaddingX(4).Gap(8).Children(func() {
+	widgets.Row(c, 43).PaddingLeft(4).PaddingRight(widgets.SettingInset).Gap(4).Children(func() {
 		title := "固定到托盘"
 		if index < pinned {
 			title = "取消固定"
@@ -260,7 +260,7 @@ func (d *Dashboard) trayCardRow(c *ui.Context, q provider.SubscriptionQuota, ind
 		}
 		pin.Children(func() { widgets.Icon(c, "pin", 15, color) })
 		name := d.TrayCardName(q)
-		widgets.Tip(c, widgets.Flex(widgets.Action(c, "查看额度 "+key, func() { d.OpenCard(q) })).Height(32).Justify(ui.Start), name).Children(func() {
+		widgets.Tip(c, widgets.Flex(widgets.Action(c, "查看额度 "+key, func() { d.OpenCard(q) })).Height(32).PaddingX(8).Justify(ui.Start), name).Children(func() {
 			widgets.Flex(widgets.Label(c, name, 14, widgets.Ink)).TruncateMiddle()
 		})
 		if index > 0 && index < pinned {

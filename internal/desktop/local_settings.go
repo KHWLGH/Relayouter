@@ -15,7 +15,7 @@ import (
 func (d *desktop) LocalSetting(c *ui.Context, field preferences.Preference) {
 	switch field.Key {
 	case "windowZoom":
-		widgets.Row(c, 46).PaddingX(6).Gap(6).Children(func() {
+		widgets.SettingRow(c).Gap(6).Children(func() {
 			widgets.Flex(widgets.Label(c, field.Title, 14, widgets.Ink))
 			widgets.Tip(c, widgets.Button(c, "−", false, func() { d.stepZoom(-1) }).Disabled(d.zoomPercent == zoomSteps[0]), "缩小   Ctrl −")
 			widgets.Tip(c, ui.ButtonBase(c.Key(field.Title)).Label(field.Title).Size(73, 28).Border(1, widgets.Line).Radius(6).Cursor(ui.CursorPointer),
@@ -43,7 +43,7 @@ func (d *desktop) LocalSetting(c *ui.Context, field preferences.Preference) {
 	case "allowCodexRestart":
 		d.codexRestartSetting(c, field.Title)
 	case "refreshEvery":
-		widgets.Row(c, 46).PaddingX(6).Children(func() {
+		widgets.SettingRow(c).Children(func() {
 			widgets.Flex(widgets.Label(c, field.Title, 14, widgets.Ink))
 			current := widgets.Fallback(d.Options.RefreshEvery, "5")
 			widgets.SelectValue(c, "自动刷新间隔", current, refreshChoices, d.setRefreshEvery).Width(208)
@@ -68,5 +68,5 @@ func (d *desktop) codexRestartSetting(c *ui.Context, title string) {
 	} else if d.allowCodexRestart {
 		hint = "接入或断开时，Magpie 可能重启本机其他配置目录的 Codex 后台服务。"
 	}
-	ui.Text(c, hint).FontSize(13).TextColor(widgets.Body).FillWidth().MarginY(8).PaddingX(6)
+	ui.Text(c, hint).FontSize(13).TextColor(widgets.Body).FillWidth().MarginY(8).PaddingX(widgets.SettingInset)
 }

@@ -69,6 +69,32 @@ func TestSettingsNavigation(t *testing.T) {
 	}
 }
 
+func TestSettingsSwitchHoverPadding(t *testing.T) {
+	widgets.LoadDesign()
+	d := fixture()
+	d.OpenSettings("通用")
+	tt := ui.NewTester(d.view, 560, 420)
+	tt.Frame()
+	// The zoom label marks the left edge shared by the settings text.
+	label, hasLabel := tt.Find("界面缩放")
+	sw, hasSwitch := tt.Find("开关 减少动态效果")
+	if !hasLabel || !hasSwitch {
+		t.Fatal("missing zoom label or motion switch")
+	}
+	left := int(label.X) - 5
+	right := int(sw.X+sw.W) + 5
+	y := int(sw.Y + sw.H/2)
+	background := tt.Image().At(left, y)
+	for _, x := range []float32{label.X + 8, sw.X + sw.W/2} {
+		tt.Move(x, float32(y))
+		tt.Frame()
+		frame := tt.Image()
+		if fill := frame.At(left, y); fill == background || fill != frame.At(right, y) {
+			t.Fatalf("hover at x=%v should extend beyond both the text and switch", x)
+		}
+	}
+}
+
 func TestMaskTargetNavigation(t *testing.T) {
 	widgets.LoadDesign()
 	d := fixture()

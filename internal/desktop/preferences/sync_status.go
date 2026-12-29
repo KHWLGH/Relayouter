@@ -167,7 +167,7 @@ func syncPartNames(parts []string) string {
 }
 
 func (p *backupPage) syncRows(c *ui.Context, s syncStatus) {
-	widgets.Row(c, 52).Gap(8).Children(func() {
+	widgets.Row(c, 52).PaddingX(widgets.SettingInset).Gap(8).Children(func() {
 		widgets.Heading(c, "远端同步")
 		if s.server == "" {
 			widgets.Flex(widgets.Label(c, "未配置", 13, widgets.Body))
@@ -181,32 +181,32 @@ func (p *backupPage) syncRows(c *ui.Context, s syncStatus) {
 		widgets.Button(c, "同步预览", true, func() { p.previewSync(s) }).Disabled(p.Saving || p.status.Busy)
 	})
 	if s.server == "" {
-		widgets.Label(c, "临时预览只读。配置后可手动同步或从远端恢复。", 13, widgets.Body)
+		widgets.Label(c, "临时预览只读。配置后可手动同步或从远端恢复。", 13, widgets.Body).MarginLeft(widgets.SettingInset)
 		return
 	}
 	widgets.Rule(c)
 	if s.webDAV {
-		widgets.LinkRow(c, "WebDAV 设置", strings.TrimPrefix(s.server, "WebDAV · "), func() { p.configureWebDAV(s) })
+		settingLink(c, "WebDAV 设置", strings.TrimPrefix(s.server, "WebDAV · "), func() { p.configureWebDAV(s) })
 		if len(s.restoreScope) > 0 {
-			widgets.LinkRow(c, "从远端恢复", "用服务器配置覆盖本机", func() { p.restoreRemote(s) })
+			settingLink(c, "从远端恢复", "用服务器配置覆盖本机", func() { p.restoreRemote(s) })
 		}
 	}
-	widgets.KeyValue(c, "最近成功", s.last)
+	settingStatus(c, "最近成功", s.last)
 	if len(s.issues) > 0 {
-		widgets.KeyValue(c, "同步提示", s.issues[0])
+		settingStatus(c, "同步提示", s.issues[0])
 	}
 	if s.notice != nil {
 		title := "同步替换记录"
 		if s.notice.Restored {
 			title = "远端恢复记录"
 		}
-		widgets.LinkRow(c, title, s.notice.At.Local().Format(time.DateTime), func() { p.syncNotice(s) })
+		settingLink(c, title, s.notice.At.Local().Format(time.DateTime), func() { p.syncNotice(s) })
 	}
 	if s.applied != nil {
-		widgets.LinkRow(c, "撤销上次同步", syncPartNames(s.applied.Parts), func() { p.undoSync(s) })
+		settingLink(c, "撤销上次同步", syncPartNames(s.applied.Parts), func() { p.undoSync(s) })
 	}
 	if s.undo {
-		widgets.LinkRow(c, "撤销远端恢复", "恢复原有本机配置", func() { p.undoRestore(s) })
+		settingLink(c, "撤销远端恢复", "恢复原有本机配置", func() { p.undoRestore(s) })
 	}
 }
 

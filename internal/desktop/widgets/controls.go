@@ -129,10 +129,27 @@ func Switch(c *ui.Context, on *bool) ui.Element {
 	})
 }
 
+// A setting's label and its control share the same inset, including when
+// the row is highlighted. Leave four pixels above and below the highlight.
+const SettingInset = 10
+
+func SettingRow(c *ui.Context) ui.Element {
+	return Row(c, 46).PaddingX(SettingInset)
+}
+
+func SettingAction(c *ui.Context, key string, run func()) ui.Element {
+	return Action(c, key, run).FillWidth().Height(38).MarginY(4).PaddingX(SettingInset).Gap(10).Shrink(0)
+}
+
 func SwitchRow(c *ui.Context, title string, current, busy bool, change func(bool)) {
 	toggle := func() { change(!current) }
-	Row(c, 46).PaddingX(6).Children(func() {
-		Flex(Action(c, title, toggle)).Disabled(busy).Height(34).Justify(ui.Start).Children(func() {
+	row := Row(c, 38).MarginY(4).PaddingRight(SettingInset).Radius(Tokens.Sizes.CornerRadius)
+	if !busy && row.Hovered() {
+		row.Background(Shade)
+	}
+	row.Children(func() {
+		label := ui.ButtonBase(c.Key(title)).Label(title).OnClick(toggle).Cursor(ui.CursorPointer).Disabled(busy)
+		Flex(label).FillHeight().PaddingX(SettingInset).Justify(ui.Start).Children(func() {
 			Flex(Label(c, title, 14, Ink))
 		})
 		on := current

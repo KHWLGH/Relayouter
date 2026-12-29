@@ -150,7 +150,7 @@ func preferenceValue(key string, v any) string {
 
 func (d *Editor) settingRow(c *ui.Context, field Preference, width float32) {
 	if field.Key == "accountDiscovery" && settings.AccountDiscoveryOffIn(&settings.Settings{}) {
-		widgets.KeyValue(c, field.Title, "由 MAGPIE_NO_ACCOUNTS 关闭")
+		settingStatus(c, field.Title, "由 MAGPIE_NO_ACCOUNTS 关闭")
 		widgets.Rule(c)
 		return
 	}
@@ -170,12 +170,7 @@ func (d *Editor) settingRow(c *ui.Context, field Preference, width float32) {
 		d.inlineSetting(c.Key(field.Key), field, width)
 		return
 	}
-	widgets.Action(c, "设置 "+field.Key, func() { d.editPreference(field) }).FillWidth().Height(46).PaddingX(6).Gap(16).Children(func() {
-		widgets.Tip(c, widgets.Label(c, field.Title, 14, widgets.Ink), field.Key)
-		widgets.Tip(c, widgets.Flex(widgets.Label(c, field.Value, 14, widgets.Body)).TextAlign(ui.End), field.Value)
-		widgets.Icon(c, "next", 16, widgets.Body)
-	})
-	widgets.Rule(c)
+	settingDetail(c, "设置 "+field.Key, field.Title, field.Value, func() { d.editPreference(field) })
 }
 
 func saveSetting(key string, old any, value json.RawMessage) error {
@@ -243,7 +238,7 @@ func (d *Editor) inlineSetting(c *ui.Context, f Preference, width float32) {
 		})
 		return
 	}
-	widgets.Row(c, 46).PaddingX(6).Children(func() {
+	widgets.SettingRow(c).Gap(10).Children(func() {
 		tip := f.Key
 		if f.Key == "quotaEvery" {
 			tip = "按间隔向供应商查询额度，托盘与提醒共用读数"
@@ -264,10 +259,11 @@ func (d *Editor) inlineSetting(c *ui.Context, f Preference, width float32) {
 		}
 		busy := d.Saving || d.Settings.Busy
 		labelWidth, _ := c.MeasureText(0, ui.Span{Text: f.Title, Size: 14, Font: c.Theme().Font})
-		if widgets.FitsChoices(c, options, min(300, width-labelWidth-26)) {
+		available := width - 2*widgets.SettingInset - labelWidth - 10
+		if widgets.FitsChoices(c, options, min(300, available)) {
 			widgets.ChoiceBar(c, f.Title, current, options, busy, choose)
 		} else {
-			widgets.SelectValue(c, f.Title, current, options, choose).Width(min(208, max(112, width-labelWidth-26))).Disabled(busy)
+			widgets.SelectValue(c, f.Title, current, options, choose).Width(min(208, max(112, available))).Disabled(busy)
 		}
 	})
 	widgets.Rule(c)
@@ -386,13 +382,13 @@ func (d *Editor) editAllowed(old []string) {
 }
 
 func (d *Editor) permissions(c *ui.Context, v *Configuration) {
-	widgets.SectionLabel(c, "会话读取权限")
+	settingHeading(c, "会话读取权限")
 	toggle := func(p permission, all bool) {
 		name := p.name
 		if all {
 			name = "以后发现的 Agent"
 		}
-		widgets.Row(c, 48).Gap(12).Children(func() {
+		widgets.SettingRow(c).Gap(12).Children(func() {
 			widgets.Flex(widgets.Label(c, name, 15, widgets.Ink))
 			on := p.on
 			widgets.Switch(c.Key(name), &on).Label("允许读取 " + name).Disabled(d.Saving || d.Settings.Busy).OnChange(func() {

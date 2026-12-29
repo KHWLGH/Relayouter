@@ -156,7 +156,7 @@ func (d *Editor) fontRow(c *ui.Context, field Preference, face *fonts.Face) {
 	if face != nil {
 		current = face.Family
 	}
-	widgets.Row(c, 46).PaddingX(6).Gap(12).Children(func() {
+	widgets.SettingRow(c).Gap(12).Children(func() {
 		widgets.Label(c, field.Title, 14, widgets.Ink)
 		preview := "Aa 用量 123"
 		family := c.Theme().Font

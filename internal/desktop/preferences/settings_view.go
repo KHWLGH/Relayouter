@@ -77,7 +77,7 @@ func (d *Editor) magpieSettings(c *ui.Context, v *Configuration) {
 				case query != "":
 					d.searchSettings(c, v, query, width)
 				case d.Sub == "会话权限" && !v.localOnly:
-					widgets.Row(c, 46).Children(func() {
+					widgets.SettingRow(c).Children(func() {
 						widgets.IconButton(c, "prev", "隐私与安全", false, func() { d.OpenSettings("隐私与安全") })
 					})
 					d.permissions(c, v)
@@ -94,7 +94,8 @@ func (d *Editor) magpieSettings(c *ui.Context, v *Configuration) {
 }
 
 func (d *Editor) settingsMenu(c *ui.Context, current string, searching bool) {
-	h := min(float32(38), max(30, (d.ContentHeight-47-24)/float32(len(settingsGroups))))
+	const spacing = 3
+	h := min(float32(38), max(30, (d.ContentHeight-47-24)/float32(len(settingsGroups)))) - spacing
 	widgets.Scroll(c.Key("设置分类")).Children(func() {
 		ui.Column(c).FillWidth().PaddingY(6).Shrink(0).Children(func() {
 			for _, group := range settingsGroups {
@@ -105,10 +106,12 @@ func (d *Editor) settingsMenu(c *ui.Context, current string, searching bool) {
 				tone := widgets.Body
 				row := widgets.Action(c, group.name, func() {
 					d.OpenSettings(group.name)
-				}).FillWidth().Height(h).Justify(ui.Start).Gap(9).PaddingX(10)
+				}).FillWidth().Height(h).MarginBottom(spacing).Justify(ui.Start).Gap(9).PaddingX(10)
 				if active {
 					tone = widgets.Ink
 					row.Background(widgets.Shade)
+				} else if row.Hovered() {
+					row.Background(widgets.Soft)
 				}
 				row.Children(func() {
 					if active {
@@ -122,6 +125,32 @@ func (d *Editor) settingsMenu(c *ui.Context, current string, searching bool) {
 				})
 			}
 		})
+	})
+}
+
+func settingHeading(c *ui.Context, title string) {
+	widgets.SettingRow(c).PaddingTop(6).Children(func() { widgets.Heading(c, title) })
+	widgets.Rule(c)
+}
+
+func settingLink(c *ui.Context, title, value string, open func()) {
+	settingDetail(c, title, title, value, open)
+}
+
+func settingDetail(c *ui.Context, key, title, value string, open func()) {
+	widgets.SettingAction(c, key, open).Children(func() {
+		widgets.Tip(c, widgets.Label(c, title, 14, widgets.Ink), strings.TrimPrefix(key, "设置 "))
+		widgets.Tip(c, widgets.Flex(widgets.Label(c, value, 14, widgets.Body)).TextAlign(ui.End), value)
+		widgets.Icon(c, "next", 16, widgets.Body)
+	})
+	widgets.Rule(c)
+}
+
+func settingStatus(c *ui.Context, title, value string) {
+	widgets.Row(c, 40).PaddingX(widgets.SettingInset).Gap(10).Children(func() {
+		widgets.Label(c, title, 14, widgets.Body).Shrink(0)
+		widgets.Tip(c, widgets.Flex(widgets.Label(c, value, 14, widgets.Ink)).TextAlign(ui.End), value)
+		ui.Box(c).Width(16) // Reserve the arrow column used by settingLink.
 	})
 }
 
@@ -158,15 +187,15 @@ func (d *Editor) groupSettings(c *ui.Context, v *Configuration, group, query str
 		}
 		shown = true
 		if group == "Magpie" {
-			widgets.SectionLabel(c, "Magpie 客户端专用设置")
+			settingHeading(c, "Magpie 客户端专用设置")
 		} else if query != "" {
-			widgets.SectionLabel(c, group)
+			settingHeading(c, group)
 		}
 	}
 	link := func(name, note, terms string, open func()) {
 		if widgets.Matches(query, name, group, terms) {
 			begin()
-			widgets.LinkRow(c, name, note, open)
+			settingLink(c, name, note, open)
 		}
 	}
 	switch {
@@ -236,7 +265,7 @@ func (d *Editor) maskSettingsLink(c *ui.Context, v *Configuration, query string,
 			title = "自定义规则"
 		}
 	}
-	widgets.LinkRow(c, title, "网关 · "+destination, func() { d.Host.Visit("02-Requests", destination) })
+	settingLink(c, title, "网关 · "+destination, func() { d.Host.Visit("02-Requests", destination) })
 }
 
 func (d *Editor) fieldRows(c *ui.Context, fields []Preference, width float32) {
@@ -262,16 +291,16 @@ func (d *Editor) fieldRows(c *ui.Context, fields []Preference, width float32) {
 }
 
 func (d *Editor) diagnostics(c *ui.Context, v *Configuration) {
-	widgets.SectionLabel(c, "配置检查")
+	settingHeading(c, "配置检查")
 	status := "读取正常"
 	if v.localOnly {
 		status = widgets.Fallback(d.Settings.Issue, "读取中")
 	}
-	widgets.KeyValue(c, "Magpie 配置", status)
-	widgets.KeyValue(c, "供应商配置", widgets.Fallback(v.providerIssue, "读取正常"))
-	widgets.KeyValue(c, "插件配置", widgets.Fallback(v.pluginIssue, "读取正常"))
-	widgets.LinkRow(c, "检查网关", v.address, func() { d.Host.Visit("Gateway", "") })
-	widgets.SectionLabel(c, "本机用量索引")
+	settingStatus(c, "Magpie 配置", status)
+	settingStatus(c, "供应商配置", widgets.Fallback(v.providerIssue, "读取正常"))
+	settingStatus(c, "插件配置", widgets.Fallback(v.pluginIssue, "读取正常"))
+	settingLink(c, "检查网关", v.address, func() { d.Host.Visit("Gateway", "") })
+	settingHeading(c, "本机用量索引")
 	state := "就绪"
 	if d.Refreshing {
 		state = "正在同步"
@@ -280,10 +309,10 @@ func (d *Editor) diagnostics(c *ui.Context, v *Configuration) {
 	} else if d.ReadError != "" {
 		state = d.ReadError
 	}
-	widgets.KeyValue(c, "同步状态", state)
+	settingStatus(c, "同步状态", state)
 	if d.Page != nil {
-		widgets.KeyValue(c, "最近同步", d.Page.Updated.Local().Format("2006-01-02 15:04:05"))
-		widgets.KeyValue(c, "统计范围", widgets.PeriodName(d.Query.Period)+"    /    "+widgets.Number(d.Page.Total)+" 条记录")
+		settingStatus(c, "最近同步", d.Page.Updated.Local().Format("2006-01-02 15:04:05"))
+		settingStatus(c, "统计范围", widgets.PeriodName(d.Query.Period)+"    /    "+widgets.Number(d.Page.Total)+" 条记录")
 	}
-	widgets.LinkRow(c, "重新同步", "重新读取本机账本", d.Host.Refresh)
+	settingLink(c, "重新同步", "重新读取本机账本", d.Host.Refresh)
 }
