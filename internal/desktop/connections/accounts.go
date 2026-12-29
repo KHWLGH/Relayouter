@@ -211,7 +211,7 @@ func (d *Manager) accountRow(c *ui.Context, p ProviderInfo, a provider.Login, na
 		widgets.Quick(c, "edit", "设置账号别名", func() { d.renameAccount(p, a) }).Disabled(busy)
 		widgets.Quick(c, "trash", "移除账号 "+name, func() { d.confirmAccountRemoval(p, a, name) }).Disabled(busy)
 		on := enabled
-		widgets.Tip(c, ui.Switch(c.Key("登录"), &on).Label("启用账号 "+name), widgets.SwitchText(enabled)+"账号").Disabled(busy).OnChange(func() {
+		widgets.Tip(c, widgets.Switch(c.Key("登录"), &on).Label("启用账号 "+name), widgets.SwitchText(enabled)+"账号").Disabled(busy).OnChange(func() {
 			d.Host.Change("已"+widgets.SwitchText(enabled)+"账号", func() error { return p.setAccount(a, !enabled, 0) })
 		})
 	})

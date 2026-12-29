@@ -2,6 +2,7 @@ package widgets
 
 import (
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/provider"
@@ -86,6 +87,27 @@ func SearchField(c *ui.Context, key string, value *string, hint string) ui.Eleme
 	return ui.TextInput(c.Key(key), value).Height(30).FontSize(13).FillWidth().Background(Soft).Border(1, Line).Radius(6).Placeholder(hint)
 }
 
+// Keep MyGo's keyboard, pointer and accessibility behavior. Its stock white
+// thumb disappears against the light active track of our dark theme.
+func Switch(c *ui.Context, on *bool) ui.Element {
+	sw := ui.SwitchBase(c, on).Size(36, 20).Radius(10)
+	target := float32(0)
+	if *on {
+		target = 1
+	}
+	position := sw.Animate("slide", target, 140*time.Millisecond)
+	sw.Background(Line.Mix(Ink, .15).Mix(Ink, position))
+	thumb := ui.RGB(255, 255, 255).Mix(Reverse, position)
+	if c.Direction() == ui.RightToLeft {
+		position = 1 - position
+	}
+	return sw.Draw(func(p *ui.Painter, r ui.Rect) {
+		box := ui.Rect{X: r.X + 2 + position*(r.W-r.H), Y: r.Y + 2, W: r.H - 4, H: r.H - 4}
+		p.Shadow(box, box.H/2, 0, 1, 3, 0, ui.RGBA(0, 0, 0, .22))
+		p.Fill(box, thumb, box.H/2)
+	})
+}
+
 func SwitchRow(c *ui.Context, title string, current, busy bool, change func(bool)) {
 	toggle := func() { change(!current) }
 	Row(c, 46).PaddingX(6).Children(func() {
@@ -93,7 +115,7 @@ func SwitchRow(c *ui.Context, title string, current, busy bool, change func(bool
 			Flex(Label(c, title, 14, Ink))
 		})
 		on := current
-		ui.Switch(c.Key("开关 "+title), &on).Label("开关 " + title).Disabled(busy).OnChange(toggle)
+		Switch(c.Key("开关 "+title), &on).Label("开关 " + title).Disabled(busy).OnChange(toggle)
 	})
 	Rule(c)
 }
@@ -140,12 +162,12 @@ func Paragraph(c *ui.Context, text string) {
 
 func Input(c *ui.Context, title, hint string, value *string) ui.Element {
 	Label(c, title, 14, Body).MarginTop(14).MarginBottom(8)
-	return ui.TextInput(c.Key(title), value).Placeholder(hint).FillWidth().Height(38).PaddingX(10).Border(1, Line).Background(Soft).Radius(4)
+	return ui.TextInput(c.Key(title), value).Label(title).Placeholder(hint).FillWidth().Height(38).PaddingX(10).Border(1, Line).Background(Soft).Radius(4)
 }
 
 func Area(c *ui.Context, title string, value *string, height float32) {
 	Label(c, title, 14, Body).MarginTop(16).MarginBottom(8)
-	ui.TextArea(c.Key(title), value).FillWidth().Height(height).Padding(12).Border(1, Line).Background(Soft).Radius(4).FontSize(14)
+	ui.TextArea(c.Key(title), value).Label(title).FillWidth().Height(height).Padding(12).Border(1, Line).Background(Soft).Radius(4).FontSize(14)
 }
 
 func SectionLabel(c *ui.Context, title string) {

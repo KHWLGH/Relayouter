@@ -294,7 +294,7 @@ func (d *Manager) gatewayNetwork(c *ui.Context, g *GatewayView) {
 			reason = "启动内置网关后可更改"
 		}
 		widgets.Label(c, "局域网共享", 14, widgets.Ink).FontWeight(600)
-		toggle := ui.Switch(c.Key("局域网共享"), &shared).Label("局域网共享")
+		toggle := widgets.Switch(c.Key("局域网共享"), &shared).Label("局域网共享")
 		widgets.Tip(c, toggle, widgets.Fallback(reason, "更改网关监听范围")).Disabled(reason != "" || d.GatewayBusy || d.Saving || d.Gate.Busy).OnChange(d.EditGatewayLAN)
 		if g.LAN && len(g.LANURLs) > 0 {
 			base := g.LANURLs[0]

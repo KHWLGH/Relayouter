@@ -70,7 +70,7 @@ func (d *Manager) providerIdentity(c *ui.Context, p ProviderInfo) {
 			}))
 		}
 		enabled := !p.off
-		widgets.Tip(c, ui.Switch(c.Key("供应商开关"), &enabled).Label("启用供应商"), tip).Disabled(busy).OnChange(func() {
+		widgets.Tip(c, widgets.Switch(c.Key("供应商开关"), &enabled).Label("启用供应商"), tip).Disabled(busy).OnChange(func() {
 			d.Host.Change("已"+widgets.SwitchText(!p.off)+p.Name, func() error {
 				return p.setEnabled(p.off, 0)
 			})

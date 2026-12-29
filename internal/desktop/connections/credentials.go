@@ -164,7 +164,7 @@ func (d *Manager) upstreamRow(c *ui.Context, p ProviderInfo, k provider.KeyInfo,
 			tip = pauseStatus(k.OffUntil) + "，点击提前启用"
 		}
 		on := k.On
-		widgets.Tip(c, ui.Switch(c.Key("启用 "+k.ID), &on).Label("启用 "+name), tip).Disabled(busy || !canPause).OnChange(func() {
+		widgets.Tip(c, widgets.Switch(c.Key("启用 "+k.ID), &on).Label("启用 "+name), tip).Disabled(busy || !canPause).OnChange(func() {
 			d.Host.Change("已"+widgets.SwitchText(k.On)+"密钥", func() error {
 				return p.setKeyEnabled(k, !k.On, 0)
 			})

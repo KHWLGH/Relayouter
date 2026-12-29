@@ -42,7 +42,7 @@ func (d *Manager) gatewayKeyControls(c *ui.Context, k Caller) {
 		widgets.Quick(c, "02-Requests", "请求记录 "+k.Name, requests)
 	}
 	on := !k.Off
-	widgets.Tip(c, ui.Switch(c.Key(k.ID), &on).Label("启用 "+k.Name), widgets.SwitchText(!k.Off)+"密钥").Disabled(d.Saving || d.Gate.Busy).OnChange(func() {
+	widgets.Tip(c, widgets.Switch(c.Key(k.ID), &on).Label("启用 "+k.Name), widgets.SwitchText(!k.Off)+"密钥").Disabled(d.Saving || d.Gate.Busy).OnChange(func() {
 		d.Host.Change("已"+widgets.SwitchText(!k.Off)+k.Name, func() error {
 			verb := "off-key"
 			if k.Off {

@@ -58,7 +58,7 @@ func (d *Manager) groupView(c *ui.Context, cat *ProviderCatalog) {
 			widgets.Button(c, "编辑路由组", true, func() { d.EditGroup(id) }).Disabled(busy)
 			if stored {
 				enabled := !g.Disabled
-				widgets.Tip(c, ui.Switch(c.Key(id), &enabled).Label("启用路由组"), widgets.SwitchText(enabled)+"路由组").Disabled(busy).OnChange(func() {
+				widgets.Tip(c, widgets.Switch(c.Key(id), &enabled).Label("启用路由组"), widgets.SwitchText(enabled)+"路由组").Disabled(busy).OnChange(func() {
 					d.Host.Change("已"+widgets.SwitchText(!g.Disabled)+g.Name, func() error { return provider.SwitchGroup(id, g.Disabled) })
 				})
 			}
@@ -219,7 +219,7 @@ func (d *Manager) memberControls(c *ui.Context, g provider.Group, member string)
 		})
 	}
 	on := !g.IsOff(member)
-	ui.Switch(c.Key(member), &on).Label("启用成员 " + member).Disabled(busy).OnChange(func() {
+	widgets.Switch(c.Key(member), &on).Label("启用成员 " + member).Disabled(busy).OnChange(func() {
 		next := g
 		next.Off = slices.Clone(g.Off)
 		if g.IsOff(member) {
