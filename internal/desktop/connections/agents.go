@@ -43,6 +43,12 @@ func (d *Manager) AgentView(c *ui.Context, catalog *AgentCatalog) {
 					d.Host.Change(a.Name+" 已移到首位", a.moveFirst)
 				}).Disabled(d.Saving || d.Agents.Busy)
 			}
+			editList := func() { d.editAgentModels(a) }
+			if d.DetailWidth() >= 430 {
+				widgets.IconButton(c, "model", "模型列表", false, editList).Disabled(d.Saving || d.Agents.Busy)
+			} else {
+				widgets.Quick(c, "model", "模型列表", editList).Disabled(d.Saving || d.Agents.Busy)
+			}
 			widgets.IconButton(c, "03-Providers", wire, false, func() { d.wireAgent(a) })
 			widgets.IconButton(c, "Sessions", "查看会话", true, func() {
 				d.Host.OpenAgentHistory(id)

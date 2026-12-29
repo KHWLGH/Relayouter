@@ -120,6 +120,7 @@ func TestBackgroundUI(t *testing.T) {
 	ui.snapshot(previews, "background-codex.png")
 	checkCodexRoute(t, config, addr, "guardian", "codex-auto-review", "demo")
 	ui.checkSubagentRoutes(config, addr, previews)
+	ui.checkAgentList(config, addr, previews)
 
 	// The palette and the tray's native menu open the same MyGo flyout.
 	// Address its own surface explicitly while both windows are hidden.
@@ -216,6 +217,58 @@ func (ui *automation) checkTrayEffort(config string) {
 		model, _ := edit.GetTOMLTop(config, "model")
 		return v == "" && model == "localtest/other"
 	})
+}
+
+// The Agent list controls discovery. Existing conversations can still
+// name a hidden model, and restoring it must put it back in the tray.
+func (ui *automation) checkAgentList(config, addr, previews string) {
+	t := ui.t
+	t.Helper()
+	table, err := edit.GetTOMLTable(config, "model_providers.magpie")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+addr+"/v1/models", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+table["experimental_bearer_token"])
+	req.Header.Set("User-Agent", "codex_cli_rs/0.160.0")
+	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 3 * time.Second}
+	listed := func(want bool) bool {
+		res, err := client.Do(req.Clone(t.Context()))
+		if err != nil {
+			return false
+		}
+		defer res.Body.Close()
+		var models struct{ Data []struct{ ID string } }
+		if res.StatusCode != http.StatusOK || json.NewDecoder(res.Body).Decode(&models) != nil {
+			return false
+		}
+		var demo, other bool
+		for _, m := range models.Data {
+			demo = demo || m.ID == "localtest/demo"
+			other = other || m.ID == "localtest/other"
+		}
+		return demo && other == want
+	}
+	if !listed(true) {
+		t.Fatal("gateway did not initially list both Codex models")
+	}
+	for _, show := range []bool{false, true} {
+		ui.press(ui.find("模型列表"))
+		ui.press(ui.find("切换列表模型 localtest/other"))
+		if !show {
+			ui.snapshot(previews, "background-model-list.png")
+		}
+		ui.press(ui.find("保存"))
+		waitUntil(t, "the gateway model list did not follow the Agent selection", func() bool { return listed(show) })
+		ui.find("模型列表")
+		if !show {
+			checkCodexRoute(t, config, addr, "", "localtest/other", "other")
+		}
+	}
+	ui.hiddenWindows(1)
 }
 
 // Use the same endpoint and bearer token that the UI wrote for Codex.

@@ -22,6 +22,8 @@ Windows 原生桌面客户端。MyGo 负责窗口与绘制，Magpie 提供网关
 
 点击托盘中的 Agent 行可搜索模型、供应商或路由组，点击右侧强度可单独调整推理级别。Ctrl+K 查找全部可切换的 Agent，方向键选择，Enter 应用，Esc 返回。选择网关模型会通过 Magpie 接入并更新该 Agent 的本机配置，部分客户端需新建会话或重启后生效。可在 Agents 页将常用项移到列表和托盘首位。选择器里的 Ctrl+R 仅重新检测 Agent。
 
+「Agents → 模型列表」可按客户端选择要列出的网关模型和路由组。搜索名称、ID 或供应商后，「全选」和「全不选」只作用于搜索结果。关闭「自动显示新增的网关模型」可固定当前选择。保存后，托盘主模型选择器和对应客户端的 `/v1/models` 会采用新列表。隐藏模型后，已有会话仍能按模型 ID 请求。相同 Agent 的配置目录与 WSL 实例共用这份列表。
+
 内置网关会读取 Agent 的模型设置。例如，Codex 已接入网关且供应商没有提供 `codex-auto-review` 时，自动审查可以使用当前配置的主模型。Claude Code 按模型系列选择对应的 Haiku、Sonnet 或 Opus 配置。请求直接指定可用的 `供应商ID/模型ID` 时仍可选用该模型。
 
 「Agents → Codex」中的「子 Agent 默认模型」用于主 Agent 没有指定模型的任务。「子 Agent 路由模型」由网关执行，可按请求选择、跟随主模型或指定固定模型。更改路由模型时，Magpie 会清除 Codex 原先的子 Agent 默认模型。恢复「按请求选择」后，新任务使用请求中的模型。托盘选择器中的「…」也可调整这些选项，以及压缩模型、记忆模型和子 Agent 推理强度。Claude Code 可将各系列模型恢复为跟随主模型，推理强度恢复为跟随会话。
@@ -97,7 +99,7 @@ Windows 原生桌面客户端。MyGo 负责窗口与绘制，Magpie 提供网关
 
 桌面测试使用临时用户目录和本机回环地址，并设置 `RELAYOUTER_NO_CODEX_RESTART=1`，强制关闭内置网关对 Codex 桌面应用的自动重启。日常运行时也可设置此变量，优先级高于本机偏好。
 
-`TestBackgroundUI` 临时构建带 `e2e` 标签的客户端，通过 `MYGO_AUTOMATION` 指定的本地套接字向隐藏窗口发送输入。测试把托盘面板挂在隐藏主窗口上，免去注册系统托盘图标。在供应商页选择 Codex 后，测试切换子 Agent 模型并检查实时路由，再用 Ctrl+K 打开「切换模型」，从托盘面板切换主模型、调整和重置推理强度。测试检查两个窗口的可见性与焦点、回读临时配置，并在退出后检查端口释放。设置 `RELAYOUTER_PREVIEWS` 可保存 `background-codex.png`、`background-route.png` 和 `background-tray.png`。正式程序只使用 `nogui` 标签，自动化插件仅随 `e2e` 编译。
+`TestBackgroundUI` 临时构建带 `e2e` 标签的客户端，通过 `MYGO_AUTOMATION` 指定的本地套接字向隐藏窗口发送输入。测试把托盘面板挂在隐藏主窗口上，免去注册系统托盘图标。在供应商页选择 Codex 后，测试切换子 Agent 模型并检查实时路由，核对隐藏和恢复后的模型列表，再用 Ctrl+K 打开「切换模型」，从托盘面板切换主模型、调整和重置推理强度。测试检查两个窗口的可见性与焦点、回读临时配置，并在退出后检查端口释放。设置 `RELAYOUTER_PREVIEWS` 可保存 `background-codex.png`、`background-route.png`、`background-model-list.png` 和 `background-tray.png`。正式程序只使用 `nogui` 标签，自动化插件仅随 `e2e` 编译。
 
 打包测试 `TestPackagedDesktop` 默认从仅托盘状态启动正式程序。本机模拟上游返回 200、400 和 429，测试按路由编号核对进行中的请求、最终响应、计费密钥和缓存用量，并检查更改 Token 预算后实际到达上游的请求数。后台界面测试用临时 Codex 配置中的地址发起 Responses 请求，打包测试用 Messages 请求核对 Claude Code 的 Haiku 路由。显式选择 `NativeTray` 时，会另行验证正常窗口、隐藏启动、重复启动唤回、左键快速面板和右键「切换模型」。
 

@@ -121,6 +121,21 @@ func TestSwitchInTray(t *testing.T) {
 	if err := current.SaveChoice(current.Primary(), "relay/first"); !errors.Is(err, core.ErrChanged) {
 		t.Fatal("stale picker overwrote a changed effort", err)
 	}
+	if err := provider.SetHiddenModels("codex", []string{"relay/first"}); err != nil {
+		t.Fatal(err)
+	}
+	catalog = read()
+	s.Select("codex", "model")
+	tt.Frame()
+	tt.TypeKey(0, ui.KeyR, "relay/")
+	tt.Frame()
+	opts := catalog.Agents["codex"].Options["model"]
+	if len(s.visible) != 1 || opts[s.visible[0]].Ref != "relay/second" {
+		t.Fatal("the tray still offered a model hidden for Codex")
+	}
+	if err := got.SaveChoice(got.Primary(), "relay/first"); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("a previously open tray could assign a hidden model", err)
+	}
 	if err := settings.Edit(func(s *settings.Settings) error {
 		s.AgentsHidden = []string{"codex"}
 		return nil

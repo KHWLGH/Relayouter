@@ -49,13 +49,13 @@ func (catalog *AgentCatalog) AddTargets(id string, field widgets.Item, options [
 }
 
 type AgentInfo struct {
-	ID, Name  string
-	Connected bool
-	Hidden    bool
-	path      string
-	Fields    []widgets.Item
-	Choices   map[string][]widgets.NamedValue
-	Options   map[string][]agent.Option
+	ID, Name     string
+	Connected    bool
+	Hidden       bool
+	path, listID string
+	Fields       []widgets.Item
+	Choices      map[string][]widgets.NamedValue
+	Options      map[string][]agent.Option
 }
 
 func RescanAgents(ctx context.Context) (*AgentCatalog, error) {
@@ -79,7 +79,7 @@ func ReadAgents(ctx context.Context) (*AgentCatalog, error) {
 			return nil, err
 		}
 		info := AgentInfo{
-			ID: a.ID, Name: a.Name, path: a.Path, Connected: a.Wired(), Hidden: i >= len(shown),
+			ID: a.ID, Name: a.Name, path: a.Path, listID: a.ListsFor(), Connected: a.Wired(), Hidden: i >= len(shown),
 			Choices: map[string][]widgets.NamedValue{}, Options: map[string][]agent.Option{},
 		}
 		note := "未接入"
@@ -93,7 +93,7 @@ func ReadAgents(ctx context.Context) (*AgentCatalog, error) {
 			}
 			v := values[f.Key]
 			picks := agentPicks(a, f, values)
-			info.Choices[f.Key] = agentChoices(picks, agentValueNames[a.ListsFor()+"/"+f.Key])
+			info.Choices[f.Key] = agentChoices(picks, agentValueNames[info.listID+"/"+f.Key])
 			if quickField(f.Key, picks) {
 				info.Options[f.Key] = picks
 			}
