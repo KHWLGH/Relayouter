@@ -19,9 +19,19 @@ type Library struct {
 	Shelf          core.Dataset[ResourceLibrary]
 	Works          core.Dataset[ArtCollection]
 	artMenu        core.Collection
+	artFolder      string
 	ResourceMenu   core.Collection
 	ResourceQuery  string
+	AgentFilter    string
+	projectFilter  string
 	resourceFilter string
 	FocusResource  bool
 	ArtifactTab    string
+}
+
+// SetAgentFilter selects an exact Agent ID across categories. An empty ID
+// returns to the whole library, including unassigned items.
+func (d *Library) SetAgentFilter(agentID string) {
+	d.AgentFilter = agentID
+	d.projectFilter, d.resourceFilter, d.ResourceQuery = "", "", ""
 }

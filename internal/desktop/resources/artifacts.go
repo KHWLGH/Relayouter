@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -16,14 +17,17 @@ import (
 type ArtCollection struct {
 	Items, archived []widgets.Item
 	ByID            map[string]*artifact.Artifact
+	shared          map[string]bool
+	folders         []string
+	issue           string
 }
 
 func ReadWorks(ctx context.Context) (*ArtCollection, error) {
 	list, err := artifact.List()
-	if err != nil {
+	if err != nil && len(list) == 0 {
 		return nil, err
 	}
-	out := &ArtCollection{ByID: map[string]*artifact.Artifact{}}
+	out := &ArtCollection{ByID: map[string]*artifact.Artifact{}, shared: map[string]bool{}, issue: core.ErrorText(err)}
 	for _, a := range list {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -31,6 +35,18 @@ func ReadWorks(ctx context.Context) (*ArtCollection, error) {
 		note := widgets.Fallback(a.Folder, "本机") + "   /   " + a.Updated.Local().Format("01-02 15:04")
 		if a.Pinned {
 			note = "已置顶   /   " + note
+		}
+		if a.Folder != "" {
+			out.folders = append(out.folders, a.Folder)
+		}
+		// Never keep owner or LAN tokens in the catalog.
+		shared, shareErr := artifact.Shared(a.ID)
+		lan, lanErr := artifact.LANShared(a.ID)
+		if shared != nil || lan != nil {
+			out.shared[a.ID] = true
+		}
+		if out.issue == "" {
+			out.issue = widgets.Fallback(core.ErrorText(shareErr), core.ErrorText(lanErr))
 		}
 		e := widgets.Item{ID: a.ID, Name: a.Title, Note: note}
 		out.ByID[a.ID] = a
@@ -40,21 +56,95 @@ func ReadWorks(ctx context.Context) (*ArtCollection, error) {
 			out.Items = append(out.Items, e)
 		}
 	}
+	slices.Sort(out.folders)
+	out.folders = slices.Compact(out.folders)
+	slices.SortStableFunc(out.Items, func(a, b widgets.Item) int {
+		return pinOrder(out.ByID[a.ID]) - pinOrder(out.ByID[b.ID])
+	})
 	return out, nil
 }
 
-func (d *Library) Artifacts(c *ui.Context, art *ArtCollection) {
-	items := art.Items
-	if d.ArtifactTab == "已归档" {
-		items = art.archived
+func pinOrder(a *artifact.Artifact) int {
+	if a.Pinned {
+		return 0
 	}
-	if len(items) == 0 {
-		if d.ArtifactTab == "已归档" {
-			widgets.Empty(c, "没有已归档的作品")
-			return
+	return 1
+}
+
+func (d *Library) artifactItems(art *ArtCollection) []widgets.Item {
+	source := art.Items
+	if d.ArtifactTab == "已归档" {
+		source = art.archived
+	}
+	var items []widgets.Item
+	for _, item := range source {
+		a := art.ByID[item.ID]
+		if a == nil || d.artFolder != "" && a.Folder != d.artFolder {
+			continue
 		}
-		widgets.Empty(c, "Agent 通过 Magpie Artifacts 创建的作品会出现在这里。")
-		widgets.Button(c, "查看网关", false, func() { d.Host.Visit("Gateway", "") })
+		if d.ArtifactTab == "已置顶" && !a.Pinned || d.ArtifactTab == "已分享" && !art.shared[item.ID] {
+			continue
+		}
+		items = append(items, item)
+	}
+	return items
+}
+
+func (d *Library) ArtifactActions(c *ui.Context) {
+	current := widgets.Fallback(d.ArtifactTab, "当前作品")
+	for _, tab := range []string{"当前作品", "已置顶", "已分享", "已归档"} {
+		widgets.TabButton(c, tab, current == tab, func() {
+			d.ArtifactTab = tab
+			d.artMenu = core.Collection{}
+		})
+	}
+	if d.ContentWidth >= 690 {
+		widgets.Button(c, "导入", false, d.importArtifact)
+	}
+	widgets.IconButton(c, "plus", "新建作品", true, d.newArtifact)
+	widgets.MoreMenu(c, "作品选项", func(m *ui.Menu) {
+		if m.Item("导入分享链接").Chosen() {
+			d.importArtifact()
+		}
+		if m.Item("分享服务器").Chosen() {
+			d.editShareSite()
+		}
+	})
+}
+
+func (d *Library) ArtifactShortcuts(c *ui.Context) {
+	switch {
+	case c.Shortcut(ui.Cmd, ui.KeyN) && !d.Saving:
+		d.newArtifact()
+	case c.Shortcut(ui.Cmd, ui.KeyF):
+		d.artMenu.FocusSearch = true
+	case c.Shortcut(0, ui.KeyEscape):
+		d.artMenu.Search = ""
+	}
+}
+
+func (d *Library) Artifacts(c *ui.Context, art *ArtCollection) {
+	if art.issue != "" {
+		widgets.Tip(c, widgets.Label(c, "部分作品或分享状态读取失败　"+art.issue, 13, widgets.Body).MarginY(8), art.issue)
+	}
+	if len(art.folders) > 0 || d.artFolder != "" {
+		widgets.Row(c, 42).Gap(8).Children(func() {
+			folders := append([]widgets.NamedValue{{Name: "全部文件夹"}}, widgets.Values(art.folders)...)
+			widgets.PickValue(c, "作品文件夹", "folder", widgets.NameOf(folders, d.artFolder), d.artFolder, folders, func(value string) {
+				d.artFolder, d.artMenu = value, core.Collection{}
+			}).Width(min(260, d.ContentWidth*.4))
+			if d.artFolder != "" {
+				widgets.Quick(c, "close", "清除文件夹筛选", func() { d.artFolder = "" })
+			}
+		})
+		widgets.Rule(c)
+	}
+	items := d.artifactItems(art)
+	if len(items) == 0 {
+		widgets.Empty(c, "这里还没有作品")
+		if len(art.Items)+len(art.archived) == 0 {
+			widgets.Button(c, "导入分享链接", false, d.importArtifact)
+		}
 		return
 	}
 	d.Split(c, &d.artMenu, "作品或文件夹", items, nil, func(id string) {
@@ -73,9 +163,13 @@ func (d *Library) Artifacts(c *ui.Context, art *ArtCollection) {
 				})
 			}()
 		}
-		widgets.TitleRow(c, a.Title, widgets.Fallback(a.Folder, "本机作品"), func() {
+		meta := widgets.Fallback(a.Folder, "本机作品")
+		if art.shared[id] {
+			meta += "  ·  已分享"
+		}
+		widgets.TitleRow(c, a.Title, meta, func() {
 			widgets.Button(c, "编辑", false, func() { d.editArtifact(a) })
-			widgets.Button(c, "浏览器打开", true, func() { open(0) }).Disabled(len(a.Versions) == 0)
+			widgets.IconButton(c, "up", "打开", true, func() { open(0) }).Disabled(len(a.Versions) == 0)
 		})
 		widgets.Rule(c)
 		widgets.Row(c, 49).Gap(8).Children(func() {
@@ -95,6 +189,20 @@ func (d *Library) Artifacts(c *ui.Context, art *ArtCollection) {
 				d.Host.Change("已"+archive, func() error { return updateArtifact(a, artifact.MetaPatch{Archived: &next}) })
 			}).Disabled(d.Saving || d.Works.Busy)
 			ui.Spacer(c)
+			widgets.Quick(c, "details", "存储用量", func() { d.artifactStorage(a) })
+			widgets.Quick(c, "copy", "创建副本", func() {
+				var duplicateID string
+				d.Host.ChangeAfter("已创建副本", func() error {
+					if err := checkArtifact(a); err != nil {
+						return err
+					}
+					duplicate, err := artifact.Duplicate(a.ID)
+					if err == nil {
+						duplicateID = duplicate.ID
+					}
+					return err
+				}, func() { d.selectArtifact(duplicateID) })
+			}).Disabled(d.Saving || d.Works.Busy || a.Latest() == nil)
 			widgets.Quick(c, "trash", "删除作品", func() {
 				d.Host.Confirm("删除作品", "删除「"+a.Title+"」的全部版本并撤下分享链接。", "删除", func() error {
 					if err := checkArtifact(a); err != nil {
@@ -103,42 +211,33 @@ func (d *Library) Artifacts(c *ui.Context, art *ArtCollection) {
 					return artifact.Delete(a.ID)
 				})
 			}).Disabled(d.Saving || d.Works.Busy)
-			widgets.Button(c, "创建副本", false, func() {
-				var duplicateID string
-				d.Host.ChangeAfter("已创建副本", func() error {
-					duplicate, err := artifact.Duplicate(a.ID)
-					if err == nil {
-						duplicateID = duplicate.ID
-					}
-					return err
-				}, func() {
-					d.ArtifactTab = "当前作品"
-					d.artMenu = core.Collection{Selected: duplicateID}
-				})
-			}).Disabled(d.Saving || d.Works.Busy)
+			widgets.Button(c, "分享", false, func() { d.shareArtifact(a) }).Disabled(a.Latest() == nil || d.Saving)
 		})
 		widgets.ScrollPage(c, "versions", func() {
-			ui.Box(c).FillWidth().Height(146).MarginY(9).Background(widgets.Sky).Clip().Children(func() {
-				widgets.Echo(c, fmt.Sprintf("%02d", len(a.Versions)), "", 24, 0, 88)
-				widgets.Label(c, "/   VERSIONS", 13, widgets.SkyInk).Font(widgets.Tokens.Font.Mo).Absolute().Left(29).Bottom(16)
-				ui.Column(c).Absolute().Right(24).Top(35).Gap(10).AlignItems(ui.End).Children(func() {
-					widgets.Label(c, "最新版本", 14, widgets.SkyInk)
-					widgets.Label(c, a.Updated.Local().Format("2006.01.02  15:04"), 18, widgets.SkyInk)
-					widgets.Label(c, "本机网关", 13, widgets.SkyInk)
-				})
-			})
-			if a.Description != "" {
+			if strings.TrimSpace(a.Description) != "" {
 				widgets.Paragraph(c, a.Description)
 			}
-			widgets.SectionLabel(c, "版本历史")
+			widgets.Row(c, 38).Gap(8).Children(func() {
+				widgets.Heading(c, "版本历史")
+				widgets.Label(c, widgets.Number(len(a.Versions)), 13, widgets.Body)
+				ui.Spacer(c)
+				widgets.Label(c, "更新于 "+a.Updated.Local().Format("01-02 15:04"), 13, widgets.Body)
+			})
+			widgets.Rule(c)
 			versions := slices.Clone(a.Versions)
-			slices.SortFunc(versions, func(a, b artifact.Version) int { return b.At.Compare(a.At) })
+			slices.Reverse(versions)
 			for _, v := range versions {
-				widgets.Action(c, fmt.Sprintf("打开版本 %d", v.N), func() { open(v.N) }).FillWidth().Height(65).Gap(18).PaddingX(8).Children(func() {
-					widgets.Label(c, fmt.Sprintf("%02d", v.N), 14, widgets.Body).Font(widgets.Tokens.Font.Mo)
-					widgets.Flex(widgets.Label(c, widgets.Fallback(v.Label, widgets.Fallback(v.Title, v.Agent)), 15, widgets.Ink))
-					widgets.Label(c, v.At.Local().Format("01-02 15:04"), 14, widgets.Body)
-					widgets.Label(c, "打开", 14, widgets.Ink)
+				widgets.Action(c, fmt.Sprintf("打开版本 %d", v.N), func() { open(v.N) }).FillWidth().Height(57).Gap(12).PaddingX(6).Children(func() {
+					widgets.Label(c, fmt.Sprintf("v%d", v.N), 14, widgets.Body).Font(widgets.Tokens.Font.Mo)
+					if v.Agent != "" && v.Agent != artifact.PageAgent {
+						widgets.Brand(c, v.Agent, d.Clients.Icons[v.Agent], 18)
+					}
+					widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
+						title := widgets.Fallback(v.Label, widgets.Fallback(v.Title, a.Title))
+						widgets.Tip(c, widgets.Label(c, title, 14, widgets.Ink).FontWeight(620), title)
+						widgets.Label(c, fmt.Sprintf("%d 个文件  ·  %s", len(v.Files)+1, widgets.ByteLabel(v.Size)), 12, widgets.Body)
+					})
+					widgets.Label(c, v.At.Local().Format("01-02 15:04"), 13, widgets.Body)
 					widgets.Icon(c, "up", 16, widgets.Ink)
 				})
 				widgets.Rule(c)
@@ -163,7 +262,10 @@ func checkArtifact(a *artifact.Artifact) error {
 	if err != nil {
 		return err
 	}
-	if !live.Updated.Equal(a.Updated) || live.Title != a.Title || live.Folder != a.Folder || live.Description != a.Description || live.Archived != a.Archived || live.Pinned != a.Pinned {
+	if !live.Updated.Equal(a.Updated) || live.Title != a.Title || live.Folder != a.Folder || live.Description != a.Description || live.Archived != a.Archived || live.Pinned != a.Pinned || len(live.Versions) != len(a.Versions) {
+		return core.ErrChanged
+	}
+	if latest := live.Latest(); latest != nil && latest.N != a.Latest().N {
 		return core.ErrChanged
 	}
 	return nil
