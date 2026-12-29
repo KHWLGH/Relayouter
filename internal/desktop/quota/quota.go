@@ -90,7 +90,7 @@ func (d *Dashboard) AnyQuotaOpen() bool {
 			continue
 		}
 		for _, q := range panel.cards[0] {
-			if d.Options.CardFolds[allowance.CardID(q)] == d.Options.FoldCards {
+			if !d.cardFolded(allowance.CardID(q)) {
 				return true
 			}
 		}
@@ -514,6 +514,10 @@ func (d *Dashboard) cardQuery(q provider.SubscriptionQuota, span curveRange) sta
 	return filter
 }
 
+func (d *Dashboard) cardFolded(key string) bool {
+	return d.Options.FoldCards != d.Options.CardFolds[key]
+}
+
 func (d *Dashboard) ToggleCard(key string) {
 	if d.Options.CardFolds == nil {
 		d.Options.CardFolds = map[string]bool{}
@@ -550,6 +554,10 @@ type cardLayout struct {
 const (
 	cardStatusHeight = 30
 	cardErrorHeight  = 29
+	cardHeaderHeight = 33
+	cardFooterHeight = 34
+	cardGap          = 12
+	cardPaddingY     = 12
 	meterHeight      = 78
 	meterNoteHeight  = 19
 	meterGap         = 4
@@ -564,7 +572,7 @@ func (layout *cardLayout) meter(column ui.Element, index int) ui.Element {
 }
 
 func cardFooter(c *ui.Context) ui.Element {
-	return widgets.Row(c, 34).PaddingTop(4)
+	return widgets.Row(c, cardFooterHeight).PaddingTop(4)
 }
 
 // Optional notes belong to their meter. Reserve the same space at that
@@ -574,7 +582,7 @@ func (d *Dashboard) measureCards(groups [][]provider.SubscriptionQuota) cardLayo
 	now := time.Now()
 	for _, group := range groups {
 		q := group[0]
-		if d.Options.FoldCards != d.Options.CardFolds[allowance.CardID(q)] {
+		if d.cardFolded(allowance.CardID(q)) {
 			continue
 		}
 		if (q.Error != "" || q.ReadError != "") && len(q.Windows) > 0 {
@@ -602,50 +610,122 @@ func (d *Dashboard) measureCards(groups [][]provider.SubscriptionQuota) cardLayo
 	return layout
 }
 
+// These estimates only choose a column. Each stack lays out its actual
+// contents, including provider actions and any attached accounts.
+func (d *Dashboard) groupHeight(group []provider.SubscriptionQuota, plotHeight float32) float32 {
+	height := float32(2*cardPaddingY + 2 + cardGap)
+	for _, q := range group {
+		height += cardHeaderHeight
+		if d.cardFolded(allowance.CardID(q)) {
+			continue
+		}
+		height += cardStatusHeight + cardFooterHeight
+		if q.Error != "" || q.ReadError != "" {
+			height += cardErrorHeight
+		}
+		for _, w := range q.Windows {
+			if !w.ModelsOff {
+				height += meterHeight
+			}
+		}
+		if d.cardHistory(q) != nil {
+			height += plotHeight + curveLegendHeight
+		} else if d.Options.QuotaRange != "off" && q.BalanceTrend != nil && len(q.BalanceTrend.Points) >= 2 {
+			height += plotHeight + 20
+		}
+	}
+	return height
+}
+
+// Keep comparable plans in aligned rows. In mixed rows, stack cards in
+// the shortest column while that reduces the gap to the tallest one.
+func (d *Dashboard) packRow(groups [][]provider.SubscriptionQuota, columns int, plotHeight float32) (stacks [][]int, count int, align bool) {
+	count = min(columns, len(groups))
+	stacks = make([][]int, columns)
+	align = true
+	for i, group := range groups[:count] {
+		stacks[i] = []int{i}
+		q := group[0]
+		if len(group) > 1 || len(q.Windows) == 0 || d.cardFolded(allowance.CardID(q)) {
+			align = false
+		}
+	}
+	if align || columns == 1 || count == len(groups) {
+		return
+	}
+	heights := make([]float32, columns)
+	for i, group := range groups[:count] {
+		heights[i] = d.groupHeight(group, plotHeight)
+	}
+	for count < len(groups) {
+		short := slices.Index(heights, slices.Min(heights))
+		next := d.groupHeight(groups[count], plotHeight)
+		if slices.Max(heights)-heights[short] <= next/2 {
+			break
+		}
+		stacks[short] = append(stacks[short], count)
+		heights[short] += next
+		count++
+	}
+	return
+}
+
 func (d *Dashboard) quotaGrid(c *ui.Context, groups [][]provider.SubscriptionQuota, width float32) {
 	columns := 2
 	if width >= 1090 {
 		columns = 3
 	}
-	if width < 582 || len(groups) == 1 {
+	if width < 582 {
 		columns = 1
 	}
-	for start := 0; start < len(groups); start += columns {
-		layout := d.measureCards(groups[start:min(start+columns, len(groups))])
-		ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(12).MarginBottom(12).Children(func() {
-			for i := start; i < start+columns; i++ {
-				if i >= len(groups) {
-					widgets.Flex(ui.Box(c)).PaddingX(14).Border(1, widgets.Paper)
-					continue
-				}
-				group := groups[i]
-				key := allowance.CardID(group[0])
-				card := widgets.Flex(ui.Column(c.Key(key))).Padding(12, 14).Background(widgets.Soft).Border(1, widgets.Line).Radius(10)
-				if source, ok := ui.DragOver[quotaDrag](card); ok && string(source) != key {
-					card.Border(1, widgets.Ink)
-				}
-				if source, ok := ui.Drop[quotaDrag](card); ok {
-					d.placeCard(string(source), key)
-				}
-				card.Children(func() {
-					for j, q := range group {
-						sizes := &layout
-						if j > 0 {
-							widgets.Rule(c)
-							ui.Box(c).Height(12)
-							sizes = &cardLayout{}
-						}
-						part := ui.Column(c.Key(allowance.CardID(q))).FillWidth().PopoverMenu(d.cardMenu(q))
-						if j == len(group)-1 {
-							part.Grow(1)
-						}
-						d.jumpToCard(part, q)
-						part.Children(func() { d.quotaCard(c, q, sizes) })
+	columns = min(columns, len(groups))
+	_, height := c.Size()
+	plotHeight := cardCurveHeight(height)
+	for len(groups) > 0 {
+		stacks, count, align := d.packRow(groups, columns, plotHeight)
+		var layout cardLayout
+		if align {
+			layout = d.measureCards(groups[:count])
+		}
+		ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(cardGap).MarginBottom(cardGap).Children(func() {
+			for _, stack := range stacks {
+				widgets.Flex(ui.Column(c)).Gap(cardGap).Children(func() {
+					for _, index := range stack {
+						d.quotaGroup(c, groups[index], &layout, align)
 					}
 				})
 			}
 		})
+		groups = groups[count:]
 	}
+}
+
+func (d *Dashboard) quotaGroup(c *ui.Context, group []provider.SubscriptionQuota, layout *cardLayout, align bool) {
+	key := allowance.CardID(group[0])
+	card := ui.Column(c.Key(key)).FillWidth().Shrink(0).Padding(cardPaddingY, 14).Background(widgets.Soft).Border(1, widgets.Line).Radius(10)
+	if align {
+		card.Grow(1)
+	}
+	if source, ok := ui.DragOver[quotaDrag](card); ok && string(source) != key {
+		card.Border(1, widgets.Ink)
+	}
+	if source, ok := ui.Drop[quotaDrag](card); ok {
+		d.placeCard(string(source), key)
+	}
+	card.Children(func() {
+		for j, q := range group {
+			if j > 0 {
+				widgets.Rule(c)
+				ui.Box(c).Height(cardGap)
+			}
+			part := ui.Column(c.Key(allowance.CardID(q))).FillWidth().PopoverMenu(d.cardMenu(q))
+			if align {
+				part.Grow(1)
+			}
+			d.jumpToCard(part, q)
+			part.Children(func() { d.quotaCard(c, q, layout) })
+		}
+	})
 }
 
 func (d *Dashboard) quotaRefreshButton(c *ui.Context, q provider.SubscriptionQuota) {
@@ -665,9 +745,9 @@ func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, layou
 	expandedRow := layout == nil
 	key := allowance.CardID(q)
 	if !expandedRow {
-		closed := d.Options.FoldCards != d.Options.CardFolds[key]
-		widgets.Row(c, 33).Gap(3).Children(func() {
-			header := widgets.Flex(widgets.Action(c, "展开额度 "+key, func() { d.ToggleCard(key) })).Height(33).Gap(7).Drag(quotaDrag(key))
+		closed := d.cardFolded(key)
+		widgets.Row(c, cardHeaderHeight).Gap(3).Children(func() {
+			header := widgets.Flex(widgets.Action(c, "展开额度 "+key, func() { d.ToggleCard(key) })).Height(cardHeaderHeight).Gap(7).Drag(quotaDrag(key))
 			header.Children(func() {
 				if closed {
 					widgets.Icon(c, "next", 14, widgets.Body)
@@ -690,6 +770,9 @@ func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, layou
 	}
 	plan := quotaStatus(q, time.Now())
 	if !expandedRow {
+		if plan == "" && q.Balance != "" {
+			plan = "可用余额"
+		}
 		widgets.Row(c, cardStatusHeight).Gap(8).Children(func() {
 			widgets.Tip(c, widgets.Flex(widgets.Label(c, plan, 13, widgets.Body)), plan)
 			if q.Balance != "" {

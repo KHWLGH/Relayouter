@@ -103,6 +103,8 @@ func quotaLegend(l provider.QuotaLine, pace string) string {
 	return tip.String()
 }
 
+const curveLegendHeight = 40
+
 func (d *Dashboard) cardCurve(c *ui.Context, q provider.SubscriptionQuota, v quotaPlot) {
 	key := allowance.CardID(q)
 	chosen := slices.IndexFunc(v.Lines, func(l provider.QuotaLine) bool { return l.Name == d.CardLine[key] })
@@ -114,7 +116,7 @@ func (d *Dashboard) cardCurve(c *ui.Context, q provider.SubscriptionQuota, v quo
 		}
 		return quotaLegend(l, pace)
 	}
-	widgets.Row(c, 40).Gap(5).Children(func() {
+	widgets.Row(c, curveLegendHeight).Gap(5).Children(func() {
 		if len(v.Lines) <= 2 {
 			widgets.Flex(ui.Row(c)).AlignItems(ui.Center).Gap(7).Children(func() {
 				for i, l := range v.Lines {
@@ -370,9 +372,13 @@ func nearestReading(points []provider.QuotaPoint, t time.Time) provider.QuotaPoi
 	return points[i]
 }
 
+func cardCurveHeight(height float32) float32 {
+	return min(120, max(78, height-516))
+}
+
 func (d *Dashboard) curveBox(c *ui.Context, key string) ui.Element {
 	_, height := c.Size()
-	h := min(120, max(78, height-516))
+	h := cardCurveHeight(height)
 	if d.Options.QuotaTable {
 		h = min(174, max(130, height*.25))
 	}

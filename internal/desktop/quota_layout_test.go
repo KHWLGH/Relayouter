@@ -34,6 +34,53 @@ func TestQuotaHistoryAlwaysShowsRemaining(t *testing.T) {
 	}
 }
 
+func TestBalanceCardsStackBesidePlan(t *testing.T) {
+	widgets.LoadDesign()
+	d := mixedQuotaFixture()
+	for _, width := range []int{defaultWidth, 1004, 1440} {
+		d.expandRail = width >= 1004
+		tt := ui.NewTester(d.view, width, 760)
+		find := func(prefix string, index int) ui.Rect {
+			t.Helper()
+			r, ok := tt.Find(prefix + allowance.CardID(d.Quotas[index]))
+			if !ok {
+				t.Fatalf("%s missing at width %d for card %d", prefix, width, index)
+			}
+			return r
+		}
+		first, second, third := find("展开额度 ", 0), find("展开额度 ", 1), find("展开额度 ", 2)
+		footer := find("额度明细 ", 1)
+		if first.Y != second.Y || second.X <= first.X || footer.Y-second.Y > 90 {
+			t.Errorf("width %d: balance stretched: %v %v %v", width, first, second, footer)
+		}
+		if width == 1440 {
+			if third.X <= second.X || third.Y != second.Y {
+				t.Errorf("three-column layout: %v %v %v", first, second, third)
+			}
+			continue
+		}
+		if third.X != second.X || third.Y <= footer.Y+footer.H || third.Y >= find("额度明细 ", 0).Y {
+			t.Errorf("width %d: expected balances stacked in second column: %v %v", width, second, third)
+		}
+		key := allowance.CardID(d.Quotas[1])
+		clickOn(t, tt, "展开额度 "+key)
+		if folded := find("展开额度 ", 2); folded.Y >= third.Y || folded.X != second.X {
+			t.Errorf("width %d: did not reclaim folded space: %v", width, folded)
+		}
+		d.ToggleCard(key)
+	}
+	d.expandRail = false
+	tt := ui.NewTester(d.view, minWidth, 1000)
+	var previous ui.Rect
+	for _, q := range d.Quotas {
+		r, ok := tt.Find("展开额度 " + allowance.CardID(q))
+		if !ok || r.Y <= previous.Y || previous.W != 0 && r.X != previous.X {
+			t.Fatalf("single-column order: %v then %v", previous, r)
+		}
+		previous = r
+	}
+}
+
 func TestMixedQuotaCards(t *testing.T) {
 	widgets.LoadDesign()
 	d := fixture()
