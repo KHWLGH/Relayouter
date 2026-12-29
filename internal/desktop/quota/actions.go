@@ -165,7 +165,7 @@ func (d *Dashboard) quotaCheckin(c *ui.Context, q provider.SubscriptionQuota) {
 	} else if q.CheckinOff || !d.checkinAuto[q.CheckinBy] {
 		say = "已关闭自动签到"
 	}
-	ui.Row(c.Key("签到 " + allowance.CardID(q))).Height(40).Grow(1).AlignItems(ui.Center).Gap(6).Children(func() {
+	ui.Row(c.Key("签到 " + allowance.CardID(q))).Height(40).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 		tip := say
 		if r := q.Checkin; r != nil && r.Msg != "" && d.Options.RevealAccounts {
 			tip += "\n" + r.Msg

@@ -551,10 +551,10 @@ func (d *Dashboard) quotaGrid(c *ui.Context, groups [][]provider.SubscriptionQuo
 		columns = 1
 	}
 	for start := 0; start < len(groups); start += columns {
-		ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(12).MarginBottom(12).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(12).MarginBottom(12).Children(func() {
 			for i := start; i < start+columns; i++ {
 				if i >= len(groups) {
-					widgets.Flex(ui.Box(c))
+					widgets.Flex(ui.Box(c)).PaddingX(14).Border(1, widgets.Paper)
 					continue
 				}
 				group := groups[i]
@@ -573,6 +573,9 @@ func (d *Dashboard) quotaGrid(c *ui.Context, groups [][]provider.SubscriptionQuo
 							ui.Box(c).Height(12)
 						}
 						part := ui.Column(c.Key(allowance.CardID(q))).FillWidth().PopoverMenu(d.cardMenu(q))
+						if j == len(group)-1 {
+							part.Grow(1)
+						}
 						d.jumpToCard(part, q)
 						part.Children(func() { d.quotaCard(c, q, false) })
 					}
@@ -621,11 +624,11 @@ func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, expan
 		return
 	}
 	plan := quotaStatus(q, time.Now())
-	if !expandedRow && (plan != "" || q.Balance != "") {
+	if !expandedRow {
 		widgets.Row(c, 30).Gap(8).Children(func() {
 			widgets.Tip(c, widgets.Flex(widgets.Label(c, plan, 13, widgets.Body)), plan)
 			if q.Balance != "" {
-				widgets.Tip(c, widgets.Label(c, q.Balance, 15, widgets.Ink).FontWeight(600), "可用余额")
+				widgets.Tip(c, widgets.Label(c, q.Balance, 15, widgets.Ink).MaxWidthPercent(72).FontWeight(600), "可用余额   "+q.Balance)
 			}
 		})
 	}
@@ -635,9 +638,6 @@ func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, expan
 		}
 		widgets.Tip(c, widgets.Label(c, msg, 13, widgets.Body), msg).MarginY(5)
 	}
-	d.quotaCheckin(c, q)
-	d.resetAction(c, q)
-	d.pluginActions(c, q)
 	if len(q.Windows) == 0 && q.Balance == "" && q.Error == "" {
 		widgets.Label(c, "暂无可用读数", 14, widgets.Body).MarginY(13)
 	}
@@ -648,7 +648,7 @@ func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, expan
 			}
 			name := w.LineName()
 			canPick := v.history != nil && v.history.lines[name] != nil || d.Options.QuotaRange == "off" && !w.Unlimited && !w.Text && w.Balance == nil
-			b := ui.Column(c.Key(key + name)).FillWidth().Gap(4).PaddingY(7)
+			b := ui.Column(c.Key(key + name)).FillWidth().Gap(4).PaddingY(7).MinHeight(77)
 			if canPick {
 				widgets.Tip(c, b.Cursor(ui.CursorPointer).OnClick(func() {
 					d.selectQuotaWindow(key, name, d.Options.QuotaRange != "off")
@@ -656,6 +656,12 @@ func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, expan
 			}
 			b.Children(func() { d.windowMeter(c, key, w) })
 		}
+	}
+	d.quotaCheckin(c, q)
+	d.resetAction(c, q)
+	d.pluginActions(c, q)
+	if !expandedRow {
+		ui.Spacer(c)
 	}
 	if d.Options.QuotaRange != "off" {
 		if len(v.Lines) > 0 {
@@ -685,7 +691,7 @@ func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, expan
 		last = status
 	}
 	widgets.Row(c, 34).PaddingTop(4).Children(func() {
-		widgets.Flex(widgets.Label(c, last, 13, widgets.Body))
+		widgets.Tip(c, widgets.Flex(widgets.Label(c, last, 12, widgets.Body)), last)
 		widgets.Action(c, "额度明细 "+key, func() { d.quotaDetails(q) }).Height(32).MarginRight(15).Children(func() { widgets.Label(c, "明细", 13, widgets.Ink) })
 		widgets.Tip(c, widgets.Action(c, "查看账号请求 "+key, func() { d.Host.Requests(d.cardQuery(q, v.Span)) }).Height(32).Gap(7), v.requestTip()).Children(func() {
 			widgets.Label(c, "查看请求", 13, widgets.Ink)
@@ -718,6 +724,7 @@ func (d *Dashboard) pastCard(c *ui.Context, q provider.SubscriptionQuota, v quot
 			widgets.Label(c, "读于 "+last.At.Local().Format("01/02 15:04"), 13, widgets.Body)
 		})
 	}
+	ui.Spacer(c)
 	d.cardCurve(c, q, v)
 	widgets.Row(c, 38).Gap(13).Children(func() {
 		if q.User != "" && q.From == "" {
@@ -785,13 +792,16 @@ func (d *Dashboard) windowMeter(c *ui.Context, key string, w provider.QuotaWindo
 	if share >= 0 || w.Marker != nil {
 		d.quotaTicks(c, share, w.Marker, elapsed, 14)
 	}
-	if w.Limit > 0 && share >= 0 {
-		count := w.Count(!d.Options.QuotaUsed)
-		widgets.Tip(c, widgets.Label(c, count, 13, widgets.Body), count)
-	}
-	if reset := resetText(w, now); reset != "" {
-		relative, _, _ := strings.Cut(reset, " · ")
-		widgets.Tip(c, widgets.Label(c, relative, 13, widgets.Body), reset)
+	reset := resetText(w, now)
+	if reset != "" || w.Limit > 0 && share >= 0 {
+		widgets.Row(c, 18).Gap(6).Children(func() {
+			relative, _, _ := strings.Cut(reset, " · ")
+			widgets.Tip(c, widgets.Flex(widgets.Label(c, relative, 12, widgets.Body)), reset)
+			if w.Limit > 0 && share >= 0 {
+				count := w.Count(!d.Options.QuotaUsed)
+				widgets.Tip(c, widgets.Label(c, count, 12, widgets.Body).MaxWidthPercent(60), count)
+			}
+		})
 	}
 	if w.HeldBy != "" {
 		widgets.Label(c, "受限于 "+w.HeldBy, 13, widgets.Body)
