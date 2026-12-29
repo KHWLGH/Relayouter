@@ -9,6 +9,7 @@ import (
 type Host interface {
 	core.DialogHost
 	Change(message string, apply func() error)
+	ChangeAfter(message string, apply func() error, after func())
 	Confirm(title, explanation, verb string, apply func() error)
 	EditText(title, field, value string, private bool, save func(string) error)
 	FetchSection(force bool)
@@ -17,6 +18,8 @@ type Host interface {
 	Reload()
 	Requests(q stats.Query)
 	OpenProviderQuota(id string)
+	OpenQuotaAccount(id, user string)
+	AccountVisibility(c *ui.Context)
 	Showing(s *core.Sheet) bool
 	Toggle(c *ui.Context, title string, on bool, apply func() error)
 	StartGateway()
@@ -26,19 +29,20 @@ type Host interface {
 
 type Manager struct {
 	*core.Runtime
-	Host           Host
-	Agents         core.Dataset[AgentCatalog]
-	Providers      core.Dataset[ProviderCatalog]
-	ProviderMenu   core.Collection
-	GroupMenu      core.Collection
-	ProviderTab    string
-	Gate           core.Dataset[GatewayView]
-	GatewayFailure string
-	GatewayBusy    bool
-	agentMenu      core.Collection
-	keyMenu        core.Collection
-	modelQuery     string
-	focusModels    bool
+	Host                      Host
+	Agents                    core.Dataset[AgentCatalog]
+	Providers                 core.Dataset[ProviderCatalog]
+	ProviderMenu              core.Collection
+	GroupMenu                 core.Collection
+	ProviderTab               string
+	Gate                      core.Dataset[GatewayView]
+	GatewayFailure            string
+	GatewayBusy               bool
+	agentMenu                 core.Collection
+	keyMenu                   core.Collection
+	modelQuery                string
+	accountQuery, accountJump string
+	focusModels               bool
 }
 
 func (d *Manager) ConnectionShortcuts(c *ui.Context) {

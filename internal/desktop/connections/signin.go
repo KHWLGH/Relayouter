@@ -3,96 +3,192 @@ package connections
 import (
 	"context"
 	"fmt"
-	"net/url"
+	"slices"
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
 
-var signIns = []widgets.NamedValue{
-	{Value: "codex", Name: "Codex · ChatGPT"}, {Value: "codex:" + provider.CodexDeviceSite, Name: "Codex · 设备码"}, {Value: "claude", Name: "Claude Code"},
-	{Value: "copilot", Name: "GitHub Copilot"}, {Value: "gemini", Name: "Gemini CLI"}, {Value: "antigravity", Name: "Antigravity"}, {Value: provider.ChatGPTAPIID, Name: "ChatGPT API"},
+// The provider ID differs from a plugin's own ID when it shares a name
+// with a built-in subscription or a custom endpoint.
+type signInTarget struct {
+	id, name, site, user string
+	plugin               bool
+}
+
+var builtInSignIns = []signInTarget{
+	{id: "codex", name: "Codex · ChatGPT"},
+	{id: "codex", name: "Codex · 设备码", site: provider.CodexDeviceSite},
+	{id: "claude", name: "Claude Code"},
+	{id: "copilot", name: "GitHub Copilot"},
+	{id: "gemini", name: "Gemini CLI"},
+	{id: provider.ChatGPTAPIID, name: "ChatGPT API"},
+}
+
+func loginTargets(plugins []plugin.Provider) []signInTarget {
+	var out []signInTarget
+	for _, t := range builtInSignIns {
+		if !provider.PluginServes(t.id) {
+			out = append(out, t)
+		}
+	}
+	for _, p := range plugins {
+		if !slices.ContainsFunc(p.Methods, func(m plugin.Method) bool { return m.Type == "oauth" || m.Type == "api" }) {
+			continue
+		}
+		out = append(out, signInTarget{id: provider.PluginID(p.ID), name: widgets.Fallback(p.Name, p.ID), plugin: true})
+	}
+	return out
 }
 
 func (d *Manager) ChooseLogin() {
-	d.Host.PromptSheet(&core.Sheet{Title: "登录订阅", Body: func(c *ui.Context) {
-		widgets.Paragraph(c, "选择账号类型，使用系统浏览器完成授权。")
-		for _, v := range signIns {
-			widgets.LinkRow(c, v.Name, "登录", func() { d.startSignIn(v.Value, v.Name, false) })
-		}
-	}})
+	d.Host.Prepare("登录订阅", func(ctx context.Context) (*core.Sheet, error) {
+		defer provider.Hold()()
+		return d.loginChooser(loginTargets(plugin.Cached())), ctx.Err()
+	})
 }
 
-func (d *Manager) startSignIn(id, name string, isPlugin bool) {
-	d.Host.Prepare("登录 "+name, func(ctx context.Context) (*core.Sheet, error) {
-		agent, _, _ := strings.Cut(id, ":")
-		if !isPlugin && !provider.PluginServes(agent) {
-			known := false
-			for _, v := range signIns {
-				if id == v.Value {
-					known = true
-					break
-				}
-			}
-			if !known {
-				return nil, fmt.Errorf("请从 %s 客户端登录后刷新账号列表", name)
-			}
-			return d.beginLogin(ctx, name, func() (provider.SignInState, error) { return provider.StartSignIn(id) })
+func (d *Manager) loginChooser(targets []signInTarget) *core.Sheet {
+	query := ""
+	first := true
+	return &core.Sheet{Title: "登录订阅", Body: func(c *ui.Context) {
+		search := widgets.SearchField(c, "登录供应商", &query, "搜索订阅、设备码或插件")
+		if first || c.Shortcut(ui.Cmd, ui.KeyF) {
+			first = false
+			search.Focus()
 		}
-		pp, found := provider.PluginOf(agent)
+		match := func(t signInTarget) bool { return widgets.Matches(query, t.name, t.id, t.site) }
+		search.OnSubmit(func() {
+			if i := slices.IndexFunc(targets, match); i >= 0 {
+				d.startSignIn(targets[i])
+			}
+		})
+		count := 0
+		for _, t := range targets {
+			if !match(t) {
+				continue
+			}
+			count++
+			label := t.id
+			if t.plugin {
+				label = "插件 · " + label
+			}
+			widgets.LinkRow(c.Key(t.id+t.site), t.name, label, func() { d.startSignIn(t) })
+		}
+		if count == 0 {
+			widgets.Empty(c, "没有匹配的登录方式")
+		}
+	}}
+}
+
+func (t signInTarget) options() provider.SignInOptions {
+	return provider.SignInOptions{Site: t.site, User: t.user, Away: settings.Ref().SignInLinkOnly}
+}
+
+func (d *Manager) startSignIn(t signInTarget) {
+	d.Host.Prepare("登录 "+t.name, func(ctx context.Context) (*core.Sheet, error) {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if !t.plugin && !provider.PluginServes(t.id) {
+			if !slices.ContainsFunc(builtInSignIns, func(b signInTarget) bool { return b.id == t.id && b.site == t.site }) {
+				return nil, fmt.Errorf("请从 %s 客户端登录后刷新账号列表", t.name)
+			}
+			st, err := provider.StartSignInWith(t.id, t.options())
+			if err != nil {
+				return nil, err
+			}
+			return d.authorization(ctx, t, st), nil
+		}
+		pp, found := provider.PluginOf(t.id)
 		if !found {
-			return nil, fmt.Errorf("找不到 %s 的登录插件", name)
+			return nil, fmt.Errorf("找不到 %s 的登录插件", t.name)
 		}
 		var methods []int
 		for i, m := range pp.Methods {
-			if m.Type == "oauth" {
+			// A key signs a new account in. Only OAuth accepts a renewal target.
+			if m.Type == "oauth" || m.Type == "api" && t.user == "" {
 				methods = append(methods, i)
 			}
 		}
 		if len(methods) == 0 {
-			return nil, fmt.Errorf("此插件未提供 OAuth 登录方式")
+			return nil, fmt.Errorf("此插件没有适用的授权方式，请从供应商页面添加新账号")
 		}
 		if len(methods) == 1 {
-			return d.pluginStep(ctx, pp, methods[0], map[string]string{})
+			return d.pluginStep(ctx, t, pp, methods[0], map[string]string{})
 		}
-		return &core.Sheet{Title: "登录 " + name, Body: func(c *ui.Context) {
+		return &core.Sheet{Title: "登录 " + t.name, Body: func(c *ui.Context) {
 			for _, i := range methods {
 				m := pp.Methods[i]
-				widgets.LinkRow(c, widgets.Fallback(m.Labels["zh-CN"], m.Label), "授权", func() {
-					d.Host.Prepare("登录 "+name, func(ctx context.Context) (*core.Sheet, error) { return d.pluginStep(ctx, pp, i, map[string]string{}) })
+				label := pluginText(m.Labels, widgets.Fallback(m.Label, m.Type))
+				widgets.LinkRow(c.Key(i), label, m.Type, func() {
+					d.Host.Prepare("登录 "+t.name, func(ctx context.Context) (*core.Sheet, error) {
+						return d.pluginStep(ctx, t, pp, i, map[string]string{})
+					})
 				})
 			}
 		}}, nil
 	})
 }
 
-func (d *Manager) pluginStep(ctx context.Context, pp plugin.Provider, method int, answers map[string]string) (*core.Sheet, error) {
+func pluginText(labels map[string]string, fallback string) string {
+	return widgets.Fallback(labels["zh"], widgets.Fallback(labels["zh-CN"], fallback))
+}
+
+// Recheck the chosen method before forwarding any entered fields to a
+// plugin. An update can reorder methods or replace a plugin while editing.
+func (t signInTarget) checkMethod(pp plugin.Provider, method int) error {
+	now, ok := provider.PluginOf(t.id)
+	if !ok || now.ID != pp.ID || now.Spec != pp.Spec || method < 0 || method >= len(now.Methods) || method >= len(pp.Methods) {
+		return core.ErrChanged
+	}
+	a, b := now.Methods[method], pp.Methods[method]
+	if a.Type != b.Type || a.Label != b.Label || a.NoKey() != b.NoKey() {
+		return core.ErrChanged
+	}
+	return nil
+}
+
+func (d *Manager) pluginStep(ctx context.Context, t signInTarget, pp plugin.Provider, method int, answers map[string]string) (*core.Sheet, error) {
+	if err := t.checkMethod(pp, method); err != nil {
+		return nil, err
+	}
 	q, err := plugin.NextPrompt(ctx, pp.ID, method, answers)
 	if err != nil {
 		return nil, err
 	}
 	if q == nil {
-		return d.beginLogin(ctx, pp.Name, func() (provider.SignInState, error) { return provider.StartPluginSignIn(pp.ID, method, answers) })
+		if pp.Methods[method].Type == "api" {
+			return d.pluginKey(t, pp, method, answers), nil
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		st, err := provider.StartPluginSignInWith(pp.ID, method, answers, t.options())
+		if err != nil {
+			return nil, err
+		}
+		return d.authorization(ctx, t, st), nil
 	}
 	if _, asked := answers[q.Key]; asked {
 		return nil, fmt.Errorf("插件重复请求同一个登录字段，请重新授权")
 	}
-	title := widgets.Fallback(q.Messages["zh-CN"], q.Message)
+	title := pluginText(q.Messages, q.Message)
 	value := ""
 	var options []widgets.NamedValue
 	for _, opt := range q.Options {
-		options = append(options, widgets.NamedValue{Value: opt.Value, Name: widgets.Fallback(opt.Labels["zh-CN"], opt.Label)})
+		options = append(options, widgets.NamedValue{Value: opt.Value, Name: pluginText(opt.Labels, opt.Label)})
 	}
 	if len(options) > 0 {
 		value = options[0].Value
 	}
-	return &core.Sheet{Title: "登录 " + pp.Name, Submit: "继续", Transient: true, Body: func(c *ui.Context) {
+	return &core.Sheet{Title: "登录 " + t.name, Submit: "继续", Transient: true, Body: func(c *ui.Context) {
 		if len(options) > 0 {
 			widgets.NamedChoice(c, title, &value, options)
 			return
@@ -102,6 +198,9 @@ func (d *Manager) pluginStep(ctx context.Context, pp plugin.Provider, method int
 			field.Password()
 		}
 	}, Apply: func(ctx context.Context) (string, error) {
+		if err := t.checkMethod(pp, method); err != nil {
+			return "", err
+		}
 		msg, err := plugin.Validate(ctx, pp.ID, method, q.Key, value)
 		if err != nil {
 			return "", err
@@ -112,137 +211,36 @@ func (d *Manager) pluginStep(ctx context.Context, pp plugin.Provider, method int
 		return value, nil
 	}, Success: func(answer string) {
 		answers[q.Key] = answer
-		d.Host.Prepare("登录 "+pp.Name, func(ctx context.Context) (*core.Sheet, error) { return d.pluginStep(ctx, pp, method, answers) })
+		d.Host.Prepare("登录 "+t.name, func(ctx context.Context) (*core.Sheet, error) {
+			return d.pluginStep(ctx, t, pp, method, answers)
+		})
 	}}, nil
 }
 
-func (d *Manager) openLoginURL(address string) {
-	u, err := url.Parse(address)
-	if err != nil || u.Hostname() == "" || u.User != nil || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"))) {
-		d.Tell("无法打开此授权地址")
-		return
-	}
-	if err := mygo.Shell.OpenExternal(address); err != nil {
-		d.Tell("请复制授权地址并在浏览器中打开")
-	}
-}
-
-func (d *Manager) beginLogin(ctx context.Context, name string, start func() (provider.SignInState, error)) (*core.Sheet, error) {
-	initial, err := start()
-	if err != nil {
-		return nil, err
-	}
-	ctx, stop := context.WithCancel(ctx)
-	st := initial
-	callback := ""
-	sending := false
-	form := &core.Sheet{Title: "登录 " + name, Dismiss: func() { stop(); provider.CancelSignIn(initial.ID) }}
-	form.Body = func(c *ui.Context) {
-		if st.State == "installing" {
-			widgets.Paragraph(c, "正在安装 "+st.Installing)
-			if st.InstallTotal > 0 {
-				widgets.KeyValue(c, "下载进度", widgets.Pct(float64(st.InstallDone)/float64(st.InstallTotal)))
-			}
-			return
+func (d *Manager) pluginKey(t signInTarget, pp plugin.Provider, method int, answers map[string]string) *core.Sheet {
+	m := pp.Methods[method]
+	var key string
+	return &core.Sheet{Title: "登录 " + t.name, Submit: "登录", Body: func(c *ui.Context) {
+		widgets.KeyValue(c, "插件", pp.Spec)
+		if m.NoKey() {
+			widgets.Paragraph(c, pluginText(m.Labels, widgets.Fallback(m.Label, t.name)))
+		} else {
+			widgets.Input(c, "API Key", m.Placeholder, &key).Password()
+			d.keysLink(c, pp.KeysURL)
 		}
-		if st.State == "failed" || st.State == "canceled" {
-			widgets.Paragraph(c, widgets.Fallback(st.Error, "登录已取消"))
-			return
+	}, Apply: func(ctx context.Context) (string, error) {
+		if !m.NoKey() && strings.TrimSpace(key) == "" {
+			return "", fmt.Errorf("请输入密钥")
 		}
-		widgets.Paragraph(c, "等待浏览器完成授权…")
-		if st.Instructions != "" {
-			widgets.Paragraph(c, st.Instructions)
+		if err := t.checkMethod(pp, method); err != nil {
+			return "", err
 		}
-		if st.Code != "" {
-			widgets.Row(c, 58).Gap(16).Children(func() {
-				widgets.Flex(widgets.Label(c, st.Code, 24, widgets.Ink)).Font(widgets.Tokens.Font.Mo).Selectable()
-				widgets.Button(c, "复制设备码", false, func() { d.CopyText(st.Code) })
-			})
-		}
-		if st.URL != "" {
-			widgets.Row(c, 48).Gap(10).Children(func() {
-				widgets.Button(c, "打开浏览器", true, func() { d.openLoginURL(st.URL) })
-				widgets.Button(c, "复制授权地址", false, func() { d.CopyText(st.URL) })
-			})
-		}
-		if st.PasteCallback || st.PasteCode || st.PasteKey {
-			title := "如浏览器无法返回，粘贴最终回调地址"
-			if st.PasteCode {
-				title = "粘贴授权码"
-			}
-			if st.PasteKey {
-				title = "粘贴 API Key"
-			}
-			widgets.Input(c, title, "", &callback).Password()
-			widgets.Button(c, "提交", true, func() {
-				raw, id := strings.TrimSpace(callback), st.ID
-				sending = true
-				form.Issue = ""
-				go func() {
-					err := provider.SubmitSignInCallback(id, raw)
-					if ctx.Err() != nil {
-						return
-					}
-					d.Win.Update(func() {
-						if !d.Host.Showing(form) {
-							return
-						}
-						sending = false
-						if err != nil {
-							form.Issue = core.ErrorText(err)
-						} else {
-							callback = ""
-						}
-					})
-				}()
-			}).MarginTop(12).Disabled(sending || strings.TrimSpace(callback) == "")
-		}
-	}
-	// Start observing only after the preparation result is installed.
-	form.Opened = func() {
-		if st.URL != "" && !st.Opened {
-			d.openLoginURL(st.URL)
-		}
-		go func() {
-			defer stop()
-			ticker := time.NewTicker(500 * time.Millisecond)
-			defer ticker.Stop()
-			prev := initial
-			for {
-				select {
-				case <-ctx.Done():
-					provider.CancelSignIn(initial.ID)
-					return
-				case <-ticker.C:
-					next, ok := provider.SignInStatus(initial.ID)
-					if !ok {
-						next.State = "canceled"
-					}
-					if next == prev && next.State != "done" {
-						continue
-					}
-					prev = next
-					d.Win.Update(func() {
-						if !d.Host.Showing(form) {
-							return
-						}
-						if next.URL != "" && st.URL != next.URL && !next.Opened {
-							d.openLoginURL(next.URL)
-						}
-						st = next
-						if st.State == "done" {
-							d.Host.PromptSheet(nil)
-							d.Tell("账号已登录")
-							d.Host.InvalidateRelated()
-							d.Host.FetchSection(true)
-						}
-					})
-					if next.State == "done" || next.State == "failed" || next.State == "canceled" {
-						return
-					}
-				}
-			}
-		}()
-	}
-	return form, nil
+		ctx, cancel := context.WithTimeout(ctx, time.Minute)
+		defer cancel()
+		return provider.PluginAPIKey(ctx, pp.ID, method, answers, key)
+	}, Success: func(id string) {
+		key = ""
+		d.selectAccount(id, "")
+		d.Tell("已登录 " + t.name)
+	}}
 }

@@ -27,7 +27,7 @@ var SettingLabels = map[string]struct{ Category, Title string }{
 	"keepAwakeDisplay":   {"通用", "保持屏幕常亮"},
 	"noWSLAgents":        {"通用", "忽略 WSL 中的 Agent"},
 	"sessionTerminal":    {"Magpie", "会话终端"},
-	"signInLinkOnly":     {"Magpie", "登录时仅显示链接"},
+	"signInLinkOnly":     {"通用", "登录时仅显示链接"},
 	"quitNoAsk":          {"Magpie", "退出时跳过询问"},
 	"restoreOnQuit":      {"Magpie", "退出时还原接入"},
 	"name":               {"通用", "本机名称"},

@@ -13,6 +13,19 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
+func (d *desktop) AccessRestored() {
+	d.Win.Update(func() {
+		if d.Ctx.Err() != nil {
+			return
+		}
+		d.Agents.Stale, d.Providers.Stale = true, true
+		if d.Section == "03-Providers" || d.Section == "Agents" {
+			d.FetchSection(true)
+		}
+	})
+	d.QuotaUpdatedInCache()
+}
+
 func (d *desktop) QuotaUpdatedInCache() {
 	d.Win.Update(func() {
 		if d.Ctx.Err() != nil {
@@ -72,7 +85,7 @@ func quotaNotice(a provider.QuotaAlert) (title, body string) {
 	return "用量达到提醒阈值", body
 }
 
-func (d *desktop) showQuotaAccount(id, user string) {
+func (d *desktop) OpenQuotaAccount(id, user string) {
 	for _, q := range d.Quotas {
 		if q.From == "" && q.Provider == id && strings.EqualFold(q.User, user) {
 			d.OpenCard(q)
@@ -84,7 +97,7 @@ func (d *desktop) showQuotaAccount(id, user string) {
 
 func (d *desktop) QuotaAlert(a provider.QuotaAlert) {
 	title, body := quotaNotice(a)
-	d.notify(title, body, func() { d.showQuotaAccount(a.Provider, a.User) })
+	d.notify(title, body, func() { d.OpenQuotaAccount(a.Provider, a.User) })
 }
 
 func (d *desktop) SignInAlert(a provider.SignInAlert) {
@@ -95,7 +108,7 @@ func (d *desktop) SignInAlert(a provider.SignInAlert) {
 	}
 	d.notify(title, body, func() {
 		d.Providers.Stale = true
-		d.OpenProvider(a.Provider)
+		d.OpenProviderAccount(a.Provider, a.User)
 	})
 }
 
@@ -105,7 +118,7 @@ func (d *desktop) CheckinAlert(accounts []provider.CheckinAlert) {
 	}
 	a := accounts[0]
 	if len(accounts) == 1 {
-		d.notify("签到需要处理", widgets.Fallback(a.Name, a.Provider), func() { d.showQuotaAccount(a.Provider, a.User) })
+		d.notify("签到需要处理", widgets.Fallback(a.Name, a.Provider), func() { d.OpenQuotaAccount(a.Provider, a.User) })
 		return
 	}
 	d.notify("签到需要处理", fmt.Sprintf("%d 个账号尚未完成签到", len(accounts)), func() { d.OpenProviderQuota("") })

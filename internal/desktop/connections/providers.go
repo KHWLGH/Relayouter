@@ -56,19 +56,7 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 		}
 		info := ProviderInfo{ID: p.ID, Name: p.Shown(), Host: p.Host(), routing: p.Routing, off: p.Off, Ready: p.On()}
 		if p.Account != nil {
-			info.login = p.Account.Agent
-			if p.IsPlugin() {
-				info.login = p.ID
-				info.plugin = true
-			}
-			info.accounts = provider.Logins(info.login)
-			info.aliases = map[string]string{}
-			for _, a := range info.accounts {
-				info.aliases[a.User] = p.AccountName(a.User)
-			}
-			if p.Account.User != "" && !slices.ContainsFunc(info.accounts, func(l provider.Login) bool { return l.User == p.Account.User }) {
-				info.accounts = append(info.accounts, provider.Login{User: p.Account.User, Plan: p.Account.Plan, On: !p.OwnPaused(), Active: true, Own: true})
-			}
+			info.readAccounts(&p)
 		} else {
 			info.Keys = p.KeyList()
 		}
@@ -102,6 +90,8 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 			status = "已停用"
 		} else if p.ServesNone() {
 			status = "仅看用量"
+		} else if p.SignInNeeded() {
+			status = "需重新登录"
 		} else if !info.Ready {
 			status = "待配置"
 		}
@@ -136,10 +126,19 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 }
 
 func (d *Manager) OpenProvider(id string) {
+	d.OpenProviderAccount(id, "")
+}
+
+func (d *Manager) OpenProviderAccount(id, user string) {
+	d.selectAccount(id, user)
+	d.Host.Visit("03-Providers", "")
+}
+
+func (d *Manager) selectAccount(id, user string) {
 	d.ProviderMenu = core.Collection{Selected: id}
 	d.ProviderTab = ""
-	d.modelQuery = ""
-	d.Host.Visit("03-Providers", "")
+	d.modelQuery, d.accountQuery = "", ""
+	d.accountJump = stats.AccountID(id, user)
 }
 
 const parallelModelsWidth = 736
@@ -154,7 +153,9 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 		widgets.Button(c, "添加第一家供应商", true, d.AddProvider)
 		return
 	}
-	d.Split(c, &d.ProviderMenu, "供应商", cat.Items, func(string) { d.modelQuery = "" }, func(id string) {
+	d.Split(c, &d.ProviderMenu, "供应商", cat.Items, func(string) {
+		d.modelQuery, d.accountQuery, d.accountJump = "", "", ""
+	}, func(id string) {
 		p := cat.Sources[id]
 		widgets.TitleRow(c, p.Name, widgets.Fallback(p.Host, id), func() {
 			widgets.IconButton(c, "test", "测试模型", false, func() { d.testModel(p) }).Disabled(!p.Ready || len(p.Models) == 0)
@@ -238,22 +239,29 @@ func (d *Manager) credentialWidth() float32 {
 }
 
 func (d *Manager) credentials(c *ui.Context, p ProviderInfo, credentials string) {
-	widgets.ScrollPage(c, credentials, func() {
-		widgets.Row(c, 46).Gap(8).Children(func() {
-			if p.login != "" {
-				widgets.Label(c, fmt.Sprintf("%d 个账号", len(p.accounts)), 14, widgets.Body)
-				ui.Spacer(c)
-				widgets.Button(c, "账号额度", false, func() { d.Host.OpenProviderQuota(p.ID) })
-				widgets.IconButton(c, "plus", "登录账号", false, func() { d.startSignIn(p.login, p.Name, p.plugin) })
+	if p.login != "" {
+		widgets.Row(c, 46).Gap(7).Children(func() {
+			if len(p.accounts) > 4 {
+				widgets.Flex(widgets.SearchField(c, "查找订阅账号", &d.accountQuery, "查找账号")).Tooltip("查找账号、别名或套餐")
 			} else {
+				widgets.Flex(widgets.Label(c, fmt.Sprintf("%d 个账号", len(p.accounts)), 14, widgets.Body))
+			}
+			d.Host.AccountVisibility(c)
+			widgets.Button(c, "账号额度", false, func() { d.Host.OpenProviderQuota(p.ID) })
+			widgets.IconButton(c, "plus", "登录账号", false, func() { d.startSignIn(p.signIn("")) })
+		})
+		widgets.Rule(c)
+	}
+	widgets.ScrollPage(c, credentials, func() {
+		if p.login == "" {
+			widgets.Row(c, 46).Gap(8).Children(func() {
 				widgets.Label(c, fmt.Sprintf("共 %d 把密钥", len(p.Keys)), 14, widgets.Body)
 				ui.Spacer(c)
 				widgets.IconButton(c, "plus", "添加密钥", false, func() { d.addUpstreamKey(p) })
-			}
-		})
-		widgets.Rule(c)
-		for _, a := range p.accounts {
-			d.accountRow(c.Key(a.User), p, a)
+			})
+			widgets.Rule(c)
+		} else {
+			d.accountRows(c, p)
 		}
 		for i, k := range p.Keys {
 			d.upstreamRow(c.Key(k.ID), p, k, i)
@@ -407,8 +415,7 @@ func (d *Manager) providerSheet(presets []provider.PresetDef) *core.Sheet {
 		return provider.Add(p)
 	}
 	form.Success = func(id string) {
-		d.ProviderMenu = core.Collection{Selected: id}
-		d.ProviderTab = ""
+		d.selectAccount(id, "")
 		d.Tell("已添加供应商")
 	}
 	return form

@@ -138,11 +138,11 @@ func TestProviderQuotaNavigation(t *testing.T) {
 func TestQuotaAlertNavigation(t *testing.T) {
 	d := fixture()
 	q := d.Quotas[1]
-	d.showQuotaAccount(q.Provider, q.User)
+	d.OpenQuotaAccount(q.Provider, q.User)
 	if d.Tab != "额度" || d.QuotaJump != allowance.CardID(q) {
 		t.Fatal("notification did not focus the account")
 	}
-	d.showQuotaAccount("new-provider", "new-user")
+	d.OpenQuotaAccount("new-provider", "new-user")
 	if d.QuotaQuery != "new-provider" || d.QuotaJump != "" {
 		t.Fatal("notification kept an unrelated account selected")
 	}

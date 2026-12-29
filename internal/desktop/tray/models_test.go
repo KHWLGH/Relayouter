@@ -20,13 +20,7 @@ import (
 // Use Magpie's real Codex reader, catalog, wiring and TOML writer. Guard the
 // resolved path before allowing a UI event to change any Agent configuration.
 func TestSwitchInTray(t *testing.T) {
-	testenv.IsolateMagpie(t)
-	root := t.TempDir()
-	for _, key := range []string{"USERPROFILE", "APPDATA", "LOCALAPPDATA", "CODEX_HOME", "CLAUDE_CONFIG_DIR"} {
-		t.Setenv(key, root)
-	}
-	t.Setenv("MAGPIE_NO_KEYCHAIN", "1")
-	t.Setenv("PATH", filepath.Join(os.Getenv("SystemRoot"), "System32"))
+	root := testenv.IsolateAccounts(t)
 	path := filepath.Join(root, "config.toml")
 	if err := os.WriteFile(path, []byte("model = \"original\"\n# preserve\n"), 0600); err != nil {
 		t.Fatal(err)

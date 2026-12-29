@@ -207,28 +207,3 @@ func (d *Manager) manageKey(p ProviderInfo, k provider.KeyInfo) {
 		})
 	}, Apply: func(context.Context) (string, error) { return "", saveKeyDetails(p, k, name, weight, proto) }})
 }
-
-func (d *Manager) accountRow(c *ui.Context, p ProviderInfo, a provider.Login) {
-	name := widgets.Fallback(p.aliases[a.User], a.User)
-	widgets.Row(c, 58).Gap(10).Children(func() {
-		widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
-			widgets.Label(c, widgets.Display(name), 14, widgets.Ink).FontWeight(600).Tooltip(a.User)
-			widgets.Label(c, widgets.Fallback(a.Plan, widgets.EnabledText(a.On)), 13, widgets.Body)
-		})
-		if a.Active {
-			widgets.Label(c, "当前账号", 13, widgets.Body)
-		} else if a.On {
-			widgets.Button(c, "切换", false, func() {
-				d.Host.Change("已切换账号", func() error { return provider.SwitchLogin(p.login, a.User) })
-			}).Disabled(d.Saving || d.Providers.Busy)
-		}
-		widgets.Quick(c, "edit", "设置账号别名", func() {
-			d.Host.EditText("账号别名", "显示名称", p.aliases[a.User], false, func(v string) error { return provider.SetAccountName(p.ID, a.User, v) })
-		})
-		on := a.On
-		ui.Switch(c.Key("登录 "+a.User), &on).Label("启用账号 " + name).Disabled(d.Saving || d.Providers.Busy).OnChange(func() {
-			d.Host.Change("已"+widgets.SwitchText(a.On)+"账号", func() error { return provider.SetLoginOn(p.login, a.User, !a.On) })
-		})
-	})
-	widgets.Rule(c)
-}

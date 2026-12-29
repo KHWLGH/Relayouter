@@ -5,8 +5,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -23,6 +21,7 @@ type localListener struct {
 	masked chan int64
 }
 
+func (l *localListener) AccessRestored()                      {}
 func (l *localListener) QuotaUpdatedInCache()                 {}
 func (l *localListener) SignInAlert(provider.SignInAlert)     {}
 func (l *localListener) CheckinAlert([]provider.CheckinAlert) {}
@@ -31,13 +30,7 @@ func (l *localListener) QuotaAlert(a provider.QuotaAlert)     { l.alert <- a }
 func (l *localListener) MaskedValues(key int64, count int)    { l.masked <- key }
 
 func TestMonitorDelivery(t *testing.T) {
-	testenv.IsolateMagpie(t)
-	root := t.TempDir()
-	for _, key := range []string{"USERPROFILE", "APPDATA", "LOCALAPPDATA", "CODEX_HOME", "CLAUDE_CONFIG_DIR"} {
-		t.Setenv(key, root)
-	}
-	t.Setenv("MAGPIE_NO_KEYCHAIN", "1")
-	t.Setenv("PATH", filepath.Join(os.Getenv("SystemRoot"), "System32"))
+	testenv.IsolateAccounts(t)
 	var hits atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/balance" {

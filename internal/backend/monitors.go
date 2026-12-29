@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/maskrec"
 	"github.com/yetone/magpie/internal/provider"
@@ -14,6 +15,7 @@ import (
 // Events run on the producers' goroutines. A listener posts UI work and
 // returns, including while the gateway is draining at shutdown.
 type Events interface {
+	AccessRestored()
 	QuotaUpdatedInCache()
 	QuotaAlert(provider.QuotaAlert)
 	SignInAlert(provider.SignInAlert)
@@ -52,6 +54,12 @@ func StartMonitors(ctx context.Context, listener Events) *Monitors {
 	m.workers.Go(func() { provider.WatchQuotas(ctx, m.alerts, listener.QuotaAlert) })
 	m.workers.Go(func() { provider.WatchSignIns(ctx, listener.SignInAlert) })
 	m.workers.Go(func() { provider.WatchCheckins(ctx, listener.CheckinAlert) })
+	m.workers.Go(func() {
+		provider.KeepTimedOffWoken(ctx, func() {
+			agent.SyncCatalogSoon()
+			listener.AccessRestored()
+		})
+	})
 	m.workers.Go(func() { watchMasks(ctx, masked, listener.MaskedValues) })
 	m.workers.Go(func() {
 		defer provider.OnSubscriptionUsage(nil)

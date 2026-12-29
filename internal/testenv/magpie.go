@@ -1,6 +1,7 @@
 package testenv
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -21,4 +22,18 @@ func IsolateMagpie(t *testing.T) {
 	if appdir.Config() != target || appdir.Cache() != target || settings.Dir() != target || filepath.Dir(access.Path()) != target {
 		t.Fatal("expected an isolated Magpie configuration")
 	}
+}
+
+// IsolateAccounts also keeps agent discovery, config writers and credential
+// readers inside the test's profile. The returned path is Codex's home.
+func IsolateAccounts(t *testing.T) string {
+	t.Helper()
+	IsolateMagpie(t)
+	root := t.TempDir()
+	for _, key := range []string{"USERPROFILE", "APPDATA", "LOCALAPPDATA", "CODEX_HOME", "CLAUDE_CONFIG_DIR"} {
+		t.Setenv(key, root)
+	}
+	t.Setenv("MAGPIE_NO_KEYCHAIN", "1")
+	t.Setenv("PATH", filepath.Join(os.Getenv("SystemRoot"), "System32"))
+	return root
 }

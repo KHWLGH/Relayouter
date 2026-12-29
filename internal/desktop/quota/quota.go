@@ -215,7 +215,7 @@ func (d *Dashboard) QuotaStrip(c *ui.Context, width float32) float32 {
 			ui.Spacer(c)
 			if !twoRows {
 				d.quotaRangeMenu(c)
-				d.quotaMask(c)
+				d.AccountVisibility(c)
 				d.quotaBasis(c)
 			}
 			ui.Row(c).AlignItems(ui.Center).Children(func() { d.QuotaActions(c) })
@@ -233,7 +233,7 @@ func (d *Dashboard) QuotaStrip(c *ui.Context, width float32) float32 {
 			d.quotaBasis(c)
 			ui.Spacer(c)
 			d.quotaRangeMenu(c)
-			d.quotaMask(c)
+			d.AccountVisibility(c)
 		})
 	}
 	if d.Options.ExpandQuota {
@@ -309,7 +309,7 @@ func (d *Dashboard) quotaBasis(c *ui.Context) {
 	})
 }
 
-func (d *Dashboard) quotaMask(c *ui.Context) {
+func (d *Dashboard) AccountVisibility(c *ui.Context) {
 	mask, glyph := "显示账号", "reveal"
 	if d.Options.RevealAccounts {
 		mask, glyph = "隐藏账号", "mask"
@@ -339,7 +339,7 @@ func (d *Dashboard) QuotaToolbar(c *ui.Context) {
 		}
 		d.quotaBasis(c)
 		d.quotaRangeMenu(c)
-		d.quotaMask(c)
+		d.AccountVisibility(c)
 		widgets.MoreMenu(c, "额度选项", func(m *ui.Menu) {
 			if m.Item("显示已隐藏的卡片").Checked(d.ShowHiddenCards).Chosen() {
 				d.ShowHiddenCards = !d.ShowHiddenCards
