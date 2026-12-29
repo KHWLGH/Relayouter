@@ -274,6 +274,7 @@ func (d *Manager) accountDetails(p ProviderInfo, a provider.Login) {
 				return p.setAccount(a, false, pause)
 			})
 		}
+		d.accountProxyLink(c, p, a)
 		widgets.LinkRow(c, "账号别名", widgets.Fallback(p.aliases[a.User], "设置显示名称"), func() { d.renameAccount(p, a) })
 		widgets.LinkRow(c, "移除账号", name, func() { d.confirmAccountRemoval(p, a, name) })
 	}})

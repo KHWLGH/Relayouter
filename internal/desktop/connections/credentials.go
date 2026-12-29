@@ -34,7 +34,8 @@ func currentKeyProvider(p ProviderInfo) (*provider.Provider, error) {
 func sameKey(a, b provider.KeyInfo) bool {
 	return a.ID != "" && a.ID == b.ID && a.Masked == b.Masked && a.On == b.On &&
 		a.Active == b.Active && a.Name == b.Name && a.Protocol == b.Protocol &&
-		a.Plan == b.Plan && a.Weight == b.Weight && sameExpiry(a.OffUntil, b.OffUntil)
+		a.Plan == b.Plan && a.Weight == b.Weight && sameExpiry(a.OffUntil, b.OffUntil) &&
+		(a.AccessKey == b.AccessKey || a.AccessKey != nil && b.AccessKey != nil && *a.AccessKey == *b.AccessKey)
 }
 
 // A single row may still be current after edits to a different key.
@@ -43,7 +44,17 @@ func currentKey(p ProviderInfo, k provider.KeyInfo) (*provider.Provider, error) 
 	if err != nil {
 		return nil, err
 	}
-	if !slices.ContainsFunc(live.KeyList(), func(key provider.KeyInfo) bool { return sameKey(key, k) }) {
+	found := false
+	for _, key := range live.KeyList() {
+		if key.ID != k.ID {
+			continue
+		}
+		if found || !sameKey(key, k) {
+			return nil, core.ErrChanged
+		}
+		found = true
+	}
+	if !found {
 		return nil, core.ErrChanged
 	}
 	return live, nil
@@ -209,9 +220,11 @@ func saveKeyDetails(p ProviderInfo, k provider.KeyInfo, name, weight, protocol s
 		return fmt.Errorf("路由权重应在 0.1 到 1000 之间，最多一位小数")
 	}
 	proto := provider.Protocol(protocol)
-	if !slices.ContainsFunc(keyProtocols, func(p widgets.NamedValue) bool { return p.Value == protocol }) {
+	if proto != k.Protocol && !slices.ContainsFunc(keyProtocols, func(p widgets.NamedValue) bool { return p.Value == protocol }) {
 		return fmt.Errorf("请选择支持的协议")
 	}
+	keySettingsMu.Lock()
+	defer keySettingsMu.Unlock()
 	live, err := currentKey(p, k)
 	if err != nil {
 		return err
@@ -235,19 +248,43 @@ func saveKeyDetails(p ProviderInfo, k provider.KeyInfo, name, weight, protocol s
 		v := &live.Keys[i]
 		v.Name, v.Protocol, v.Weight, v.WeightTenths = name, proto, whole, tenths
 	}
-	return provider.Save(*live)
+	return providerSaveError(provider.Save(*live))
 }
 
 func (d *Manager) manageKey(p ProviderInfo, k provider.KeyInfo) {
+	d.Host.Prepare("编辑上游密钥", func(ctx context.Context) (*core.Sheet, error) {
+		live, err := currentKey(p, k)
+		if err != nil {
+			return nil, err
+		}
+		return d.keyDetailsSheet(p, k, live), ctx.Err()
+	})
+}
+
+func (d *Manager) keyDetailsSheet(p ProviderInfo, k provider.KeyInfo, live *provider.Provider) *core.Sheet {
 	name, proto := k.Name, string(k.Protocol)
+	protocols := keyProtocols
+	if !slices.ContainsFunc(protocols, func(v widgets.NamedValue) bool { return v.Value == proto }) {
+		protocols = append(slices.Clone(protocols), widgets.NamedValue{Value: proto, Name: "保留原有协议"})
+	}
+	options := d.keySettings(p, k, live)
 	query := failedKeyQuery(p.ID, k.ID)
 	var history core.Dataset[stats.Page]
 	weight := "1"
 	if k.Weight != 0 {
 		weight = strconv.FormatFloat(k.Weight, 'f', -1, 64)
 	}
-	s := &core.Sheet{Title: "编辑上游密钥", Body: func(c *ui.Context) {
+	originalWeight := weight
+	s := &core.Sheet{Title: "编辑上游密钥"}
+	s.Body = func(c *ui.Context) {
 		widgets.KeyValue(c, p.Name, k.Masked)
+		keySettingsRow(c, options, func(next *core.Sheet) {
+			if name != k.Name || weight != originalWeight || proto != string(k.Protocol) {
+				s.Issue = "请先保存或还原名称、权重和协议的更改"
+				return
+			}
+			d.Host.PromptSheet(next)
+		})
 		if k.OffUntil != nil {
 			widgets.KeyValue(c, "状态", pauseStatus(k.OffUntil))
 		}
@@ -255,7 +292,7 @@ func (d *Manager) manageKey(p ProviderInfo, k provider.KeyInfo) {
 			widgets.Flex(ui.Column(c)).Children(func() { widgets.Input(c, "名称", "显示名称", &name) })
 			ui.Column(c).Width(124).Children(func() { widgets.Input(c, "路由权重", "默认 1", &weight) })
 		})
-		widgets.NamedChoice(c, "协议", &proto, keyProtocols)
+		widgets.NamedChoice(c, "协议", &proto, protocols)
 		widgets.Row(c, 52).PaddingTop(6).Gap(8).Children(func() {
 			widgets.Heading(c, "密钥管理")
 			ui.Spacer(c)
@@ -307,16 +344,22 @@ func (d *Manager) manageKey(p ProviderInfo, k provider.KeyInfo) {
 		} else {
 			widgets.KeyValue(c, "移除密钥", "请先启用其他密钥")
 		}
-	}, Apply: func(context.Context) (string, error) { return "", saveKeyDetails(p, k, name, weight, proto) }}
-	if index := d.Index; index != nil {
-		s.Opened = func() {
+	}
+	s.Apply = func(ctx context.Context) (string, error) {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		return "", saveKeyDetails(p, k, name, weight, proto)
+	}
+	s.Opened = func() {
+		if index := d.Index; index != nil {
 			core.LoadData(d.Runtime, &history, false, func(ctx context.Context) (*stats.Page, error) {
 				return index.Read(ctx, query)
 			})
 		}
-		s.Dismiss = func() { core.DiscardData(&history) }
 	}
-	d.Host.PromptSheet(s)
+	s.Dismiss = func() { core.DiscardData(&history) }
+	return s
 }
 
 func (d *Manager) confirmKeyRemoval(p ProviderInfo, k provider.KeyInfo) {

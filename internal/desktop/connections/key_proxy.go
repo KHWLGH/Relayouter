@@ -1,0 +1,174 @@
+package connections
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+)
+
+type keyProxyDraft struct {
+	mode    string
+	custom  providerValue
+	choices []widgets.NamedValue
+	digests map[string][sha256.Size]byte
+}
+
+func newKeyProxyDraft(p *provider.Provider, ref string) keyProxyDraft {
+	// Reuse the provider editor's safe proxy labels and group snapshots.
+	o := newProviderOptions(p)
+	for i, choice := range o.proxies {
+		if choice.Value == "" {
+			o.proxies[i].Name = "跟随供应商"
+		}
+	}
+	return keyProxyDraft{mode: proxyChoice(p.AccountProxies[ref]), choices: o.proxies, digests: o.proxyDigests}
+}
+
+func (v *keyProxyDraft) label(mode string) string {
+	for _, choice := range v.choices {
+		if mode == choice.Value {
+			return choice.Name
+		}
+	}
+	return "原代理已不可用"
+}
+
+func (t keyTarget) proxySetting(p *provider.Provider, name string) keySetting {
+	v := newKeyProxyDraft(p, t.ref)
+	original := v.mode
+	parent := "跟随全局设置"
+	if p.Proxy != "" {
+		parent = v.label(proxyChoice(p.Proxy))
+	}
+	s := &core.Sheet{Title: "密钥代理", Submit: "保存代理"}
+	if t.account != nil {
+		s.Title = "账号代理"
+	}
+	s.Body = func(c *ui.Context) {
+		t.heading(c, name)
+		widgets.KeyValue(c, "供应商代理", parent)
+		widgets.Rule(c)
+		widgets.Row(c, 48).Gap(8).Children(func() {
+			widgets.Label(c, "连接方式", 14, widgets.Ink)
+			widgets.Flex(widgets.PickValue(c, "连接方式", "switch", v.label(v.mode), v.mode, v.choices, func(mode string) {
+				v.mode, v.custom, s.Issue = mode, providerValue{}, ""
+			}))
+			if v.mode != original || v.custom.replace {
+				widgets.Button(c, "撤销", false, func() {
+					v.mode, v.custom, s.Issue = original, providerValue{}, ""
+				}).Label("撤销代理更改")
+			} else if original == "custom" {
+				widgets.Button(c, "更换", false, func() { v.custom.replace = true }).Label("更换代理地址")
+			}
+		})
+		if v.mode == "custom" {
+			if original == "custom" && !v.custom.replace {
+				providerHint(c, "已保留代理地址和登录信息。")
+			} else {
+				providerInput(c, "代理地址", "http://主机:端口 或 socks5://主机:端口", &v.custom.text).Password().FillWidth()
+			}
+		}
+		providerHint(c, "跟随供应商会移除此项的独立代理。模型单独指定的代理优先。")
+	}
+	s.Dismiss = func() { v.custom = providerValue{} }
+	s.Apply = func(ctx context.Context) (string, error) { return t.saveProxy(ctx, v) }
+	return keySetting{summary: v.label(original), sheet: s}
+}
+
+func (v keyProxyDraft) resolve(old, parent string) (string, error) {
+	switch v.mode {
+	case "custom":
+		if proxyChoice(old) == "custom" && !v.custom.replace {
+			return old, nil
+		}
+		raw := strings.TrimSpace(v.custom.text)
+		if !validKeyProxy(raw) {
+			return "", errors.New("请填写有效的 HTTP、HTTPS 或 SOCKS5 代理地址")
+		}
+		return raw, nil
+	case "direct":
+		return v.mode, nil
+	case "":
+		if !settings.IsProxyRef(parent) {
+			return "", nil
+		}
+	}
+	// Inheriting a named proxy also depends on the address and credentials
+	// behind the reference, including each member of a failover group.
+	ref := widgets.Fallback(v.mode, parent)
+	if digest, ok := keyProxyDigest(ref); !ok || digest != v.digests[ref] {
+		return "", core.ErrChanged
+	}
+	return v.mode, nil
+}
+
+func keyProxyDigest(ref string) ([sha256.Size]byte, bool) {
+	if settings.IsProxyRef(ref) {
+		all := settings.Ref().Proxies
+		i := slices.IndexFunc(all, func(p settings.NamedProxy) bool { return settings.ProxyRef(p.ID) == ref })
+		if i >= 0 {
+			return savedProxyDigest(all[i], all), true
+		}
+	}
+	return [sha256.Size]byte{}, false
+}
+
+func validKeyProxy(raw string) bool {
+	if proxyChoice(raw) != "custom" || raw == "custom" || settings.CheckProxy(raw) != nil {
+		return false
+	}
+	if !strings.Contains(raw, "://") {
+		raw = "http://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || strings.HasSuffix(u.Host, ":") || u.Path != "" && u.Path != "/" || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	if port := u.Port(); port != "" {
+		n, err := strconv.ParseUint(port, 10, 16)
+		return err == nil && n != 0
+	}
+	return true
+}
+
+func (t keyTarget) saveProxy(ctx context.Context, v keyProxyDraft) (string, error) {
+	keySettingsMu.Lock()
+	defer keySettingsMu.Unlock()
+	live, err := t.current(ctx)
+	if err != nil {
+		return "", err
+	}
+	old := live.AccountProxies[t.ref]
+	next, err := v.resolve(old, live.Proxy)
+	if err != nil {
+		return "", err
+	}
+	if next == old {
+		return "已保留原有代理", nil
+	}
+	// Only touch the selected fingerprint or normalized login on a fresh
+	// provider. Other rows, including disabled ones, retain their values.
+	if next == "" {
+		delete(live.AccountProxies, t.ref)
+	} else {
+		if live.AccountProxies == nil {
+			live.AccountProxies = make(map[string]string)
+		}
+		live.AccountProxies[t.ref] = next
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	t.before = t.revision(live)
+	return t.result(provider.Save(*live))
+}
