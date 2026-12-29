@@ -27,15 +27,29 @@ func ReadActivityList(ctx context.Context, prev *ActivityList) (*ActivityList, e
 		return prev, nil
 	}
 	next := &ActivityList{tag: response.Tag}
-	if response.Delta == "sessions" {
-		if prev == nil {
+	if response.Delta != "" {
+		if had == "" {
 			return nil, errors.New("会话增量缺少上一份列表")
 		}
-		err = next.applyDelta(response.Body, prev)
-	} else {
-		err = json.Unmarshal(response.Body, next)
+		if response.Delta == "sessions" && next.applyDelta(response.Body, prev) == nil {
+			return next, nil
+		}
+		// A different row encoding or a stale run cannot be applied to
+		// this snapshot. Retry once without advertising the previous tag.
+		return ReadActivityList(ctx, nil)
 	}
-	return next, err
+	if err := json.Unmarshal(response.Body, next); err != nil {
+		return nil, err
+	}
+	if next.Sessions == nil {
+		return nil, errors.New("未收到完整会话列表")
+	}
+	for i := range next.Sessions {
+		if next.Sessions[i].Agent == "" || next.Sessions[i].ID == "" {
+			return nil, errors.New("会话列表缺少会话标识")
+		}
+	}
+	return next, nil
 }
 
 // A run [from, count] indexes the previous listing. An object is a
@@ -47,6 +61,9 @@ func (l *ActivityList) applyDelta(data []byte, prev *ActivityList) error {
 	}
 	if err := json.Unmarshal(data, &delta); err != nil {
 		return err
+	}
+	if delta.Sessions == nil {
+		return errors.New("会话增量缺少列表")
 	}
 	rows := make([]LocalConversation, 0, len(prev.Sessions))
 	for _, part := range delta.Sessions {
@@ -61,6 +78,9 @@ func (l *ActivityList) applyDelta(data []byte, prev *ActivityList) error {
 		var s LocalConversation
 		if err := json.Unmarshal(part, &s); err != nil {
 			return err
+		}
+		if s.Agent == "" || s.ID == "" {
+			return errors.New("会话增量缺少会话标识")
 		}
 		rows = append(rows, s)
 	}

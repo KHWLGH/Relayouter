@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"hash/fnv"
 	"io"
 	"net/http"
@@ -20,8 +21,10 @@ import (
 	"unsafe"
 
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/usage"
 	"golang.org/x/sys/windows"
 )
 
@@ -158,7 +161,7 @@ func TestPackagedDesktop(t *testing.T) {
 		}
 	}
 	hide()
-	checkForwarding(t, root, addr)
+	checkForwarding(t, root, addr, cmd.Process.Pid)
 	// The MyGo Windows backend assigns the high bit plus FNV-1a of the
 	// stable icon ID. Exercise the same callback as a notification-area click.
 	hash := fnv.New32a()
@@ -271,32 +274,135 @@ func checkTraySwitch(t *testing.T, panel windows.HWND, path string) {
 
 // Start empty, add a provider while the app is hidden, then make a real
 // request to the local listener. The only upstream is in this test.
-func checkForwarding(t *testing.T, root, addr string) {
+func checkForwarding(t *testing.T, root, addr string, owner int) {
 	t.Helper()
-	if appdir.Config() != filepath.Join(root, "magpie") {
-		t.Fatal("expected a fresh configuration")
+	if appdir.Config() != filepath.Join(root, "magpie") || gateway.Addr() != addr {
+		t.Fatal("expected a fresh configuration and isolated listener")
 	}
+	var liveID, liveSeq atomic.Int64
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer sample-key" {
+		auth := r.Header.Get("Authorization")
+		if r.URL.Path != "/v1/chat/completions" || (auth != "Bearer sample-key" && auth != "Bearer backup-key") {
 			http.NotFound(w, r)
 			return
 		}
+		var request struct{ Model string }
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, `{"id":"test","model":"demo","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"relay-ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":2,"total_tokens":3}}`)
+		switch request.Model {
+		case "demo":
+			// The upstream is still answering, so the same trace the
+			// inspector follows must show a real in-flight request.
+			state, ok := gateway.OwnerTrace(r.Context(), 0, 0)
+			if !ok || state.By == nil || state.By.Pid != owner {
+				t.Error("the packaged listener did not serve its own trace")
+			}
+			for _, route := range state.Routes {
+				if !route.Done && strings.TrimPrefix(route.Model, "localtest/") == "demo" {
+					liveID.Store(route.ID)
+					liveSeq.Store(state.Seq)
+				}
+			}
+		case "other":
+			w.WriteHeader(http.StatusBadRequest)
+			io.WriteString(w, `{"error":{"message":"invalid input","type":"invalid_request_error"}}`)
+			return
+		case "failover":
+			if auth == "Bearer sample-key" {
+				w.Header().Set("Retry-After", "60")
+				w.WriteHeader(http.StatusTooManyRequests)
+				io.WriteString(w, `{"error":{"message":"Rate limit reached for requests","type":"requests","code":"rate_limit_exceeded"}}`)
+				return
+			}
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprintf(w, `{"id":"test","model":%q,"object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"relay-ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":7,"prompt_tokens_details":{"cached_tokens":3},"completion_tokens":2,"total_tokens":9}}`, request.Model)
 	}))
 	defer upstream.Close()
-	if err := provider.Save(provider.Provider{ID: "localtest", Name: "Local", Chat: upstream.URL + "/v1", Key: "sample-key", Models: []string{"other", "demo"}}); err != nil {
+	if err := provider.Save(provider.Provider{
+		ID: "localtest", Name: "Local", Chat: upstream.URL + "/v1", Key: "sample-key",
+		Keys: []provider.KeyAccount{{Name: "Standby", Key: "backup-key"}}, Routing: provider.Ordered,
+		Models: []string{"other", "demo", "failover"}, NoBalanceProbe: true,
+	}); err != nil {
 		t.Fatal(err)
 	}
-	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 4 * time.Second}
-	body := `{"model":"localtest/demo","messages":[{"role":"user","content":"ping"}]}`
-	res, err := client.Post("http://"+addr+"/v1/chat/completions", "application/json", strings.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
+	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 10 * time.Second}
+	for _, check := range []struct {
+		model  string
+		status int
+	}{{"demo", 200}, {"other", 400}, {"failover", 200}} {
+		body := fmt.Sprintf(`{"model":"localtest/%s","messages":[{"role":"user","content":"ping"}]}`, check.model)
+		res, err := client.Post("http://"+addr+"/v1/chat/completions", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		reply, err := io.ReadAll(res.Body)
+		res.Body.Close()
+		if err != nil || res.StatusCode != check.status || check.status == 200 && !bytes.Contains(reply, []byte("relay-ok")) {
+			t.Fatalf("gateway %s returned %d: %v", check.model, res.StatusCode, err)
+		}
 	}
-	defer res.Body.Close()
-	reply, err := io.ReadAll(res.Body)
-	if err != nil || res.StatusCode != 200 || !bytes.Contains(reply, []byte("relay-ok")) {
-		t.Fatalf("gateway returned %d %s: %v", res.StatusCode, reply, err)
+	if liveID.Load() == 0 || liveSeq.Load() == 0 {
+		t.Fatal("active request missing from the native gateway's trace")
 	}
+	checkTraceAndLedger(t, liveID.Load(), liveSeq.Load())
+}
+
+// Compare the terminal trace delta and the persisted call log by route
+// ID. A failed attempt is diagnostic, only the answering key owns tokens.
+func checkTraceAndLedger(t *testing.T, first, after int64) {
+	t.Helper()
+	routes := map[string]gateway.Route{}
+	waitUntil(t, "missing terminal route deltas", func() bool {
+		state, ok := gateway.OwnerTrace(t.Context(), after, 0)
+		if !ok || state.Seq <= after || state.Totals.Requests < 3 {
+			return false
+		}
+		for _, route := range state.Routes {
+			if route.Done {
+				routes[strings.TrimPrefix(route.Model, "localtest/")] = route
+			}
+		}
+		return len(routes) >= 3
+	})
+	if r := routes["demo"]; r.ID != first || r.Status != 200 || r.Tokens != 9 || len(r.Tries) != 1 {
+		t.Fatalf("in-flight request did not complete on the original route: %d %d %d %d", r.ID, r.Status, r.Tokens, len(r.Tries))
+	}
+	if r := routes["other"]; r.Status != 400 || r.Canceled {
+		t.Fatalf("client error classification: %d, canceled %t", r.Status, r.Canceled)
+	}
+	r := routes["failover"]
+	if r.Status != 200 || len(r.Tries) != 2 || r.Tries[0].Status != 429 || r.Tries[0].Rest == nil || r.Tries[1].Status != 200 {
+		t.Fatalf("rate limit did not hand the request to the backup: status %d, attempts %d", r.Status, len(r.Tries))
+	}
+	waitUntil(t, "gateway did not record the completed requests", func() bool {
+		var ok, failed int
+		for _, call := range usage.Load(time.Time{}) {
+			if call.Provider != "localtest" {
+				continue
+			}
+			if call.Status == 400 && call.RouteID == routes["other"].ID {
+				failed++
+			}
+			if call.Status != 200 {
+				continue
+			}
+			want := "sample-key"
+			if call.Model == "failover" {
+				want = "backup-key"
+			}
+			if call.RouteID != routes[call.Model].ID || call.ProviderKeyID != provider.KeyID(want) ||
+				call.Input != 4 || call.CacheRead != 3 || call.Output != 2 {
+				t.Fatalf("unexpected billed route %d for %s: input %d read %d output %d", call.RouteID, call.Model, call.Input, call.CacheRead, call.Output)
+			}
+			ok++
+		}
+		return ok == 2 && failed == 1
+	})
 }

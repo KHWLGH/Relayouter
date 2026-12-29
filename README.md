@@ -40,10 +40,10 @@ Windows 原生桌面客户端。MyGo 负责窗口与绘制，Magpie 提供网关
 
 | 命令 | 用途 |
 | --- | --- |
-| `.\build.ps1` | 完整检查、构建 `dist\Relayouter.exe`，并用生成的程序验证索引流程 |
+| `.\build.ps1` | 完整检查、构建 `dist\Relayouter.exe`，并运行打包客户端的冒烟测试 |
 | `.\build.ps1 -Task Check` | 检查格式、依赖、静态分析并运行测试 |
 | `.\build.ps1 -Task Build` | 直接构建，适合本地迭代 |
-| `.\build.ps1 -Task Smoke` | 构建并在临时目录验证独立启动、托盘、网关转发、索引更新与错误恢复 |
+| `.\build.ps1 -Task Smoke` | 在临时目录验证独立启动、托盘切换模型、端口恢复与迁移、限流转交、路由与用量记录、索引更新和错误恢复 |
 | `go run -tags nogui .` | 在控制台启动原生客户端 |
 
 `nogui` 控制 Magpie 的原版 GUI。运行 `go test -trimpath -tags nogui ./...` 可以覆盖所有包，单独运行界面集成测试可指定 `./internal/desktop`。
@@ -79,7 +79,7 @@ Windows 原生桌面客户端。MyGo 负责窗口与绘制，Magpie 提供网关
 | [preferences](internal/desktop/preferences) | 设置、权限、插件和备份 |
 | [tray](internal/desktop/tray) | 托盘中的 Agent、模型与推理强度选择器，复用接入页的模型目录 |
 
-模块路径位于 `github.com/yetone/magpie` 下，以满足 Go 对上游 `internal` 包的导入限制。升级 Magpie 时，先跑 `TestUsageHandler` 检查管理接口，再跑 `TestSnapshotMatchesMagpie` 对照统计口径。部分页面仍直接依赖上游数据类型和业务函数。
+模块路径位于 `github.com/yetone/magpie` 下，以满足 Go 对上游 `internal` 包的导入限制。升级 Magpie 时，用 `TestUsageHandler` 和 `TestSessionDeltaRecovery` 检查管理接口、标签及增量读取，用 `TestSnapshotMatchesMagpie` 对照统计口径。打包测试 `TestPackagedDesktop` 用本机模拟上游返回 200、400 和 429，按路由编号核对进行中的请求、最终响应、计费密钥和缓存用量。
 
 ## 专项验证
 

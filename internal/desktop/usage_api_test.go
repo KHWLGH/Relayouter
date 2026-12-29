@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -138,6 +139,11 @@ func TestUsageHandler(t *testing.T) {
 	if err := magpieapi.Local.Call(t.Context(), "sessions/labels", nil, payload, nil); err != nil {
 		t.Fatal(err)
 	}
+	labeled, err := sessionstats.ReadActivityList(t.Context(), activity.List)
+	if err != nil || labeled == activity.List || len(labeled.Sessions) != 1 ||
+		!slices.Contains(labeled.Sessions[0].Labels, "回归") || len(activity.List.Sessions[0].Labels) != 0 {
+		t.Fatal("new session label did not arrive on a separate snapshot", err)
+	}
 	book, err := history.ReadSessions(t.Context())
 	if err != nil || len(book.Rows(history.ConversationFilter{Label: "回归"})) != 1 || !book.Marked.Has(row.App, row.ID, "回归") || !book.Marked.Has(other.Agent, other.ID, "回归") {
 		t.Fatal("batch label or alternate key missing", err)
@@ -145,6 +151,10 @@ func TestUsageHandler(t *testing.T) {
 	d.EditLabels([]sessions.Session{row, other}, "回归")
 	if _, err := d.Dialog.Apply(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+	removed, err := sessionstats.ReadActivityList(t.Context(), labeled)
+	if err != nil || len(removed.Sessions) != 1 || len(removed.Sessions[0].Labels) != 0 || len(labeled.Sessions[0].Labels) != 1 {
+		t.Fatal("removed label or previous session snapshot changed unexpectedly", err)
 	}
 	book, err = history.ReadSessions(t.Context())
 	if err != nil || len(book.Rows(history.ConversationFilter{Label: "回归"})) != 0 {
