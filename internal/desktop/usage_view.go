@@ -40,7 +40,7 @@ func (d *desktop) usageHeader(c *ui.Context, width float32) {
 				if v := d.ContextDetail.Data; v != nil && v.Prompt != nil {
 					d.PromptActions(c, v.Point)
 				}
-				widgets.Button(c, "返回", false, d.CloseContextDetail).Tooltip("返回上一页   Esc")
+				widgets.Tip(c, widgets.Button(c, "返回", false, d.CloseContextDetail), "返回上一页   Esc")
 			} else {
 				d.analysisRange(c, false)
 			}
@@ -140,7 +140,7 @@ func (d *desktop) usagePage(c *ui.Context, width float32) {
 		msg := widgets.Fallback(d.ReadError, d.RefreshError)
 		if msg != "" {
 			widgets.Action(c, "重试读取账本", d.retryLedger).Height(38).PaddingX(12).Gap(12).FillWidth().Background(widgets.Shade).Children(func() {
-				widgets.Flex(widgets.Label(c, msg, 14, widgets.Ink)).Tooltip(msg)
+				widgets.Tip(c, widgets.Flex(widgets.Label(c, msg, 14, widgets.Ink)), msg)
 				if width >= 690 && d.Page != nil && d.Page.Query == d.Query {
 					widgets.Label(c, "显示上次成功读取的数据 · "+d.Page.Updated.Local().Format("01/02 15:04"), 13, widgets.Body)
 				}

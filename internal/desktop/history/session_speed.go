@@ -83,13 +83,13 @@ func (r *SessionSpeeds) button(c *ui.Context, id string, v *gateway.Speed) {
 	if v.Live {
 		value = speed(v.Now)
 	}
-	b := widgets.Action(c, "会话输出速度 "+id, func() {
+	b := widgets.Tip(c, widgets.Action(c, "会话输出速度 "+id, func() {
 		if r.Open == id {
 			r.Open = ""
 		} else {
 			r.Open = id
 		}
-	}).Height(32).FillWidth().PaddingX(9).Gap(10).Tooltip("本轮输出速度")
+	}).Height(32).FillWidth().PaddingX(9).Gap(10), "本轮输出速度")
 	b.Children(func() {
 		widgets.Flex(ui.Box(c)).Height(22).Draw(func(p *ui.Painter, box ui.Rect) {
 			drawSessionSpeed(p, box, v, false)
@@ -119,7 +119,7 @@ func (r *SessionSpeeds) button(c *ui.Context, id string, v *gateway.Speed) {
 			for _, stat := range []widgets.NamedValue{{Value: speed(v.Avg), Name: "本轮平均"}, {Value: speed(v.Peak), Name: "峰值"}, {Value: output, Name: "输出 Token"}} {
 				widgets.Flex(ui.Column(c)).Gap(7).Children(func() {
 					widgets.Label(c, stat.Name, 13, widgets.Body)
-					widgets.Label(c, stat.Value, 14, widgets.Ink).FontWeight(620).Tooltip(stat.Value)
+					widgets.Tip(c, widgets.Label(c, stat.Value, 14, widgets.Ink).FontWeight(620), stat.Value)
 				})
 			}
 		})

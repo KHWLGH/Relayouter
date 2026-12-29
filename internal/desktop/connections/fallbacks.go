@@ -237,14 +237,14 @@ func (e *fallbackEditor) view(c *ui.Context) {
 				dragHandle(c, id)
 				widgets.Label(c, fmt.Sprint(i+1), 13, widgets.Body).Width(20)
 				catalogLabel(c, item)
-				widgets.Quick(c, "up", "备用模型移到首位 "+id, func() {
+				widgets.Tip(c, widgets.IconAction(c, "up", "备用模型移到首位 "+id, func() {
 					moveRow(e.order, i, 0)
 					e.list.ScrollTo(0, ui.Start)
-				}).Disabled(i == 0).Tooltip("移到首位")
-				widgets.Quick(c, "close", "移除备用模型 "+id, func() {
+				}).Disabled(i == 0), "移到首位")
+				widgets.Tip(c, widgets.IconAction(c, "close", "移除备用模型 "+id, func() {
 					e.order = slices.Delete(e.order, i, i+1)
 					e.refresh()
-				}).Tooltip("移除")
+				}), "移除")
 			})
 			widgets.Rule(c)
 		}).FillWidth().Height(min(float32(len(e.order))*52, max(104, h-298)))
@@ -252,7 +252,7 @@ func (e *fallbackEditor) view(c *ui.Context) {
 	if e.after != "" {
 		widgets.Row(c, 45).Gap(12).Children(func() {
 			widgets.Label(c, "全局备用", 13, widgets.Body)
-			widgets.Flex(widgets.Label(c, e.after, 13, widgets.Ink)).Tooltip(e.after)
+			widgets.Tip(c, widgets.Flex(widgets.Label(c, e.after, 13, widgets.Ink)), e.after)
 		})
 	}
 }

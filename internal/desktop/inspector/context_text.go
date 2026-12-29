@@ -131,7 +131,7 @@ func (d *Inspector) showBlocks(c *ui.Context, blocks []pieceBlock, limit *int) {
 		part := &blocks[i]
 		if part.title != "" {
 			widgets.Row(c, 38).Gap(10).Children(func() {
-				widgets.Flex(widgets.Label(c, part.title, 14, widgets.Body)).FontWeight(650).Tooltip(part.title)
+				widgets.Tip(c, widgets.Flex(widgets.Label(c, part.title, 14, widgets.Body)).FontWeight(650), part.title)
 				if part.whole != "" {
 					widgets.Action(c, "复制片段 "+strconv.Itoa(i), func() { d.CopyText(part.whole) }).Padding(6).Children(func() {
 						widgets.Label(c, "复制", 13, widgets.Body)
@@ -150,7 +150,7 @@ func (d *Inspector) showBlocks(c *ui.Context, blocks []pieceBlock, limit *int) {
 				view.MaxHeight(210)
 			}
 			if h > 210 {
-				view.Cursor(ui.CursorPointer).Tooltip("点击切换图片大小").OnClick(func() { part.expanded = !part.expanded })
+				widgets.Tip(c, view.Cursor(ui.CursorPointer), "点击切换图片大小").OnClick(func() { part.expanded = !part.expanded })
 			}
 		}
 		if part.text != "" {
@@ -381,7 +381,7 @@ func (r *PromptReader) render(c *ui.Context, d *Inspector) {
 				if !r.Reply {
 					name := promptItemName(r.Items[r.Selected])
 					widgets.Row(c, 46).Gap(12).Children(func() {
-						widgets.Flex(widgets.Label(c, name, 16, widgets.Ink)).FontWeight(670).Tooltip(name)
+						widgets.Tip(c, widgets.Flex(widgets.Label(c, name, 16, widgets.Ink)).FontWeight(670), name)
 						widgets.Label(c, widgets.Number(r.Items[r.Selected].Tokens)+" Token", 13, widgets.Body)
 					})
 				}
@@ -418,7 +418,7 @@ func (r *PromptReader) entries(c *ui.Context, d *Inspector) {
 			i := indices[j]
 			item := r.Items[i]
 			name := promptItemName(item)
-			b := widgets.Action(c, "读取片段 "+strconv.Itoa(i), func() {
+			b := widgets.Tip(c, widgets.Action(c, "读取片段 "+strconv.Itoa(i), func() {
 				if r.Selected != i {
 					core.DiscardData(&r.Request)
 					r.Selected = i
@@ -426,7 +426,7 @@ func (r *PromptReader) entries(c *ui.Context, d *Inspector) {
 					r.readLimit = 0
 				}
 				r.load(d)
-			}).FillWidth().Height(54).PaddingX(8).Tooltip(name)
+			}).FillWidth().Height(54).PaddingX(8), name)
 			if i == r.Selected {
 				b.Background(widgets.Shade)
 			}

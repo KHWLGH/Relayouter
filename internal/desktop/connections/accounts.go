@@ -185,8 +185,8 @@ func (d *Manager) accountRow(c *ui.Context, p ProviderInfo, a provider.Login, na
 		}
 		widgets.Flex(widgets.Action(c, "查看账号 "+name, detail)).Height(50).PaddingX(6).Justify(ui.Start).Children(func() {
 			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
-				widgets.Label(c, name, 14, widgets.Ink).FontWeight(600).Tooltip(name)
-				widgets.Label(c, note, 12, widgets.Body).Tooltip(note)
+				widgets.Tip(c, widgets.Label(c, name, 14, widgets.Ink).FontWeight(600), name)
+				widgets.Tip(c, widgets.Label(c, note, 12, widgets.Body), note)
 			})
 		})
 		switch {
@@ -210,7 +210,7 @@ func (d *Manager) accountRow(c *ui.Context, p ProviderInfo, a provider.Login, na
 		}
 		widgets.Quick(c, "edit", "设置账号别名", func() { d.renameAccount(p, a) }).Disabled(busy)
 		on := enabled
-		ui.Switch(c.Key("登录"), &on).Label("启用账号 " + name).Tooltip(widgets.SwitchText(enabled) + "账号").Disabled(busy).OnChange(func() {
+		widgets.Tip(c, ui.Switch(c.Key("登录"), &on).Label("启用账号 "+name), widgets.SwitchText(enabled)+"账号").Disabled(busy).OnChange(func() {
 			d.Host.Change("已"+widgets.SwitchText(enabled)+"账号", func() error { return p.setAccount(a, !enabled, 0) })
 		})
 	})

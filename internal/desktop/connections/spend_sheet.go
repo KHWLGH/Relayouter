@@ -65,9 +65,9 @@ func (d *Manager) spendSheet(title string, target spendLimits, period string, to
 	}
 	s.Body = func(c *ui.Context) {
 		widgets.Row(c, 36).Gap(10).Children(func() {
-			widgets.Flex(widgets.Label(c, target.name, 14, widgets.Body)).Tooltip(target.name)
+			widgets.Tip(c, widgets.Flex(widgets.Label(c, target.name, 14, widgets.Body)), target.name)
 			site := widgets.Fallback(target.masked, target.host)
-			widgets.Label(c, site, 14, widgets.Ink).MaxWidth(255).Tooltip(site)
+			widgets.Tip(c, widgets.Label(c, site, 14, widgets.Ink).MaxWidth(255), site)
 		})
 		widgets.Rule(c)
 		widgets.Row(c, 51).Children(func() {

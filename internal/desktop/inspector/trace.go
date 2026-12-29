@@ -184,9 +184,9 @@ func (d *Inspector) TracePage(c *ui.Context, v *TraceView) {
 						bg, col = widgets.Ink, widgets.Reverse
 					}
 					widgets.Flex(ui.Column(c)).Height(59).PaddingX(5).Gap(4).Background(bg).Radius(4).Center().Children(func() {
-						widgets.Label(c, title, 14, col).FillWidth().TextAlign(ui.Center).FontWeight(600).Tooltip(title)
+						widgets.Tip(c, widgets.Label(c, title, 14, col).FillWidth().TextAlign(ui.Center).FontWeight(600), title)
 						if i == 2 && r.served != "" && !r.swapped {
-							widgets.Label(c, r.served, 12, widgets.Body).FillWidth().TextAlign(ui.Center).Tooltip("上游返回模型   ·   " + r.served)
+							widgets.Tip(c, widgets.Label(c, r.served, 12, widgets.Body).FillWidth().TextAlign(ui.Center), "上游返回模型   ·   "+r.served)
 						}
 					})
 				}
@@ -224,8 +224,8 @@ func (d *Inspector) traceModel(c *ui.Context, r *TraceRow) {
 		widgets.Row(c, 50).Gap(8).Children(func() {
 			widgets.Icon(c, "switch", 16, widgets.Body)
 			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
-				widgets.Label(c, "改用 "+r.target, 14, widgets.Ink).FontWeight(600).Tooltip(r.target)
-				widgets.Label(c, r.targetReason, 13, widgets.Body).Tooltip(r.targetReason)
+				widgets.Tip(c, widgets.Label(c, "改用 "+r.target, 14, widgets.Ink).FontWeight(600), r.target)
+				widgets.Tip(c, widgets.Label(c, r.targetReason, 13, widgets.Body), r.targetReason)
 			})
 			widgets.Quick(c, "copy", "复制目标模型", func() { d.CopyText(r.target) })
 		})
@@ -267,7 +267,7 @@ func (d *Inspector) traceActions(c *ui.Context, r *TraceRow) {
 			}
 		}
 		if r.quotaProvider != "" {
-			widgets.Quick(c, "额度", "查看受限供应商额度", func() { d.Host.OpenProviderQuota(r.quotaProvider) }).Tooltip("查看额度   ·   " + r.quotaProvider)
+			widgets.Tip(c, widgets.IconAction(c, "额度", "查看受限供应商额度", func() { d.Host.OpenProviderQuota(r.quotaProvider) }), "查看额度   ·   "+r.quotaProvider)
 		}
 		if r.masked > 0 {
 			widgets.Quick(c, "脱敏记录", "脱敏记录", func() { d.openMask(r.ID) })
@@ -286,22 +286,22 @@ func (d *Inspector) traceAttempts(c *ui.Context, r *TraceRow) {
 		}
 		widgets.Row(c, 30).Gap(8).Children(func() {
 			widgets.Label(c, widgets.Number(i+1), 13, widgets.Body).Font(widgets.Tokens.Font.Mo)
-			widgets.Flex(widgets.Label(c, widgets.Display(name), 14, widgets.Ink)).Tooltip(name)
-			widgets.Label(c, t.status, 13, widgets.Ink).Tooltip(t.status)
+			widgets.Tip(c, widgets.Flex(widgets.Label(c, widgets.Display(name), 14, widgets.Ink)), name)
+			widgets.Tip(c, widgets.Label(c, t.status, 13, widgets.Ink), t.status)
 		})
 		if t.reason != "" || t.again > 0 || !t.until.IsZero() {
 			widgets.Row(c, 25).Gap(8).Children(func() {
-				widgets.Flex(widgets.Label(c, t.reason, 13, widgets.Body)).Tooltip(t.reason)
+				widgets.Tip(c, widgets.Flex(widgets.Label(c, t.reason, 13, widgets.Body)), t.reason)
 				if t.again > 0 {
 					widgets.Label(c, "等待重试 "+widgets.Seconds(t.again), 13, widgets.Body)
 				}
 				if !t.until.IsZero() {
-					widgets.Label(c, "当时冷却至 "+t.until.Local().Format("01/02 15:04"), 13, widgets.Body).Tooltip(t.until.Local().Format(time.DateTime))
+					widgets.Tip(c, widgets.Label(c, "当时冷却至 "+t.until.Local().Format("01/02 15:04"), 13, widgets.Body), t.until.Local().Format(time.DateTime))
 				}
 			})
 		}
 		times := "排队 " + widgets.Seconds(t.queued) + "    首字 " + widgets.Seconds(t.ttft) + "    耗时 " + widgets.Seconds(t.millis)
-		widgets.Row(c, 29).Children(func() { widgets.Flex(widgets.Label(c, times, 13, widgets.Body)).Tooltip(times) })
+		widgets.Row(c, 29).Children(func() { widgets.Tip(c, widgets.Flex(widgets.Label(c, times, 13, widgets.Body)), times) })
 		widgets.Rule(c)
 	}
 }
@@ -337,7 +337,7 @@ func (d *Inspector) traceToolbar(c *ui.Context, v *TraceView) {
 			label := item.Name + " " + widgets.Number(n)
 			tab := widgets.TabControl(c, "筛选路由 "+item.Name, label, d.RouteFilter == item.Value, func() { choose(item.Value) })
 			if i == 0 && d.Live {
-				tab.Tooltip("网关启动后" + total)
+				widgets.Tip(c, tab, "网关启动后"+total)
 			}
 		}
 		more := traceFilters[len(counts):]
@@ -353,7 +353,7 @@ func (d *Inspector) traceToolbar(c *ui.Context, v *TraceView) {
 			})
 		}
 		if d.Live && d.ContentWidth >= 785 {
-			widgets.Flex(widgets.Label(c, total, 13, widgets.Body)).TextAlign(ui.End).Tooltip(total).MarginRight(8)
+			widgets.Tip(c, widgets.Flex(widgets.Label(c, total, 13, widgets.Body)).TextAlign(ui.End), total).MarginRight(8)
 		} else {
 			ui.Spacer(c)
 		}
@@ -366,7 +366,7 @@ func (d *Inspector) traceToolbar(c *ui.Context, v *TraceView) {
 		if d.TracePaused {
 			widgets.Button(c, "继续更新", true, func() { d.SetTracePaused(false) })
 		} else {
-			widgets.Button(c, "暂停更新", false, func() { d.SetTracePaused(true) }).Tooltip("暂停列表刷新，网关继续处理请求")
+			widgets.Tip(c, widgets.Button(c, "暂停更新", false, func() { d.SetTracePaused(true) }), "暂停列表刷新，网关继续处理请求")
 		}
 	})
 }

@@ -28,11 +28,11 @@ func (d *Browser) sessionDetails(s sessions.Session, tags []string) {
 			core.DiscardData(&work)
 		},
 		Body: func(c *ui.Context) {
-			widgets.Heading(c, widgets.SessionName(s)).Tooltip(widgets.SessionName(s))
+			widgets.Tip(c, widgets.Heading(c, widgets.SessionName(s)), widgets.SessionName(s))
 			widgets.Row(c, 52).Gap(10).Children(func() {
 				d.resumeButton(c, s, true)
 				ui.Spacer(c)
-				widgets.Button(c, "复制 ID", false, func() { d.CopyText(s.ID) }).Tooltip(s.ID)
+				widgets.Tip(c, widgets.Button(c, "复制 ID", false, func() { d.CopyText(s.ID) }), s.ID)
 			})
 			widgets.Rule(c)
 			source := widgets.ContextAgentName(widgets.Fallback(s.App, s.Agent))

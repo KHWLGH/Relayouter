@@ -221,13 +221,13 @@ func (d *Browser) turnPicker(c *ui.Context, r *transcriptList) {
 	}
 	step := func(dir int, key, title string) {
 		next := current + dir
-		widgets.Action(c, title, func() { move(next) }).Size(28, 30).Disabled(next < 0 || next >= len(r.Turns)).Tooltip(title).Children(func() {
+		widgets.Tip(c, widgets.Action(c, title, func() { move(next) }).Size(28, 30).Disabled(next < 0 || next >= len(r.Turns)), title).Children(func() {
 			widgets.Icon(c, key, 15, widgets.Body)
 		})
 	}
 	step(-1, "prev", "上一轮")
 	const key = "会话轮次"
-	anchor := widgets.Action(c, key, func() {
+	anchor := widgets.Tip(c, widgets.Action(c, key, func() {
 		p := &d.Picker
 		if p.Open && p.Key == key {
 			p.Open = false
@@ -241,7 +241,7 @@ func (d *Browser) turnPicker(c *ui.Context, r *transcriptList) {
 		}
 		*p = widgets.UsagePicker{Key: key, Open: true, Focus: true, Cursor: current, Options: items, Visible: slices.Clone(items)}
 		p.List.ScrollIntoView(current)
-	}).Height(30).Gap(5).PaddingX(5).Tooltip("跳转到这一轮对话")
+	}).Height(30).Gap(5).PaddingX(5), "跳转到这一轮对话")
 	anchor.Children(func() {
 		widgets.Label(c, fmt.Sprintf("%d / %d 轮", start+current+1, total), 13, widgets.Ink)
 		ui.Icon(c, widgets.DownIcon).Size(12, 12).TextColor(widgets.Body)
@@ -317,7 +317,7 @@ func (d *Browser) parts(c *ui.Context, s sessions.Session, t *Transcript) {
 			if next == 0 && t.Source == "gateway" && t.Cut {
 				text = "部分网关内容未完整记录"
 			}
-			widgets.Flex(widgets.Label(c, text, 13, widgets.Body)).Tooltip(text)
+			widgets.Tip(c, widgets.Flex(widgets.Label(c, text, 13, widgets.Body)), text)
 			if t.From > 0 {
 				widgets.Button(c, "从头阅读", false, func() { d.startReader(t.ID, s, "", sessions.Hit{}) })
 			}
@@ -351,7 +351,7 @@ func (d *Browser) message(c *ui.Context, r *transcriptList, s sessions.Session, 
 	widgets.Row(c, 43).Gap(10).Children(func() {
 		if spokenPart(p) {
 			widgets.Label(c, who, 15, widgets.Ink).FontWeight(670)
-			widgets.Flex(widgets.Label(c, p.Model, 13, widgets.Body)).Tooltip(p.Model)
+			widgets.Tip(c, widgets.Flex(widgets.Label(c, p.Model, 13, widgets.Body)), p.Model)
 		} else {
 			widgets.Flex(widgets.Action(c, "展开消息 "+n, func() {
 				if r.expanded == nil {
@@ -364,11 +364,11 @@ func (d *Browser) message(c *ui.Context, r *transcriptList, s sessions.Session, 
 				} else {
 					widgets.Icon(c, "next", 14, widgets.Body)
 				}
-				widgets.Flex(widgets.Label(c, who, 14, widgets.Body)).Tooltip(who)
+				widgets.Tip(c, widgets.Flex(widgets.Label(c, who, 14, widgets.Body)), who)
 			})
 		}
 		if idx == r.Match {
-			widgets.Label(c, "搜索命中", 12, widgets.Ink).FontWeight(640).Tooltip(r.search)
+			widgets.Tip(c, widgets.Label(c, "搜索命中", 12, widgets.Ink).FontWeight(640), r.search)
 		}
 		widgets.Action(c, "复制消息 "+n, func() { d.CopyText(p.Text) }).Disabled(p.Text == "").Padding(6).Children(func() { widgets.Label(c, "复制", 13, widgets.Body) })
 	})

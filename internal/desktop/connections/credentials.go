@@ -77,7 +77,7 @@ func (d *Manager) upstreamRow(c *ui.Context, p ProviderInfo, k provider.KeyInfo,
 		} else if k.OffUntil != nil {
 			tip = pauseStatus(k.OffUntil) + "，点击提前启用"
 		}
-		ui.Switch(c.Key("启用 "+k.ID), &on).Label("启用 " + name).Tooltip(tip).Disabled(d.Saving || d.Providers.Busy || !canPause).OnChange(func() {
+		widgets.Tip(c, ui.Switch(c.Key("启用 "+k.ID), &on).Label("启用 "+name), tip).Disabled(d.Saving || d.Providers.Busy || !canPause).OnChange(func() {
 			d.Host.Change("已"+widgets.SwitchText(k.On)+name, func() error {
 				return p.setKeyEnabled(k, !k.On, 0)
 			})
@@ -119,11 +119,11 @@ func (d *Manager) upstreamRow(c *ui.Context, p ProviderInfo, k provider.KeyInfo,
 			}
 		}).Justify(ui.Start).Height(49).PaddingX(6).Children(func() {
 			widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
-				widgets.Label(c, name, 14, widgets.Ink).FontWeight(600).Tooltip(name)
+				widgets.Tip(c, widgets.Label(c, name, 14, widgets.Ink).FontWeight(600), name)
 				widgets.Label(c, k.Masked, 12, widgets.Body).Font(widgets.Tokens.Font.Mo)
 			})
 		})
-		widgets.Action(c, "上游请求 "+k.ID, requests).Width(73).Height(30).Gap(4).Tooltip("查看此密钥的请求").Children(func() {
+		widgets.Tip(c, widgets.Action(c, "上游请求 "+k.ID, requests).Width(73).Height(30).Gap(4), "查看此密钥的请求").Children(func() {
 			widgets.Icon(c, "02-Requests", 14, widgets.Body)
 			widgets.Label(c, link, 12, widgets.Ink)
 		})
@@ -140,7 +140,7 @@ func (d *Manager) upstreamRow(c *ui.Context, p ProviderInfo, k provider.KeyInfo,
 			}).Size(62, 32).Disabled(d.Saving || d.Providers.Busy).Children(func() { widgets.Label(c, "设为首选", 13, widgets.Ink) })
 		} else if k.OffUntil != nil {
 			until := k.OffUntil.Local()
-			ui.Column(c).Width(62).Gap(3).Tooltip(pauseStatus(k.OffUntil)).Children(func() {
+			widgets.Tip(c, ui.Column(c).Width(62).Gap(3), pauseStatus(k.OffUntil)).Children(func() {
 				widgets.Label(c, until.Format("01/02"), 12, widgets.Body).FillWidth().TextAlign(ui.Center)
 				widgets.Label(c, until.Format("15:04")+" 恢复", 12, widgets.Body).FillWidth().TextAlign(ui.Center)
 			})
@@ -225,12 +225,12 @@ func (d *Manager) manageKey(p ProviderInfo, k provider.KeyInfo) {
 			ui.Spacer(c)
 			if k.On || k.OffUntil != nil {
 				if !p.canPauseKey(k) {
-					widgets.Label(c, "仅此密钥可用", 13, widgets.Body).Tooltip(lastKeyHint)
+					widgets.Tip(c, widgets.Label(c, "仅此密钥可用", 13, widgets.Body), lastKeyHint)
 					return
 				}
 				b := widgets.IconButton(c, "clock", "临时停用", false, nil)
 				if k.Active {
-					b.Tooltip("下一把启用的密钥将成为首选，这把密钥到期后恢复为备用")
+					widgets.Tip(c, b, "下一把启用的密钥将成为首选，这把密钥到期后恢复为备用")
 				}
 				b.PopoverMenuButton(d.pauseMenu("密钥", func(pause time.Duration) error {
 					return p.setKeyEnabled(k, false, pause)

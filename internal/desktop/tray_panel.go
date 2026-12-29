@@ -193,7 +193,7 @@ func (d *desktop) trayView(c *ui.Context) {
 	ui.Scroll(c.Key("tray-scroll")).FillWidth().Background(widgets.Paper).Children(func() {
 		ui.Column(c).FillWidth().Shrink(0).PaddingX(16).PaddingY(8).Font(widgets.Tokens.Font.En).Children(func() {
 			if d.Agents.Issue != "" {
-				widgets.Action(c, "重新检测 Agent", d.readTrayAgents).FillWidth().Height(33).Tooltip(d.Agents.Issue).Children(func() {
+				widgets.Tip(c, widgets.Action(c, "重新检测 Agent", d.readTrayAgents).FillWidth().Height(33), d.Agents.Issue).Children(func() {
 					widgets.Label(c, "读取 Agent 失败，点击重试", 13, widgets.Body)
 				})
 			}
@@ -286,7 +286,7 @@ func (d *desktop) trayUsage(c *ui.Context) {
 		}
 		for _, item := range metrics {
 			widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
-				widgets.Label(c, item.value, 19, widgets.Ink).FontWeight(650).LetterSpacing(-.5).Tooltip(item.value)
+				widgets.Tip(c, widgets.Label(c, item.value, 19, widgets.Ink).FontWeight(650).LetterSpacing(-.5), item.value)
 				widgets.Label(c, item.title, 12, widgets.Body)
 			})
 		}
@@ -339,7 +339,7 @@ func (d *desktop) trayQuotas(c *ui.Context) {
 	start := d.trayPage * 3
 	for _, q := range cards[start:min(len(cards), start+3)] {
 		value, share, tip := d.trayReading(q)
-		widgets.Action(c, "托盘额度 "+allowance.CardID(q), d.fromTray(func() { d.OpenCard(q) })).FillWidth().Height(32).Gap(10).Tooltip(tip).Children(func() {
+		widgets.Tip(c, widgets.Action(c, "托盘额度 "+allowance.CardID(q), d.fromTray(func() { d.OpenCard(q) })).FillWidth().Height(32).Gap(10), tip).Children(func() {
 			widgets.Flex(widgets.Label(c, d.CardName(q), 13, widgets.Body))
 			if share >= 0 {
 				ui.Column(c).Width(75).Children(func() { widgets.Meter(c, share/100, 5) })
@@ -355,7 +355,7 @@ func (d *desktop) trayGateway(c *ui.Context) {
 		widgets.Flex(widgets.Action(c, "网关详情", d.fromTray(func() { d.Visit("Gateway", "") }))).Height(44).Gap(9).Children(func() {
 			widgets.Icon(c, "Gateway", 17, widgets.Ink)
 			widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
-				widgets.Label(c, d.gatewayStatus(), 14, widgets.Ink).FontWeight(600).Tooltip(d.GatewayFailure)
+				widgets.Tip(c, widgets.Label(c, d.gatewayStatus(), 14, widgets.Ink).FontWeight(600), d.GatewayFailure)
 				widgets.Label(c, gateway.Addr(), 12, widgets.Body)
 			})
 		})

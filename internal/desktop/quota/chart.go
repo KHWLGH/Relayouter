@@ -126,7 +126,7 @@ func (d *Dashboard) cardCurve(c *ui.Context, q provider.SubscriptionQuota, v quo
 				for i, l := range v.Lines {
 					b := widgets.Flex(widgets.Action(c, "趋势窗口 "+key+" "+l.Name, func() { d.SelectCurve(key, l.Name) })).Height(30).Gap(5).Justify(ui.Start)
 					if b.Hovered() {
-						b.Tooltip(legend(l))
+						widgets.Tip(c, b, legend(l))
 					}
 					b.Children(func() {
 						ui.Box(c).Size(12, 3).Background(curveColor(i)).Shrink(0)
@@ -151,9 +151,7 @@ func (d *Dashboard) cardCurve(c *ui.Context, q provider.SubscriptionQuota, v quo
 				}
 				d.SelectCurve(key, selected)
 			}))
-			if b.Hovered() && chosen >= 0 {
-				b.Tooltip(legend(v.Lines[chosen]))
-			}
+			b.Description("选择趋势窗口")
 		}
 		if len(v.past) == 0 {
 			return
@@ -164,7 +162,7 @@ func (d *Dashboard) cardCurve(c *ui.Context, q provider.SubscriptionQuota, v quo
 				if v.Historical() {
 					caption = fmt.Sprintf("前 %d 期", v.Picked)
 				}
-				ui.ButtonBase(c.Key("选择额度周期 " + key)).Label("选择额度周期 " + key).Cursor(ui.CursorPointer).Gap(4).Height(30).Tooltip("选择历史周期").PopoverMenuButton(func(m *ui.Menu) {
+				widgets.Tip(c, ui.ButtonBase(c.Key("选择额度周期 "+key)).Label("选择额度周期 "+key).Cursor(ui.CursorPointer).Gap(4).Height(30), "选择历史周期").PopoverMenuButton(func(m *ui.Menu) {
 					if m.Item("本周期").Radio(v.Picked == 0).Chosen() {
 						d.PickCycle(key, v, 0)
 					}
@@ -183,7 +181,7 @@ func (d *Dashboard) cardCurve(c *ui.Context, q provider.SubscriptionQuota, v quo
 			}
 			n := v.Picked + 1 - 2*i
 			b := widgets.Action(c, k+" 额度周期 "+key, func() { d.PickCycle(key, v, n) }).Disabled(n < 0 || n > len(v.past)).Size(25, 28)
-			b.Tooltip([]string{"上一周期", "下一周期"}[i]).Children(func() { widgets.Icon(c, k, 14, widgets.Body) })
+			widgets.Tip(c, b, []string{"上一周期", "下一周期"}[i]).Children(func() { widgets.Icon(c, k, 14, widgets.Body) })
 		}
 	})
 	lines := slices.Clone(v.Lines)
@@ -274,7 +272,7 @@ func (d *Dashboard) cardCurve(c *ui.Context, q provider.SubscriptionQuota, v quo
 			tips = []string{gap.From.Local().Format("01/02 15:04") + " – " + gap.To.Local().Format("01/02 15:04"), msg}
 			break
 		}
-		chart.Tooltip(strings.Join(tips, "\n"))
+		widgets.Tip(c, chart, strings.Join(tips, "\n"))
 	}
 	chart.Draw(func(p *ui.Painter, r ui.Rect) {
 		r.X += left
@@ -397,7 +395,7 @@ func (d *Dashboard) curveBox(c *ui.Context, key string) ui.Element {
 		} else {
 			d.ZoomCurve = key
 		}
-	}).Height(h).FillWidth().Cursor(ui.CursorPointer).Tooltip("点击放大或收起趋势")
+	}).Height(h).FillWidth().Cursor(ui.CursorPointer).Description("点击放大或收起趋势")
 }
 
 func (d *Dashboard) balanceCurve(c *ui.Context, key string, t *provider.BalanceTrend) {
@@ -421,7 +419,7 @@ func (d *Dashboard) balanceCurve(c *ui.Context, key string, t *provider.BalanceT
 		if i > 0 && near.Sub(points[i-1].At) < points[i].At.Sub(near) {
 			i--
 		}
-		box.Tooltip(fmt.Sprintf("%s   %s%.2f", points[i].At.Local().Format("01/02 15:04"), t.Currency, points[i].Amount))
+		widgets.Tip(c, box, fmt.Sprintf("%s   %s%.2f", points[i].At.Local().Format("01/02 15:04"), t.Currency, points[i].Amount))
 	}
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		var path ui.Path

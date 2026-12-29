@@ -179,7 +179,7 @@ func (d *Browser) bookPane(c *ui.Context, book *Conversations, width float32, op
 				e := visible[i]
 				if e.ID == otherAgentsHeader {
 					widgets.Row(c, 39).Gap(7).PaddingX(6).Children(func() {
-						widgets.Label(c, "其他 Agent", 13, widgets.Body).FontWeight(610).Tooltip(d.OtherHits.Data.Status)
+						widgets.Tip(c, widgets.Label(c, "其他 Agent", 13, widgets.Body).FontWeight(610), d.OtherHits.Data.Status)
 						widgets.Label(c, widgets.Number(len(visible)-i-1), 13, widgets.Body)
 					})
 					return
@@ -203,13 +203,13 @@ func (d *Browser) bookPane(c *ui.Context, book *Conversations, width float32, op
 
 func (d *Browser) bookProject(c *ui.Context, book *Conversations, e widgets.Item, folder string) {
 	closed := d.ClosedProjects[folder]
-	widgets.Action(c, "折叠项目 "+folder, func() {
+	widgets.Tip(c, widgets.Action(c, "折叠项目 "+folder, func() {
 		if d.ClosedProjects == nil {
 			d.ClosedProjects = map[string]bool{}
 		}
 		d.ClosedProjects[folder] = !closed
 		book.Grouped, book.catalog = nil, nil
-	}).FillWidth().Height(28).Gap(6).PaddingX(6).Tooltip(folder).PopoverMenu(func(m *ui.Menu) {
+	}).FillWidth().Height(28).Gap(6).PaddingX(6), folder).PopoverMenu(func(m *ui.Menu) {
 		if m.Item("选择项目中的会话").Chosen() {
 			d.BookSelection = make(map[string]bool)
 			d.selectionAnchor = ""
@@ -302,23 +302,23 @@ func (d *Browser) bookEntry(c *ui.Context, book *Conversations, e widgets.Item, 
 			}
 			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 				if other {
-					widgets.Label(c, widgets.ContextAgentName(widgets.Fallback(s.App, s.Agent))+"  ·  "+widgets.SessionLast(s.Last), 12, widgets.Body).Tooltip(s.Cwd)
+					widgets.Tip(c, widgets.Label(c, widgets.ContextAgentName(widgets.Fallback(s.App, s.Agent))+"  ·  "+widgets.SessionLast(s.Last), 12, widgets.Body), s.Cwd)
 				}
-				widgets.Label(c, e.Name, 14, widgets.Ink).FontWeight(640).Tooltip(e.Name)
+				widgets.Tip(c, widgets.Label(c, e.Name, 14, widgets.Ink).FontWeight(640), e.Name)
 				if h, hit := d.bookHit(e.ID); hit && h.Match != "" {
 					before := []rune(h.Before)
 					if len(before) > 5 {
 						before = append([]rune{'…'}, before[len(before)-5:]...)
 					}
-					ui.RichText(c, ui.Span{Text: string(before)}, ui.Span{Text: h.Match, Weight: 700, Underline: true}, ui.Span{Text: h.After}).
-						FontSize(13).Font(c.Theme().Font).TextColor(widgets.Body).SingleLine().Tooltip(e.Note)
+					widgets.Tip(c, ui.RichText(c, ui.Span{Text: string(before)}, ui.Span{Text: h.Match, Weight: 700, Underline: true}, ui.Span{Text: h.After}).
+						FontSize(13).Font(c.Theme().Font).TextColor(widgets.Body).SingleLine(), e.Note)
 					return
 				}
 				note := e.Note
 				if len(tags) > 0 {
 					note = strings.Join(tags, " · ") + "  ·  " + note
 				}
-				widgets.Label(c, note, 12, widgets.Body).Tooltip(note)
+				widgets.Tip(c, widgets.Label(c, note, 12, widgets.Body), note)
 			})
 		})
 	})
@@ -340,16 +340,16 @@ func (d *Browser) bookFooter(c *ui.Context, book *Conversations, rows, visible [
 		}
 		if start < len(visible) && visible[start].ID == otherAgentsHeader {
 			n := len(visible) - start - 1
-			widgets.Flex(widgets.Action(c, "定位其他 Agent", func() {
+			widgets.Tip(c, widgets.Flex(widgets.Action(c, "定位其他 Agent", func() {
 				d.SessionMenu.Lists.ScrollTo(start, ui.Start)
-			})).Height(32).Justify(ui.Start).Tooltip(fmt.Sprintf("当前 Agent %d 个会话，其他 Agent %d 个匹配结果", len(rows), n)).Children(func() {
+			})).Height(32).Justify(ui.Start), fmt.Sprintf("当前 Agent %d 个会话，其他 Agent %d 个匹配结果", len(rows), n)).Children(func() {
 				widgets.Label(c, fmt.Sprintf("%d + %d 其他", len(rows), n), 13, widgets.Body)
 			})
 		} else {
 			widgets.Flex(widgets.Label(c, fmt.Sprintf("%s 个会话", widgets.Number(len(rows))), 13, widgets.Body))
 		}
 		if len(book.Marked.Counts()) > 0 {
-			ui.ButtonBase(c.Key("按标签筛选")).Size(29, 31).Label("按标签筛选").Tooltip("按标签筛选").Cursor(ui.CursorPointer).PopoverMenuButton(func(m *ui.Menu) {
+			widgets.Tip(c, ui.ButtonBase(c.Key("按标签筛选")).Size(29, 31).Label("按标签筛选"), "按标签筛选").Cursor(ui.CursorPointer).PopoverMenuButton(func(m *ui.Menu) {
 				for _, tag := range book.Marked.Counts() {
 					on := d.sessionLabel == tag.Name
 					if m.Item(tag.Name).Checked(on).Chosen() {
@@ -366,16 +366,16 @@ func (d *Browser) bookFooter(c *ui.Context, book *Conversations, rows, visible [
 		if d.Options.GroupByFolder {
 			iconName, tip = "02-Requests", "按最近活动排列"
 		}
-		widgets.Action(c, tip, func() {
+		widgets.Tip(c, widgets.Action(c, tip, func() {
 			d.Options.GroupByFolder = !d.Options.GroupByFolder
 			d.SessionMenu.Lists = ui.ListState{}
 			d.SessionMenu.Revealed = ""
 			d.Host.SavePreferences()
-		}).Size(29, 31).Tooltip(tip).Children(func() { widgets.Icon(c, iconName, 17, widgets.Body) })
-		widgets.Action(c, "多选会话", func() {
+		}).Size(29, 31), tip).Children(func() { widgets.Icon(c, iconName, 17, widgets.Body) })
+		widgets.Tip(c, widgets.Action(c, "多选会话", func() {
 			d.BookSelection = make(map[string]bool)
 			d.selectionAnchor = ""
-		}).Height(32).PaddingX(4).Tooltip("Ctrl 点选，Shift 连选").Children(func() { widgets.Label(c, "多选", 13, widgets.Ink) })
+		}).Height(32).PaddingX(4), "Ctrl 点选，Shift 连选").Children(func() { widgets.Label(c, "多选", 13, widgets.Ink) })
 	})
 }
 
@@ -394,7 +394,7 @@ func (d *Browser) bookBulk(c *ui.Context, book *Conversations, rows []widgets.It
 	book.selectionChecked = true
 	widgets.Row(c, 32).Gap(3).Children(func() {
 		all := len(rows) > 0 && len(d.BookSelection) == len(rows)
-		ui.Checkbox(c.Key("全选会话"), &all, widgets.Number(len(d.BookSelection))).Label("全选会话").Tooltip("全选当前筛选结果").OnChange(func() {
+		widgets.Tip(c, ui.Checkbox(c.Key("全选会话"), &all, widgets.Number(len(d.BookSelection))).Label("全选会话"), "全选当前筛选结果").OnChange(func() {
 			clear(d.BookSelection)
 			d.selectionAnchor = ""
 			if all {
@@ -405,9 +405,9 @@ func (d *Browser) bookBulk(c *ui.Context, book *Conversations, rows []widgets.It
 		})
 		ui.Spacer(c)
 		none := len(d.BookSelection) == 0
-		widgets.Action(c, "导出所选会话", func() {
+		widgets.Tip(c, widgets.Action(c, "导出所选会话", func() {
 			d.exportSessions(d.checkedSessions(book, rows))
-		}).Size(24, 32).Disabled(none || d.SessionWorking).Tooltip("导出所选会话为 Markdown 压缩包").Children(func() {
+		}).Size(24, 32).Disabled(none || d.SessionWorking), "导出所选会话为 Markdown 压缩包").Children(func() {
 			widgets.Icon(c, "export", 16, widgets.Body)
 		})
 		widgets.Action(c, "批量标签", func() {

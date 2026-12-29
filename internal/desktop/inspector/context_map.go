@@ -244,7 +244,7 @@ func (d *Inspector) promptContents(c *ui.Context, r RequestPrompt, focus *prompt
 		b.Children(func() {
 			ui.Box(c).Size(10, 10).Background(partColor(v.Part.Kind))
 			widgets.Label(c, widgets.Fallback(partNames[v.Part.Kind], v.Part.Kind), 13, widgets.Body).Width(68)
-			widgets.Flex(widgets.Label(c, name, 14, widgets.Ink)).Tooltip(name)
+			widgets.Tip(c, widgets.Flex(widgets.Label(c, name, 14, widgets.Ink)), name)
 			ui.Column(c).Width(112).Children(func() { widgets.Meter(c, float64(it.Tokens)/float64(max(1, rows[0].Tokens())), 4) })
 			widgets.Label(c, widgets.Number(it.Tokens), 14, widgets.Ink).Font(widgets.Tokens.Font.Mo).Width(85).TextAlign(ui.End)
 			widgets.Icon(c, "next", 14, widgets.Body)

@@ -58,7 +58,7 @@ func pickAgents(c *ui.Context, options []assignment) {
 	ui.Row(c).FillWidth().Wrap().Gap(7).PaddingY(10).Children(func() {
 		for i := range options {
 			a := &options[i]
-			agentButton(c, "选择 "+a.agent.ID, a.agent.Name, a.on, func() { a.on = !a.on }).MaxWidth(210).Tooltip(a.agent.Name)
+			widgets.Tip(c, agentButton(c, "选择 "+a.agent.ID, a.agent.Name, a.on, func() { a.on = !a.on }).MaxWidth(210), a.agent.Name)
 		}
 	})
 }
@@ -120,11 +120,11 @@ func (d *Library) quickAssignment(c *ui.Context, kind string, r Resource, agent 
 	if on {
 		label = "从 " + agent.Name + " 取消分配 " + r.Name
 	}
-	agentButton(c, label, agent.Name, on, func() {
+	widgets.Tip(c, agentButton(c, label, agent.Name, on, func() {
 		d.Host.Change("已更新 "+agent.Name+" 的"+kind, func() error {
 			return setAssignment(kind, r.Name, agent.ID, !on)
 		})
-	}).Width(agent.width).Tooltip(label).Disabled(d.Saving || d.Shelf.Busy)
+	}).Width(agent.width), label).Disabled(d.Saving || d.Shelf.Busy)
 }
 
 // Change only this pairing, preserving assignments made since the catalog

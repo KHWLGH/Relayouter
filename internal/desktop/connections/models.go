@@ -22,8 +22,8 @@ func catalogItem(e provider.Entry) widgets.Item {
 
 func catalogLabel(c *ui.Context, item widgets.Item) {
 	widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
-		widgets.Label(c, item.Name, 14, widgets.Ink).FontWeight(600).Tooltip(item.Name)
-		widgets.Label(c, item.Note, 12, widgets.Body).Tooltip(item.Note)
+		widgets.Tip(c, widgets.Label(c, item.Name, 14, widgets.Ink).FontWeight(600), item.Name)
+		widgets.Tip(c, widgets.Label(c, item.Note, 12, widgets.Body), item.Note)
 	})
 }
 
@@ -102,7 +102,7 @@ func (d *Manager) providerModels(c *ui.Context, p ProviderInfo) {
 	}
 	models := p.AllModels
 	widgets.Row(c, 56).Gap(8).Children(func() {
-		search := widgets.Flex(widgets.SearchField(c, "模型查找", &d.modelQuery, fmt.Sprintf("搜索 %d 个模型", len(models)))).Label("模型查找").Tooltip("搜索模型   Ctrl F")
+		search := widgets.Tip(c, widgets.Flex(widgets.SearchField(c, "模型查找", &d.modelQuery, fmt.Sprintf("搜索 %d 个模型", len(models)))).Label("模型查找"), "搜索模型   Ctrl F")
 		if d.focusModels {
 			search.Focus()
 			d.focusModels = false
@@ -115,7 +115,7 @@ func (d *Manager) providerModels(c *ui.Context, p ProviderInfo) {
 	})
 	widgets.Row(c, 43).Gap(8).Children(func() {
 		modes := []widgets.NamedValue{{Value: "listed", Name: "全部"}, {Value: "selected", Name: "自选"}, {Value: "best", Name: "系列最新"}, {Value: "free", Name: "免费"}, {Value: "none", Name: "仅统计"}}
-		widgets.ChoiceBar(c, "模型范围", p.Mode, modes, d.Saving || d.Providers.Busy, func(mode string) {
+		widgets.Tip(c, widgets.ChoiceBar(c, "模型范围", p.Mode, modes, d.Saving || d.Providers.Busy, func(mode string) {
 			var ids []string
 			if mode == "selected" {
 				for _, v := range p.Models {
@@ -127,7 +127,7 @@ func (d *Manager) providerModels(c *ui.Context, p ProviderInfo) {
 				}
 			}
 			d.Host.Change("已更新模型范围", func() error { return saveSelection(p, mode, ids, nil) })
-		}).Tooltip("选择供 Agent 使用的模型范围，选「仅统计」会停用所有模型")
+		}), "选择供 Agent 使用的模型范围，选「仅统计」会停用所有模型")
 		if d.DetailWidth() < parallelModelsWidth && width > 390 {
 			ui.Spacer(c)
 			widgets.Label(c, fmt.Sprintf("%d / %d", len(p.Models), len(models)), 13, widgets.Body)
@@ -172,7 +172,7 @@ func (d *Manager) providerModels(c *ui.Context, p ProviderInfo) {
 					d.Host.Change("已更新可用模型", save)
 				}
 			})
-			widgets.Flex(widgets.Action(c, "复制模型 "+m.ID, func() { d.CopyText(m.ID) })).PopoverMenu(func(menu *ui.Menu) {
+			widgets.Tip(c, widgets.Flex(widgets.Action(c, "复制模型 "+m.ID, func() { d.CopyText(m.ID) })).PopoverMenu(func(menu *ui.Menu) {
 				if menu.Item("复制模型 ID").Chosen() {
 					d.CopyText(m.ID)
 				}
@@ -182,9 +182,9 @@ func (d *Manager) providerModels(c *ui.Context, p ProviderInfo) {
 				if menu.Item("复制显示名称").Chosen() {
 					d.CopyText(m.Name)
 				}
-			}).Height(45).Tooltip("复制 " + m.ID).Children(func() {
+			}).Height(45), "复制 "+m.ID).Children(func() {
 				widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
-					widgets.Label(c, m.Name, 14, widgets.Ink).FontWeight(600).Tooltip(m.ID)
+					widgets.Tip(c, widgets.Label(c, m.Name, 14, widgets.Ink).FontWeight(600), m.ID)
 					if m.Name != m.ID {
 						widgets.Label(c, m.ID, 12, widgets.Body)
 					} else if m.Note != "" && m.Note != m.ID {

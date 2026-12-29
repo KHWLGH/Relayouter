@@ -198,7 +198,7 @@ func (d *Dashboard) QuotaStrip(c *ui.Context, width float32) float32 {
 				if d.Options.QuotaUsed {
 					scope, next = next, scope
 				}
-				widgets.Action(c, "概览额度口径", func() { d.setQuotaUsed(!d.Options.QuotaUsed) }).Height(34).Gap(5).Tooltip("切换为" + next + "额度").Children(func() {
+				widgets.Tip(c, widgets.Action(c, "概览额度口径", func() { d.setQuotaUsed(!d.Options.QuotaUsed) }).Height(34).Gap(5), "切换为"+next+"额度").Children(func() {
 					widgets.Label(c, scope, 13, widgets.Body)
 					widgets.Icon(c, "请求路由", 14, widgets.Body)
 				})
@@ -220,7 +220,7 @@ func (d *Dashboard) QuotaStrip(c *ui.Context, width float32) float32 {
 			}
 			ui.Row(c).AlignItems(ui.Center).Children(func() { d.QuotaActions(c) })
 		} else {
-			widgets.Action(c, "全部额度", func() { d.Host.SelectTab("额度") }).Height(34).Gap(6).PaddingX(5).Tooltip("全部额度").Children(func() {
+			widgets.Tip(c, widgets.Action(c, "全部额度", func() { d.Host.SelectTab("额度") }).Height(34).Gap(6).PaddingX(5), "全部额度").Children(func() {
 				if width >= 740 {
 					widgets.Label(c, "全部额度", 14, widgets.Body)
 				}
@@ -292,7 +292,7 @@ func (d *Dashboard) QuotaReading(q provider.SubscriptionQuota) (string, float64,
 func (d *Dashboard) quotaPreview(c *ui.Context, q provider.SubscriptionQuota, name string, showMeter bool) {
 	value, share, tip := d.QuotaReading(q)
 	b := widgets.Flex(widgets.Action(c, "额度 "+allowance.CardID(q), func() { d.OpenCard(q) })).Height(36).Gap(9).PopoverMenu(d.cardMenu(q))
-	b.Tooltip(tip).Children(func() {
+	widgets.Tip(c, b, tip).Children(func() {
 		widgets.Flex(widgets.Label(c, name, 14, widgets.Body))
 		if showMeter && share >= 0 {
 			ui.Column(c).Width(44).Children(func() { widgets.Meter(c, share/100, 4) })
@@ -314,28 +314,28 @@ func (d *Dashboard) AccountVisibility(c *ui.Context) {
 	if d.Options.RevealAccounts {
 		mask, glyph = "隐藏账号", "mask"
 	}
-	widgets.Action(c, mask, func() {
+	widgets.Tip(c, widgets.Action(c, mask, func() {
 		d.Options.RevealAccounts = !d.Options.RevealAccounts
 		d.Host.SavePreferences()
 		d.Host.QuotaChanged()
-	}).Size(32, 34).Tooltip(mask).Children(func() { widgets.Icon(c, glyph, 18, widgets.Body) })
+	}).Size(32, 34), mask).Children(func() { widgets.Icon(c, glyph, 18, widgets.Body) })
 }
 
 func (d *Dashboard) QuotaToolbar(c *ui.Context) {
 	widgets.Rule(c)
 	widgets.Row(c, 52).Gap(8).Children(func() {
-		search := widgets.Flex(widgets.SearchField(c, "搜索额度", &d.QuotaQuery, "搜索供应商、账号或套餐")).Label("搜索额度").Tooltip("搜索额度   Ctrl + F")
+		search := widgets.Tip(c, widgets.Flex(widgets.SearchField(c, "搜索额度", &d.QuotaQuery, "搜索供应商、账号或套餐")).Label("搜索额度"), "搜索额度   Ctrl + F")
 		search.OnChange(func() { d.QuotaScroll.Y = 0 })
 		if d.FocusQuotaSearch {
 			search.Focus()
 			d.FocusQuotaSearch = false
 		}
 		if d.QuotaQuery != "" {
-			widgets.Action(c, "清除额度搜索", func() {
+			widgets.Tip(c, widgets.Action(c, "清除额度搜索", func() {
 				d.QuotaQuery = ""
 				d.QuotaScroll.Y = 0
 				d.FocusQuotaSearch = true
-			}).Size(25, 34).Tooltip("清除搜索   Esc").Children(func() { ui.Icon(c, widgets.CloseIcon).Size(15, 15).TextColor(widgets.Body) })
+			}).Size(25, 34), "清除搜索   Esc").Children(func() { ui.Icon(c, widgets.CloseIcon).Size(15, 15).TextColor(widgets.Body) })
 		}
 		d.quotaBasis(c)
 		d.quotaRangeMenu(c)
@@ -591,7 +591,7 @@ func (d *Dashboard) quotaRefreshButton(c *ui.Context, q provider.SubscriptionQuo
 	} else if d.QuotaLoading || d.checking {
 		tip = "加入刷新队列"
 	}
-	widgets.Action(c, "刷新额度 "+key, func() { d.FetchQuota(true, &q) }).Disabled(status != "").Size(32, 32).Tooltip(tip).Children(func() { widgets.Icon(c, "refresh", 16, color) })
+	widgets.Tip(c, widgets.Action(c, "刷新额度 "+key, func() { d.FetchQuota(true, &q) }).Disabled(status != "").Size(32, 32), tip).Children(func() { widgets.Icon(c, "refresh", 16, color) })
 }
 
 func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, expandedRow bool) {
@@ -606,7 +606,7 @@ func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, expan
 				} else {
 					ui.Icon(c, widgets.DownIcon).Size(14, 14).TextColor(widgets.Body)
 				}
-				widgets.Flex(widgets.Label(c, d.CardName(q), 15, widgets.Ink)).FontWeight(700).Tooltip(d.CardName(q))
+				widgets.Tip(c, widgets.Flex(widgets.Label(c, d.CardName(q), 15, widgets.Ink)).FontWeight(700), d.CardName(q))
 			})
 			d.quotaRefreshButton(c, q)
 			widgets.MoreMenu(c, "此账号的操作 "+key, d.cardMenu(q))
@@ -623,9 +623,9 @@ func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, expan
 	plan := quotaStatus(q, time.Now())
 	if !expandedRow && (plan != "" || q.Balance != "") {
 		widgets.Row(c, 30).Gap(8).Children(func() {
-			widgets.Flex(widgets.Label(c, plan, 13, widgets.Body)).Tooltip(plan)
+			widgets.Tip(c, widgets.Flex(widgets.Label(c, plan, 13, widgets.Body)), plan)
 			if q.Balance != "" {
-				widgets.Label(c, q.Balance, 15, widgets.Ink).FontWeight(600).Tooltip("可用余额")
+				widgets.Tip(c, widgets.Label(c, q.Balance, 15, widgets.Ink).FontWeight(600), "可用余额")
 			}
 		})
 	}
@@ -633,7 +633,7 @@ func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, expan
 		if !d.Options.RevealAccounts {
 			msg = "上次读取失败，请检查账号或重新查询"
 		}
-		widgets.Label(c, msg, 13, widgets.Body).Tooltip(msg).MarginY(5)
+		widgets.Tip(c, widgets.Label(c, msg, 13, widgets.Body), msg).MarginY(5)
 	}
 	d.quotaCheckin(c, q)
 	d.resetAction(c, q)
@@ -650,9 +650,9 @@ func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, expan
 			canPick := v.history != nil && v.history.lines[name] != nil || d.Options.QuotaRange == "off" && !w.Unlimited && !w.Text && w.Balance == nil
 			b := ui.Column(c.Key(key + name)).FillWidth().Gap(4).PaddingY(7)
 			if canPick {
-				b.Cursor(ui.CursorPointer).OnClick(func() {
+				widgets.Tip(c, b.Cursor(ui.CursorPointer).OnClick(func() {
 					d.selectQuotaWindow(key, name, d.Options.QuotaRange != "off")
-				}).Tooltip("查看 " + name + " 的历史趋势")
+				}), "查看 "+name+" 的历史趋势")
 			}
 			b.Children(func() { d.windowMeter(c, key, w) })
 		}
@@ -687,7 +687,7 @@ func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, expan
 	widgets.Row(c, 34).PaddingTop(4).Children(func() {
 		widgets.Flex(widgets.Label(c, last, 13, widgets.Body))
 		widgets.Action(c, "额度明细 "+key, func() { d.quotaDetails(q) }).Height(32).MarginRight(15).Children(func() { widgets.Label(c, "明细", 13, widgets.Ink) })
-		widgets.Action(c, "查看账号请求 "+key, func() { d.Host.Requests(d.cardQuery(q, v.Span)) }).Height(32).Gap(7).Tooltip(v.requestTip()).Children(func() {
+		widgets.Tip(c, widgets.Action(c, "查看账号请求 "+key, func() { d.Host.Requests(d.cardQuery(q, v.Span)) }).Height(32).Gap(7), v.requestTip()).Children(func() {
 			widgets.Label(c, "查看请求", 13, widgets.Ink)
 			widgets.Icon(c, "next", 14, widgets.Body)
 		})
@@ -724,7 +724,7 @@ func (d *Dashboard) pastCard(c *ui.Context, q provider.SubscriptionQuota, v quot
 			widgets.Action(c, "历史估算 "+key, func() { d.quotaEstimate(q, &v.history.QuotaHistory, v.Span) }).Height(32).Children(func() { widgets.Label(c, "整期估算", 13, widgets.Ink) })
 		}
 		ui.Spacer(c)
-		widgets.Action(c, "查看账号请求 "+key, func() { d.Host.Requests(d.cardQuery(q, v.Span)) }).Tooltip(v.requestTip()).Height(32).Gap(6).Children(func() {
+		widgets.Tip(c, widgets.Action(c, "查看账号请求 "+key, func() { d.Host.Requests(d.cardQuery(q, v.Span)) }), v.requestTip()).Height(32).Gap(6).Children(func() {
 			widgets.Label(c, "本期请求", 13, widgets.Ink)
 			widgets.Icon(c, "next", 14, widgets.Body)
 		})
@@ -762,9 +762,9 @@ func (d *Dashboard) quotaPercentage(c *ui.Context, key string, w provider.QuotaW
 	if elapsed >= 0 {
 		tip += fmt.Sprintf("\n周期已过 %.0f%%，已用 %.1f%%", elapsed, w.Used)
 	}
-	widgets.Action(c, "切换额度口径 "+key+" "+w.LineName(), func() {
+	widgets.Tip(c, widgets.Action(c, "切换额度口径 "+key+" "+w.LineName(), func() {
 		d.setQuotaUsed(!d.Options.QuotaUsed)
-	}).Height(24).Tooltip(tip).Children(func() {
+	}).Height(24), tip).Children(func() {
 		widgets.Label(c, value, 16, widgets.Ink).FontWeight(650)
 	})
 }
@@ -775,9 +775,9 @@ func (d *Dashboard) windowMeter(c *ui.Context, key string, w provider.QuotaWindo
 	name := w.LineName()
 	elapsed := WindowElapsed(w, now)
 	widgets.Row(c, 24).Gap(8).Children(func() {
-		widgets.Flex(widgets.Label(c, name, 14, widgets.Body)).Tooltip(name)
+		widgets.Tip(c, widgets.Flex(widgets.Label(c, name, 14, widgets.Body)), name)
 		if share < 0 {
-			widgets.Label(c, value, 16, widgets.Ink).MaxWidthPercent(74).FontWeight(650).Tooltip(value)
+			widgets.Tip(c, widgets.Label(c, value, 16, widgets.Ink).MaxWidthPercent(74).FontWeight(650), value)
 			return
 		}
 		d.quotaPercentage(c, key, w, value, elapsed)
@@ -787,11 +787,11 @@ func (d *Dashboard) windowMeter(c *ui.Context, key string, w provider.QuotaWindo
 	}
 	if w.Limit > 0 && share >= 0 {
 		count := w.Count(!d.Options.QuotaUsed)
-		widgets.Label(c, count, 13, widgets.Body).Tooltip(count)
+		widgets.Tip(c, widgets.Label(c, count, 13, widgets.Body), count)
 	}
 	if reset := resetText(w, now); reset != "" {
 		relative, _, _ := strings.Cut(reset, " · ")
-		widgets.Label(c, relative, 13, widgets.Body).Tooltip(reset)
+		widgets.Tip(c, widgets.Label(c, relative, 13, widgets.Body), reset)
 	}
 	if w.HeldBy != "" {
 		widgets.Label(c, "受限于 "+w.HeldBy, 13, widgets.Body)

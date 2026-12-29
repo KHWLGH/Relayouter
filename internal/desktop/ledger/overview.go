@@ -197,7 +197,7 @@ func (d *Explorer) Banner(c *ui.Context, p *stats.Page) float32 {
 			source = "经 Magpie"
 		}
 		ui.Row(c).Absolute().Left(28).Top(h * .065).Height(27).Gap(10).AlignItems(ui.Center).Children(func() {
-			widgets.Label(c, title+" Token 总量", 15, widgets.SkyInk).FontWeight(680).MaxWidth(d.ContentWidth - 265).Tooltip(title)
+			widgets.Tip(c, widgets.Label(c, title+" Token 总量", 15, widgets.SkyInk).FontWeight(680).MaxWidth(d.ContentWidth-265), title)
 			ui.Box(c).Size(1, 14).Background(widgets.SkyInk.Alpha(.32))
 			for _, v := range []struct {
 				key, name, tip string
@@ -211,10 +211,10 @@ func (d *Explorer) Banner(c *ui.Context, p *stats.Page) float32 {
 				if b.Hovered() {
 					b.Background(widgets.SkyInk.Alpha(.09))
 				}
-				b.OnClick(func() {
+				widgets.Tip(c, b.OnClick(func() {
 					*v.value = !*v.value
 					d.Host.SavePreferences()
-				}).PopoverMenu(v.menu).Tooltip(v.tip + "，右键查看更多选项").Children(func() {
+				}).PopoverMenu(v.menu), v.tip+"，右键查看更多选项").Children(func() {
 					widgets.Label(c, v.name, 13, widgets.SkyInk)
 					widgets.Icon(c, "请求路由", 13, widgets.SkyInk)
 				})
@@ -228,7 +228,7 @@ func (d *Explorer) Banner(c *ui.Context, p *stats.Page) float32 {
 		if p == nil || p.Sum.Calls == 0 && p.Sum.Tokens == 0 {
 			return
 		}
-		ui.ButtonBase(c.Key("总量查看明细")).Absolute().Left(26).Top(h*.28).Size(h*1.55, h*.43).Cursor(ui.CursorPointer).Tooltip("查看精确 Token 明细").OnClick(func() {
+		widgets.Tip(c, ui.ButtonBase(c.Key("总量查看明细")).Absolute().Left(26).Top(h*.28).Size(h*1.55, h*.43).Cursor(ui.CursorPointer), "查看精确 Token 明细").OnClick(func() {
 			d.TokenDetailsOpen = !d.TokenDetailsOpen
 		})
 		ui.Row(c).Absolute().Left(29).Top(h * .73).Height(26).AlignItems(ui.Center).Gap(10).Children(func() {
@@ -263,9 +263,9 @@ func (d *Explorer) tokenDetails(c *ui.Context, m stats.Metrics) {
 	if d.Options.WithCache {
 		note += "   ·   缓存 " + widgets.ShortNum(m.Read+m.Write)
 	}
-	anchor := widgets.Action(c, "Token 明细", func() {
+	anchor := widgets.Tip(c, widgets.Action(c, "Token 明细", func() {
 		d.TokenDetailsOpen = !d.TokenDetailsOpen
-	}).Height(28).PaddingX(3).Gap(5).Tooltip("查看精确用量、缓存写入和推理 Token")
+	}).Height(28).PaddingX(3).Gap(5), "查看精确用量、缓存写入和推理 Token")
 	anchor.Children(func() {
 		widgets.Label(c, note, 13, widgets.SkyInk)
 		ui.Icon(c, widgets.DownIcon).Size(13, 13).TextColor(widgets.SkyInk)
@@ -294,7 +294,7 @@ func (d *Explorer) tokenDetails(c *ui.Context, m stats.Metrics) {
 			}
 			line := widgets.Row(c, 34)
 			if v.metric != "" {
-				line.Label("查看" + v.metric + "趋势").Cursor(ui.CursorPointer).Tooltip("查看" + v.metric + "趋势").OnClick(func() {
+				widgets.Tip(c, line.Label("查看"+v.metric+"趋势").Cursor(ui.CursorPointer), "查看"+v.metric+"趋势").OnClick(func() {
 					d.TrendMetric = v.metric
 					d.TokenDetailsOpen = false
 				})
@@ -366,7 +366,7 @@ func (d *Explorer) requestLinks(c *ui.Context, m stats.Metrics, tip string) {
 			if l.id == "failed" {
 				help += "\n失败列表也包含重试后成功的请求"
 			}
-			widgets.Flex(widgets.Action(c, "查看"+l.name+"请求", func() { d.openMetric(l.id, "") })).Height(21).Justify(ui.Start).Tooltip(help + "\n" + tip).Children(func() {
+			widgets.Tip(c, widgets.Flex(widgets.Action(c, "查看"+l.name+"请求", func() { d.openMetric(l.id, "") })).Height(21).Justify(ui.Start), help+"\n"+tip).Children(func() {
 				widgets.Flex(widgets.Label(c, title, 13, widgets.Body))
 			})
 		}
@@ -490,7 +490,7 @@ func (d *Explorer) summary(c *ui.Context, p *stats.Page, width float32) float32 
 					item.PopoverMenu(func(m *ui.Menu) { d.metricMenu(m, "reasoning") })
 				}
 			}
-			widgets.Flex(item).Height(81).Gap(5).Justify(ui.Start).Tooltip(v.tip).Children(func() {
+			widgets.Tip(c, widgets.Flex(item).Height(81).Gap(5).Justify(ui.Start), v.tip).Children(func() {
 				widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 					widgets.Row(c, 20).Gap(5).Children(func() {
 						t := widgets.Label(c, v.title, 14, widgets.Body)
@@ -505,17 +505,17 @@ func (d *Explorer) summary(c *ui.Context, p *stats.Page, width float32) float32 
 					if width < 640 && len(v.value) > 7 {
 						size = 21
 					}
-					widgets.Label(c, v.value, size, widgets.Ink).FontWeight(680).LetterSpacing(-.8).Tooltip(v.value)
+					widgets.Tip(c, widgets.Label(c, v.value, size, widgets.Ink).FontWeight(680).LetterSpacing(-.8), v.value)
 					switch {
 					case v.title == "请求次数" && m.Errors+m.Retried+m.Canceled > 0:
 						d.requestLinks(c, m, requestTip)
 					case v.title == "缓存命中率" && m.Read > 0:
-						widgets.Action(c, "查看缓存读取请求", func() { d.openMetric("", "cache-read") }).Height(21).Gap(5).Justify(ui.Start).Tooltip("查看读取缓存的请求，右键选择其他缓存条件").Children(func() {
+						widgets.Tip(c, widgets.Action(c, "查看缓存读取请求", func() { d.openMetric("", "cache-read") }).Height(21).Gap(5).Justify(ui.Start), "查看读取缓存的请求，右键选择其他缓存条件").Children(func() {
 							widgets.Label(c, v.note, 13, widgets.Body)
 							widgets.Icon(c, "next", 13, widgets.Body)
 						})
 					default:
-						widgets.Label(c, v.note, 13, widgets.Body).Tooltip(v.tip)
+						widgets.Tip(c, widgets.Label(c, v.note, 13, widgets.Body), v.tip)
 					}
 				})
 				if width >= 990 && len(p.Series) > 1 {
@@ -664,7 +664,7 @@ func (d *Explorer) stack(c *ui.Context, p *stats.Page, height float32) {
 	}
 	if hover && !v.At.After(p.Updated) {
 		total := d.CountTokens(v.Tokens, v.Input, v.Output)
-		b.Tooltip(fmt.Sprintf("%s  ·  %s Token  ·  %s 次请求\n输入 %s   输出 %s   缓存 %s   %s", v.At.Format("01/02 15:04"), widgets.Number(total), widgets.Number(v.Calls), widgets.Number(v.Input), widgets.Number(v.Output), widgets.Number(v.Read+v.Write), widgets.EstimatedCost(v.Cost, v.Unpriced > 0, "")))
+		widgets.Tip(c, b, fmt.Sprintf("%s  ·  %s Token  ·  %s 次请求\n输入 %s   输出 %s   缓存 %s   %s", v.At.Format("01/02 15:04"), widgets.Number(total), widgets.Number(v.Calls), widgets.Number(v.Input), widgets.Number(v.Output), widgets.Number(v.Read+v.Write), widgets.EstimatedCost(v.Cost, v.Unpriced > 0, "")))
 	}
 	b.Draw(func(paint *ui.Painter, r ui.Rect) {
 		left, base := r.X+56, r.Y+r.H-28

@@ -376,7 +376,7 @@ func (d *Browser) SessionView(c *ui.Context, book *Conversations) {
 		}
 		widgets.TitleRow(c, widgets.SessionName(s), line, func() {
 			if id == d.ReadingID && d.Reader.Data != nil {
-				widgets.Action(c, "会话内查找", d.OpenReaderSearch).Size(28, 32).Tooltip("在当前会话中查找   Ctrl + Shift + F").Children(func() {
+				widgets.Tip(c, widgets.Action(c, "会话内查找", d.OpenReaderSearch).Size(28, 32), "在当前会话中查找   Ctrl + Shift + F").Children(func() {
 					ui.Icon(c, widgets.SearchIcon).Size(16, 16).TextColor(widgets.Ink)
 				})
 			}
@@ -422,7 +422,7 @@ func (d *Browser) SessionView(c *ui.Context, book *Conversations) {
 		widgets.Rule(c)
 		widgets.Row(c, 40).Gap(7).Children(func() {
 			whole := s.Conversation()
-			widgets.Flex(widgets.Action(c, "会话用量详情", func() { d.sessionDetails(s, book.Tags[id]) })).Height(36).Gap(10).Justify(ui.Start).Tooltip("会话详情   ·   " + widgets.Number(d.sessionTokens(whole.Tokens)) + " Token").Children(func() {
+			widgets.Tip(c, widgets.Flex(widgets.Action(c, "会话用量详情", func() { d.sessionDetails(s, book.Tags[id]) })).Height(36).Gap(10).Justify(ui.Start), "会话详情   ·   "+widgets.Number(d.sessionTokens(whole.Tokens))+" Token").Children(func() {
 				widgets.Icon(c, "details", 16, widgets.Body)
 				widgets.Label(c, widgets.ShortNum(d.sessionTokens(whole.Tokens))+" Token", 14, widgets.Ink)
 				widgets.Label(c, widgets.SessionCost(whole.Cost, whole.Unpriced > 0), 14, widgets.Body)

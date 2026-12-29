@@ -89,7 +89,7 @@ func (d *Dashboard) showCheckinResults() {
 			r := entry.result
 			name := d.CardName(entry.card)
 			widgets.Row(c, 46).Gap(12).Children(func() {
-				widgets.Flex(widgets.Label(c, name, 15, widgets.Ink)).Tooltip(name)
+				widgets.Tip(c, widgets.Flex(widgets.Label(c, name, 15, widgets.Ink)), name)
 				if r.Credit > 0 && r.Asked && r.Outcome == provider.CheckinClaimed {
 					widgets.Label(c, fmt.Sprintf("+%g 积分", r.Credit), 14, widgets.Body)
 				}
@@ -121,7 +121,7 @@ func (d *Dashboard) quotaCheckins(c *ui.Context) {
 				} else {
 					widgets.Icon(c, "next", 15, widgets.Body)
 				}
-				widgets.Flex(widgets.Label(c, name, 14, widgets.Body)).Tooltip(name)
+				widgets.Tip(c, widgets.Flex(widgets.Label(c, name, 14, widgets.Body)), name)
 			})
 		} else {
 			ui.Spacer(c)
@@ -134,13 +134,13 @@ func (d *Dashboard) quotaCheckins(c *ui.Context) {
 			widgets.Button(c, "签到结果", false, d.showCheckinResults)
 		}
 		if len(due) > 0 {
-			widgets.Button(c, fmt.Sprintf("一键签到 (%d)", len(due)), false, func() { d.runCheckins(due) }).Disabled(d.QuotaLoading).Tooltip("包含停用供应商中参与一键签到的账号")
+			widgets.Tip(c, widgets.Button(c, fmt.Sprintf("一键签到 (%d)", len(due)), false, func() { d.runCheckins(due) }).Disabled(d.QuotaLoading), "包含停用供应商中参与一键签到的账号")
 		}
 	})
 	if d.showOffCheckins {
 		for _, q := range d.offCheckins {
 			widgets.Row(c, 46).Gap(10).Children(func() {
-				widgets.Flex(widgets.Label(c, d.CardName(q), 14, widgets.Ink)).Tooltip(d.CardName(q))
+				widgets.Tip(c, widgets.Flex(widgets.Label(c, d.CardName(q), 14, widgets.Ink)), d.CardName(q))
 				d.quotaCheckin(c, q)
 			})
 			widgets.Rule(c)
@@ -170,7 +170,7 @@ func (d *Dashboard) quotaCheckin(c *ui.Context, q provider.SubscriptionQuota) {
 		if r := q.Checkin; r != nil && r.Msg != "" && d.Options.RevealAccounts {
 			tip += "\n" + r.Msg
 		}
-		widgets.Flex(widgets.Label(c, say, 13, widgets.Body)).Tooltip(tip)
+		widgets.Tip(c, widgets.Flex(widgets.Label(c, say, 13, widgets.Body)), tip)
 		if checkinDue(q, day) {
 			widgets.Button(c, "签到", false, func() { d.runCheckins([]provider.SubscriptionQuota{q}) }).Disabled(d.checking || d.QuotaLoading)
 		}
@@ -376,7 +376,7 @@ func (d *Dashboard) resetAction(c *ui.Context, q provider.SubscriptionQuota) {
 	widgets.Row(c, 42).Gap(8).Children(func() {
 		b := widgets.Flex(widgets.Label(c, fmt.Sprintf("重置卡  %d 张", q.Resets.Count), 14, widgets.Body))
 		if q.Resets.Until != nil {
-			b.Tooltip("最早到期 " + q.Resets.Until.Local().Format("2006/01/02 15:04"))
+			widgets.Tip(c, b, "最早到期 "+q.Resets.Until.Local().Format("2006/01/02 15:04"))
 		}
 		widgets.Button(c, "使用重置卡…", false, func() { d.ConfirmReset(q) }).Disabled(d.resetBlocked(q))
 	})

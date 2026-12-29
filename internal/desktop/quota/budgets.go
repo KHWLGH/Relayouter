@@ -114,12 +114,12 @@ func (d *Dashboard) budgetRows(c *ui.Context) int {
 			open := widgets.Action(c, "查看预算请求 "+cap.ID, func() { d.Host.Requests(cap.query(time.Now())) })
 			widgets.Flex(open).Height(70).Gap(20).Children(func() {
 				widgets.Flex(ui.Column(c)).Gap(5).Children(func() {
-					widgets.Label(c, name, 15, widgets.Ink).FontWeight(640).Tooltip(name)
-					widgets.Label(c, note, 13, widgets.Body).Tooltip(note)
+					widgets.Tip(c, widgets.Label(c, name, 15, widgets.Ink).FontWeight(640), name)
+					widgets.Tip(c, widgets.Label(c, note, 13, widgets.Body), note)
 				})
 				widgets.Flex(ui.Column(c)).Gap(8).Children(func() {
 					widgets.Row(c, 20).Children(func() {
-						widgets.Flex(widgets.Label(c, value, 14, widgets.Ink)).Tooltip(value)
+						widgets.Tip(c, widgets.Flex(widgets.Label(c, value, 14, widgets.Ink)), value)
 						if ratio >= 0 {
 							widgets.Label(c, widgets.Pct(ratio), 14, widgets.Body)
 						}

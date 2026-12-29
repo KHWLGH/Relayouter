@@ -135,7 +135,7 @@ func (d *Explorer) quickFilters(c *ui.Context, p *stats.Page) {
 			d.FilterRequests(q)
 		}).Width(103).MinWidth(0).Height(30)
 		term := d.Query.Search
-		search := widgets.Flex(widgets.SearchField(c, "search", &term, "搜索请求")).Grow(1.25).Label("搜索请求").Tooltip("搜索模型、供应商或 Agent   Ctrl + F").OnChange(func() { d.SearchRequests(term) }).OnSubmit(d.Host.Read)
+		search := widgets.Tip(c, widgets.Flex(widgets.SearchField(c, "search", &term, "搜索请求")).Grow(1.25).Label("搜索请求"), "搜索模型、供应商或 Agent   Ctrl + F").OnChange(func() { d.SearchRequests(term) }).OnSubmit(d.Host.Read)
 		if d.FocusLedgerSearch {
 			d.FocusRequestList = false
 			search.Focus()
@@ -153,7 +153,7 @@ func (d *Explorer) quickFilters(c *ui.Context, p *stats.Page) {
 			if p.Query == d.Query {
 				v := p.Selection
 				vendor := widgets.RankedVendor(d.Query.Provider, d.Query.Rank)
-				widgets.Label(c, fmt.Sprintf("%s 次请求    /    %s Token    /    %s", widgets.Number(v.Calls), widgets.Number(v.Tokens), widgets.Money(v.Cost, vendor, 4)), 13, widgets.Ink).Tooltip("当前筛选范围内的全部用量\n" + widgets.CostDetails(v.Cost, vendor)).MinWidth(0)
+				widgets.Tip(c, widgets.Label(c, fmt.Sprintf("%s 次请求    /    %s Token    /    %s", widgets.Number(v.Calls), widgets.Number(v.Tokens), widgets.Money(v.Cost, vendor, 4)), 13, widgets.Ink), "当前筛选范围内的全部用量\n"+widgets.CostDetails(v.Cost, vendor)).MinWidth(0)
 			} else {
 				widgets.Label(c, "正在查询…", 13, widgets.Body)
 			}
@@ -161,7 +161,7 @@ func (d *Explorer) quickFilters(c *ui.Context, p *stats.Page) {
 				ui.Spacer(c)
 				if d.Query.Rank.By != "" {
 					title := d.rankTitle(d.Query.Rank)
-					widgets.Action(c, "取消排行筛选", func() { d.PickRank(stats.RankPick{}) }).Height(29).PaddingX(8).Gap(6).Background(widgets.Shade).Tooltip(title).Children(func() {
+					widgets.Tip(c, widgets.Action(c, "取消排行筛选", func() { d.PickRank(stats.RankPick{}) }).Height(29).PaddingX(8).Gap(6).Background(widgets.Shade), title).Children(func() {
 						widgets.Label(c, title, 13, widgets.Ink).MaxWidth(125).MinWidth(0)
 						widgets.Label(c, "×", 13, widgets.Ink)
 					})
@@ -176,7 +176,7 @@ func (d *Explorer) quickFilters(c *ui.Context, p *stats.Page) {
 			}
 			if !extra.Overview() {
 				description := FilterDescription(extra)
-				widgets.Flex(widgets.Label(c, description, 13, widgets.Body)).TextAlign(ui.End).Tooltip(description)
+				widgets.Tip(c, widgets.Flex(widgets.Label(c, description, 13, widgets.Body)).TextAlign(ui.End), description)
 				widgets.Action(c, "清除附加条件", func() {
 					q := d.Query
 					d.FilterRequests(stats.Query{Period: q.Period, Outcome: q.Outcome, Search: q.Search, Source: q.Source, Through: q.Through, Model: q.Model, Provider: q.Provider, Agent: q.Agent})
@@ -212,14 +212,14 @@ func (d *Explorer) Records(c *ui.Context, width float32) {
 		for _, title := range []string{"趋势", "热力图"} {
 			widgets.TabControl(c, "请求"+title, title, d.Options.RequestChart == title, func() { d.toggleRequestChart(title) })
 		}
-		widgets.Button(c, "筛选", !q.Overview(), d.OpenFilters).Tooltip("更多筛选条件   F")
+		widgets.Tip(c, widgets.Button(c, "筛选", !q.Overview(), d.OpenFilters), "更多筛选条件   F")
 		title := "导出 CSV"
 		if d.exporting {
 			title = "导出中…"
 		}
 		disabled := d.Index == nil || d.exporting || d.Reading || d.Page.Total == 0 || d.Preview != nil || p.Query != d.Query
 		if small {
-			widgets.Action(c, title, d.exportRequests).Disabled(disabled).Size(34, 34).Tooltip(title).Children(func() {
+			widgets.Tip(c, widgets.Action(c, title, d.exportRequests).Disabled(disabled).Size(34, 34), title).Children(func() {
 				widgets.Icon(c, "export", 17, widgets.Body)
 			})
 		} else {
@@ -240,7 +240,7 @@ func (d *Explorer) Records(c *ui.Context, width float32) {
 		}
 		widgets.Label(c, fmt.Sprintf("%s – %s   /   %s", widgets.Number(start), widgets.Number(p.Query.Offset+len(p.Rows)), widgets.Number(p.Total)), 14, widgets.Body)
 		ui.Spacer(c)
-		widgets.Segment(c, "请求速览", "速览", d.RequestPeek, d.TogglePeek).Disabled(!canPeek).Tooltip("速览所选请求   空格").KeepFocus()
+		widgets.Tip(c, widgets.Segment(c, "请求速览", "速览", d.RequestPeek, d.TogglePeek).Disabled(!canPeek), "速览所选请求   空格").KeepFocus()
 		if width >= 590 {
 			widgets.Label(c, "Space", 11, widgets.Body).Font(widgets.Tokens.Font.Mo).MarginRight(10)
 		}
@@ -361,7 +361,7 @@ func (d *Explorer) requestInspector(c *ui.Context, r stats.Request) {
 	widgets.Row(c, 43).Gap(8).Children(func() {
 		for i, v := range []string{"上一条", "下一条"} {
 			delta := 2*i - 1
-			widgets.Button(c, v, false, func() { d.MoveInspector(delta) }).Disabled(!d.canMoveInspector(delta)).Tooltip(v + "   " + []string{"←", "→"}[i])
+			widgets.Tip(c, widgets.Button(c, v, false, func() { d.MoveInspector(delta) }).Disabled(!d.canMoveInspector(delta)), v+"   "+[]string{"←", "→"}[i])
 		}
 		ui.Spacer(c)
 		if r.Session != "" {
@@ -384,7 +384,7 @@ func (d *Explorer) detail(c *ui.Context, r stats.Request) {
 		d.requestStatus(c, r)
 		widgets.Label(c, sourceName(r.Source), 13, widgets.Body)
 		ui.Spacer(c)
-		widgets.Label(c, r.At.Format(time.DateTime), 13, widgets.Body).Tooltip("请求时间")
+		widgets.Tip(c, widgets.Label(c, r.At.Format(time.DateTime), 13, widgets.Body), "请求时间")
 		widgets.Action(c, "请求诊断", func() { d.inspectTiming(r) }).Padding(7).Gap(4).Children(func() {
 			widgets.Label(c, "诊断", 13, widgets.Ink).FontWeight(600)
 			widgets.Icon(c, "next", 14, widgets.Body)
@@ -398,9 +398,9 @@ func (d *Explorer) detail(c *ui.Context, r stats.Request) {
 			widgets.KeyValue(c, target.name, "")
 			continue
 		}
-		widgets.Action(c, "筛选"+target.name, func() {
+		widgets.Tip(c, widgets.Action(c, "筛选"+target.name, func() {
 			d.filterRow(target.name, r)
-		}).FillWidth().Height(31).Gap(8).Tooltip("筛选" + target.name + "   /   " + target.value).Children(func() {
+		}).FillWidth().Height(31).Gap(8), "筛选"+target.name+"   /   "+target.value).Children(func() {
 			widgets.Label(c, target.name, 14, widgets.Body)
 			widgets.Flex(widgets.Label(c, target.value, 14, widgets.Ink)).TextAlign(ui.End)
 			widgets.Icon(c, "next", 14, widgets.Body)

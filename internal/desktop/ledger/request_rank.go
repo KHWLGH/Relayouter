@@ -176,7 +176,7 @@ func (d *Explorer) rankList(c *ui.Context, metric string, width, height float32,
 		b := widgets.Action(c, "趋势排行 "+strconv.Itoa(i+1), func() { d.PickRank(g.Key) }).FillWidth().Height(33).PaddingX(6).Gap(8)
 		if b.Hovered() {
 			*hovered = g
-			b.Tooltip(title + "\n" + BinTip(g.Total, vendor))
+			widgets.Tip(c, b, title+"\n"+BinTip(g.Total, vendor))
 		}
 		active := d.Query.Rank == g.Key
 		if active {

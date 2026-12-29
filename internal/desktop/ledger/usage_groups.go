@@ -197,7 +197,7 @@ func (d *Explorer) usageShare(c *ui.Context, p *stats.Page, height float32) {
 		case "请求":
 			tip = widgets.Number(int(amount)) + " 次请求"
 		}
-		widgets.Action(c, kind+"占比 "+title, open).Height(height / float32(limit)).FillWidth().Tooltip(title + "   ·   " + tip).Children(func() {
+		widgets.Tip(c, widgets.Action(c, kind+"占比 "+title, open).Height(height/float32(limit)).FillWidth(), title+"   ·   "+tip).Children(func() {
 			ui.Column(c).FillWidth().Gap(7).Children(func() {
 				widgets.Row(c, 20).Gap(8).Children(func() {
 					name := widgets.Flex(widgets.Label(c, title, 14, widgets.Ink))
@@ -499,7 +499,7 @@ func (d *Explorer) groupRow(c *ui.Context, kind string, g stats.Group, portion f
 	widgets.Row(c, 74).Gap(9).Children(func() {
 		widgets.Flex(widgets.Action(c, key, open)).Height(62).Gap(15).PopoverMenu(menu).Children(func() {
 			ui.Column(c).Grow(1.65).Basis(0).MinWidth(0).Gap(5).Children(func() {
-				widgets.Label(c, name, 15, widgets.Ink).FontWeight(650).Tooltip(name)
+				widgets.Tip(c, widgets.Label(c, name, 15, widgets.Ink).FontWeight(650), name)
 				sub := widgets.Number(g.Calls) + " 次请求"
 				if kind == "Agent" && g.ID == "magpie" {
 					sub += " · Magpie 自身调用"
@@ -535,7 +535,7 @@ func (d *Explorer) groupRow(c *ui.Context, kind string, g stats.Group, portion f
 					tip += " · P95 " + widgets.Seconds(g.P95)
 				}
 				tip += performanceTip(g.Metrics)
-				widgets.Label(c, sub, 13, widgets.Body).Tooltip(tip)
+				widgets.Tip(c, widgets.Label(c, sub, 13, widgets.Body), tip)
 			})
 			widgets.Flex(ui.Column(c)).Gap(7).Children(func() {
 				value := widgets.Pct(portion)
@@ -550,7 +550,7 @@ func (d *Explorer) groupRow(c *ui.Context, kind string, g stats.Group, portion f
 				case "流量":
 					value = widgets.ByteLabel(g.UpBytes + g.DownBytes)
 				}
-				widgets.Label(c, value, 14, widgets.Body).Tooltip("Token 占比 " + widgets.Pct(portion) + performanceTip(g.Metrics))
+				widgets.Tip(c, widgets.Label(c, value, 14, widgets.Body), "Token 占比 "+widgets.Pct(portion)+performanceTip(g.Metrics))
 				widgets.Meter(c, portion, 5)
 			})
 			if w >= 1210 && order != "首字耗时" && order != "输出速度" {
@@ -561,7 +561,7 @@ func (d *Explorer) groupRow(c *ui.Context, kind string, g stats.Group, portion f
 					} else if g.FloorTPS > 0 {
 						speed = fmt.Sprintf("≥ %.1f Token/s", g.FloorTPS)
 					}
-					widgets.Label(c, speed, 14, widgets.Ink).Tooltip(performanceTip(g.Metrics))
+					widgets.Tip(c, widgets.Label(c, speed, 14, widgets.Ink), performanceTip(g.Metrics))
 					widgets.Label(c, "首字 "+widgets.Seconds(g.TTFT), 13, widgets.Body)
 				})
 			}
@@ -571,7 +571,7 @@ func (d *Explorer) groupRow(c *ui.Context, kind string, g stats.Group, portion f
 				if d.ContentWidth < 660 {
 					note = widgets.ShortNum(g.Input) + " / " + widgets.ShortNum(g.Output)
 				}
-				widgets.Label(c, note, 13, widgets.Body).Tooltip(fmt.Sprintf("输入 %s · 输出 %s · 缓存读取 %s · 写入 %s", widgets.Number(g.Input), widgets.Number(g.Output), widgets.Number(g.Read), widgets.Number(g.Write)))
+				widgets.Tip(c, widgets.Label(c, note, 13, widgets.Body), fmt.Sprintf("输入 %s · 输出 %s · 缓存读取 %s · 写入 %s", widgets.Number(g.Input), widgets.Number(g.Output), widgets.Number(g.Read), widgets.Number(g.Write)))
 			})
 			ui.Column(c).Width(costWidth).Gap(5).AlignItems(ui.End).Children(func() {
 				amount := widgets.Money(g.Cost, vendor, -1)
@@ -580,7 +580,7 @@ func (d *Explorer) groupRow(c *ui.Context, kind string, g stats.Group, portion f
 				} else if g.Unpriced > 0 {
 					amount += "*"
 				}
-				widgets.Label(c, amount, 15, widgets.Ink).Tooltip(widgets.CostDetails(g.Cost, vendor))
+				widgets.Tip(c, widgets.Label(c, amount, 15, widgets.Ink), widgets.CostDetails(g.Cost, vendor))
 				note := ""
 				if g.TTFT > 0 {
 					note = "平均首字 " + widgets.Seconds(g.TTFT)
@@ -605,7 +605,7 @@ func (d *Explorer) groupRow(c *ui.Context, kind string, g stats.Group, portion f
 						}
 					}
 				}
-				value.Tooltip(tip)
+				widgets.Tip(c, value, tip)
 			})
 		})
 		if kind == "Agent" && d.showHiddenAgents && slices.Contains(d.Options.HiddenAgents, g.ID) {
@@ -716,7 +716,7 @@ func (d *Explorer) PriceEditor(model string, now ModelPricing, known []PriceRefe
 	}
 	s := &core.Sheet{Title: "设置模型价格", Submit: "保存", Transient: true}
 	s.Body = func(c *ui.Context) {
-		widgets.Heading(c, model).Tooltip(model)
+		widgets.Tip(c, widgets.Heading(c, model), model)
 		widgets.Paragraph(c, "每百万 Token 的美元价格。修改会重算历史费用，供应商单独设置的价格优先。")
 		if now.Price != nil || now.Like != nil {
 			widgets.Checked(c, "恢复默认价格", &restore)
@@ -736,7 +736,7 @@ func (d *Explorer) PriceEditor(model string, now ModelPricing, known []PriceRefe
 				}))
 			})
 			if m := now.Likely; m != nil && like == "" {
-				widgets.Button(c, "使用 "+m.Model+" 的价格", false, func() { like = m.Model }).Tooltip(m.Name)
+				widgets.Tip(c, widgets.Button(c, "使用 "+m.Model+" 的价格", false, func() { like = m.Model }), m.Name)
 			}
 		}
 		if like != "" || now.Maker != nil && len(now.Maker.Tiers) > 0 {

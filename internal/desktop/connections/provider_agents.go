@@ -283,12 +283,12 @@ func (e *providerAccess) view(c *ui.Context) {
 		widgets.Row(c.Key(row.id), 49).PaddingX(4).Gap(8).Children(func() {
 			if e.limited {
 				ui.Checkbox(c.Key(row.id), &row.allowed, "").Label("允许 " + row.id)
-				widgets.Flex(widgets.Action(c, "切换允许 "+row.id, func() { row.allowed = !row.allowed })).
-					Height(42).Justify(ui.Start).Tooltip(row.id).Children(func() {
+				widgets.Tip(c, widgets.Flex(widgets.Action(c, "切换允许 "+row.id, func() { row.allowed = !row.allowed })).
+					Height(42).Justify(ui.Start), row.id).Children(func() {
 					widgets.Flex(widgets.Label(c, row.name, 14, widgets.Ink)).FontWeight(600)
 				})
 			} else {
-				widgets.Flex(widgets.Label(c, row.name, 14, widgets.Ink)).FontWeight(600).Tooltip(row.id)
+				widgets.Tip(c, widgets.Flex(widgets.Label(c, row.name, 14, widgets.Ink)).FontWeight(600), row.id)
 			}
 			busy := e.limited && !row.allowed || len(e.choices) == 1 && row.account == ""
 			widgets.PickValue(c, "分配凭据 "+row.id, "网关密钥", e.labels[row.account], row.account, e.choices, func(id string) {

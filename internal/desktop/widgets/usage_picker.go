@@ -48,13 +48,13 @@ func (p *UsagePicker) Field(c *ui.Context, kind, current, title string, multi bo
 		}
 		tip += "   ·   可多选"
 	}
-	anchor := Flex(Action(c, key, func() {
+	anchor := Tip(c, Flex(Action(c, key, func() {
 		if p.Key == key && p.Open {
 			p.Open = false
 			return
 		}
 		*p = UsagePicker{Key: key, Open: true, Focus: true}
-	})).Height(30).PaddingX(7).Gap(4).Tooltip(tip)
+	})).Height(30).PaddingX(7).Gap(4), tip)
 	anchor.Background(Soft)
 	if p.Key == key && p.Open || current != "" {
 		anchor.Background(Shade).Border(1, Line)
@@ -143,7 +143,7 @@ func (p *UsagePicker) Popup(c *ui.Context, anchor ui.Element, kind, current stri
 		ui.List(c.Key("选项"+kind), &p.List, len(visible), func(i int) {
 			opt := visible[i]
 			on := slices.Contains(picked, opt.ID)
-			b := Action(c, "选择"+kind+" "+opt.ID, func() { pick(opt.ID) }).KeepFocus().FillWidth().Height(37).Gap(8).PaddingX(7).Tooltip(opt.Name)
+			b := Tip(c, Action(c, "选择"+kind+" "+opt.ID, func() { pick(opt.ID) }).KeepFocus().FillWidth().Height(37).Gap(8).PaddingX(7), opt.Name)
 			if i == p.Cursor && (p.Search != "" || p.Cursor != 0) {
 				b.Background(Shade)
 			}

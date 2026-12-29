@@ -81,7 +81,7 @@ func promptShares(c *ui.Context, shares map[string]float64) {
 		}
 	}
 	tip := strings.Join(notes, "   ·   ")
-	ui.Box(c).FillWidth().Height(10).MarginTop(9).Tooltip(tip).Draw(func(p *ui.Painter, r ui.Rect) {
+	widgets.Tip(c, ui.Box(c).FillWidth().Height(10).MarginTop(9), tip).Draw(func(p *ui.Painter, r ui.Rect) {
 		x := r.X
 		for _, kind := range promptKinds {
 			w := float32(shares[kind]) * r.W
@@ -91,7 +91,7 @@ func promptShares(c *ui.Context, shares map[string]float64) {
 			}
 		}
 	})
-	ui.Row(c).FillWidth().Wrap().Gap(15).PaddingY(10).Tooltip(tip).Children(func() {
+	widgets.Tip(c, ui.Row(c).FillWidth().Wrap().Gap(15).PaddingY(10), tip).Children(func() {
 		for _, kind := range promptKinds {
 			if shares[kind] < .01 {
 				continue
@@ -247,7 +247,7 @@ func (d *Inspector) contextSpark(c *ui.Context, s *ContextSession, key string, w
 		if pt.Window > 0 {
 			note += "   ·   " + widgets.Pct(float64(pt.Tokens)/float64(pt.Window))
 		}
-		b.Tooltip(note + "\n" + pt.Time.Local().Format(time.DateTime) + "\n点击查看请求路由，右键查看上下文或回复")
+		widgets.Tip(c, b, note+"\n"+pt.Time.Local().Format(time.DateTime)+"\n点击查看请求路由，右键查看上下文或回复")
 	}
 	b.Cursor(ui.CursorPointer).OnClick(func() {
 		d.OpenRoute(stats.Request{Route: pt.ID, At: pt.Time})
@@ -303,7 +303,7 @@ func (d *Inspector) contextTimeline(c *ui.Context, s *ContextSession, id int64) 
 		} else {
 			text += "\n点击切换窗口，右键查看路由"
 		}
-		b.Tooltip(text)
+		widgets.Tip(c, b, text)
 	}
 	b.Cursor(ui.CursorPointer).OnClick(func() {
 		if !d.Focus.Active() || point.ID == id {
@@ -339,11 +339,11 @@ func (d *Inspector) contextTimeline(c *ui.Context, s *ContextSession, id int64) 
 				}
 				next := i + 2*j - 1
 				title := []string{"上一次请求", "下一次请求"}[j]
-				widgets.Action(c, title, func() {
+				widgets.Tip(c, widgets.Action(c, title, func() {
 					if next >= 0 && next < n {
 						d.selectContextPoint(s, pts[next])
 					}
-				}).Size(30, 28).Disabled(next < 0 || next >= n).Tooltip(title + "   " + []string{"←", "→"}[j]).Children(func() { widgets.Icon(c, key, 15, widgets.Body) })
+				}).Size(30, 28).Disabled(next < 0 || next >= n), title+"   "+[]string{"←", "→"}[j]).Children(func() { widgets.Icon(c, key, 15, widgets.Body) })
 			}
 			ui.Spacer(c)
 		}
@@ -363,7 +363,7 @@ func (d *Inspector) contextPointPicker(c *ui.Context, s *ContextSession, current
 		tip += fmt.Sprintf("\n时间线包含最近 %d 次请求，从第 %d 次开始", n, offset+1)
 	}
 	p := &d.Picker
-	anchor := widgets.Action(c, key, func() {
+	anchor := widgets.Tip(c, widgets.Action(c, key, func() {
 		if p.Open && p.Key == key {
 			p.Open = false
 			return
@@ -376,7 +376,7 @@ func (d *Inspector) contextPointPicker(c *ui.Context, s *ContextSession, current
 		}
 		*p = widgets.UsagePicker{Key: key, Open: true, Focus: true, Cursor: current, Options: opts, Visible: slices.Clone(opts)}
 		p.List.ScrollIntoView(current)
-	}).Height(28).Gap(4).PaddingX(5).Tooltip(tip)
+	}).Height(28).Gap(4).PaddingX(5), tip)
 	anchor.Children(func() {
 		widgets.Label(c, fmt.Sprintf("%d / %d", which, offset+n), 13, widgets.Ink)
 		ui.Icon(c, widgets.DownIcon).Size(12, 12).TextColor(widgets.Body)
@@ -500,7 +500,7 @@ func (d *Inspector) promptWindow(c *ui.Context, r RequestPrompt, s *ContextSessi
 			widgets.Label(c, title, 14, widgets.Body)
 			widgets.Label(c, used, 30, widgets.Ink).FontWeight(700).LetterSpacing(-.8)
 			room := contextHeadroom(p, s)
-			widgets.Label(c, room, 13, widgets.Body).Tooltip("按时间线上提示词正增长量的中位数估算")
+			widgets.Tip(c, widgets.Label(c, room, 13, widgets.Body), "按时间线上提示词正增长量的中位数估算")
 		})
 		widgets.Flex(ui.Column(c)).Children(func() {
 			if s != nil && len(s.Points) > 1 {
@@ -524,13 +524,13 @@ func (d *Inspector) promptWindow(c *ui.Context, r RequestPrompt, s *ContextSessi
 		if !p.Counted {
 			source = "按 Agent 发出的请求内容估算"
 		}
-		widgets.Flex(widgets.Label(c, amount+" Token", 14, widgets.Body)).Tooltip(amount + " Token   ·   " + source)
+		widgets.Tip(c, widgets.Flex(widgets.Label(c, amount+" Token", 14, widgets.Body)), amount+" Token   ·   "+source)
 		total := r.Point.CacheTotal
 		if total == 0 {
 			total = r.Point.Tokens
 		}
 		if p.Counted && !r.Point.CacheUnknown && total > 0 {
-			widgets.Label(c, "已读缓存 "+widgets.ShortNum(r.Point.Cache), 14, widgets.Body).Tooltip(widgets.Number(r.Point.Cache) + " / " + widgets.Number(total) + " · 命中 " + usage.HitPct(float64(r.Point.Cache)/float64(total)))
+			widgets.Tip(c, widgets.Label(c, "已读缓存 "+widgets.ShortNum(r.Point.Cache), 14, widgets.Body), widgets.Number(r.Point.Cache)+" / "+widgets.Number(total)+" · 命中 "+usage.HitPct(float64(r.Point.Cache)/float64(total)))
 		}
 		for i, name := range []string{"方格", "矩形图"} {
 			widgets.Segment(c, "上下文"+name, name, d.Options.ContextMap == (i == 1), func() { d.Options.ContextMap = i == 1; d.Host.SavePreferences() })
@@ -556,7 +556,7 @@ func (d *Inspector) promptWindow(c *ui.Context, r RequestPrompt, s *ContextSessi
 			meta = append(meta, "含上游保留的历史")
 		}
 		note := strings.Join(meta, "   ·   ")
-		widgets.Flex(widgets.Label(c, note, 13, widgets.Body)).Tooltip(note)
+		widgets.Tip(c, widgets.Flex(widgets.Label(c, note, 13, widgets.Body)), note)
 		if !d.Focus.Active() && !d.RouteContext {
 			d.PromptActions(c, r.Point)
 		}
@@ -593,7 +593,7 @@ func (d *Inspector) windowParts(c *ui.Context, r RequestPrompt, focus *promptHig
 				if v.Kind != cell.kind {
 					continue
 				}
-				grid.Tooltip(partTip(p, v, cell.item))
+				widgets.Tip(c, grid, partTip(p, v, cell.item))
 				if v.Kind != "" && v.Kind != gateway.PartUpstream {
 					grid.Cursor(ui.CursorPointer).OnClick(func() { d.openPromptItem(r.Point, v, cell.item) })
 				}
@@ -613,7 +613,7 @@ func (d *Inspector) windowParts(c *ui.Context, r RequestPrompt, focus *promptHig
 				}
 				if b.Hovered() {
 					*focus = promptHighlight{promptCell{kind: v.Kind, item: -1}, true}
-					b.Tooltip(partTip(p, v, -1))
+					widgets.Tip(c, b, partTip(p, v, -1))
 				}
 				if focus.active && v.Kind == focus.kind {
 					b.Background(widgets.Shade)

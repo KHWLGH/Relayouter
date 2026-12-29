@@ -10,7 +10,7 @@ import (
 func KeyValue(c *ui.Context, name, value string) {
 	Row(c, 36).Gap(10).Children(func() {
 		Label(c, name, 14, Body).Shrink(0)
-		Flex(Label(c, Display(value), 14, Ink)).TextAlign(ui.End).Tooltip(Display(value))
+		Tip(c, Flex(Label(c, Display(value), 14, Ink)).TextAlign(ui.End), Display(value))
 	})
 }
 
@@ -50,7 +50,7 @@ var SearchIcon = Symbol("M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6")
 var CloseIcon = Symbol("M5 5L19 19M5 19L19 5")
 
 func MoreMenu(c *ui.Context, key string, menu func(*ui.Menu)) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Label(key).Tooltip(key).Size(34, 32).Radius(4).Cursor(ui.CursorPointer).PopoverMenuButton(menu)
+	b := Tip(c, ui.ButtonBase(c.Key(key)).Label(key), key).Size(34, 32).Radius(4).Cursor(ui.CursorPointer).PopoverMenuButton(menu)
 	if b.Hovered() {
 		b.Background(Shade)
 	}
@@ -114,9 +114,9 @@ func Matches(query string, values ...string) bool {
 func TitleRow(c *ui.Context, title, sub string, buttons func()) {
 	Row(c, 50).Gap(8).Children(func() {
 		Flex(ui.Column(c)).Gap(5).Children(func() {
-			Label(c, title, 18, Ink).LetterSpacing(-.6).FontWeight(700).Tooltip(title)
+			Tip(c, Label(c, title, 18, Ink).LetterSpacing(-.6).FontWeight(700), title)
 			if sub != "" {
-				Label(c, sub, 13, Body).Tooltip(sub)
+				Tip(c, Label(c, sub, 13, Body), sub)
 			}
 		})
 		if buttons != nil {
@@ -127,8 +127,8 @@ func TitleRow(c *ui.Context, title, sub string, buttons func()) {
 
 func LinkRow(c *ui.Context, title, note string, fn func()) {
 	Action(c, title, fn).FillWidth().Height(46).PaddingX(6).Gap(12).Children(func() {
-		Label(c, title, 14, Ink).Width(144).Tooltip(title)
-		Flex(Label(c, note, 14, Body)).Tooltip(note)
+		Tip(c, Label(c, title, 14, Ink).Width(144), title)
+		Tip(c, Flex(Label(c, note, 14, Body)), note)
 		Icon(c, "next", 17, Ink)
 	})
 	Rule(c)

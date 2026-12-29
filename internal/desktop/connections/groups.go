@@ -58,7 +58,7 @@ func (d *Manager) groupView(c *ui.Context, cat *ProviderCatalog) {
 			widgets.Button(c, "编辑路由组", true, func() { d.EditGroup(id) }).Disabled(busy)
 			if stored {
 				enabled := !g.Disabled
-				ui.Switch(c.Key(id), &enabled).Label("启用路由组").Tooltip(widgets.SwitchText(enabled) + "路由组").Disabled(busy).OnChange(func() {
+				widgets.Tip(c, ui.Switch(c.Key(id), &enabled).Label("启用路由组"), widgets.SwitchText(enabled)+"路由组").Disabled(busy).OnChange(func() {
 					d.Host.Change("已"+widgets.SwitchText(!g.Disabled)+g.Name, func() error { return provider.SwitchGroup(id, g.Disabled) })
 				})
 			}
@@ -117,17 +117,17 @@ func (d *Manager) groupView(c *ui.Context, cat *ProviderCatalog) {
 			for i, m := range g.Members {
 				widgets.Row(c.Key(m), 42).Gap(6).Children(func() {
 					widgets.Label(c, fmt.Sprintf("%02d", i+1), 13, widgets.Body).Font(widgets.Tokens.Font.Mo)
-					widgets.Flex(widgets.Label(c, m, 14, widgets.Ink)).Tooltip(m)
+					widgets.Tip(c, widgets.Flex(widgets.Label(c, m, 14, widgets.Ink)), m)
 					if stored && slices.Contains(original.Members, m) {
 						d.memberControls(c, original, m)
-						widgets.Action(c, "移除成员 "+m, func() {
+						widgets.Tip(c, widgets.Action(c, "移除成员 "+m, func() {
 							d.Host.Confirm("移除成员", "从 "+widgets.Fallback(g.Name, id)+" 移除 "+m+"。", "移除", func() error {
 								next := original
 								next.Members = slices.DeleteFunc(slices.Clone(original.Members), func(v string) bool { return v == m })
 								_, err := saveGroup(original, next, true)
 								return err
 							})
-						}).Size(25, 29).Tooltip("移除成员").Disabled(busy || len(original.Members) == 1 && len(original.Match) == 0).Children(func() { ui.Icon(c, widgets.CloseIcon).Size(14, 14).TextColor(widgets.Body) })
+						}).Size(25, 29), "移除成员").Disabled(busy || len(original.Members) == 1 && len(original.Match) == 0).Children(func() { ui.Icon(c, widgets.CloseIcon).Size(14, 14).TextColor(widgets.Body) })
 					} else {
 						widgets.Label(c, widgets.EnabledText(!g.IsOff(m)), 14, widgets.Body)
 					}
@@ -205,12 +205,12 @@ func (d *Manager) memberControls(c *ui.Context, g provider.Group, member string)
 			title, arrow = "下移", "↓"
 		}
 		j := i + step
-		widgets.Action(c, title+" "+member, func() {
+		widgets.Tip(c, widgets.Action(c, title+" "+member, func() {
 			next := g
 			next.Members = slices.Clone(g.Members)
 			next.Members[i], next.Members[j] = next.Members[j], next.Members[i]
 			d.updateGroup(g, next, "已调整成员顺序")
-		}).Size(28, 30).Tooltip(title).Disabled(busy || j < 0 || j >= len(g.Members)).Children(func() {
+		}).Size(28, 30), title).Disabled(busy || j < 0 || j >= len(g.Members)).Children(func() {
 			colour := widgets.Ink
 			if j < 0 || j >= len(g.Members) {
 				colour = widgets.Dim
@@ -285,7 +285,7 @@ func (d *Manager) EditGroup(id string) {
 					widgets.Input(c, "路由组 ID", "留空时根据名称生成", &g.ID)
 				} else {
 					widgets.Label(c, "路由组 ID", 14, widgets.Body).MarginTop(14).MarginBottom(8)
-					widgets.Label(c, id, 15, widgets.Ink).Tooltip(id)
+					widgets.Tip(c, widgets.Label(c, id, 15, widgets.Ink), id)
 				}
 			})
 		})

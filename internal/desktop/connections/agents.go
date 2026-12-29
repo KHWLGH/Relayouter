@@ -120,11 +120,11 @@ func (d *Manager) agentModels(c *ui.Context, a AgentInfo, field widgets.Item) {
 	ui.List(c.Key(*search), nil, len(options), func(i int) {
 		entry := options[i]
 		active := entry.Value == field.Note
-		row := widgets.Action(c, "使用模型 "+entry.Name, func() {
+		row := widgets.Tip(c, widgets.Action(c, "使用模型 "+entry.Name, func() {
 			if !active {
 				d.applyChoice(a, field, entry.Value)
 			}
-		}).FillWidth().Height(39).Gap(7).PaddingX(9).Tooltip(entry.Name).Disabled(d.Saving || d.Agents.Busy)
+		}).FillWidth().Height(39).Gap(7).PaddingX(9), entry.Name).Disabled(d.Saving || d.Agents.Busy)
 		if active {
 			row.Background(widgets.Shade)
 		}
@@ -179,7 +179,7 @@ func (d *Manager) showUsage(c *ui.Context, id string, byAgent bool, width float3
 			} {
 				widgets.Flex(ui.Column(c)).Gap(8).Children(func() {
 					widgets.Label(c, v[0], 14, widgets.Body)
-					widgets.Label(c, v[1], size, widgets.Ink).FontWeight(600).Tooltip(v[1])
+					widgets.Tip(c, widgets.Label(c, v[1], size, widgets.Ink).FontWeight(600), v[1])
 				})
 			}
 		})
@@ -266,7 +266,7 @@ func (d *Manager) assignModel(c *ui.Context, ref string) {
 		} else if !a.Connected {
 			title = "接入 " + a.Name
 		}
-		widgets.Action(c, "设为主模型 "+ref, func() { apply(t) }).Height(28).MaxWidth(105).Gap(5).PaddingX(6).Tooltip(title + "   ·   " + ref).Disabled(busy || active).Children(func() {
+		widgets.Tip(c, widgets.Action(c, "设为主模型 "+ref, func() { apply(t) }).Height(28).MaxWidth(105).Gap(5).PaddingX(6), title+"   ·   "+ref).Disabled(busy || active).Children(func() {
 			widgets.Icon(c, icon, 14, widgets.Body)
 			widgets.Label(c, title, 13, widgets.Ink)
 		})
@@ -322,7 +322,7 @@ func (d *Manager) recentStrip(c *ui.Context, g stats.Group, q stats.Query) {
 			if code > 0 {
 				state += "   /   " + widgets.Number(code)
 			}
-			widgets.Flex(ui.Box(c)).Height(23).Background(col).Tooltip(state)
+			widgets.Tip(c, widgets.Flex(ui.Box(c)).Height(23).Background(col), state)
 		}
 	})
 }

@@ -84,7 +84,7 @@ func (d *Inspector) ContextView(c *ui.Context, width float32) {
 
 func (d *Inspector) contextHeading(c *ui.Context, f core.ContextTarget, title string, cacheAction bool) {
 	widgets.Row(c, 46).Gap(10).Children(func() {
-		widgets.Flex(widgets.Heading(c, title)).Tooltip(title)
+		widgets.Tip(c, widgets.Flex(widgets.Heading(c, title)), title)
 		if f.Hash != "" {
 			if cacheAction {
 				widgets.Action(c, "会话缓存诊断", func() { d.OpenSessionCache(f.Hash, title) }).Height(34).PaddingX(5).Children(func() {
@@ -123,7 +123,7 @@ func (d *Inspector) ContextToolbar(c *ui.Context) {
 	}
 	widgets.Rule(c)
 	widgets.Row(c, 46).Gap(6).Children(func() {
-		field := widgets.Flex(widgets.SearchField(c, "搜索上下文会话", &d.ContextQuery, "搜索会话、模型或 ID")).Label("搜索上下文会话").Tooltip("查找会话窗口   Ctrl + F")
+		field := widgets.Tip(c, widgets.Flex(widgets.SearchField(c, "搜索上下文会话", &d.ContextQuery, "搜索会话、模型或 ID")).Label("搜索上下文会话"), "查找会话窗口   Ctrl + F")
 		if d.FocusContextSearch {
 			field.Focus()
 			d.FocusContextSearch = false
@@ -137,7 +137,7 @@ func (d *Inspector) ContextToolbar(c *ui.Context) {
 			d.ContextJump = "会话窗口"
 		})
 		if d.ContextQuery != "" {
-			widgets.Action(c, "清除上下文搜索", func() { d.ContextQuery = ""; d.resetContextResults(); d.FocusContextSearch = true }).Size(23, 26).Tooltip("清除搜索   Esc").Children(func() {
+			widgets.Tip(c, widgets.Action(c, "清除上下文搜索", func() { d.ContextQuery = ""; d.resetContextResults(); d.FocusContextSearch = true }).Size(23, 26), "清除搜索   Esc").Children(func() {
 				ui.Icon(c, widgets.CloseIcon).Size(14, 14).TextColor(widgets.Body)
 			})
 		}
@@ -204,13 +204,13 @@ func (d *Inspector) contextProfile(c *ui.Context, a *ContextAgent, open, hasSess
 	}
 	ui.Column(c).FillWidth().Border(1, widgets.Line).Radius(8).PaddingX(14).MarginBottom(10).Children(func() {
 		widgets.Row(c, 62).Gap(10).Children(func() {
-			widgets.Flex(widgets.Action(c, "查看评分 "+name, func() {
+			widgets.Tip(c, widgets.Flex(widgets.Action(c, "查看评分 "+name, func() {
 				if open {
 					d.ExpandedProfile = "-"
 				} else {
 					d.ExpandedProfile = a.Agent
 				}
-			})).Height(56).PaddingX(3).Gap(9).Tooltip("查看典型提示词、启动基线、增长和缓存").PopoverMenu(func(m *ui.Menu) {
+			})).Height(56).PaddingX(3).Gap(9), "查看典型提示词、启动基线、增长和缓存").PopoverMenu(func(m *ui.Menu) {
 				if hasSessions && m.Item("只看 "+name+" 的会话窗口").Chosen() {
 					filterSessions()
 				}
@@ -224,22 +224,22 @@ func (d *Inspector) contextProfile(c *ui.Context, a *ContextAgent, open, hasSess
 				} else {
 					widgets.Icon(c, "next", 16, widgets.Body)
 				}
-				widgets.Label(c, strconv.Itoa(a.Score), 26, widgets.Ink).FontWeight(720).LetterSpacing(-1).Tooltip("综合评分，满分 100")
+				widgets.Tip(c, widgets.Label(c, strconv.Itoa(a.Score), 26, widgets.Ink).FontWeight(720).LetterSpacing(-1), "综合评分，满分 100")
 				widgets.Flex(ui.Column(c)).Gap(5).Children(func() {
 					widgets.Label(c, name, 17, widgets.Ink).FontWeight(700)
-					widgets.Label(c, sub, 13, widgets.Body).Tooltip(sub)
+					widgets.Tip(c, widgets.Label(c, sub, 13, widgets.Body), sub)
 				})
 				if len(tags) > 0 && !open && width >= 720 {
-					widgets.Label(c, strings.Join(tags[:min(2, len(tags))], "   ·   "), 13, widgets.Body).Tooltip(strings.Join(tags, "\n")).MaxWidth(183)
+					widgets.Tip(c, widgets.Label(c, strings.Join(tags[:min(2, len(tags))], "   ·   "), 13, widgets.Body), strings.Join(tags, "\n")).MaxWidth(183)
 				}
 			})
 			if a.Sessions > 0 && hasSessions {
-				widgets.Action(c, "定位会话 "+name, filterSessions).Height(34).PaddingX(4).Tooltip("只看 " + name + " 的会话窗口").Children(func() {
+				widgets.Tip(c, widgets.Action(c, "定位会话 "+name, filterSessions).Height(34).PaddingX(4), "只看 "+name+" 的会话窗口").Children(func() {
 					widgets.Label(c, widgets.Number(a.Sessions)+" 个会话", 14, widgets.Ink)
 				})
 			}
 			if a.LatestID > 0 {
-				widgets.Action(c, "最近请求 "+name, func() { d.OpenRoute(stats.Request{Route: a.LatestID, At: a.LatestTime}) }).Height(34).Gap(5).PaddingX(4).Tooltip("查看最近一次请求的路由与上下文").Children(func() {
+				widgets.Tip(c, widgets.Action(c, "最近请求 "+name, func() { d.OpenRoute(stats.Request{Route: a.LatestID, At: a.LatestTime}) }).Height(34).Gap(5).PaddingX(4), "查看最近一次请求的路由与上下文").Children(func() {
 					widgets.Label(c, "最近请求", 14, widgets.Ink)
 					widgets.Icon(c, "next", 14, widgets.Body)
 				})
@@ -248,7 +248,7 @@ func (d *Inspector) contextProfile(c *ui.Context, a *ContextAgent, open, hasSess
 		if len(a.Scores) > 0 {
 			widgets.Row(c, 51).PaddingBottom(11).Gap(min(28, max(14, (width-460)/8))).Children(func() {
 				for _, s := range a.Scores {
-					widgets.Flex(ui.Column(c)).Gap(9).Tooltip(scoreNotes[s.Key]).Children(func() {
+					widgets.Tip(c, widgets.Flex(ui.Column(c)).Gap(9), scoreNotes[s.Key]).Children(func() {
 						widgets.Row(c, 18).Children(func() {
 							widgets.Label(c, widgets.Fallback(scoreNames[s.Key], s.Key), 14, widgets.Body)
 							ui.Spacer(c)
@@ -283,8 +283,8 @@ func (d *Inspector) contextProfile(c *ui.Context, a *ContextAgent, open, hasSess
 		widgets.Row(c, 83).Gap(12).Children(func() {
 			for _, v := range []widgets.NamedValue{{Value: widgets.ShortNum(a.Median), Name: "典型提示词"}, {Value: widgets.ShortNum(a.P90), Name: "P90"}, {Value: widgets.ShortNum(a.Baseline), Name: "启动基线"}, {Value: value(a.Growth), Name: "中位增长"}, {Value: cache, Name: "缓存命中"}, {Value: value(a.Window), Name: "窗口"}} {
 				widgets.Flex(ui.Column(c)).Gap(5).Children(func() {
-					widgets.Label(c, v.Name, 13, widgets.Body).Tooltip(contextFactNotes[v.Name])
-					widgets.Label(c, v.Value, 18, widgets.Ink).FontWeight(640).Tooltip(contextFactNotes[v.Name])
+					widgets.Tip(c, widgets.Label(c, v.Name, 13, widgets.Body), contextFactNotes[v.Name])
+					widgets.Tip(c, widgets.Label(c, v.Value, 18, widgets.Ink).FontWeight(640), contextFactNotes[v.Name])
 				})
 			}
 		})
@@ -294,12 +294,12 @@ func (d *Inspector) contextProfile(c *ui.Context, a *ContextAgent, open, hasSess
 			for i, m := range a.Models {
 				models[i] = m[strings.LastIndex(m, "/")+1:]
 			}
-			widgets.Flex(widgets.Label(c, strings.Join(models, "   /   "), 14, widgets.Ink)).Tooltip(strings.Join(a.Models, "\n"))
+			widgets.Tip(c, widgets.Flex(widgets.Label(c, strings.Join(models, "   /   "), 14, widgets.Ink)), strings.Join(a.Models, "\n"))
 			facts := fmt.Sprintf("MCP %s   ·   压缩 %d 次   ·   失败 %d / %d", widgets.ShortNum(a.MCP), a.Compacts, a.Errors, a.Calls)
 			if a.PeakFill > 0 {
 				facts = "峰值 " + widgets.Pct(a.PeakFill) + "   ·   " + facts
 			}
-			widgets.Label(c, facts, 13, widgets.Body).Tooltip(facts)
+			widgets.Tip(c, widgets.Label(c, facts, 13, widgets.Body), facts)
 		})
 	})
 }
@@ -395,7 +395,7 @@ func (d *Inspector) contextSessions(c *ui.Context, list *contextResults, width f
 			if len(entries) == len(list.report.Sessions) {
 				count = "最近 " + count
 			}
-			widgets.Label(c, count, 14, widgets.Body).Tooltip("时段内共 " + widgets.Number(total) + " 个会话，筛选限于最近 " + widgets.Number(len(list.report.Sessions)) + " 个")
+			widgets.Tip(c, widgets.Label(c, count, 14, widgets.Body), "时段内共 "+widgets.Number(total)+" 个会话，筛选限于最近 "+widgets.Number(len(list.report.Sessions))+" 个")
 		} else {
 			widgets.Label(c, count, 14, widgets.Body)
 		}
@@ -414,7 +414,7 @@ func (d *Inspector) contextSessions(c *ui.Context, list *contextResults, width f
 			widgets.SelectValue(c, "筛选上下文", d.contextAgent, agents, selectAgent).MinWidth(0).Width(113)
 		}
 		if len(models) > 2 {
-			widgets.SelectValue(c, "上下文模型", d.contextModel, models, func(v string) { d.contextModel = v; d.resetContextResults() }).MinWidth(0).Width(min(156, width*.23)).Tooltip(d.contextModel)
+			widgets.SelectValue(c, "上下文模型", d.contextModel, models, func(v string) { d.contextModel = v; d.resetContextResults() }).MinWidth(0).Width(min(156, width*.23))
 		}
 		orders := []widgets.NamedValue{{Value: "", Name: "最近请求"}, {Value: "peak", Name: "峰值 Token"}, {Value: "requests", Name: "请求次数"}, {Value: "compact", Name: "压缩次数"}}
 		widgets.SelectValue(c, "会话窗口排序", d.contextSort, orders, func(v string) { d.contextSort = v; d.resetContextResults() }).MinWidth(0).Width(108)
@@ -485,10 +485,10 @@ func (d *Inspector) contextSessions(c *ui.Context, list *contextResults, width f
 					widgets.Icon(c, "next", 16, widgets.Body)
 				}
 				widgets.Flex(ui.Column(c)).Gap(8).Children(func() {
-					widgets.Label(c, title, 15, widgets.Ink).FontWeight(650).Tooltip(title)
+					widgets.Tip(c, widgets.Label(c, title, 15, widgets.Ink).FontWeight(650), title)
 					widgets.Row(c, 20).Gap(12).Children(func() {
-						widgets.Flex(widgets.Label(c, note, 13, widgets.Body)).Tooltip(widgets.ContextAgentName(s.Agent) + "   ·   " + s.Model)
-						widgets.Label(c, widgets.SessionLast(s.Last), 13, widgets.Body).Shrink(0).Tooltip(s.Last.Local().Format(time.DateTime))
+						widgets.Tip(c, widgets.Flex(widgets.Label(c, note, 13, widgets.Body)), widgets.ContextAgentName(s.Agent)+"   ·   "+s.Model)
+						widgets.Tip(c, widgets.Label(c, widgets.SessionLast(s.Last), 13, widgets.Body).Shrink(0), s.Last.Local().Format(time.DateTime))
 					})
 				})
 			})
@@ -513,10 +513,10 @@ func (d *Inspector) contextSessions(c *ui.Context, list *contextResults, width f
 				metrics.Column().Gap(0)
 			}
 			metrics.Children(func() {
-				widgets.Action(c, "查看峰值 "+id, inspectPeak).Width(76).Height(26).Tooltip(tip).Children(func() {
+				widgets.Tip(c, widgets.Action(c, "查看峰值 "+id, inspectPeak).Width(76).Height(26), tip).Children(func() {
 					widgets.Label(c, caption, 15, widgets.Ink).FontWeight(620)
 				})
-				widgets.Action(c, "窗口请求 "+id, viewRequests).Width(96).PaddingY(2).Tooltip("查看这段会话的请求").Children(func() {
+				widgets.Tip(c, widgets.Action(c, "窗口请求 "+id, viewRequests).Width(96).PaddingY(2), "查看这段会话的请求").Children(func() {
 					ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(2).Children(func() {
 						widgets.Label(c, requests, 13, widgets.Body)
 						if compacts != "" {
@@ -525,10 +525,10 @@ func (d *Inspector) contextSessions(c *ui.Context, list *contextResults, width f
 					})
 				})
 			})
-			widgets.Action(c, "阅读会话 "+id, read).Size(34, 36).Tooltip("阅读会话").Children(func() {
+			widgets.Tip(c, widgets.Action(c, "阅读会话 "+id, read).Size(34, 36), "阅读会话").Children(func() {
 				widgets.Icon(c, "Sessions", 17, widgets.Body)
 			})
-			widgets.Action(c, "会话全部窗口 "+id, openWindow).Size(34, 36).Tooltip("打开完整上下文时间线").Children(func() {
+			widgets.Tip(c, widgets.Action(c, "会话全部窗口 "+id, openWindow).Size(34, 36), "打开完整上下文时间线").Children(func() {
 				widgets.Icon(c, "up", 17, widgets.Body)
 			})
 		})

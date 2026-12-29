@@ -78,10 +78,10 @@ func (d *Dashboard) quotaPanelHeader(c *ui.Context, panel quotaPanel, width floa
 		} else {
 			widgets.Icon(c, "next", 16, widgets.Body)
 		}
-		widgets.Label(c, name, 16, widgets.Ink).MaxWidth(width * .35).FontWeight(690).Tooltip(name)
-		widgets.Flex(widgets.Label(c, note, 14, widgets.Body)).Tooltip(note)
+		widgets.Tip(c, widgets.Label(c, name, 16, widgets.Ink).MaxWidth(width*.35).FontWeight(690), name)
+		widgets.Tip(c, widgets.Flex(widgets.Label(c, note, 14, widgets.Body)), note)
 		if total := allowance.BalanceSum(rows); total != "" {
-			widgets.Label(c, "余额合计  "+total, 15, widgets.Ink).FontWeight(650).Tooltip("启用账号合计，共享余额按最近一次读数计入")
+			widgets.Tip(c, widgets.Label(c, "余额合计  "+total, 15, widgets.Ink).FontWeight(650), "启用账号合计，共享余额按最近一次读数计入")
 		}
 	})
 	totals := allowance.QuotaTotals(rows, time.Now())
@@ -90,17 +90,17 @@ func (d *Dashboard) quotaPanelHeader(c *ui.Context, panel quotaPanel, width floa
 		ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(24).PaddingBottom(18).Children(func() {
 			for _, t := range totals[start:min(len(totals), start+cols)] {
 				name, value, tip, share := t.Display(d.Options.QuotaUsed)
-				widgets.Flex(ui.Column(c)).Gap(9).Tooltip(tip).Children(func() {
+				widgets.Tip(c, widgets.Flex(ui.Column(c)).Gap(9), tip).Children(func() {
 					widgets.Row(c, 21).Gap(8).Children(func() {
-						widgets.Flex(widgets.Label(c, name, 14, widgets.Body)).Tooltip(tip)
-						widgets.Label(c, value, 15, widgets.Ink).FontWeight(650).Tooltip(tip)
+						widgets.Tip(c, widgets.Flex(widgets.Label(c, name, 14, widgets.Body)), tip)
+						widgets.Tip(c, widgets.Label(c, value, 15, widgets.Ink).FontWeight(650), tip)
 					})
 					if share >= 0 {
 						widgets.Meter(c, share/100, 4)
 					}
 					if t.Expiring > 0 {
 						n := strings.TrimSpace(fmt.Sprintf("%g %s", math.Round(t.Expiring*100)/100, t.Key.Unit))
-						widgets.Label(c, "7 天内到期  "+n, 13, widgets.Body).Tooltip(tip)
+						widgets.Tip(c, widgets.Label(c, "7 天内到期  "+n, 13, widgets.Body), tip)
 					}
 				})
 			}

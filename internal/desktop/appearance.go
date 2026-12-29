@@ -97,9 +97,9 @@ func (d *desktop) pinButton(c *ui.Context) {
 	if on {
 		title, color = "取消窗口置顶", widgets.Reverse
 	}
-	button := widgets.Action(c, title, func() {
+	button := widgets.Tip(c, widgets.Action(c, title, func() {
 		d.ChangeDisplay("onTop", "已"+title, func() error { return settings.SetOnTop(!on) })
-	}).Size(27, 25).Tooltip(title).Disabled(d.Saving)
+	}).Size(27, 25), title).Disabled(d.Saving)
 	if on {
 		button.Background(widgets.Ink)
 	}

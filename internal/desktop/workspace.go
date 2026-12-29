@@ -112,7 +112,7 @@ func (d *desktop) workspaceActions(c *ui.Context) {
 					widgets.Button(c, "查看回复", false, func() {
 						d.OpenPromptReply(inspector.ContextPoint{ID: d.RouteID, Time: d.TraceDate})
 					})
-					widgets.Button(c, "返回上下文", false, func() { d.Back(false) }).Tooltip("返回之前的会话窗口   Esc")
+					widgets.Tip(c, widgets.Button(c, "返回上下文", false, func() { d.Back(false) }), "返回之前的会话窗口   Esc")
 					return
 				}
 				for _, live := range []bool{true, false} {
@@ -136,10 +136,10 @@ func (d *desktop) workspaceActions(c *ui.Context) {
 			widgets.IconButton(c, "03-Providers", "供应商", false, func() { d.Visit("03-Providers", "") })
 		case "03-Providers":
 			if d.Sub == "路由组" {
-				widgets.IconButton(c, "plus", "新建路由组", true, func() { d.EditGroup("") }).Disabled(d.Providers.Data == nil).Tooltip("新建路由组   Ctrl N")
+				widgets.Tip(c, widgets.IconButton(c, "plus", "新建路由组", true, func() { d.EditGroup("") }).Disabled(d.Providers.Data == nil), "新建路由组   Ctrl N")
 			} else {
 				widgets.IconButton(c, "额度", "登录订阅", false, d.ChooseLogin)
-				widgets.IconButton(c, "plus", "添加供应商", true, d.AddProvider).Disabled(d.Providers.Data == nil).Tooltip("添加供应商   Ctrl N")
+				widgets.Tip(c, widgets.IconButton(c, "plus", "添加供应商", true, d.AddProvider).Disabled(d.Providers.Data == nil), "添加供应商   Ctrl N")
 			}
 		case "Gateway":
 			if d.Sub == "网关密钥" {
@@ -147,7 +147,7 @@ func (d *desktop) workspaceActions(c *ui.Context) {
 			} else {
 				widgets.IconButton(c, "details", "接入说明", false, d.ConnectGuide).Disabled(d.Gate.Data == nil)
 			}
-			widgets.IconButton(c, "plus", "新建密钥", true, d.CreateKey).Tooltip("新建网关密钥   Ctrl N")
+			widgets.Tip(c, widgets.IconButton(c, "plus", "新建密钥", true, d.CreateKey), "新建网关密钥   Ctrl N")
 		case "Sessions":
 			d.BookActions(c)
 		case "Library":
@@ -167,7 +167,7 @@ func (d *desktop) workspaceActions(c *ui.Context) {
 				}
 			}
 		}
-		widgets.Action(c, "刷新当前页面", d.Reload).Size(38, 38).Tooltip("刷新   F5").Children(func() { widgets.Icon(c, "refresh", 18, widgets.Body) })
+		widgets.Tip(c, widgets.Action(c, "刷新当前页面", d.Reload).Size(38, 38), "刷新   F5").Children(func() { widgets.Icon(c, "refresh", 18, widgets.Body) })
 	})
 }
 

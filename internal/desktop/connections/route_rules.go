@@ -54,7 +54,7 @@ func (d *Manager) groupRules(c *ui.Context, g provider.Group, members []string) 
 			target += "   /   " + r.UseEffort
 		}
 		widgets.Row(c.Key(i), 54).Gap(6).Children(func() {
-			widgets.Flex(widgets.Action(c, fmt.Sprintf("编辑规则 %d", i+1), func() { d.EditRule(g, members, i) })).Height(50).Disabled(busy).Tooltip(summary + "   →   " + target).Children(func() {
+			widgets.Tip(c, widgets.Flex(widgets.Action(c, fmt.Sprintf("编辑规则 %d", i+1), func() { d.EditRule(g, members, i) })).Height(50).Disabled(busy), summary+"   →   "+target).Children(func() {
 				widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 					widgets.Label(c, summary, 14, widgets.Ink).FontWeight(600)
 					widgets.Label(c, target, 13, widgets.Body)
@@ -68,22 +68,22 @@ func (d *Manager) groupRules(c *ui.Context, g provider.Group, members []string) 
 					if step > 0 {
 						title, arrow = "下移规则", "↓"
 					}
-					widgets.Action(c, fmt.Sprintf("%s %d", title, i+1), func() {
+					widgets.Tip(c, widgets.Action(c, fmt.Sprintf("%s %d", title, i+1), func() {
 						next := g
 						next.Rules = slices.Clone(g.Rules)
 						next.Rules[i], next.Rules[j] = next.Rules[j], next.Rules[i]
 						d.updateGroup(g, next, "已调整规则顺序")
-					}).Tooltip(title).Size(27, 30).Disabled(busy || j < 0 || j >= len(g.Rules)).Children(func() { widgets.Label(c, arrow, 15, widgets.Body) })
+					}), title).Size(27, 30).Disabled(busy || j < 0 || j >= len(g.Rules)).Children(func() { widgets.Label(c, arrow, 15, widgets.Body) })
 				}
 			}
-			widgets.Action(c, fmt.Sprintf("删除规则 %d", i+1), func() {
+			widgets.Tip(c, widgets.Action(c, fmt.Sprintf("删除规则 %d", i+1), func() {
 				d.Host.Confirm("删除规则", summary+"  →  "+target, "删除", func() error {
 					next := g
 					next.Rules = slices.Delete(slices.Clone(g.Rules), i, i+1)
 					_, err := saveGroup(g, next, true)
 					return err
 				})
-			}).Tooltip("删除规则").Size(25, 30).Disabled(busy).Children(func() { ui.Icon(c, widgets.CloseIcon).Size(14, 14).TextColor(widgets.Body) })
+			}), "删除规则").Size(25, 30).Disabled(busy).Children(func() { ui.Icon(c, widgets.CloseIcon).Size(14, 14).TextColor(widgets.Body) })
 		})
 		widgets.Rule(c)
 	}

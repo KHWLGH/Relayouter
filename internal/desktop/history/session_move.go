@@ -200,7 +200,7 @@ func (d *Browser) CodexMoveSheet(changes []CodexChange, undo bool) *core.Sheet {
 					}
 				})
 				widgets.Flex(ui.Column(c)).Gap(5).Children(func() {
-					widgets.Label(c, mv.Title, 15, widgets.Ink).Tooltip(mv.Title)
+					widgets.Tip(c, widgets.Label(c, mv.Title, 15, widgets.Ink), mv.Title)
 					widgets.Label(c, mv.From+" → "+mv.To, 14, widgets.Body)
 				})
 			})

@@ -194,7 +194,7 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 				}))
 			}
 			enabled := !p.off
-			ui.Switch(c.Key("供应商开关"), &enabled).Label("启用供应商").Tooltip(tip).Disabled(busy).OnChange(func() {
+			widgets.Tip(c, ui.Switch(c.Key("供应商开关"), &enabled).Label("启用供应商"), tip).Disabled(busy).OnChange(func() {
 				d.Host.Change("已"+widgets.SwitchText(!p.off)+p.Name, func() error {
 					return p.setEnabled(p.off, 0)
 				})
@@ -263,9 +263,8 @@ func (d *Manager) credentialWidth() float32 {
 }
 
 func (d *Manager) providerRule(c *ui.Context, icon, title, summary, tip string, edit func()) {
-	widgets.Action(c, title, edit).
-		FillWidth().Height(45).PaddingX(5).Gap(8).Disabled(d.Saving || d.Providers.Busy).
-		Tooltip(tip).Children(func() {
+	widgets.Tip(c, widgets.Action(c, title, edit).
+		FillWidth().Height(45).PaddingX(5).Gap(8).Disabled(d.Saving || d.Providers.Busy), tip).Children(func() {
 		widgets.Icon(c, icon, 15, widgets.Body)
 		widgets.Label(c, title, 14, widgets.Ink)
 		widgets.Flex(widgets.Label(c, summary, 13, widgets.Body)).TextAlign(ui.End)
@@ -277,7 +276,7 @@ func (d *Manager) credentials(c *ui.Context, p ProviderInfo, credentials string)
 	if p.login != "" {
 		widgets.Row(c, 46).Gap(7).Children(func() {
 			if len(p.accounts) > 4 {
-				widgets.Flex(widgets.SearchField(c, "查找订阅账号", &d.accountQuery, "查找账号")).Tooltip("查找账号、别名或套餐")
+				widgets.Tip(c, widgets.Flex(widgets.SearchField(c, "查找订阅账号", &d.accountQuery, "查找账号")), "查找账号、别名或套餐")
 			} else {
 				widgets.Flex(widgets.Label(c, fmt.Sprintf("%d 个账号", len(p.accounts)), 14, widgets.Body))
 			}
@@ -297,9 +296,9 @@ func (d *Manager) credentials(c *ui.Context, p ProviderInfo, credentials string)
 					tip = fmt.Sprintf("供应商预算 · 已设置 %d 项", p.budgetCount)
 				}
 				if d.credentialWidth() < 345 {
-					widgets.Quick(c, "01-Usage", "预算", edit).Tooltip(tip).Disabled(d.Saving)
+					widgets.Tip(c, widgets.IconAction(c, "01-Usage", "预算", edit), tip).Disabled(d.Saving)
 				} else {
-					widgets.IconButton(c, "01-Usage", "预算", false, edit).Tooltip(tip).Disabled(d.Saving)
+					widgets.Tip(c, widgets.IconButton(c, "01-Usage", "预算", false, edit), tip).Disabled(d.Saving)
 				}
 				if p.BalanceQuery {
 					widgets.IconButton(c, "额度", "余额查询", false, func() { d.editBalanceQuery(p) }).Disabled(d.Saving)

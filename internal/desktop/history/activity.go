@@ -152,10 +152,10 @@ func (d *Browser) activityLinks(c *ui.Context, x *sessionstats.SessionActivity) 
 			{"技能使用", "技能", ov.Skills.Calls > 0},
 		} {
 			if link.visible {
-				widgets.Action(c, "前往"+link.title, func() {
+				widgets.Tip(c, widgets.Action(c, "前往"+link.title, func() {
 					delete(d.activitySections, link.title)
 					d.ActivityJump = link.title
-				}).Height(34).PaddingX(6).Tooltip(link.title).Children(func() { widgets.Label(c, link.label, 14, widgets.Ink) })
+				}).Height(34).PaddingX(6), link.title).Children(func() { widgets.Label(c, link.label, 14, widgets.Ink) })
 			}
 		}
 	})
@@ -214,14 +214,14 @@ func (d *Browser) activityFilters(c *ui.Context, x *sessionstats.SessionActivity
 			})
 		}
 		if filtered {
-			widgets.Action(c, "重置会话筛选", func() { d.UpdateActivity(sessionstats.ActivityFilter{}) }).Size(26, 34).Tooltip("重置筛选").Children(func() {
+			widgets.Tip(c, widgets.Action(c, "重置会话筛选", func() { d.UpdateActivity(sessionstats.ActivityFilter{}) }).Size(26, 34), "重置筛选").Children(func() {
 				ui.Icon(c, widgets.CloseIcon).Size(15, 15).TextColor(widgets.Body)
 			})
 		}
 	}
 	searchAndView := func() {
 		search := widgets.Flex(widgets.SearchField(c, "搜索会话用量", &d.ActivitySearch, "搜索会话")).Grow(1.8).Label("搜索会话用量")
-		search.Tooltip("搜索标题、目录、标签、模型或 ID   Ctrl + F\n只有一条结果时按 Enter 阅读").OnChange(func() {
+		widgets.Tip(c, search, "搜索标题、目录、标签、模型或 ID   Ctrl + F\n只有一条结果时按 Enter 阅读").OnChange(func() {
 			d.CloseRecentDetail()
 			d.ActivityListMode = true
 			d.SessionRows.ScrollTo(0, ui.Start)
@@ -237,7 +237,7 @@ func (d *Browser) activityFilters(c *ui.Context, x *sessionstats.SessionActivity
 			d.focusActivitySearch = false
 		}
 		if d.ActivitySearch != "" {
-			widgets.Action(c, "清除会话搜索", d.ClearActivitySearch).Size(26, 34).Tooltip("清除搜索   Esc").Children(func() {
+			widgets.Tip(c, widgets.Action(c, "清除会话搜索", d.ClearActivitySearch).Size(26, 34), "清除搜索   Esc").Children(func() {
 				ui.Icon(c, widgets.CloseIcon).Size(15, 15).TextColor(widgets.Body)
 			})
 		}
@@ -370,8 +370,8 @@ func (d *Browser) sessionTotals(c *ui.Context, x *sessionstats.SessionActivity) 
 						ui.Icon(c, widgets.DownIcon).Size(13, 13).TextColor(widgets.Body)
 					}
 				})
-				widgets.Label(c, v.value, 23, widgets.Ink).FontWeight(700).LetterSpacing(-.6).Tooltip(v.value)
-				widgets.Label(c, v.note, 13, widgets.Body).Tooltip(v.note)
+				widgets.Tip(c, widgets.Label(c, v.value, 23, widgets.Ink).FontWeight(700).LetterSpacing(-.6), v.value)
+				widgets.Tip(c, widgets.Label(c, v.note, 13, widgets.Body), v.note)
 			})
 		}
 	})
@@ -380,7 +380,7 @@ func (d *Browser) sessionTotals(c *ui.Context, x *sessionstats.SessionActivity) 
 			if i > 0 {
 				ui.Box(c).Size(1, 18).Background(widgets.Line)
 			}
-			info := widgets.Flex(ui.Row(c.Key(v.name))).Height(40).Gap(10).PaddingX(3).AlignItems(ui.Center).Tooltip(v.note)
+			info := widgets.Tip(c, widgets.Flex(ui.Row(c.Key(v.name))).Height(40).Gap(10).PaddingX(3).AlignItems(ui.Center), v.note)
 			if v.metric == "active" && x.Filter.Model == "" && len(x.Daily) > 1 {
 				info.Cursor(ui.CursorPointer).OnClick(func() { d.Options.SessionMetric = "active"; d.Host.SavePreferences() })
 			} else if v.name == "项目" {
@@ -388,7 +388,7 @@ func (d *Browser) sessionTotals(c *ui.Context, x *sessionstats.SessionActivity) 
 			}
 			info.Children(func() {
 				widgets.Label(c, v.name, 14, widgets.Body).Shrink(0)
-				widgets.Flex(widgets.Label(c, v.value, 16, widgets.Ink)).FontWeight(620).Tooltip(v.value + "   ·   " + v.note)
+				widgets.Tip(c, widgets.Flex(widgets.Label(c, v.value, 16, widgets.Ink)).FontWeight(620), v.value+"   ·   "+v.note)
 			})
 		}
 	})
@@ -401,7 +401,7 @@ func (d *Browser) sessionRanking(c *ui.Context, title string, groups []sessionst
 		widgets.Row(c, 54).Children(func() {
 			widgets.Heading(c, title)
 			if title == "项目" && d.Activity.Data != nil && d.Activity.Data.AllPlaces != nil {
-				widgets.Label(c, "全部设备", 13, widgets.Body).MarginLeft(8).Tooltip("项目排行包含其他设备的同名仓库，顶部统计只计本机")
+				widgets.Tip(c, widgets.Label(c, "全部设备", 13, widgets.Body).MarginLeft(8), "项目排行包含其他设备的同名仓库，顶部统计只计本机")
 			}
 			ui.Spacer(c)
 			if picked != "" {
@@ -435,7 +435,7 @@ func (d *Browser) sessionRanking(c *ui.Context, title string, groups []sessionst
 				slices.Sort(where)
 				help += "\n" + strings.Join(where, "\n")
 			}
-			button := widgets.Action(c, "筛选"+title+" "+id, func() {
+			button := widgets.Tip(c, widgets.Action(c, "筛选"+title+" "+id, func() {
 				if g.Away {
 					return
 				}
@@ -446,7 +446,7 @@ func (d *Browser) sessionRanking(c *ui.Context, title string, groups []sessionst
 				}
 				set(&f, value)
 				d.UpdateActivity(f)
-			}).FillWidth().Height(55).Tooltip(help)
+			}).FillWidth().Height(55), help)
 			if g.Away {
 				button.Cursor(ui.CursorDefault)
 			}
@@ -463,7 +463,7 @@ func (d *Browser) sessionRanking(c *ui.Context, title string, groups []sessionst
 			button.Children(func() {
 				ui.Column(c).FillWidth().Gap(7).Children(func() {
 					widgets.Row(c, 21).Gap(8).Children(func() {
-						widgets.Flex(widgets.Label(c, g.Name, 14, widgets.Ink)).Tooltip(help)
+						widgets.Tip(c, widgets.Flex(widgets.Label(c, g.Name, 14, widgets.Ink)), help)
 						if g.Cost > 0 || g.Unpriced {
 							cost := widgets.SessionCost(g.Cost, g.Unpriced)
 							widgets.Label(c, cost, 13, widgets.Body)
@@ -583,11 +583,11 @@ func (d *Browser) sessionRow(c *ui.Context, s *sessionstats.LocalConversation) {
 				if s.Gateway && s.Title == "" && s.Nickname == "" {
 					title = "未记录提示词的网关会话"
 				}
-				widgets.Label(c, title, 14, widgets.Ink).FontWeight(640).Tooltip(title + "\n点击阅读会话")
-				widgets.Label(c, strings.Join(sub, " · "), 13, widgets.Body).Tooltip(strings.Join(sub, " · ") + "\n" + s.Cwd)
+				widgets.Tip(c, widgets.Label(c, title, 14, widgets.Ink).FontWeight(640), title+"\n点击阅读会话")
+				widgets.Tip(c, widgets.Label(c, strings.Join(sub, " · "), 13, widgets.Body), strings.Join(sub, " · ")+"\n"+s.Cwd)
 			})
 		})
-		expense := widgets.Action(c, "展开会话用量 "+id, func() {
+		expense := widgets.Tip(c, widgets.Action(c, "展开会话用量 "+id, func() {
 			d.CloseRecentDetail()
 			if !expanded {
 				d.RecentKey = key
@@ -599,14 +599,14 @@ func (d *Browser) sessionRow(c *ui.Context, s *sessionstats.LocalConversation) {
 					}
 				}
 			}
-		}).Height(54).Gap(6).PaddingX(3).Tooltip("整段会话用量，点击查看输入、输出、缓存和工具调用")
+		}).Height(54).Gap(6).PaddingX(3), "整段会话用量，点击查看输入、输出、缓存和工具调用")
 		expense.Children(func() {
 			ui.Column(c).Width(110).Gap(5).AlignItems(ui.End).Children(func() {
 				widgets.Label(c, widgets.ShortNum(d.sessionTokens(whole.Tokens))+" Token", 13, widgets.Ink).FontWeight(570)
-				widgets.Label(c, widgets.SessionLast(s.Last), 13, widgets.Body).Tooltip(s.Last.Local().Format(time.DateTime))
+				widgets.Tip(c, widgets.Label(c, widgets.SessionLast(s.Last), 13, widgets.Body), s.Last.Local().Format(time.DateTime))
 			})
 			cost := widgets.SessionCost(whole.Cost, whole.Unpriced > 0)
-			widgets.Label(c, cost, 13, widgets.Ink).Width(60).TextAlign(ui.End).Tooltip(cost)
+			widgets.Tip(c, widgets.Label(c, cost, 13, widgets.Ink).Width(60).TextAlign(ui.End), cost)
 			if expanded {
 				ui.Icon(c, widgets.DownIcon).Size(14, 14).TextColor(widgets.Body)
 			} else {
@@ -614,17 +614,17 @@ func (d *Browser) sessionRow(c *ui.Context, s *sessionstats.LocalConversation) {
 			}
 		})
 		if s.Resume != "" && !s.Gateway {
-			widgets.Action(c, "复制续聊命令 "+id, func() { d.CopyText(s.Resume) }).Size(28, 32).Tooltip("复制续聊命令   " + s.Resume).Children(func() { widgets.Icon(c, "copy", 16, widgets.Body) })
+			widgets.Tip(c, widgets.Action(c, "复制续聊命令 "+id, func() { d.CopyText(s.Resume) }).Size(28, 32), "复制续聊命令   "+s.Resume).Children(func() { widgets.Icon(c, "copy", 16, widgets.Body) })
 		}
-		widgets.Action(c, "会话请求 "+id, func() { d.sessionRequests(s) }).Height(34).PaddingX(6).Tooltip("查看整段会话的请求").Children(func() { widgets.Label(c, "请求", 14, widgets.Ink) })
-		widgets.Action(c, "会话上下文 "+id, func() { d.Host.OpenSessionContext(s) }).Height(34).PaddingX(6).Tooltip("查看该会话的上下文窗口").Children(func() { widgets.Label(c, "上下文", 14, widgets.Ink) })
+		widgets.Tip(c, widgets.Action(c, "会话请求 "+id, func() { d.sessionRequests(s) }).Height(34).PaddingX(6), "查看整段会话的请求").Children(func() { widgets.Label(c, "请求", 14, widgets.Ink) })
+		widgets.Tip(c, widgets.Action(c, "会话上下文 "+id, func() { d.Host.OpenSessionContext(s) }).Height(34).PaddingX(6), "查看该会话的上下文窗口").Children(func() { widgets.Label(c, "上下文", 14, widgets.Ink) })
 		widgets.MoreMenu(c, "会话操作 "+id, menu)
 	})
 	if expanded {
 		ui.Column(c.Key("活动用量 "+id)).FillWidth().Background(widgets.Soft).Padding(12, 20).Children(func() {
 			widgets.Row(c, 46).Gap(9).Children(func() {
 				widgets.Button(c, "阅读会话", true, open)
-				widgets.Button(c, "复制会话 ID", false, func() { d.CopyText(s.ID) }).Tooltip(s.ID)
+				widgets.Tip(c, widgets.Button(c, "复制会话 ID", false, func() { d.CopyText(s.ID) }), s.ID)
 				ui.Spacer(c)
 				d.resumeButton(c, s.Session, false)
 			})

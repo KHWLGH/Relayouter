@@ -256,8 +256,8 @@ func (d *Editor) settingRow(c *ui.Context, field Preference) {
 		return
 	}
 	widgets.Action(c, "设置 "+field.Key, func() { d.editPreference(field) }).FillWidth().Height(46).PaddingX(6).Gap(16).Children(func() {
-		widgets.Label(c, field.Title, 14, widgets.Ink).Tooltip(field.Key)
-		widgets.Flex(widgets.Label(c, field.Value, 14, widgets.Body)).TextAlign(ui.End).Tooltip(field.Value)
+		widgets.Tip(c, widgets.Label(c, field.Title, 14, widgets.Ink), field.Key)
+		widgets.Tip(c, widgets.Flex(widgets.Label(c, field.Value, 14, widgets.Body)).TextAlign(ui.End), field.Value)
 		widgets.Icon(c, "next", 16, widgets.Body)
 	})
 	widgets.Rule(c)
@@ -316,7 +316,7 @@ func (d *Editor) inlineSetting(c *ui.Context, f Preference) {
 		if f.Key == "quotaEvery" {
 			tip = "按间隔向供应商查询额度，托盘与提醒共用读数"
 		}
-		widgets.Flex(widgets.Label(c, f.Title, 14, widgets.Ink)).Tooltip(tip)
+		widgets.Tip(c, widgets.Flex(widgets.Label(c, f.Title, 14, widgets.Ink)), tip)
 		if (f.Key == "quotaEvery" || f.Key == "claudeReads") && d.manualQuota() {
 			widgets.Label(c, "全局仅手动", 13, widgets.Body)
 			return

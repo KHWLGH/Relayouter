@@ -65,11 +65,11 @@ func (d *Browser) resumeButton(c *ui.Context, s sessions.Session, primary bool) 
 	}
 	copyCommand := func() { d.CopyText(s.Resume) }
 	if d.ContentWidth < 655 {
-		widgets.Action(c, "复制续聊命令", copyCommand).Size(32, 32).Tooltip("复制续聊命令   " + s.Resume).Children(func() { widgets.Icon(c, "copy", 17, widgets.Ink) })
+		widgets.Tip(c, widgets.Action(c, "复制续聊命令", copyCommand).Size(32, 32), "复制续聊命令   "+s.Resume).Children(func() { widgets.Icon(c, "copy", 17, widgets.Ink) })
 	} else {
-		widgets.Button(c, "复制续聊命令", primary, copyCommand).Tooltip(s.Resume)
+		widgets.Tip(c, widgets.Button(c, "复制续聊命令", primary, copyCommand), s.Resume)
 	}
-	widgets.Action(c, "终端续聊", func() { d.resumeSession(s, "") }).Disabled(d.SessionWorking).Size(30, 32).Tooltip("在终端中续聊").Children(func() {
+	widgets.Tip(c, widgets.Action(c, "终端续聊", func() { d.resumeSession(s, "") }).Disabled(d.SessionWorking).Size(30, 32), "在终端中续聊").Children(func() {
 		widgets.Icon(c, "Agents", 18, widgets.Ink)
 	})
 }

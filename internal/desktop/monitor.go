@@ -72,7 +72,7 @@ func (d *desktop) refreshControls(c *ui.Context) {
 	if busy {
 		tip = "正在刷新…\n" + tip
 	}
-	widgets.Action(c, name, d.Reload).Size(28, 26).Tooltip(tip).PopoverMenu(d.refreshMenu).Children(func() {
+	widgets.Tip(c, widgets.Action(c, name, d.Reload).Size(28, 26), tip).PopoverMenu(d.refreshMenu).Children(func() {
 		color := widgets.Body
 		if busy {
 			color = widgets.Dim
@@ -80,7 +80,7 @@ func (d *desktop) refreshControls(c *ui.Context) {
 		widgets.Icon(c, "refresh", 15, color)
 	})
 	choice := widgets.NameOf(refreshChoices, widgets.Fallback(d.Options.RefreshEvery, "5"))
-	ui.ButtonBase(c.Key("用量刷新间隔")).Label("用量刷新间隔").Height(26).PaddingX(4).Gap(4).Cursor(ui.CursorPointer).Tooltip("更改自动刷新间隔").PopoverMenuButton(d.refreshMenu).Children(func() {
+	widgets.Tip(c, ui.ButtonBase(c.Key("用量刷新间隔")).Label("用量刷新间隔").Height(26).PaddingX(4).Gap(4).Cursor(ui.CursorPointer), "更改自动刷新间隔").PopoverMenuButton(d.refreshMenu).Children(func() {
 		widgets.Label(c, choice, 13, widgets.Body)
 		ui.Icon(c, widgets.DownIcon).Size(12, 12).TextColor(widgets.Body)
 	})

@@ -109,7 +109,7 @@ func (d *Manager) GatewayPage(c *ui.Context, g *GatewayView) {
 			widgets.Row(c.Key(e.ID), 55).Gap(8).PaddingX(5).Children(func() {
 				widgets.Flex(widgets.Action(c, "密钥 "+e.ID, func() { d.keyMenu = core.Collection{Selected: e.ID}; d.Host.Visit("Gateway", "网关密钥") })).Height(52).PaddingX(5).Gap(6).Children(func() {
 					widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
-						widgets.Label(c, k.Name, 15, widgets.Ink).FontWeight(600).Tooltip(k.Name)
+						widgets.Tip(c, widgets.Label(c, k.Name, 15, widgets.Ink).FontWeight(600), k.Name)
 						widgets.Label(c, k.Masked, 13, widgets.Body).Font(widgets.Tokens.Font.Mo)
 					})
 					widgets.Icon(c, "next", 16, widgets.Body)
@@ -163,14 +163,14 @@ func (d *Manager) gatewaySummary(c *ui.Context, g *GatewayView) {
 					details += "   ·   PID " + strconv.Itoa(g.Served.Pid)
 				}
 			}
-			widgets.Label(c, details, 12, widgets.Body).Tooltip(details)
+			widgets.Tip(c, widgets.Label(c, details, 12, widgets.Body), details)
 		})
 		if g.Counted && g.Served.Running {
 			widgets.Label(c, fmt.Sprintf("进行中  %d", g.busy), 13, widgets.Body)
 		}
 		switch {
 		case os.Getenv("MAGPIE_ADDR") != "":
-			widgets.Quick(c, "details", "网关地址来源", func() { d.Tell("地址由 MAGPIE_ADDR 环境变量指定") }).Tooltip("地址由 MAGPIE_ADDR 环境变量指定")
+			widgets.Tip(c, widgets.IconAction(c, "details", "网关地址来源", func() { d.Tell("地址由 MAGPIE_ADDR 环境变量指定") }), "地址由 MAGPIE_ADDR 环境变量指定")
 		case !g.Served.Running || d.Running != nil:
 			change := func() { d.editGatewayPort(g) }
 			if d.ContentWidth > 700 || d.GatewayFailure != "" {
@@ -206,7 +206,7 @@ func (d *Manager) endpoints(c *ui.Context, g *GatewayView) {
 		widgets.Row(c, 60).Gap(8).PaddingBottom(6).Children(func() {
 			for _, item := range items[start : start+columns] {
 				name, addr := item[0], item[1]
-				b := widgets.Flex(widgets.Action(c, "复制 "+name+" 地址", func() { d.CopyText(addr) })).Height(54).Gap(6).PaddingX(12).Radius(7).Tooltip("复制 " + addr)
+				b := widgets.Tip(c, widgets.Flex(widgets.Action(c, "复制 "+name+" 地址", func() { d.CopyText(addr) })).Height(54).Gap(6).PaddingX(12).Radius(7), "复制 "+addr)
 				if !b.Hovered() {
 					b.Background(widgets.Soft)
 				}
@@ -240,7 +240,7 @@ func budgetUsage(c *ui.Context, k Caller) {
 			widgets.Label(c, "无限额", 13, widgets.Body)
 			return
 		}
-		widgets.Label(c, widgets.Pct(ratio), 12, widgets.Ink).Tooltip("各项限额中最高的使用比例")
+		widgets.Tip(c, widgets.Label(c, widgets.Pct(ratio), 12, widgets.Ink), "各项限额中最高的使用比例")
 		widgets.Meter(c, ratio, 3)
 	})
 }

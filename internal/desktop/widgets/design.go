@@ -82,6 +82,7 @@ func ApplyAppearance(night, contrast bool, family, mono string) {
 		WindowTheme = ui.DarkTheme()
 	}
 	t := WindowTheme
+	t.TooltipDelay = TipDelay
 	t.Background, t.Surface, t.SurfaceHover, t.SurfacePressed = Paper, Soft, Shade, Line
 	t.Text, t.TextMuted, t.Border = Ink, Body, Line
 	t.Accent, t.AccentHover, t.AccentPressed, t.AccentText = Ink, Body, Dim, Reverse
@@ -191,7 +192,11 @@ func Button(c *ui.Context, title string, primary bool, fn func()) ui.Element {
 }
 
 func Quick(c *ui.Context, icon, label string, run func()) ui.Element {
-	return Action(c, label, run).Size(28, 28).Shrink(0).Tooltip(label).Children(func() {
+	return Tip(c, IconAction(c, icon, label, run), label)
+}
+
+func IconAction(c *ui.Context, icon, label string, run func()) ui.Element {
+	return Action(c, label, run).Size(28, 28).Shrink(0).Children(func() {
 		Icon(c, icon, 16, Body)
 	})
 }

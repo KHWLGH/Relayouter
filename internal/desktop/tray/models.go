@@ -61,7 +61,7 @@ func (s *Switcher) status(c *ui.Context, fallback string) {
 		text = s.message
 		c.After(left)
 	}
-	widgets.Flex(widgets.Label(c, text, 12, widgets.Body)).Tooltip(text)
+	widgets.Tip(c, widgets.Flex(widgets.Label(c, text, 12, widgets.Body)), text)
 }
 
 func (s *Switcher) Home(c *ui.Context, catalog *connections.AgentCatalog, manage func()) {
@@ -74,7 +74,7 @@ func (s *Switcher) Home(c *ui.Context, catalog *connections.AgentCatalog, manage
 		widgets.Heading(c, "切换模型")
 		s.status(c, "")
 		if len(ids) > 3 {
-			widgets.Action(c, "全部 Agent", s.All).Height(30).Gap(4).Tooltip("查找 Agent   Ctrl+K").Children(func() {
+			widgets.Tip(c, widgets.Action(c, "全部 Agent", s.All).Height(30).Gap(4), "查找 Agent   Ctrl+K").Children(func() {
 				widgets.Label(c, "全部 "+widgets.Number(len(ids)), 13, widgets.Body)
 				widgets.Icon(c, "next", 14, widgets.Body)
 			})
@@ -119,7 +119,7 @@ func (s *Switcher) row(c *ui.Context, a connections.AgentInfo, highlighted bool)
 	effort, hasEffort := effortOf(a)
 	widgets.Row(c, 33).Gap(5).PaddingRight(6).Children(func() {
 		main := widgets.Flex(widgets.Action(c, "切换模型 "+a.ID, func() { s.Select(a.ID, field.ID) })).Height(30).Gap(7).PaddingX(4)
-		main.Tooltip(a.Name + "   ·   " + field.Name + "   ·   " + widgets.NameOf(a.Choices[field.ID], field.Note))
+		widgets.Tip(c, main, a.Name+"   ·   "+field.Name+"   ·   "+widgets.NameOf(a.Choices[field.ID], field.Note))
 		if highlighted {
 			main.Background(widgets.Shade)
 		}
@@ -130,7 +130,7 @@ func (s *Switcher) row(c *ui.Context, a connections.AgentInfo, highlighted bool)
 		})
 		if hasEffort && effort.ID != field.ID {
 			value := current(a, effort)
-			widgets.Action(c, "推理强度 "+a.ID, func() { s.Select(a.ID, effort.ID) }).Height(23).MinWidth(34).MaxWidth(62).PaddingX(6).Background(widgets.Soft).Tooltip("推理强度   ·   " + value).Children(func() {
+			widgets.Tip(c, widgets.Action(c, "推理强度 "+a.ID, func() { s.Select(a.ID, effort.ID) }).Height(23).MinWidth(34).MaxWidth(62).PaddingX(6).Background(widgets.Soft), "推理强度   ·   "+value).Children(func() {
 				widgets.Label(c, value, 12, widgets.Body)
 			})
 		}
@@ -231,7 +231,7 @@ func (s *Switcher) fields(c *ui.Context, a connections.AgentInfo, field widgets.
 		}
 		other := field.ID != main.ID && field.ID != effort.ID
 		if other {
-			widgets.Flex(widgets.Label(c, field.Name, 13, widgets.Ink)).Tooltip(field.Name)
+			widgets.Tip(c, widgets.Flex(widgets.Label(c, field.Name, 13, widgets.Ink)), field.Name)
 		} else {
 			ui.Spacer(c)
 		}
@@ -327,7 +327,7 @@ func (s *Switcher) View(c *ui.Context, catalog *connections.AgentCatalog, blocke
 	}
 	widgets.Row(c, 40).Gap(7).Children(func() {
 		widgets.Quick(c, "prev", "返回", s.back)
-		widgets.Flex(widgets.Label(c, a.Name, 16, widgets.Ink)).FontWeight(700).Tooltip(a.Name)
+		widgets.Tip(c, widgets.Flex(widgets.Label(c, a.Name, 16, widgets.Ink)).FontWeight(700), a.Name)
 		state := "未接入"
 		if a.Connected {
 			state = "已接入"
@@ -354,7 +354,7 @@ func (s *Switcher) View(c *ui.Context, catalog *connections.AgentCatalog, blocke
 			if option.Note != "" {
 				tip += "   ·   " + option.Note
 			}
-			b := widgets.Action(c, "使用 "+option.Value, func() { pick(i) }).FillWidth().Height(36).Gap(6).PaddingX(7).KeepFocus().Tooltip(tip).Disabled(blocked != "")
+			b := widgets.Tip(c, widgets.Action(c, "使用 "+option.Value, func() { pick(i) }).FillWidth().Height(36).Gap(6).PaddingX(7).KeepFocus(), tip).Disabled(blocked != "")
 			if i == s.cursor {
 				b.Background(widgets.Shade)
 			}
@@ -366,7 +366,7 @@ func (s *Switcher) View(c *ui.Context, catalog *connections.AgentCatalog, blocke
 				}
 				widgets.Flex(widgets.Label(c, title, 14, widgets.Ink))
 				if source != "" {
-					widgets.Label(c, source, 12, widgets.Body).MaxWidth(102).Tooltip(source)
+					widgets.Tip(c, widgets.Label(c, source, 12, widgets.Body).MaxWidth(102), source)
 				}
 			})
 		}).Height(float32(min(8, len(options))) * 36).FillWidth()

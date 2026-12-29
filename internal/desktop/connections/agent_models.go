@@ -207,8 +207,8 @@ func (l *agentModelList) view(c *ui.Context) {
 		if l.query != "" {
 			widgets.Quick(c, "close", "清除列表搜索", func() { l.query = ""; l.filter() })
 		}
-		widgets.Button(c, "全选", false, func() { l.selectMatching(true) }).Tooltip("选中搜索结果").Disabled(len(l.filtered) == 0)
-		widgets.Button(c, "全不选", false, func() { l.selectMatching(false) }).Tooltip("取消选中搜索结果").Disabled(len(l.filtered) == 0)
+		widgets.Tip(c, widgets.Button(c, "全选", false, func() { l.selectMatching(true) }), "选中搜索结果").Disabled(len(l.filtered) == 0)
+		widgets.Tip(c, widgets.Button(c, "全不选", false, func() { l.selectMatching(false) }), "取消选中搜索结果").Disabled(len(l.filtered) == 0)
 	})
 	widgets.Row(c, 32).Gap(8).Children(func() {
 		widgets.Label(c, fmt.Sprintf("显示 %d / %d", l.selected, len(l.models)), 13, widgets.Ink).FontWeight(600)
@@ -243,9 +243,9 @@ func (l *agentModelList) view(c *ui.Context) {
 			}
 			on := m.selected && !m.locked
 			ui.Checkbox(c.Key("选中"), &on, "").Label("列出 " + m.ID).Disabled(m.locked).OnChange(func() { l.selectModel(m, on) })
-			widgets.Flex(widgets.Action(c, "切换列表模型 "+m.ID, func() {
+			widgets.Tip(c, widgets.Flex(widgets.Action(c, "切换列表模型 "+m.ID, func() {
 				l.selectModel(m, !m.selected)
-			})).Height(45).Gap(10).Disabled(m.locked).Tooltip(m.ID).Children(func() {
+			})).Height(45).Gap(10).Disabled(m.locked), m.ID).Children(func() {
 				widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
 					widgets.Label(c, m.Name, 14, widgets.Ink).FontWeight(600)
 					widgets.Label(c, m.ID, 12, widgets.Body)
@@ -254,12 +254,12 @@ func (l *agentModelList) view(c *ui.Context) {
 				if m.locked {
 					source = "已对所有 Agent 隐藏"
 				}
-				widgets.Label(c, source, 13, widgets.Body).MaxWidth(153).Tooltip(source)
+				widgets.Tip(c, widgets.Label(c, source, 13, widgets.Body).MaxWidth(153), source)
 			})
-			widgets.Quick(c, "up", "模型移到首位 "+m.ID, func() {
+			widgets.Tip(c, widgets.IconAction(c, "up", "模型移到首位 "+m.ID, func() {
 				l.move(slices.Index(l.order, index), 0)
 				l.rows.ScrollTo(0, ui.Start)
-			}).Disabled(l.order[0] == index).Tooltip("移到列表首位")
+			}).Disabled(l.order[0] == index), "移到列表首位")
 		})
 		widgets.Rule(c)
 	}).FillWidth().Height(min(float32(len(l.filtered))*50, max(100, height-300)))

@@ -81,7 +81,7 @@ func (d *Browser) readerSearchBar(c *ui.Context, r *transcriptList) {
 			f.focus = false
 		}
 		d.matchControls(c, r)
-		widgets.Quick(c, "close", "关闭会话内查找", func() { d.CloseReaderSearch() }).Tooltip("关闭会话内查找   Esc")
+		widgets.Tip(c, widgets.IconAction(c, "close", "关闭会话内查找", func() { d.CloseReaderSearch() }), "关闭会话内查找   Esc")
 	})
 }
 
@@ -101,7 +101,7 @@ func (d *Browser) matchControls(c *ui.Context, r *transcriptList) {
 		return
 	}
 	step := func(delta int, name, icon, key string) {
-		widgets.Action(c, name, func() { d.StepMessage(delta) }).Size(26, 30).KeepFocus().Tooltip(name + "   " + key).Children(func() {
+		widgets.Tip(c, widgets.Action(c, name, func() { d.StepMessage(delta) }).Size(26, 30).KeepFocus(), name+"   "+key).Children(func() {
 			widgets.Icon(c, icon, 14, widgets.Body)
 		})
 	}
@@ -115,7 +115,7 @@ func (d *Browser) matchControls(c *ui.Context, r *transcriptList) {
 			label = fmt.Sprintf("%d / %d+", sort.SearchInts(r.Matches, r.Match)+1, n)
 			tip = "当前片段的匹配数，翻到边界后继续查找整段会话"
 		}
-		widgets.Action(c, "定位命中消息", func() { r.StepMatch(0) }).Height(30).PaddingX(4).KeepFocus().Tooltip(tip).Children(func() {
+		widgets.Tip(c, widgets.Action(c, "定位命中消息", func() { r.StepMatch(0) }).Height(30).PaddingX(4).KeepFocus(), tip).Children(func() {
 			widgets.Label(c, label, 13, widgets.Ink)
 		})
 	} else {

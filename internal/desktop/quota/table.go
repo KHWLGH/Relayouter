@@ -174,7 +174,7 @@ func (d *Dashboard) quotaTable(c *ui.Context, cards []provider.SubscriptionQuota
 				caption += " ↑"
 			}
 		}
-		widgets.Flex(widgets.Action(c, "按"+name+"排序", func() { d.SortQuota(name) })).Height(34).Justify(ui.Start).Children(func() { widgets.Label(c, caption, 14, widgets.Body).Tooltip(caption) })
+		widgets.Flex(widgets.Action(c, "按"+name+"排序", func() { d.SortQuota(name) })).Height(34).Justify(ui.Start).Children(func() { widgets.Tip(c, widgets.Label(c, caption, 14, widgets.Body), caption) })
 	}
 	widgets.Rule(c)
 	widgets.Row(c, 36).Gap(18).Children(func() {
@@ -226,14 +226,14 @@ func (d *Dashboard) tableGroup(c *ui.Context, g quotaGroup, initial bool) bool {
 			}
 			name := widgets.Fallback(g.Quota.Name, g.Quota.Provider)
 			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
-				widgets.Label(c, name, 14, widgets.Ink).FontWeight(650).Tooltip(name)
+				widgets.Tip(c, widgets.Label(c, name, 14, widgets.Ink).FontWeight(650), name)
 				note := fmt.Sprintf("%d 个账号", len(g.Accounts))
 				if g.Quota.From != "" {
 					note += " · " + g.Quota.From
 				}
-				widgets.Label(c, note, 13, widgets.Body).Tooltip(note)
+				widgets.Tip(c, widgets.Label(c, note, 13, widgets.Body), note)
 				if g.balance != "" && !balanceOnly {
-					widgets.Label(c, "合计 "+g.balance, 14, widgets.Ink).Tooltip("共享余额按账号计一次")
+					widgets.Tip(c, widgets.Label(c, "合计 "+g.balance, 14, widgets.Ink), "共享余额按账号计一次")
 				}
 			})
 		})
@@ -242,7 +242,7 @@ func (d *Dashboard) tableGroup(c *ui.Context, g quotaGroup, initial bool) bool {
 			if len(g.Cells) != 0 {
 				title = "合计  " + title
 			}
-			widgets.Flex(widgets.Label(c, title, 16, widgets.Ink)).FontWeight(650).Tooltip("账号余额合计，共享余额按账号计一次")
+			widgets.Tip(c, widgets.Flex(widgets.Label(c, title, 16, widgets.Ink)).FontWeight(650), "账号余额合计，共享余额按账号计一次")
 			if len(g.Cells) != 1 {
 				widgets.Flex(ui.Box(c)).Grow(float32(max(1, len(g.Cells)-1)))
 			}
@@ -255,10 +255,10 @@ func (d *Dashboard) tableGroup(c *ui.Context, g quotaGroup, initial bool) bool {
 					if cell.Samples > 0 {
 						text = fmt.Sprintf("%.0f%%", cell.Share)
 					}
-					widgets.Label(c, text, 15, widgets.Ink).Tooltip(fmt.Sprintf("%d 个启用账号的有效读数均值", cell.Samples))
+					widgets.Tip(c, widgets.Label(c, text, 15, widgets.Ink), fmt.Sprintf("%d 个启用账号的有效读数均值", cell.Samples))
 					if cell.Unread > 0 {
 						ui.Spacer(c)
-						widgets.Label(c, fmt.Sprintf("%d 个待读取", cell.Unread), 13, widgets.Body).Tooltip("缺少有效额度的账号不计入均值")
+						widgets.Tip(c, widgets.Label(c, fmt.Sprintf("%d 个待读取", cell.Unread), 13, widgets.Body), "缺少有效额度的账号不计入均值")
 					}
 				})
 				if cell.Samples > 0 {
@@ -296,7 +296,7 @@ func (d *Dashboard) tableAccount(c *ui.Context, item allowance.QuotaRow, columns
 				if grouped {
 					name = widgets.Fallback(item.Account, name)
 				}
-				widgets.Label(c, name, 14, widgets.Ink).FontWeight(650).Tooltip(d.CardName(q))
+				widgets.Tip(c, widgets.Label(c, name, 14, widgets.Ink).FontWeight(650), d.CardName(q))
 				sub := q.Plan
 				if !grouped && item.Account != "" && item.Account != name {
 					sub = strings.TrimSpace(item.Account + "   " + sub)
@@ -305,7 +305,7 @@ func (d *Dashboard) tableAccount(c *ui.Context, item allowance.QuotaRow, columns
 					sub = strings.TrimSpace(q.From + "   " + sub)
 				}
 				if sub != "" {
-					widgets.Label(c, sub, 13, widgets.Body).Tooltip(sub)
+					widgets.Tip(c, widgets.Label(c, sub, 13, widgets.Body), sub)
 				}
 				status := ""
 				if !bare {
@@ -328,17 +328,17 @@ func (d *Dashboard) tableAccount(c *ui.Context, item allowance.QuotaRow, columns
 					status = strings.TrimSpace("已暂停 " + status)
 				}
 				if status != "" {
-					widgets.Label(c, status, 13, widgets.Body).Tooltip(status)
+					widgets.Tip(c, widgets.Label(c, status, 13, widgets.Body), status)
 				}
 			})
 		})
 		if bare {
 			value := widgets.Display(q.Balance)
-			widgets.Flex(widgets.Action(c, "余额明细 "+key, func() { d.quotaDetails(q) })).Height(36).Justify(ui.Start).Tooltip("查看余额明细").Children(func() {
+			widgets.Tip(c, widgets.Flex(widgets.Action(c, "余额明细 "+key, func() { d.quotaDetails(q) })).Height(36).Justify(ui.Start), "查看余额明细").Children(func() {
 				if len(columns) > 0 {
 					widgets.Label(c, "余额", 13, widgets.Body).MarginRight(10)
 				}
-				widgets.Label(c, value, 16, widgets.Ink).FontWeight(630).Tooltip(value)
+				widgets.Tip(c, widgets.Label(c, value, 16, widgets.Ink).FontWeight(630), value)
 			})
 			updated := "—"
 			if q.AsOf != nil {
@@ -399,7 +399,7 @@ func (d *Dashboard) quotaTableWindow(c *ui.Context, q provider.SubscriptionQuota
 	if active && d.CardLine[key] == name {
 		tip += "\n点击查看全部窗口"
 	}
-	btn.Tooltip(tip).OnClick(func() {
+	widgets.Tip(c, btn, tip).OnClick(func() {
 		if !open {
 			d.ToggleTableCard(key)
 		}
@@ -410,7 +410,7 @@ func (d *Dashboard) quotaTableWindow(c *ui.Context, q provider.SubscriptionQuota
 	}).Children(func() {
 		widgets.Row(c, 22).Gap(6).Children(func() {
 			if named {
-				widgets.Flex(widgets.Label(c, widgets.Fallback(w.Pool, w.Name), 13, widgets.Body)).Tooltip(name)
+				widgets.Tip(c, widgets.Flex(widgets.Label(c, widgets.Fallback(w.Pool, w.Name), 13, widgets.Body)), name)
 			} else if w.ResetsAt != nil && w.ResetsAt.After(now) {
 				widgets.Flex(widgets.Label(c, quotaResetClock(*w.ResetsAt, now), 13, widgets.Body))
 			} else {
@@ -419,7 +419,7 @@ func (d *Dashboard) quotaTableWindow(c *ui.Context, q provider.SubscriptionQuota
 			if share >= 0 {
 				d.quotaPercentage(c, key, w, value, elapsed)
 			} else {
-				widgets.Label(c, value, 16, widgets.Ink).FontWeight(600).MaxWidthPercent(75).Tooltip(value)
+				widgets.Tip(c, widgets.Label(c, value, 16, widgets.Ink).FontWeight(600).MaxWidthPercent(75), value)
 			}
 		})
 		if share >= 0 || w.Marker != nil {

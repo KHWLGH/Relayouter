@@ -55,7 +55,7 @@ func mergeOrder(saved, current []string, reset bool) []string {
 }
 
 func dragHandle(c *ui.Context, id string) {
-	ui.Box(c).Label("拖动排序 "+id).Size(24, 38).Center().Cursor(ui.CursorGrab).Tooltip("拖动排序").Children(func() {
+	widgets.Tip(c, ui.Box(c).Label("拖动排序 "+id).Size(24, 38).Center().Cursor(ui.CursorGrab), "拖动排序").Children(func() {
 		widgets.Icon(c, "grip", 17, widgets.Body)
 	})
 }
@@ -161,9 +161,9 @@ func (e *agentOrder) view(c *ui.Context) {
 		widgets.Row(c.Key(id), 53).Gap(8).PaddingX(3).Children(func() {
 			dragHandle(c, id)
 			widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
-				widgets.Label(c, a.Name, 14, widgets.Ink).FontWeight(600).Tooltip(a.Name)
+				widgets.Tip(c, widgets.Label(c, a.Name, 14, widgets.Ink).FontWeight(600), a.Name)
 				name := widgets.Fallback(a.Primary().Note, id)
-				widgets.Label(c, name, 12, widgets.Body).Tooltip(name)
+				widgets.Tip(c, widgets.Label(c, name, 12, widgets.Body), name)
 			})
 			switch {
 			case e.hidden[id]:
@@ -174,14 +174,14 @@ func (e *agentOrder) view(c *ui.Context) {
 			case len(a.Options) > 0:
 				widgets.Label(c, "全部 Agent", 13, widgets.Body)
 			}
-			widgets.Quick(c, "up", "移到首位 "+id, func() {
+			widgets.Tip(c, widgets.IconAction(c, "up", "移到首位 "+id, func() {
 				e.move(i, 0)
 				e.list.ScrollTo(0, ui.Start)
-			}).Disabled(i == 0).Tooltip("移到首位")
+			}).Disabled(i == 0), "移到首位")
 			if e.hidden[id] {
-				widgets.Quick(c, "mask", "显示 Agent "+id, func() { e.hidden[id] = false }).Tooltip("在列表和托盘中显示")
+				widgets.Tip(c, widgets.IconAction(c, "mask", "显示 Agent "+id, func() { e.hidden[id] = false }), "在列表和托盘中显示")
 			} else {
-				widgets.Quick(c, "reveal", "隐藏 Agent "+id, func() { e.hidden[id] = true }).Tooltip("从托盘隐藏，移到 Agent 列表末尾")
+				widgets.Tip(c, widgets.IconAction(c, "reveal", "隐藏 Agent "+id, func() { e.hidden[id] = true }), "从托盘隐藏，移到 Agent 列表末尾")
 			}
 		})
 		widgets.Rule(c)

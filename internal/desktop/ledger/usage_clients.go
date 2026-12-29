@@ -117,10 +117,10 @@ func (d *Explorer) otherClients(c *ui.Context, groups []stats.Group, total int) 
 		cost += g.Cost
 	}
 	widgets.Rule(c)
-	widgets.Action(c, "其他客户端", func() {
+	widgets.Tip(c, widgets.Action(c, "其他客户端", func() {
 		d.otherOpen = !d.otherOpen
 		d.otherLimit = 0
-	}).FillWidth().Height(60).Gap(12).Tooltip("每项占比低于 1%，且已闲置三天或排在前二十名之后").Children(func() {
+	}).FillWidth().Height(60).Gap(12), "每项占比低于 1%，且已闲置三天或排在前二十名之后").Children(func() {
 		if d.otherOpen {
 			ui.Icon(c, widgets.DownIcon).Size(15, 15).TextColor(widgets.Body)
 		} else {

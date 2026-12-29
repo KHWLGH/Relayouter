@@ -198,7 +198,7 @@ func (d *desktop) railButton(c *ui.Context, v entry, h float32, onlyIcon bool) {
 	b := widgets.Action(c, "导航 "+v.name, func() { d.openEntry(v) }).Label(v.name).Height(h).Shrink(0)
 	color := widgets.Ink
 	if onlyIcon {
-		b.Tooltip(v.name).Width(30)
+		widgets.Tip(c, b, v.name).Width(30)
 		color = widgets.Body
 	} else {
 		widgets.Flex(b).Justify(ui.Start).PaddingX(8).Gap(7)
@@ -268,7 +268,7 @@ func (d *desktop) sidebar(c *ui.Context, width, h float32) {
 				state = "查询中…"
 			}
 			refresh, tip, glyph := d.ledgerAction()
-			b := widgets.Action(c, "刷新本机账本", refresh).FillWidth().Height(35).Gap(8).Tooltip(tip).PopoverMenu(d.refreshMenu)
+			b := widgets.Tip(c, widgets.Action(c, "刷新本机账本", refresh).FillWidth().Height(35).Gap(8), tip).PopoverMenu(d.refreshMenu)
 			b.Children(func() {
 				ui.Box(c).Size(14, 14).Border(1, widgets.Dim).Radius(7).Center().Children(func() { ui.Box(c).Size(8, 8).Radius(4).Background(widgets.Ink) })
 				widgets.Label(c, state, 13, widgets.Ink).FontWeight(650)
@@ -331,9 +331,9 @@ func (d *desktop) preferencePage(c *ui.Context) {
 	widgets.Row(c, 58).Gap(6).Children(func() {
 		widgets.Heading(c, "界面缩放")
 		ui.Spacer(c)
-		widgets.Button(c, "−", false, func() { d.stepZoom(-1) }).Disabled(d.zoomPercent == zoomSteps[0]).Tooltip("缩小   Ctrl −")
-		widgets.Button(c, fmt.Sprintf("%d%%", d.zoomPercent), false, func() { d.setZoom(100) }).Tooltip("重置缩放   Ctrl 0")
-		widgets.Button(c, "＋", false, func() { d.stepZoom(1) }).Disabled(d.zoomPercent == zoomSteps[len(zoomSteps)-1]).Tooltip("放大   Ctrl +")
+		widgets.Tip(c, widgets.Button(c, "−", false, func() { d.stepZoom(-1) }).Disabled(d.zoomPercent == zoomSteps[0]), "缩小   Ctrl −")
+		widgets.Tip(c, widgets.Button(c, fmt.Sprintf("%d%%", d.zoomPercent), false, func() { d.setZoom(100) }), "重置缩放   Ctrl 0")
+		widgets.Tip(c, widgets.Button(c, "＋", false, func() { d.stepZoom(1) }).Disabled(d.zoomPercent == zoomSteps[len(zoomSteps)-1]), "放大   Ctrl +")
 		widgets.Button(c, "恢复默认窗口", false, d.resetWindow).MarginLeft(8)
 	})
 	widgets.Rule(c)

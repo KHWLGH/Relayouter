@@ -164,7 +164,7 @@ func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 		widgets.Rule(c)
 		filter := ""
 		widgets.Row(c, 51).Gap(8).Children(func() {
-			search := widgets.Flex(widgets.SearchField(c, "本机资源查询", &d.ResourceQuery, "搜索"+kind+"或 Agent")).Tooltip("搜索资源   Ctrl F")
+			search := widgets.Tip(c, widgets.Flex(widgets.SearchField(c, "本机资源查询", &d.ResourceQuery, "搜索"+kind+"或 Agent")), "搜索资源   Ctrl F")
 			if d.FocusResource {
 				d.FocusResource = false
 				search.Focus()
@@ -248,12 +248,12 @@ func (d *Library) resourceRow(c *ui.Context, lib *ResourceLibrary, kind string, 
 	widgets.Row(c, 55).Gap(6).Children(func() {
 		widgets.Flex(widgets.Action(c, "打开 "+r.Name, edit)).Height(49).Justify(ui.Start).PaddingX(5).Children(func() {
 			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
-				widgets.Label(c, r.Name, 15, widgets.Ink).FontWeight(600).Tooltip(r.Name)
+				widgets.Tip(c, widgets.Label(c, r.Name, 15, widgets.Ink).FontWeight(600), r.Name)
 				note := r.Note
 				if kind != "项目" {
 					note = assignmentNote(kind, r, quick)
 				}
-				widgets.Label(c, note, 13, widgets.Body).Tooltip(note)
+				widgets.Tip(c, widgets.Label(c, note, 13, widgets.Body), note)
 			})
 		})
 		for _, target := range quick {
@@ -264,7 +264,7 @@ func (d *Library) resourceRow(c *ui.Context, lib *ResourceLibrary, kind string, 
 		}
 		widgets.Quick(c, "edit", "编辑 "+r.Name, edit)
 		if assignResource[kind] != nil {
-			widgets.Action(c, "分配 "+r.Name, func() { d.manageResource(lib, kind, r) }).Height(29).PaddingX(5).Gap(4).Tooltip("管理 Agent 与项目分配").Disabled(d.Saving || d.Shelf.Busy).Children(func() {
+			widgets.Tip(c, widgets.Action(c, "分配 "+r.Name, func() { d.manageResource(lib, kind, r) }).Height(29).PaddingX(5).Gap(4), "管理 Agent 与项目分配").Disabled(d.Saving || d.Shelf.Busy).Children(func() {
 				widgets.Icon(c, "路由组", 15, widgets.Body)
 				widgets.Label(c, "分配", 13, widgets.Ink)
 			})

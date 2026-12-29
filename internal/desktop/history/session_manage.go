@@ -37,14 +37,14 @@ func (d *Browser) codexSelected() bool {
 
 func (d *Browser) BookActions(c *ui.Context) {
 	if d.Sub == "回收站" {
-		widgets.Button(c, "返回会话", false, d.LeaveTrash).Tooltip("返回会话   Esc")
+		widgets.Tip(c, widgets.Button(c, "返回会话", false, d.LeaveTrash), "返回会话   Esc")
 		if rows := d.Trash.Data; rows != nil && len(*rows) != 0 {
 			widgets.Button(c, "清空回收站", false, func() { d.AskPurge(*rows) }).Disabled(d.SessionWorking || d.Trash.Busy)
 		}
 		return
 	}
 	if d.FromUsage() {
-		widgets.Button(c, "返回用量", false, func() { d.Host.Back(false) }).Tooltip("返回刚才的位置   Esc")
+		widgets.Tip(c, widgets.Button(c, "返回用量", false, func() { d.Host.Back(false) }), "返回刚才的位置   Esc")
 	}
 	switch {
 	case d.codexSelected():
@@ -55,7 +55,7 @@ func (d *Browser) BookActions(c *ui.Context) {
 	case len(d.MoveUndo) > 0:
 		widgets.Button(c, "撤销迁移", false, d.UndoCodexMove).Disabled(d.Saving)
 	default:
-		widgets.Action(c, "网关记录", d.gatewayRecording).Height(32).PaddingX(7).Tooltip("设置网关会话正文的本机记录").Children(func() {
+		widgets.Tip(c, widgets.Action(c, "网关记录", d.gatewayRecording).Height(32).PaddingX(7), "设置网关会话正文的本机记录").Children(func() {
 			widgets.Label(c, "网关记录", 14, widgets.Body)
 		})
 	}
@@ -346,7 +346,7 @@ func (d *Browser) TrashView(c *ui.Context, rows *[]sessions.Trashed) {
 	widgets.Row(c, 56).Gap(14).Children(func() {
 		widgets.Heading(c, widgets.Number(len(items))+" 个会话")
 		ui.Spacer(c)
-		widgets.Action(c, "复制回收站路径", func() { d.CopyText(sessions.TrashDir()) }).Height(32).Gap(7).Tooltip(sessions.TrashDir()).Children(func() {
+		widgets.Tip(c, widgets.Action(c, "复制回收站路径", func() { d.CopyText(sessions.TrashDir()) }).Height(32).Gap(7), sessions.TrashDir()).Children(func() {
 			widgets.Icon(c, "folder", 16, widgets.Body)
 			widgets.Label(c, "复制回收站路径", 14, widgets.Body)
 		})
@@ -366,14 +366,14 @@ func (d *Browser) TrashView(c *ui.Context, rows *[]sessions.Trashed) {
 		}
 		widgets.Row(c, 78).Gap(16).Children(func() {
 			widgets.Flex(ui.Column(c)).Gap(7).Children(func() {
-				widgets.Label(c, name, 15, widgets.Ink).FontWeight(640).Tooltip(name)
-				widgets.Label(c, strings.Join(info, "   ·   "), 13, widgets.Body).Tooltip(s.Cwd)
+				widgets.Tip(c, widgets.Label(c, name, 15, widgets.Ink).FontWeight(640), name)
+				widgets.Tip(c, widgets.Label(c, strings.Join(info, "   ·   "), 13, widgets.Body), s.Cwd)
 			})
 			if s.Size > 0 {
 				widgets.Label(c, widgets.ByteLabel(s.Size), 13, widgets.Body)
 			}
 			busy := d.SessionWorking || d.Trash.Busy || d.Saving
-			widgets.Button(c, "还原", false, func() { d.restoreSession(s) }).Disabled(busy).Tooltip("还原到原位置")
+			widgets.Tip(c, widgets.Button(c, "还原", false, func() { d.restoreSession(s) }).Disabled(busy), "还原到原位置")
 			widgets.Action(c, "永久删除 "+s.Key, func() { d.AskPurge([]sessions.Trashed{s}) }).Disabled(busy).Height(32).PaddingX(6).Children(func() { widgets.Label(c, "永久删除", 14, widgets.Body) })
 		})
 		widgets.Rule(c)

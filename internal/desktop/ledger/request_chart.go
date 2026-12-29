@@ -162,7 +162,7 @@ func (d *Explorer) requestChart(c *ui.Context, width float32) {
 		}
 	})
 	if d.Plot.Issue != "" && !d.Plot.Busy {
-		widgets.Action(c, "重试请求图", d.LoadRequestPlot).FillWidth().Height(plotH).Tooltip(d.Plot.Issue).Children(func() { widgets.Label(c, "图表读取失败，点击重试", 14, widgets.Body) })
+		widgets.Tip(c, widgets.Action(c, "重试请求图", d.LoadRequestPlot).FillWidth().Height(plotH), d.Plot.Issue).Children(func() { widgets.Label(c, "图表读取失败，点击重试", 14, widgets.Body) })
 		return
 	}
 	if plot == nil || plot.Spec != d.PlotSpec || plot.Spec.Calendar != heat || len(plot.Bins) == 0 {
@@ -224,7 +224,7 @@ func (d *Explorer) requestCanvas(c *ui.Context, plot *stats.RequestPlot, metric 
 				}
 			}
 		}
-		canvas.Cursor(ui.CursorPointer).Tooltip(tip).OnClick(func() { d.PickInterval(b.Span) })
+		widgets.Tip(c, canvas.Cursor(ui.CursorPointer), tip).OnClick(func() { d.PickInterval(b.Span) })
 	}
 	canvas.Draw(func(p *ui.Painter, r ui.Rect) {
 		if plot.Spec.Calendar {

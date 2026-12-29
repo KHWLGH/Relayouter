@@ -98,7 +98,7 @@ func (d *Manager) balanceQuerySheet(ctx context.Context, before *provider.Provid
 		}
 		widgets.Row(c, 44).Gap(8).Children(func() {
 			note := auth + "   →   " + widgets.Fallback(target, "请检查地址")
-			widgets.Flex(widgets.Label(c, note, 13, widgets.Body)).Tooltip(note)
+			widgets.Tip(c, widgets.Flex(widgets.Label(c, note, 13, widgets.Body)), note)
 			label := "测试查询"
 			if checking != nil {
 				label = "取消查询"
@@ -164,9 +164,9 @@ func (v *balanceDraft) endpointInputs(c *ui.Context) {
 	}
 	widgets.Row(c, 44).Gap(6).Children(func() {
 		widgets.Flex(widgets.Label(c, "余额字段", 14, widgets.Body))
-		widgets.Button(c, "美元余额", false, func() { v.field = "$data.balance" }).Tooltip("$data.balance")
-		widgets.Button(c, "人民币余额", false, func() { v.field = "¥data.balance" }).Tooltip("¥data.balance")
-		widgets.Button(c, "New API 账号", false, func() { v.field = "$data.quota / 500000" }).Tooltip("$data.quota / 500000")
+		widgets.Tip(c, widgets.Button(c, "美元余额", false, func() { v.field = "$data.balance" }), "$data.balance")
+		widgets.Tip(c, widgets.Button(c, "人民币余额", false, func() { v.field = "¥data.balance" }), "¥data.balance")
+		widgets.Tip(c, widgets.Button(c, "New API 账号", false, func() { v.field = "$data.quota / 500000" }), "$data.quota / 500000")
 	})
 	widgets.SearchField(c, "字段", &v.field, "$data.balance").Label("输入余额字段").Height(36).PaddingX(9)
 }

@@ -72,7 +72,7 @@ func SelectValue(c *ui.Context, key, current string, values []NamedValue, change
 }
 
 func PickValue(c *ui.Context, key, icon, title, current string, values []NamedValue, change func(string)) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Label(key).Cursor(ui.CursorPointer).Height(30).PaddingX(8).Gap(6).Radius(6).Tooltip(key + "   ·   " + title)
+	b := Tip(c, ui.ButtonBase(c.Key(key)).Label(key).Cursor(ui.CursorPointer).Height(30).PaddingX(8).Gap(6).Radius(6), key+"   ·   "+title)
 	p := ui.Local(b, "picker", func() UsagePicker { return UsagePicker{} })
 	b.OnClick(func() {
 		if p.Open {

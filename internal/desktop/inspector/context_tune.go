@@ -127,7 +127,7 @@ func (d *Inspector) tuneView(c *ui.Context) {
 		widgets.Rule(c)
 	}
 	d.contextSections(c, "调优建议").Children(func() {
-		widgets.Heading(c, "为你调优").Tooltip("根据本机会话回放估算加权 Token")
+		widgets.Tip(c, widgets.Heading(c, "为你调优"), "根据本机会话回放估算加权 Token")
 	})
 	if !d.hasTuning() {
 		widgets.Empty(c, "当前时段没有足够的本机会话可供分析")
@@ -189,8 +189,8 @@ func (d *Inspector) adviceRow(c *ui.Context, id string, a TuneAdvice) {
 				widgets.Icon(c, "next", 15, widgets.Body)
 			}
 			widgets.Flex(ui.Column(c)).Gap(5).Children(func() {
-				widgets.Label(c, caption, 15, widgets.Ink).FontWeight(630).Tooltip(caption)
-				widgets.Label(c, note, 13, widgets.Body).Tooltip(note)
+				widgets.Tip(c, widgets.Label(c, caption, 15, widgets.Ink).FontWeight(630), caption)
+				widgets.Tip(c, widgets.Label(c, note, 13, widgets.Body), note)
 			})
 		})
 		if a.Setting.Ours {
@@ -210,7 +210,7 @@ func (d *Inspector) adviceRow(c *ui.Context, id string, a TuneAdvice) {
 			use = "5m"
 		}
 		if use != "" {
-			widgets.Button(c, "应用 "+tuneValue(a.Knob, use), true, func() { send("apply", a.Knob, use) }).Disabled(d.Saving).Tooltip("写入 " + widgets.ContextAgentName(id) + " 的配置，下次会话生效")
+			widgets.Tip(c, widgets.Button(c, "应用 "+tuneValue(a.Knob, use), true, func() { send("apply", a.Knob, use) }).Disabled(d.Saving), "写入 "+widgets.ContextAgentName(id)+" 的配置，下次会话生效")
 		}
 	})
 	if !open {
@@ -284,7 +284,7 @@ func (d *Inspector) tuneReplay(c *ui.Context, id string, a TuneAdvice, v *tune.C
 	ix := max(0, min(n-1, int(mx/max(1, b.Bounds().W)*float32(n))))
 	if hover {
 		p := v.Curve[ix]
-		b.Tooltip(fmt.Sprintf("阈值 %s   ·   %s 加权 Token\n压缩 %d 次   ·   等待 %s", widgets.Number(p.Value), widgets.ShortNum(int(p.Cost)), p.Compacts, widgets.FormatDuration(int64(p.Wait))))
+		widgets.Tip(c, b, fmt.Sprintf("阈值 %s   ·   %s 加权 Token\n压缩 %d 次   ·   等待 %s", widgets.Number(p.Value), widgets.ShortNum(int(p.Cost)), p.Compacts, widgets.FormatDuration(int64(p.Wait))))
 	}
 	b.Draw(func(p *ui.Painter, r ui.Rect) {
 		step := r.W / float32(n)

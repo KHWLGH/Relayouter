@@ -129,7 +129,7 @@ func (d *desktop) ledgerRange(c *ui.Context, width float32) {
 			tip = ledger.FilterDescription(d.Query)
 		}
 	}
-	b.Tooltip(tip).Children(func() { widgets.Icon(c, "date", 18, color) })
+	widgets.Tip(c, b, tip).Children(func() { widgets.Icon(c, "date", 18, color) })
 }
 
 func (d *desktop) openRange() {
@@ -161,7 +161,7 @@ func (d *desktop) openRange() {
 		widgets.Row(c, 48).Gap(7).Children(func() {
 			for _, v := range calendarChoices {
 				period := periodAt(v.Value, now)
-				widgets.Button(c, v.Name, false, func() { d.ChoosePeriod(period, v.Value) }).Tooltip(widgets.PeriodDisplay(period, now))
+				widgets.Tip(c, widgets.Button(c, v.Name, false, func() { d.ChoosePeriod(period, v.Value) }), widgets.PeriodDisplay(period, now))
 			}
 		})
 		widgets.Row(c, 70).Gap(12).Children(func() {

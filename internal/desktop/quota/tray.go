@@ -84,8 +84,8 @@ func (d *Dashboard) trayWindowPicker(c *ui.Context, q provider.SubscriptionQuota
 		d.Host.SaveTray("trayWindows", d.TrayPrefs.Windows, windows)
 	}
 	key := "托盘时间窗口 " + allowance.CardID(q)
-	ui.ButtonBase(c.Key(key)).Label(key).Cursor(ui.CursorPointer).Height(28).Width(148).Radius(6).Background(widgets.Soft).Gap(6).PaddingX(8).
-		Disabled(d.Saving).Tooltip("同一供应商的账号共用时间窗口  ·  " + title).PopoverMenuButton(func(m *ui.Menu) {
+	widgets.Tip(c, ui.ButtonBase(c.Key(key)).Label(key).Cursor(ui.CursorPointer).Height(28).Width(148).Radius(6).Background(widgets.Soft).Gap(6).PaddingX(8).
+		Disabled(d.Saving), "同一供应商的账号共用时间窗口  ·  "+title).PopoverMenuButton(func(m *ui.Menu) {
 		if m.Item("自动选择").Checked(len(names) == 0).Chosen() {
 			set(nil)
 		}
@@ -165,7 +165,7 @@ func (d *Dashboard) trayCardRow(c *ui.Context, q provider.SubscriptionQuota, ind
 		if index < pinned {
 			title = "取消固定"
 		}
-		pin := widgets.Action(c, title+" "+key, func() { d.togglePin(q) }).Tooltip(title).Size(28, 28).Disabled(d.Saving)
+		pin := widgets.Tip(c, widgets.Action(c, title+" "+key, func() { d.togglePin(q) }), title).Size(28, 28).Disabled(d.Saving)
 		color := widgets.Body
 		if index < pinned {
 			pin.Background(widgets.Ink)
@@ -173,7 +173,7 @@ func (d *Dashboard) trayCardRow(c *ui.Context, q provider.SubscriptionQuota, ind
 		}
 		pin.Children(func() { widgets.Icon(c, "pin", 15, color) })
 		name := d.CardName(q)
-		widgets.Flex(widgets.Action(c, "查看额度 "+key, func() { d.OpenCard(q) })).Height(32).Justify(ui.Start).Tooltip(name).Children(func() {
+		widgets.Tip(c, widgets.Flex(widgets.Action(c, "查看额度 "+key, func() { d.OpenCard(q) })).Height(32).Justify(ui.Start), name).Children(func() {
 			widgets.Flex(widgets.Label(c, name, 14, widgets.Ink))
 		})
 		if index > 0 && index < pinned {
@@ -183,7 +183,7 @@ func (d *Dashboard) trayCardRow(c *ui.Context, q provider.SubscriptionQuota, ind
 		d.trayWindowPicker(c, q, choices)
 		q.Windows = allowance.SelectTrayWindows(q, choices, d.TrayPrefs.Windows[q.Provider])
 		value, _, tip := d.QuotaReading(q)
-		widgets.Label(c, value, 13, widgets.Body).Width(76).TextAlign(ui.End).Tooltip(tip)
+		widgets.Tip(c, widgets.Label(c, value, 13, widgets.Body).Width(76).TextAlign(ui.End), tip)
 	})
 	widgets.Rule(c)
 }

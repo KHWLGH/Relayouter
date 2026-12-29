@@ -128,7 +128,7 @@ func (d *Browser) sessionChart(c *ui.Context, x *sessionstats.SessionActivity) {
 		idx = int(float32(n) * mx / b.Bounds().W)
 	}
 	if idx >= 0 && idx < n {
-		b.Tooltip(tipFor(idx))
+		widgets.Tip(c, b, tipFor(idx))
 	}
 	b.Draw(func(p *ui.Painter, r ui.Rect) {
 		base := r.Y + r.H - 28
@@ -196,7 +196,7 @@ func (d *Browser) activityCalendar(c *ui.Context, days []sessionstats.DayTotal, 
 			if over && b.Bounds().W > 0 {
 				hot = widgets.NewWeekGrid(first, n, b.Bounds().W, height, true).Index(mx, my)
 				if hot >= 0 {
-					b.Tooltip(tip(hot))
+					widgets.Tip(c, b, tip(hot))
 				}
 			}
 			b.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -218,7 +218,7 @@ func (d *Browser) activityCalendar(c *ui.Context, days []sessionstats.DayTotal, 
 				}
 				ui.Column(c).Gap(3).Children(func() {
 					widgets.Label(c, item.Name, 13, widgets.Body)
-					widgets.Label(c, item.Value, 15, widgets.Ink).FontWeight(640).Tooltip(item.Value)
+					widgets.Tip(c, widgets.Label(c, item.Value, 15, widgets.Ink).FontWeight(640), item.Value)
 				})
 			}
 		})
@@ -287,11 +287,11 @@ func (d *Browser) sessionAgentHours(c *ui.Context, x *sessionstats.SessionActivi
 					}
 					d.UpdateActivity(f)
 				}).Height(26).FillWidth().Gap(10).Children(func() {
-					widgets.Label(c, agent.Name, 13, widgets.Ink).Width(94).Tooltip(agent.Name)
+					widgets.Tip(c, widgets.Label(c, agent.Name, 13, widgets.Ink).Width(94), agent.Name)
 					b := widgets.Flex(ui.Box(c)).Height(20)
 					if mx, _, hover := b.PointerPosition(); hover {
 						h := min(23, max(0, int(mx/max(1, b.Bounds().W)*24)))
-						b.Tooltip(fmt.Sprintf("%s   %02d:00   %s", agent.Name, h, widgets.FormatDuration(hours[h])))
+						widgets.Tip(c, b, fmt.Sprintf("%s   %02d:00   %s", agent.Name, h, widgets.FormatDuration(hours[h])))
 					}
 					b.Draw(func(p *ui.Painter, r ui.Rect) {
 						w := r.W / 24
@@ -337,7 +337,7 @@ func (d *Browser) sessionHours(c *ui.Context, x *sessionstats.SessionActivity) {
 	if hover && mx >= 45 && my < 147 {
 		h := min(23, int((mx-45)/max(1, b.Bounds().W-45)*24))
 		day := min(6, int(my/21))
-		b.Tooltip(fmt.Sprintf("%s %02d:00   %s", week[day], h, widgets.FormatDuration(x.Hours[day][h])))
+		widgets.Tip(c, b, fmt.Sprintf("%s %02d:00   %s", week[day], h, widgets.FormatDuration(x.Hours[day][h])))
 	}
 	b.Draw(func(p *ui.Painter, r ui.Rect) {
 		w := (r.W - 45) / 24
@@ -449,8 +449,8 @@ func (d *Browser) topSessions(c *ui.Context, x *sessionstats.SessionActivity) {
 				widgets.Icon(c, "next", 15, widgets.Body)
 			}
 			widgets.Flex(ui.Column(c)).Gap(5).Children(func() {
-				widgets.Label(c, title, 15, widgets.Ink).FontWeight(620).Tooltip(title)
-				widgets.Label(c, strings.Join(meta, "  ·  "), 13, widgets.Body).Tooltip(widgets.Fallback(s.Cwd, title))
+				widgets.Tip(c, widgets.Label(c, title, 15, widgets.Ink).FontWeight(620), title)
+				widgets.Tip(c, widgets.Label(c, strings.Join(meta, "  ·  "), 13, widgets.Body), widgets.Fallback(s.Cwd, title))
 			})
 			widgets.Label(c, value, 15, widgets.Ink).FontWeight(600).Width(135).TextAlign(ui.End)
 		})
@@ -651,7 +651,7 @@ func (d *Browser) sessionTools(c *ui.Context, x *sessionstats.SessionActivity) {
 			}
 			widgets.Row(c, 42).Gap(15).Children(func() {
 				ui.Box(c).Size(9, 9).Background(toolShade(t.Categories, kind))
-				widgets.Flex(widgets.Label(c, name, 14, widgets.Ink)).Tooltip(name + "  ·  " + kind)
+				widgets.Tip(c, widgets.Flex(widgets.Label(c, name, 14, widgets.Ink)), name+"  ·  "+kind)
 				widgets.Flex(ui.Column(c)).Children(func() { widgets.Meter(c, float64(v.Calls)/float64(peak), 6) })
 				widgets.Label(c, widgets.Number(v.Calls)+" 次", 14, widgets.Ink).Width(80).TextAlign(ui.End)
 				widgets.Label(c, widgets.Number(v.Sessions)+" 个会话", 13, widgets.Body).Width(105).TextAlign(ui.End)
@@ -673,13 +673,13 @@ func (d *Browser) sessionTools(c *ui.Context, x *sessionstats.SessionActivity) {
 		}
 		for _, v := range sk.Top {
 			detail, tip := skillSummary(v, x.Span.Agents)
-			ui.Column(c).FillWidth().PaddingY(9).Gap(5).Tooltip(tip).Children(func() {
+			widgets.Tip(c, ui.Column(c).FillWidth().PaddingY(9).Gap(5), tip).Children(func() {
 				widgets.Row(c, 22).Gap(15).Children(func() {
-					widgets.Flex(widgets.Label(c, v.Name, 14, widgets.Ink)).FontWeight(600).Tooltip(v.Name)
+					widgets.Tip(c, widgets.Flex(widgets.Label(c, v.Name, 14, widgets.Ink)).FontWeight(600), v.Name)
 					widgets.Flex(ui.Column(c)).Grow(1.8).Children(func() { widgets.Meter(c, float64(v.Calls)/float64(peak), 6) })
 					widgets.Label(c, widgets.Number(v.Calls)+" 次", 14, widgets.Ink).Width(80).TextAlign(ui.End)
 				})
-				widgets.Label(c, detail, 13, widgets.Body).Tooltip(tip)
+				widgets.Tip(c, widgets.Label(c, detail, 13, widgets.Body), tip)
 			})
 		}
 		if sk.Count > len(sk.Top) {
@@ -745,7 +745,7 @@ func toolWeeks(c *ui.Context, t sessions.ToolUse) {
 		for _, v := range t.Categories[:min(4, len(t.Categories))] {
 			ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
 				ui.Box(c).Size(9, 9).Background(toolShade(t.Categories, v.Name))
-				widgets.Label(c, v.Name, 13, widgets.Body).Tooltip(widgets.Number(v.Calls) + " 次")
+				widgets.Tip(c, widgets.Label(c, v.Name, 13, widgets.Body), widgets.Number(v.Calls)+" 次")
 			})
 		}
 	})
@@ -760,7 +760,7 @@ func toolWeeks(c *ui.Context, t sessions.ToolUse) {
 				lines = append(lines, v.Name+"   "+widgets.Number(n)+" 次")
 			}
 		}
-		b.Tooltip(strings.Join(lines, "\n"))
+		widgets.Tip(c, b, strings.Join(lines, "\n"))
 	}
 	b.Draw(func(p *ui.Painter, r ui.Rect) {
 		slot := r.W / float32(len(weeks))

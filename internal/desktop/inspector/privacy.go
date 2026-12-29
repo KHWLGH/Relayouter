@@ -174,7 +174,7 @@ func (d *Inspector) maskDetail(c *ui.Context, r maskrec.Record, links bool) {
 			widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
 				widgets.Label(c, m.Kind+"    /    "+widgets.Display(m.By), 14, widgets.Ink)
 				if m.Placeholder != "" {
-					widgets.Label(c, m.Placeholder, 13, widgets.Body).Font(widgets.Tokens.Font.Mo).Tooltip(m.Placeholder)
+					widgets.Tip(c, widgets.Label(c, m.Placeholder, 13, widgets.Body).Font(widgets.Tokens.Font.Mo), m.Placeholder)
 				}
 			})
 			if back := r.Back[m.Placeholder]; back > 0 {

@@ -98,17 +98,17 @@ func (d *Inspector) cacheLink(c *ui.Context, session, label string, p stats.Cach
 	if !p.Unknown {
 		tip += "   ·   读取 " + widgets.Number(p.Read) + "   ·   写入 " + widgets.Number(p.Write)
 	}
-	return widgets.Action(c, label, func() {
+	return widgets.Tip(c, widgets.Action(c, label, func() {
 		at := p.At.UnixNano()
 		d.Host.Requests(stats.Query{Period: usage.All, Session: session, Since: at, Before: at + 1, Model: p.Model, Provider: p.Provider, Route: p.Route})
-	}).Tooltip(tip)
+	}), tip)
 }
 
 func (d *Inspector) cacheSummary(c *ui.Context, session string, s *stats.SessionCache) {
 	rate, known := s.HitRate()
 	widgets.Row(c, 42).Gap(7).Children(func() {
 		widgets.Heading(c, "缓存诊断")
-		widgets.Flex(widgets.Label(c, "已报告 "+widgets.Number(s.Known)+" 次", 13, widgets.Body)).Tooltip("全部历史 · 只统计有输入的请求")
+		widgets.Tip(c, widgets.Flex(widgets.Label(c, "已报告 "+widgets.Number(s.Known)+" 次", 13, widgets.Body)), "全部历史 · 只统计有输入的请求")
 		for _, v := range []struct {
 			name, measure string
 			count         int
@@ -128,7 +128,7 @@ func (d *Inspector) cacheSummary(c *ui.Context, session string, s *stats.Session
 			} {
 				widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
 					widgets.Label(c, m.label, 13, widgets.Body)
-					widgets.Label(c, m.value, 16, widgets.Ink).FontWeight(650).Tooltip(m.label + "   " + m.value)
+					widgets.Tip(c, widgets.Label(c, m.value, 16, widgets.Ink).FontWeight(650), m.label+"   "+m.value)
 				})
 			}
 		})
@@ -155,7 +155,7 @@ func (d *Inspector) cacheSummary(c *ui.Context, session string, s *stats.Session
 			delta = "不足 0.1"
 		}
 		widgets.Row(c, 34).Gap(8).Children(func() {
-			widgets.Label(c, "命中率最大降幅", 14, widgets.Ink).FontWeight(620).Tooltip("只比较同一模型、供应商、账号、密钥和来源的相邻已报告请求")
+			widgets.Tip(c, widgets.Label(c, "命中率最大降幅", 14, widgets.Ink).FontWeight(620), "只比较同一模型、供应商、账号、密钥和来源的相邻已报告请求")
 			widgets.Label(c, delta+" 个百分点", 14, widgets.Ink)
 			ui.Spacer(c)
 			widgets.Label(c, "间隔 "+gap, 13, widgets.Body)

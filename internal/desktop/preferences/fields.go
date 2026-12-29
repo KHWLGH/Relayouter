@@ -72,7 +72,7 @@ func SettingsFields(s settings.Settings) []Preference {
 
 func (d *Editor) SettingsSearch(c *ui.Context) {
 	width := min(float32(255), max(120, d.ContentWidth-382))
-	field := widgets.SearchField(c, "设置查找", &d.settingsFilter, "查找设置").Label("查找设置").Width(width).Tooltip("查找设置   Ctrl F")
+	field := widgets.Tip(c, widgets.SearchField(c, "设置查找", &d.settingsFilter, "查找设置").Label("查找设置").Width(width), "查找设置   Ctrl F")
 	if c.Shortcut(ui.Cmd, ui.KeyF) {
 		field.Focus()
 	}

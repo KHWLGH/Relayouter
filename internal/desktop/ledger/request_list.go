@@ -34,7 +34,7 @@ func (d *Explorer) requestStatus(c *ui.Context, r stats.Request) {
 			widgets.Label(c, "!", 11, widgets.Reverse).FontWeight(700)
 		})
 	}
-	widgets.Label(c, widgets.Display(label), 13, widgets.Ink).MinWidth(0).Tooltip(label)
+	widgets.Tip(c, widgets.Label(c, widgets.Display(label), 13, widgets.Ink).MinWidth(0), label)
 }
 
 func (d *Explorer) tableHeader(c *ui.Context) {
@@ -50,7 +50,7 @@ func (d *Explorer) requestCells(c *ui.Context, request *stats.Request, selected 
 		color, size = widgets.Body, 12
 	}
 	cell := func(value string, width float32, right bool) ui.Element {
-		t := widgets.Label(c, value, size, color).MinWidth(0).Tooltip(value)
+		t := widgets.Tip(c, widgets.Label(c, value, size, color).MinWidth(0), value)
 		if width == 0 {
 			widgets.Flex(t)
 		} else {
@@ -202,7 +202,7 @@ func (d *Explorer) TogglePeek() {
 func (d *Explorer) peekBar(c *ui.Context, r stats.Request) {
 	ui.Column(c).FillWidth().Background(widgets.Soft).Padding(5, 10).Shrink(0).Children(func() {
 		widgets.Row(c, 30).Gap(7).Children(func() {
-			widgets.Flex(widgets.Heading(c, widgets.Display(r.Model))).Tooltip(r.Model)
+			widgets.Tip(c, widgets.Flex(widgets.Heading(c, widgets.Display(r.Model))), r.Model)
 			if r.Route > 0 {
 				widgets.Button(c, "路由", false, func() { d.Host.OpenRoute(r) })
 			}
@@ -212,7 +212,7 @@ func (d *Explorer) peekBar(c *ui.Context, r stats.Request) {
 			if r.Route > 0 || r.Session != "" {
 				widgets.Button(c, "上下文", false, func() { d.Host.OpenRequestContext(r) }).Label("速览上下文")
 			}
-			widgets.Button(c, "请求详情", true, func() { d.inspectRow(d.Selected, r) }).Tooltip("打开请求详情   Enter")
+			widgets.Tip(c, widgets.Button(c, "请求详情", true, func() { d.inspectRow(d.Selected, r) }), "打开请求详情   Enter")
 		})
 		// A short window with pinned periods and active filters needs
 		// space for a selectable row even with the preview open.
@@ -220,11 +220,11 @@ func (d *Explorer) peekBar(c *ui.Context, r stats.Request) {
 			return
 		}
 		widgets.Row(c, 26).Gap(12).Children(func() {
-			widgets.Flex(widgets.Label(c, widgets.Display(r.Agent), 13, widgets.Body)).Tooltip(r.Agent)
+			widgets.Tip(c, widgets.Flex(widgets.Label(c, widgets.Display(r.Agent), 13, widgets.Body)), r.Agent)
 			for _, field := range []struct{ label, value string }{
 				{"首字", widgets.Seconds(r.TTFT)}, {"输入", widgets.ShortNum(r.Input)}, {"输出", widgets.ShortNum(r.Output)}, {"费用", requestCost(r)},
 			} {
-				widgets.Label(c, field.label+"  "+field.value, 13, widgets.Ink).Tooltip(field.value)
+				widgets.Tip(c, widgets.Label(c, field.label+"  "+field.value, 13, widgets.Ink), field.value)
 			}
 		})
 	})

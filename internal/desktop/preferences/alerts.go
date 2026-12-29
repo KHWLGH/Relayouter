@@ -88,7 +88,7 @@ func (d *Editor) alertRow(c *ui.Context, field Preference, limit alertLimit) {
 		}
 		d.Host.PromptSheet(sheet)
 	}
-	widgets.Action(c, "设置 "+field.Key, edit).FillWidth().Height(46).PaddingX(6).Gap(8).Tooltip(limit.hint).Disabled(d.Saving || d.Settings.Busy).Children(func() {
+	widgets.Tip(c, widgets.Action(c, "设置 "+field.Key, edit).FillWidth().Height(46).PaddingX(6).Gap(8), limit.hint).Disabled(d.Saving || d.Settings.Busy).Children(func() {
 		widgets.Flex(widgets.Label(c, field.Title, 14, widgets.Ink))
 		widgets.Label(c, limit.label(value), 14, widgets.Body).MaxWidth(164)
 		widgets.Icon(c, "edit", 15, widgets.Body)

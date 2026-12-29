@@ -162,10 +162,10 @@ func (e *keyAliases) view(c *ui.Context) {
 			widgets.Flex(widgets.PickValue(c, "别名目标 "+row.key, "model", name, row.target, e.choices, func(target string) {
 				row.target = target
 			})).Disabled(len(e.choices) == 0)
-			widgets.Quick(c, "close", "移除别名 "+row.key, func() {
+			widgets.Tip(c, widgets.IconAction(c, "close", "移除别名 "+row.key, func() {
 				e.rows = slices.DeleteFunc(e.rows, func(v *aliasRow) bool { return v == row })
 				e.filter()
-			}).Tooltip("移除别名")
+			}), "移除别名")
 		})
 		widgets.Rule(c)
 	}).FillWidth().Height(min(float32(len(e.visible))*49, max(98, h-289)))

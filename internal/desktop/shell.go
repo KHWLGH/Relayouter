@@ -211,7 +211,7 @@ func (d *desktop) historyControls(c *ui.Context) {
 		if i == 1 {
 			enabled = len(d.Next) > 0
 		}
-		widgets.Action(c, name, func() { d.Back(i == 1) }).Size(28, 26).Disabled(!enabled).Tooltip(name).Children(func() {
+		widgets.Tip(c, widgets.Action(c, name, func() { d.Back(i == 1) }).Size(28, 26).Disabled(!enabled), name).Children(func() {
 			widgets.Icon(c, []string{"prev", "next"}[i], 16, widgets.Body)
 		})
 	}
@@ -226,7 +226,7 @@ func (d *desktop) caption(c *ui.Context, sidebar float32) {
 			left.Width(sidebar).Background(widgets.Rail)
 		}
 		left.Children(func() {
-			widgets.Action(c, "切换侧栏", func() { d.toggleRail(w) }).Size(30, 26).Tooltip("切换侧栏   Ctrl + B").Children(func() { widgets.Icon(c, "collapse", 17, widgets.Body) })
+			widgets.Tip(c, widgets.Action(c, "切换侧栏", func() { d.toggleRail(w) }).Size(30, 26), "切换侧栏   Ctrl + B").Children(func() { widgets.Icon(c, "collapse", 17, widgets.Body) })
 			d.historyControls(c)
 			if sidebar > 0 {
 				widgets.Flex(ui.Box(c)).FillHeight().DragWindow()
@@ -234,7 +234,7 @@ func (d *desktop) caption(c *ui.Context, sidebar float32) {
 				return
 			}
 			refresh, tip, glyph := d.ledgerAction()
-			widgets.Action(c, "刷新本机账本", refresh).Size(26, 26).Tooltip(tip).PopoverMenu(d.refreshMenu).Children(func() {
+			widgets.Tip(c, widgets.Action(c, "刷新本机账本", refresh).Size(26, 26), tip).PopoverMenu(d.refreshMenu).Children(func() {
 				if glyph == "" {
 					ui.Icon(c, widgets.CloseIcon).Size(14, 14).TextColor(widgets.Body)
 				} else {
@@ -247,7 +247,7 @@ func (d *desktop) caption(c *ui.Context, sidebar float32) {
 		if w-sidebar < 630 {
 			searchWidth = 72
 		}
-		widgets.Action(c, "快速查找", d.openCommands).Gap(6).Size(searchWidth, 25).PaddingX(9).Radius(6).Background(widgets.Soft).Tooltip("快速查找   Ctrl + K").Children(func() {
+		widgets.Tip(c, widgets.Action(c, "快速查找", d.openCommands).Gap(6).Size(searchWidth, 25).PaddingX(9).Radius(6).Background(widgets.Soft), "快速查找   Ctrl + K").Children(func() {
 			ui.Icon(c, widgets.SearchIcon).Size(14, 14).TextColor(widgets.Body)
 			widgets.Label(c, "查找", 12, widgets.Body)
 			if searchWidth > 100 {
@@ -259,7 +259,7 @@ func (d *desktop) caption(c *ui.Context, sidebar float32) {
 		if d.Section == "01-Usage" || d.Section == "02-Requests" && d.Sub == "" {
 			d.refreshControls(c)
 		}
-		ui.ButtonBase(c.Key("界面缩放")).Label("界面缩放").Size(48, 26).Cursor(ui.CursorPointer).Tooltip("缩放与窗口大小   Ctrl + / − / 0").PopoverMenuButton(d.zoomMenu).Children(func() {
+		widgets.Tip(c, ui.ButtonBase(c.Key("界面缩放")).Label("界面缩放").Size(48, 26).Cursor(ui.CursorPointer), "缩放与窗口大小   Ctrl + / − / 0").PopoverMenuButton(d.zoomMenu).Children(func() {
 			widgets.Label(c, fmt.Sprintf("%d%%", d.zoomPercent), 12, widgets.Body)
 		})
 		d.pinButton(c)
@@ -281,7 +281,7 @@ func (d *desktop) caption(c *ui.Context, sidebar float32) {
 		for i, item := range controls {
 			b := widgets.Action(c, item.label, item.run).Size(39, widgets.CaptionHeight).Radius(0)
 			if i == 2 && d.closeToTray() {
-				b.Tooltip("隐藏到托盘   ·   Ctrl Q 退出")
+				widgets.Tip(c, b, "隐藏到托盘   ·   Ctrl Q 退出")
 			}
 			if i == 1 {
 				b.MaximizeButton()

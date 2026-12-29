@@ -294,7 +294,7 @@ func (d *Browser) bookFilters(c *ui.Context, book *Conversations) {
 	d.updateBookSearch(c)
 	widgets.Row(c, 35).Gap(2).Children(func() {
 		field := widgets.Flex(widgets.SearchField(c, "会话全文查找", &d.Phrase, "搜索标题或正文")).Label("会话全文查找")
-		field.Tooltip("查找标题、目录、模型、标签或正文   Ctrl + F").OnSubmit(d.searchBook).OnChange(d.EditBookSearch)
+		widgets.Tip(c, field, "查找标题、目录、模型、标签或正文   Ctrl + F").OnSubmit(d.searchBook).OnChange(d.EditBookSearch)
 		field.OnShortcut(0, ui.KeyDown, func() { d.stepBook(book, 1) })
 		field.OnShortcut(0, ui.KeyUp, func() { d.stepBook(book, -1) })
 		if d.FocusBookSearch {
@@ -302,11 +302,11 @@ func (d *Browser) bookFilters(c *ui.Context, book *Conversations) {
 			d.FocusBookSearch = false
 		}
 		if d.Phrase != "" {
-			widgets.Action(c, "清空搜索", func() {
+			widgets.Tip(c, widgets.Action(c, "清空搜索", func() {
 				d.Phrase = ""
 				d.EditBookSearch()
 				d.FocusBookSearch = true
-			}).Size(23, 32).Tooltip("清空搜索   Esc").Children(func() {
+			}).Size(23, 32), "清空搜索   Esc").Children(func() {
 				ui.Icon(c, widgets.CloseIcon).Size(14, 14).TextColor(widgets.Body)
 			})
 		}
@@ -360,9 +360,9 @@ func (d *Browser) bookFilters(c *ui.Context, book *Conversations) {
 	case d.BookHits.Busy && d.BookHits.Data == nil:
 		widgets.Label(c, "正在查找正文…", 13, widgets.Body)
 	case d.BookHits.Issue != "":
-		widgets.Action(c, "重新查找正文", d.searchBook).Height(24).Tooltip(d.BookHits.Issue).Children(func() { widgets.Label(c, "查找失败，点此重试", 13, widgets.Ink) })
+		widgets.Tip(c, widgets.Action(c, "重新查找正文", d.searchBook).Height(24), d.BookHits.Issue).Children(func() { widgets.Label(c, "查找失败，点此重试", 13, widgets.Ink) })
 	case d.OtherHits.Issue != "":
-		widgets.Action(c, "重查其他 Agent", d.searchBook).Height(24).Tooltip(d.OtherHits.Issue).Children(func() { widgets.Label(c, "其他 Agent 查找失败，重试", 13, widgets.Ink) })
+		widgets.Tip(c, widgets.Action(c, "重查其他 Agent", d.searchBook).Height(24), d.OtherHits.Issue).Children(func() { widgets.Label(c, "其他 Agent 查找失败，重试", 13, widgets.Ink) })
 	case d.BookHits.Data != nil && d.BookHits.Data.indexing:
 		widgets.Label(c, d.BookHits.Data.Status, 13, widgets.Body)
 	case d.OtherHits.Data != nil && d.OtherHits.Data.indexing:
@@ -374,13 +374,13 @@ func (d *Browser) bookFilters(c *ui.Context, book *Conversations) {
 			count += len(other.Ordered)
 		}
 		widgets.Row(c, 27).Gap(2).Children(func() {
-			widgets.Flex(widgets.Label(c, h.Status, 13, widgets.Body)).Tooltip(h.Status)
+			widgets.Tip(c, widgets.Flex(widgets.Label(c, h.Status, 13, widgets.Body)), h.Status)
 			if count > 1 {
 				for _, step := range []struct {
 					icon, label, shortcut string
 					delta                 int
 				}{{"prev", "上个匹配会话", "Ctrl + Shift + F3", -1}, {"next", "下个匹配会话", "Ctrl + F3", 1}} {
-					widgets.Action(c, step.label, func() { d.StepSessionHit(step.delta) }).Size(24, 26).KeepFocus().Tooltip(step.label + "   " + step.shortcut).Children(func() {
+					widgets.Tip(c, widgets.Action(c, step.label, func() { d.StepSessionHit(step.delta) }).Size(24, 26).KeepFocus(), step.label+"   "+step.shortcut).Children(func() {
 						widgets.Icon(c, step.icon, 14, widgets.Body)
 					})
 				}
