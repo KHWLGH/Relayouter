@@ -32,6 +32,8 @@ type ProviderInfo struct {
 	BalanceQuery, OwnBalance       bool
 	KeyBalanceAuth                 bool
 	savedBalances                  map[string]provider.OwnBalance
+	keyLimits                      map[string]provider.SpendCap
+	budgetCount                    int
 	accounts                       []provider.Login
 	Models                         []widgets.Item
 	picks, patterns                []string
@@ -66,6 +68,7 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 			info.OwnBalance = p.TakesOwnBalance()
 			info.savedBalances = p.KeyOwnBalances
 			info.KeyBalanceAuth = provider.TakesKeyBalanceAuth(p)
+			info.keyLimits, info.budgetCount = p.KeySpendCaps, len(p.BudgetsOn())
 		}
 		models := p.Available()
 		info.picks = p.PicksOf(models)
@@ -262,8 +265,17 @@ func (d *Manager) credentials(c *ui.Context, p ProviderInfo, credentials string)
 	widgets.ScrollPage(c, credentials, func() {
 		if p.login == "" {
 			widgets.Row(c, 46).Gap(8).Children(func() {
-				widgets.Label(c, fmt.Sprintf("共 %d 把密钥", len(p.Keys)), 14, widgets.Body)
-				ui.Spacer(c)
+				widgets.Flex(widgets.Label(c, fmt.Sprintf("共 %d 把密钥", len(p.Keys)), 14, widgets.Body))
+				edit := func() { d.EditSpendLimit(p.ID, "", "", false) }
+				tip := "供应商预算 · 金额与 Token"
+				if p.budgetCount > 0 {
+					tip = fmt.Sprintf("供应商预算 · 已设置 %d 项", p.budgetCount)
+				}
+				if d.credentialWidth() < 345 {
+					widgets.Quick(c, "01-Usage", "预算", edit).Tooltip(tip).Disabled(d.Saving)
+				} else {
+					widgets.IconButton(c, "01-Usage", "预算", false, edit).Tooltip(tip).Disabled(d.Saving)
+				}
 				if p.BalanceQuery {
 					widgets.IconButton(c, "额度", "余额查询", false, func() { d.editBalanceQuery(p) }).Disabled(d.Saving)
 				}

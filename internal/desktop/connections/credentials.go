@@ -94,6 +94,9 @@ func (d *Manager) upstreamRow(c *ui.Context, p ProviderInfo, k provider.KeyInfo,
 			if m.Item("编辑密钥").Chosen() {
 				d.manageKey(p, k)
 			}
+			if m.Item("消费上限").Chosen() {
+				d.EditSpendLimit(p.ID, k.ID, "", false)
+			}
 			if p.showKeyBalance(k.ID) && m.Item("手动余额").Chosen() {
 				d.editKeyBalance(p, k)
 			}
@@ -200,6 +203,11 @@ func (d *Manager) manageKey(p ProviderInfo, k provider.KeyInfo) {
 			}
 		}
 		widgets.SectionLabel(c, "密钥管理")
+		limit := "设置每日、每月或累计上限"
+		if value, ok := p.keyLimits[k.ID]; ok {
+			limit = limitLabel(value)
+		}
+		widgets.LinkRow(c, "消费上限", limit, func() { d.EditSpendLimit(p.ID, k.ID, "", false) })
 		if p.KeyBalanceAuth || k.BalanceAuth != nil {
 			note := "使用供应商默认设置"
 			if k.BalanceAuth != nil {

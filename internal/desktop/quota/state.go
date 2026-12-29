@@ -18,6 +18,7 @@ type Host interface {
 	Change(message string, apply func() error)
 	ChangeAfter(message string, apply func() error, after func())
 	ChooseLogin()
+	EditSpendLimit(id, key, period string, tokens bool)
 	OpenSettings(group string)
 	OpenProvider(id string)
 	Requests(q stats.Query)

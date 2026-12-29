@@ -280,6 +280,7 @@ func checkForwarding(t *testing.T, root, addr string, owner int) {
 		t.Fatal("expected a fresh configuration and isolated listener")
 	}
 	var liveID, liveSeq atomic.Int64
+	var budgetCalls atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		auth := r.Header.Get("Authorization")
 		if r.URL.Path != "/v1/chat/completions" || (auth != "Bearer sample-key" && auth != "Bearer backup-key") {
@@ -294,6 +295,8 @@ func checkForwarding(t *testing.T, root, addr string, owner int) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		switch request.Model {
+		case "budget":
+			budgetCalls.Add(1)
 		case "demo":
 			// The upstream is still answering, so the same trace the
 			// inspector follows must show a real in-flight request.
@@ -328,30 +331,53 @@ func checkForwarding(t *testing.T, root, addr string, owner int) {
 	if err := provider.Save(provider.Provider{
 		ID: "localtest", Name: "Local", Chat: upstream.URL + "/v1", Key: "sample-key",
 		Keys: []provider.KeyAccount{{Name: "Standby", Key: "backup-key"}}, Routing: provider.Ordered,
-		Models: []string{"other", "demo", "failover"}, NoBalanceProbe: true,
+		Models: []string{"other", "demo", "failover", "budget"}, NoBalanceProbe: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 10 * time.Second}
-	for _, check := range []struct {
-		model  string
-		status int
-	}{{"demo", 200}, {"other", 400}, {"failover", 200}} {
-		body := fmt.Sprintf(`{"model":"localtest/%s","messages":[{"role":"user","content":"ping"}]}`, check.model)
+	call := func(model string, status int) {
+		t.Helper()
+		body := fmt.Sprintf(`{"model":"localtest/%s","messages":[{"role":"user","content":"ping"}]}`, model)
 		res, err := client.Post("http://"+addr+"/v1/chat/completions", "application/json", strings.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
 		}
 		reply, err := io.ReadAll(res.Body)
 		res.Body.Close()
-		if err != nil || res.StatusCode != check.status || check.status == 200 && !bytes.Contains(reply, []byte("relay-ok")) {
-			t.Fatalf("gateway %s returned %d: %v", check.model, res.StatusCode, err)
+		if err != nil || res.StatusCode != status || status == 200 && !bytes.Contains(reply, []byte("relay-ok")) {
+			t.Fatalf("gateway %s returned %d, want %d: %v", model, res.StatusCode, status, err)
 		}
 	}
+	call("demo", 200)
+	call("other", 400)
+	call("failover", 200)
 	if liveID.Load() == 0 || liveSeq.Load() == 0 {
 		t.Fatal("active request missing from the native gateway's trace")
 	}
 	checkTraceAndLedger(t, liveID.Load(), liveSeq.Load())
+	// Two paid calls consumed 12 ordinary tokens plus 6 cache reads.
+	// Changing the cache policy must take effect in the running gateway.
+	limit := provider.SpendCap{Period: provider.SpendDay, Tokens: 13, CacheReads: true}
+	if err := provider.SetTokenBudget("localtest", limit.Period, &limit); err != nil {
+		t.Fatal(err)
+	}
+	call("budget", http.StatusTooManyRequests)
+	if budgetCalls.Load() != 0 {
+		t.Fatal("the gateway contacted the upstream after reaching a token budget")
+	}
+	limit.CacheReads = false
+	if err := provider.SetTokenBudget("localtest", limit.Period, &limit); err != nil {
+		t.Fatal(err)
+	}
+	call("budget", 200)
+	call("budget", http.StatusTooManyRequests)
+	if budgetCalls.Load() != 1 {
+		t.Fatal("the edited budget should allow exactly one additional upstream request")
+	}
+	if err := provider.SetTokenBudget("localtest", limit.Period, nil); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // Compare the terminal trace delta and the persisted call log by route

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/fx"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
@@ -30,6 +31,22 @@ func balanceProvider(t *testing.T, id string) *provider.Provider {
 		t.Fatal(err)
 	}
 	return p
+}
+
+func localExchangeRate(t *testing.T) {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"rates":{"CNY":7}}`)
+	}))
+	fx.Settle()
+	fx.Reset()
+	restore := fx.SetRateURL(server.URL)
+	t.Cleanup(func() {
+		fx.Settle()
+		restore()
+		fx.Reset()
+		server.Close()
+	})
 }
 
 func balanceTester(sheet *core.Sheet) *ui.Tester {
@@ -301,6 +318,7 @@ func TestKeyBalance(t *testing.T) {
 		return
 	}
 	testenv.IsolateAccounts(t)
+	localExchangeRate(t)
 	p := provider.Provider{ID: "metered", Name: "Metered", Key: "synthetic-primary-key", Chat: "http://127.0.0.1:1/v1", Models: []string{"sample"}, NoBalanceProbe: true}
 	if err := provider.Save(p); err != nil {
 		t.Fatal(err)
