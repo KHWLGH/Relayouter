@@ -548,10 +548,24 @@ type cardLayout struct {
 }
 
 const (
-	meterHeight     = 78
-	meterNoteHeight = 19
-	meterGap        = 4
+	cardStatusHeight = 30
+	cardErrorHeight  = 29
+	meterHeight      = 78
+	meterNoteHeight  = 19
+	meterGap         = 4
 )
+
+func (layout *cardLayout) meter(column ui.Element, index int) ui.Element {
+	height := float32(meterHeight)
+	if layout != nil && index < len(layout.heights) {
+		height = layout.heights[index]
+	}
+	return column.FillWidth().Gap(meterGap).PaddingY(7).MinHeight(height)
+}
+
+func cardFooter(c *ui.Context) ui.Element {
+	return widgets.Row(c, 34).PaddingTop(4)
+}
 
 // Optional notes belong to their meter. Reserve the same space at that
 // position on adjacent cards so each following reading starts in line.
@@ -671,12 +685,12 @@ func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, layou
 	}
 	v := d.QuotaPlot(q, time.Now())
 	if v.Historical() {
-		d.pastCard(c, q, v)
+		d.pastCard(c, q, v, layout)
 		return
 	}
 	plan := quotaStatus(q, time.Now())
 	if !expandedRow {
-		widgets.Row(c, 30).Gap(8).Children(func() {
+		widgets.Row(c, cardStatusHeight).Gap(8).Children(func() {
 			widgets.Tip(c, widgets.Flex(widgets.Label(c, plan, 13, widgets.Body)), plan)
 			if q.Balance != "" {
 				widgets.Tip(c, widgets.Label(c, q.Balance, 15, widgets.Ink).MaxWidthPercent(72).FontWeight(600), "可用余额   "+q.Balance)
@@ -687,7 +701,7 @@ func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, layou
 		if msg != "" && !d.Options.RevealAccounts {
 			msg = "上次读取失败，请检查账号或重新查询"
 		}
-		widgets.Row(c, 29).Children(func() {
+		widgets.Row(c, cardErrorHeight).Children(func() {
 			widgets.Tip(c, widgets.Flex(widgets.Label(c, msg, 13, widgets.Body)), msg)
 		})
 	}
@@ -702,10 +716,7 @@ func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, layou
 			}
 			name := w.LineName()
 			canPick := v.history != nil && v.history.lines[name] != nil || d.Options.QuotaRange == "off" && !w.Unlimited && !w.Text && w.Balance == nil
-			b := ui.Column(c.Key(key + name)).FillWidth().Gap(meterGap).PaddingY(7).MinHeight(meterHeight)
-			if index < len(layout.heights) {
-				b.MinHeight(layout.heights[index])
-			}
+			b := layout.meter(ui.Column(c.Key(key+name)), index)
 			index++
 			if canPick {
 				widgets.Tip(c, b.Cursor(ui.CursorPointer).OnClick(func() {
@@ -748,7 +759,7 @@ func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, layou
 	if status := d.RefreshStatus(&q); status != "" {
 		last = status
 	}
-	widgets.Row(c, 34).PaddingTop(4).Children(func() {
+	cardFooter(c).Children(func() {
 		widgets.Tip(c, widgets.Flex(widgets.Label(c, last, 12, widgets.Body)), last)
 		widgets.Action(c, "额度明细 "+key, func() { d.quotaDetails(q) }).Height(32).MarginRight(15).Children(func() { widgets.Label(c, "明细", 13, widgets.Ink) })
 		widgets.Tip(c, widgets.Action(c, "查看账号请求 "+key, func() { d.Host.Requests(d.cardQuery(q, v.Span)) }).Height(32).Gap(7), v.requestTip()).Children(func() {
@@ -765,26 +776,29 @@ func (v quotaPlot) requestTip() string {
 	return v.Span.From.Local().Format("01/02 15:04") + " – " + v.Span.To.Local().Format("01/02 15:04") + " 的账号请求"
 }
 
-func (d *Dashboard) pastCard(c *ui.Context, q provider.SubscriptionQuota, v quotaPlot) {
+func (d *Dashboard) pastCard(c *ui.Context, q provider.SubscriptionQuota, v quotaPlot, layout *cardLayout) {
 	key := allowance.CardID(q)
-	widgets.Row(c, 37).Gap(5).Children(func() {
+	widgets.Row(c, cardStatusHeight).Gap(5).Children(func() {
 		widgets.Flex(widgets.Label(c, "历史周期 · 期末读数", 14, widgets.Ink)).FontWeight(600)
 		widgets.Action(c, "回到本期 "+key, func() { delete(d.CardCycle, key) }).Height(30).PaddingX(6).Children(func() { widgets.Label(c, "回到本期", 13, widgets.Ink) })
 	})
-	for _, l := range v.Lines {
-		ui.Column(c).FillWidth().Gap(7).PaddingY(9).Children(func() {
+	if layout != nil && layout.errorRow {
+		ui.Box(c).Height(cardErrorHeight)
+	}
+	for i, l := range v.Lines {
+		layout.meter(ui.Column(c), i).Children(func() {
 			if len(l.Points) == 0 {
 				widgets.KeyValue(c, l.Name, "这期暂无读数")
 				return
 			}
 			last := l.Points[len(l.Points)-1]
 			d.windowMeter(c, key, provider.QuotaWindow{Name: l.Name, Used: 100 - last.Left})
-			widgets.Label(c, "读于 "+last.At.Local().Format("01/02 15:04"), 13, widgets.Body)
+			widgets.Label(c, "读于 "+last.At.Local().Format("01/02 15:04"), 12, widgets.Body).Height(18)
 		})
 	}
 	ui.Spacer(c)
 	d.cardCurve(c, q, v)
-	widgets.Row(c, 38).Gap(13).Children(func() {
+	cardFooter(c).Gap(13).Children(func() {
 		if q.User != "" && q.From == "" {
 			widgets.Action(c, "历史估算 "+key, func() { d.quotaEstimate(q, &v.history.QuotaHistory, v.Span) }).Height(32).Children(func() { widgets.Label(c, "整期估算", 13, widgets.Ink) })
 		}

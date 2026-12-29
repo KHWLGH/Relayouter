@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/relayouter/internal/allowance"
@@ -45,6 +46,34 @@ func TestQuotaMeterAlignmentWithAdditionalDetails(t *testing.T) {
 		right, found := tt.Find(fmt.Sprintf(field, allowance.CardID(d.Quotas[1])))
 		if !ok || !found || left.Y != right.Y {
 			t.Errorf("%s: %v vs %v", field, left, right)
+		}
+	}
+}
+
+func TestHistoricalAndCurrentQuotaCardsAlign(t *testing.T) {
+	widgets.LoadDesign()
+	d := fixture()
+	d.Tab = "额度"
+	q := d.Quotas[0]
+	leftKey, rightKey := allowance.CardID(q), allowance.CardID(d.Quotas[1])
+	d.PickCycle(leftKey, d.QuotaPlot(q, time.Now()), 1)
+	past := d.QuotaPlot(q, time.Now())
+	if !past.Historical() || len(past.Lines) == 0 {
+		t.Fatal("missing previous cycle")
+	}
+	for _, issue := range []string{"", "上次更新失败"} {
+		d.Quotas[1].ReadError = issue
+		tt := ui.NewTester(d.view, 887, 850)
+		for _, pair := range [][2]string{
+			{"切换额度口径 " + leftKey + " " + past.Lines[0].Name, "切换额度口径 " + rightKey + " " + d.Quotas[1].Windows[0].LineName()},
+			{"额度图 " + leftKey, "额度图 " + rightKey},
+			{"查看账号请求 " + leftKey, "查看账号请求 " + rightKey},
+		} {
+			left, ok := tt.Find(pair[0])
+			right, found := tt.Find(pair[1])
+			if !ok || !found || left.Y != right.Y {
+				t.Errorf("%q %v: %v vs %v", issue, pair, left, right)
+			}
 		}
 	}
 }
