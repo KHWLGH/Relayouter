@@ -254,7 +254,11 @@ func (d *desktop) header(c *ui.Context, width float32) {
 		if section == "03-Providers" {
 			tabs = providerTabs
 		}
-		wrap := d.Sub == "请求路由" && (width < 562 || !d.Live && !d.RouteContext && width < 730)
+		wrap := false
+		if d.Sub == "请求路由" && !d.RouteContext {
+			_, replacement := d.PluginReplacement("routing")
+			wrap = !d.Live && width < 730 || replacement && width < 562
+		}
 		widgets.Row(c, 46).Gap(6).Children(func() {
 			for _, tab := range tabs {
 				if d.DisabledPages.Hides(tab.id, tab.sub) {

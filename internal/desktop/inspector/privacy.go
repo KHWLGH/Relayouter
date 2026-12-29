@@ -71,7 +71,7 @@ func (d *Inspector) LoadMasks(force bool) {
 			if r.Blocked {
 				note = "已拦截"
 			}
-			v.Items = append(v.Items, widgets.Item{ID: id, Name: widgets.Fallback(r.Model, widgets.Fallback(r.Agent, r.What)), Note: r.Time.In(widgets.DisplayZone()).Format("01/02 15:04") + "   /   " + note})
+			v.Items = append(v.Items, widgets.Item{ID: id, Name: widgets.Fallback(r.Model, widgets.Fallback(r.Agent, r.What)), Note: r.Time.In(widgets.DisplayZone()).Format("01/02 15:04") + " · " + note})
 			// Text is obtained separately, after checking the current policy.
 			r.Snips = nil
 			r.Sent = ""
@@ -132,8 +132,19 @@ func (d *Inspector) MaskPage(c *ui.Context, v *MaskView) {
 		}
 		ui.Checkbox(c.Key("只看拦截"), &d.maskFilter.Blocked, "只看拦截").OnChange(reset)
 		n := len(d.maskBefore)
-		widgets.Button(c, "上一页", false, func() { d.maskBefore = d.maskBefore[:n-1]; d.maskMenu = core.Collection{}; d.LoadMasks(true) }).Disabled(n == 0 || d.Masks.Busy)
-		widgets.Button(c, "下一页", false, func() { d.maskBefore = append(d.maskBefore, v.last); d.maskMenu = core.Collection{}; d.LoadMasks(true) }).Disabled(!v.more || d.Masks.Busy)
+		if n == 0 && !v.more {
+			return
+		}
+		widgets.Quick(c, "prev", "上一页", func() {
+			d.maskBefore = d.maskBefore[:n-1]
+			d.maskMenu = core.Collection{}
+			d.LoadMasks(true)
+		}).Disabled(n == 0 || d.Masks.Busy)
+		widgets.Quick(c, "next", "下一页", func() {
+			d.maskBefore = append(d.maskBefore, v.last)
+			d.maskMenu = core.Collection{}
+			d.LoadMasks(true)
+		}).Disabled(!v.more || d.Masks.Busy)
 	})
 	widgets.Rule(c)
 	if len(v.Items) == 0 {

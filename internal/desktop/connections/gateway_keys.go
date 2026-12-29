@@ -55,7 +55,7 @@ func (d *Manager) gatewayKeyControls(c *ui.Context, k Caller) {
 }
 
 func (d *Manager) keyDetail(c *ui.Context, k Caller) {
-	widgets.TitleRow(c, k.Name, k.Masked+"    /    "+widgets.EnabledText(!k.Off), func() { d.gatewayKeyControls(c, k) })
+	widgets.TitleRow(c, k.Name, k.Masked+" · "+widgets.EnabledText(!k.Off), func() { d.gatewayKeyControls(c, k) })
 	gatewayKeyValue(c, k, nil)
 	widgets.Rule(c)
 	widgets.ScrollPage(c, k.ID, func() {

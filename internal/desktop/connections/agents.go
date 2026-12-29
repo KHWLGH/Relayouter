@@ -358,15 +358,19 @@ func (d *Manager) assignModel(c *ui.Context, ref string) {
 	if len(targets) == 1 {
 		t := targets[0]
 		a := cat.Agents[t.agentID]
-		title, icon := "用于 "+a.Name, "Agents"
+		title := "用于 " + a.Name
 		active := t.value == t.field.Note
 		if active {
-			title, icon = a.Name, "ok"
+			title = a.Name
 		} else if !a.Connected {
 			title = "接入 " + a.Name
 		}
 		widgets.Tip(c, widgets.Action(c, "设为主模型 "+ref, func() { apply(t) }).Height(28).MaxWidth(105).Gap(5).PaddingX(6), title+"   ·   "+ref).Disabled(busy || active).Children(func() {
-			widgets.Icon(c, icon, 14, widgets.Body)
+			if active {
+				widgets.Icon(c, "ok", 14, widgets.Body)
+			} else {
+				widgets.Brand(c, a.ID, widgets.Fallback(d.Clients.Icons[a.ID], a.Icon), 16)
+			}
 			widgets.Label(c, title, 13, widgets.Ink)
 		})
 		return

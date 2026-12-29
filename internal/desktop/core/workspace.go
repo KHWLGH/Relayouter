@@ -185,7 +185,7 @@ func (d *Runtime) splitPane(c *ui.Context, menu *Collection, title string, width
 				}
 				b.Children(func() {
 					if active {
-						ui.Box(c).Absolute().Left(0).Width(3).Height(21).Radius(2).Background(widgets.Ink)
+						widgets.SelectionMark(c, height)
 					}
 					if menu.CategoryIcons {
 						widgets.Icon(c, e.ID, 15, widgets.Body)

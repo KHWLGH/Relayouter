@@ -181,6 +181,12 @@ func Flex(e ui.Element) ui.Element { return e.Grow(1).Basis(0).MinWidth(0) }
 
 func Rule(c *ui.Context) { ui.Box(c).FillWidth().Height(1).Shrink(0).Background(Line) }
 
+func SelectionMark(c *ui.Context, rowHeight float32) {
+	const height = 20
+	ui.Box(c).Absolute().Left(0).Top((rowHeight-height)/2).Size(3, height).
+		Radius(2).Background(Ink).IgnoreInput(true)
+}
+
 func Row(c *ui.Context, h float32) ui.Element {
 	return ui.Row(c).FillWidth().Height(h).Shrink(0).AlignItems(ui.Center)
 }

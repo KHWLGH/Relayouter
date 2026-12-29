@@ -210,7 +210,7 @@ func fixture() *desktop {
 	}
 	d.Live = true
 	d.Trace.Data = inspector.MergeTrace(nil, state)
-	d.Masks.Data = &inspector.MaskView{Items: []widgets.Item{{ID: "1", Name: "Claude Sonnet 4.6", Note: "12/28  17:16   /   替换 2 处"}}, Records: map[string]maskrec.Record{"1": {Model: "Claude Sonnet 4.6", Agent: "Claude Code", Provider: "anthropic", Time: now, Route: 801, Took: 2100, N: 2, Values: []maskrec.Value{{Kind: "EMAIL", By: "rule", Placeholder: "{EMAIL_1}", N: 2}}}}, Summary: maskrec.Summary{Requests: 326, N: 820, Blocked: 3, Warned: 1}}
+	d.Masks.Data = &inspector.MaskView{Items: []widgets.Item{{ID: "1", Name: "Claude Sonnet 4.6", Note: now.Format("01/02 15:04") + " · 替换 2 处"}}, Records: map[string]maskrec.Record{"1": {Model: "Claude Sonnet 4.6", Agent: "Claude Code", Provider: "anthropic", Time: now, Route: 801, Took: 2100, N: 2, Values: []maskrec.Value{{Kind: "EMAIL", By: "rule", Placeholder: "{EMAIL_1}", N: 2}}}}, Summary: maskrec.Summary{Requests: 326, N: 820, Blocked: 3, Warned: 1}}
 	fixtureAnalysis(d, now)
 	return d
 }
@@ -426,6 +426,7 @@ func TestPreview(t *testing.T) {
 	}
 	d := fixture()
 	d.Options.Lines = true
+	d.Books.Data.ByID["1"] = sessions.Session{ID: "1", Agent: "claude", Title: "调整图表刻度"}
 	renderAt := func(name string, w, h int, scale float32) {
 		t.Log(name)
 		view := d.view
@@ -569,7 +570,6 @@ func TestPreview(t *testing.T) {
 	render("session-search-small", minWidth, minHeight)
 	d.ReaderList.StepMatch(-1)
 	render("session-tool", defaultWidth, defaultHeight)
-	d.Books.Data.ByID["1"] = sessions.Session{ID: "1", Agent: "claude", Title: "调整图表刻度"}
 	d.BookHits.Data = &history.SessionHits{Phrase: d.Phrase, Status: "正文匹配 2 个会话", Matches: map[string]sessions.Hit{
 		"0": {Role: "user", Match: "用量", After: "页首次打开时"},
 		"1": {Role: "assistant", Match: "用量", After: "图表与费用刻度"},

@@ -302,9 +302,9 @@ func (d *Browser) bookEntry(c *ui.Context, book *Conversations, e widgets.Item, 
 		}
 		b.Children(func() {
 			if active {
-				ui.Box(c).Absolute().Left(0).Width(3).Height(21).Radius(2).Background(widgets.Ink)
+				widgets.SelectionMark(c, height-4)
 			}
-			if client != "" && d.ContentWidth >= 760 && d.BookSelection == nil {
+			if client != "" && d.BookSelection == nil {
 				widgets.Brand(c, client, d.Clients.Icons[client], 18)
 			}
 			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
