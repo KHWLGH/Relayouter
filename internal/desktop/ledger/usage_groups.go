@@ -299,6 +299,18 @@ func (d *Explorer) overviewOrder(kind, by string, groups []stats.Group, total in
 	return order
 }
 
+const (
+	groupInset        = 8
+	groupIconSize     = 22
+	groupGap          = 10
+	groupActionWidth  = 34
+	groupValueHeight  = 22
+	groupDetailHeight = 18
+	groupLineGap      = 5
+	groupTextHeight   = groupValueHeight + groupLineGap + groupDetailHeight
+	groupRowHeight    = 62
+)
+
 func (d *Explorer) groupList(c *ui.Context, kind string, groups []stats.Group, total stats.Metrics) {
 	if len(groups) == 0 {
 		return
@@ -316,12 +328,14 @@ func (d *Explorer) groupList(c *ui.Context, kind string, groups []stats.Group, t
 			}
 			d.Options.Folded[kind] = !folded
 			d.Host.SavePreferences()
-		}).Height(38).Gap(8).Children(func() {
-			if folded {
-				widgets.Icon(c, "next", 15, widgets.Body)
-			} else {
-				ui.Icon(c, widgets.DownIcon).Size(15, 15).TextColor(widgets.Body)
-			}
+		}).Height(38).PaddingX(groupInset).Gap(groupGap).Children(func() {
+			ui.Box(c).Size(groupIconSize, groupIconSize).Center().Children(func() {
+				if folded {
+					widgets.Icon(c, "next", 15, widgets.Body)
+				} else {
+					ui.Icon(c, widgets.DownIcon).Size(15, 15).TextColor(widgets.Body)
+				}
+			})
 			widgets.Heading(c, kind)
 			widgets.Label(c, widgets.Number(len(shown)+len(other)), 14, widgets.Body)
 		})
@@ -496,18 +510,29 @@ func (d *Explorer) groupRow(c *ui.Context, kind string, g stats.Group, portion f
 		}
 	}
 	costWidth := min(118, max(85, d.ContentWidth*.156))
-	gap := float32(15)
-	if kind == "Agent" && d.ContentWidth < 600 {
-		gap = 10
-	}
-	ui.Row(c).FillWidth().PaddingY(6).Shrink(0).AlignItems(ui.Center).Gap(9).Children(func() {
-		widgets.Flex(widgets.Action(c, key, open)).MinHeight(62).Gap(gap).PopoverMenu(menu).Children(func() {
-			if kind == "Agent" {
-				widgets.Brand(c, g.ID, d.Clients.Icons[g.ID], 22)
-			} else if kind == "供应商" {
-				widgets.Brand(c, vendor, d.ProviderIcons[vendor], 22)
-			}
-			ui.Column(c).Grow(1.65).Basis(0).MinWidth(0).Gap(5).Children(func() {
+	// Reserve the same icon and action widths before dividing the remaining
+	// space between name, share and tokens in every ranking.
+	showPerformance := w >= 1210
+	ui.Row(c).FillWidth().PaddingY(6).Shrink(0).AlignItems(ui.Start).Gap(2).Children(func() {
+		// Extra Agent details wrap below the two lines shared by all columns.
+		const insetY = (groupRowHeight - groupTextHeight) / 2.0
+		row := widgets.Flex(widgets.Action(c, key, open)).Padding(insetY, groupInset).Gap(groupGap).AlignItems(ui.Start)
+		row.PopoverMenu(menu).Children(func() {
+			ui.Box(c).Size(groupIconSize, groupTextHeight).Shrink(0).Center().Children(func() {
+				switch kind {
+				case "Agent":
+					widgets.Brand(c, g.ID, d.Clients.Icons[g.ID], groupIconSize)
+				case "供应商":
+					widgets.Brand(c, vendor, d.ProviderIcons[vendor], groupIconSize)
+				case "模型":
+					widgets.Icon(c, "model", groupIconSize, widgets.Body)
+				case "订阅账号":
+					widgets.Icon(c, "额度", groupIconSize, widgets.Body)
+				case "网关密钥":
+					widgets.Icon(c, "网关密钥", groupIconSize, widgets.Body)
+				}
+			})
+			ui.Column(c).Grow(1.65).Basis(0).MinWidth(0).Gap(groupLineGap).Children(func() {
 				details := []string{widgets.Number(g.Calls) + " 次请求"}
 				if kind == "Agent" && g.ID == "magpie" {
 					details = append(details, "Magpie 自身调用")
@@ -545,62 +570,62 @@ func (d *Explorer) groupRow(c *ui.Context, kind string, g stats.Group, portion f
 				}
 				tip += performanceTip(g.Metrics)
 				if kind != "Agent" {
-					widgets.Tip(c, widgets.Label(c, name, 15, widgets.Ink).FontWeight(650), name)
-					widgets.Tip(c, widgets.Label(c, sub, 13, widgets.Body), tip)
+					widgets.Tip(c, widgets.Label(c, name, 15, widgets.Ink).FontWeight(650).FixedLineHeight(groupValueHeight), name)
+					widgets.Tip(c, widgets.Label(c, sub, 13, widgets.Body).FixedLineHeight(groupDetailHeight), tip)
 					return
 				}
 				// Wrap between metrics so a count stays with its meaning.
-				widgets.Tip(c, ui.Text(c, name).Font(c.Theme().Font).FontSize(15).TextColor(widgets.Ink).FontWeight(650), name)
+				widgets.Tip(c, ui.Text(c, name).Font(c.Theme().Font).FontSize(15).TextColor(widgets.Ink).FontWeight(650).FixedLineHeight(groupValueHeight), name)
 				widgets.Tip(c, ui.Row(c).FillWidth().Wrap().GapX(9), tip).Children(func() {
 					for _, detail := range details {
-						ui.Text(c, detail).Font(c.Theme().Font).FontSize(13).TextColor(widgets.Body)
+						ui.Text(c, detail).Font(c.Theme().Font).FontSize(13).TextColor(widgets.Body).FixedLineHeight(groupDetailHeight)
 					}
 				})
 			})
-			widgets.Flex(ui.Column(c)).Gap(7).Children(func() {
+			widgets.Flex(ui.Column(c)).Gap(groupLineGap).Children(func() {
 				value := widgets.Pct(portion)
-				switch order {
-				case "首字耗时":
+				switch {
+				case !showPerformance && order == "首字耗时":
 					value = widgets.Seconds(g.TTFT)
-				case "输出速度":
+				case !showPerformance && order == "输出速度":
 					value = "—"
 					if g.TPS > 0 {
 						value = fmt.Sprintf("%.1f Token/s", g.TPS)
 					}
-				case "流量":
+				case order == "流量":
 					value = widgets.ByteLabel(g.UpBytes + g.DownBytes)
 				}
-				widgets.Tip(c, widgets.Label(c, value, 14, widgets.Body), "Token 占比 "+widgets.Pct(portion)+performanceTip(g.Metrics))
-				widgets.Meter(c, portion, 5)
+				widgets.Tip(c, widgets.Label(c, value, 14, widgets.Body).FixedLineHeight(groupValueHeight), "Token 占比 "+widgets.Pct(portion)+performanceTip(g.Metrics))
+				widgets.Row(c, groupDetailHeight).Children(func() { widgets.Meter(c, portion, 5) })
 			})
-			if w >= 1210 && order != "首字耗时" && order != "输出速度" {
-				ui.Column(c).Width(118).Gap(5).AlignItems(ui.End).Children(func() {
+			if showPerformance {
+				ui.Column(c).Width(118).Gap(groupLineGap).AlignItems(ui.End).Children(func() {
 					speed := "—"
 					if g.TPS > 0 {
 						speed = fmt.Sprintf("%.1f Token/s", g.TPS)
 					} else if g.FloorTPS > 0 {
 						speed = fmt.Sprintf("≥ %.1f Token/s", g.FloorTPS)
 					}
-					widgets.Tip(c, widgets.Label(c, speed, 14, widgets.Ink), performanceTip(g.Metrics))
-					widgets.Label(c, "首字 "+widgets.Seconds(g.TTFT), 13, widgets.Body)
+					widgets.Tip(c, widgets.Label(c, speed, 14, widgets.Ink).FixedLineHeight(groupValueHeight), performanceTip(g.Metrics))
+					widgets.Label(c, "首字 "+widgets.Seconds(g.TTFT), 13, widgets.Body).FixedLineHeight(groupDetailHeight)
 				})
 			}
-			ui.Column(c).Grow(1.3).MinWidth(0).Basis(0).Gap(5).AlignItems(ui.End).Children(func() {
-				widgets.Label(c, widgets.ShortNum(d.CountTokens(g.Tokens, g.Input, g.Output)), 16, widgets.Ink).FontWeight(650)
+			ui.Column(c).Grow(1.3).MinWidth(0).Basis(0).Gap(groupLineGap).AlignItems(ui.End).Children(func() {
+				widgets.Label(c, widgets.ShortNum(d.CountTokens(g.Tokens, g.Input, g.Output)), 16, widgets.Ink).FontWeight(650).FixedLineHeight(groupValueHeight)
 				note := "入 " + widgets.ShortNum(g.Input) + " · 出 " + widgets.ShortNum(g.Output)
 				if d.ContentWidth < 660 {
 					note = widgets.ShortNum(g.Input) + " / " + widgets.ShortNum(g.Output)
 				}
-				widgets.Tip(c, widgets.Label(c, note, 13, widgets.Body), fmt.Sprintf("输入 %s · 输出 %s · 缓存读取 %s · 写入 %s", widgets.Number(g.Input), widgets.Number(g.Output), widgets.Number(g.Read), widgets.Number(g.Write)))
+				widgets.Tip(c, widgets.Label(c, note, 13, widgets.Body).FixedLineHeight(groupDetailHeight), fmt.Sprintf("输入 %s · 输出 %s · 缓存读取 %s · 写入 %s", widgets.Number(g.Input), widgets.Number(g.Output), widgets.Number(g.Read), widgets.Number(g.Write)))
 			})
-			ui.Column(c).Width(costWidth).Gap(5).AlignItems(ui.End).Children(func() {
+			ui.Column(c).Width(costWidth).Gap(groupLineGap).AlignItems(ui.End).Children(func() {
 				amount := widgets.Money(g.Cost, vendor, -1)
 				if g.Unpriced > 0 && g.Cost == 0 {
 					amount = "—"
 				} else if g.Unpriced > 0 {
 					amount += "*"
 				}
-				widgets.Tip(c, widgets.Label(c, amount, 15, widgets.Ink), widgets.CostDetails(g.Cost, vendor))
+				widgets.Tip(c, widgets.Label(c, amount, 15, widgets.Ink).FixedLineHeight(groupValueHeight), widgets.CostDetails(g.Cost, vendor))
 				note := ""
 				if g.TTFT > 0 {
 					note = "平均首字 " + widgets.Seconds(g.TTFT)
@@ -615,7 +640,7 @@ func (d *Explorer) groupRow(c *ui.Context, kind string, g stats.Group, portion f
 				if g.TPS > 0 {
 					tip += fmt.Sprintf(" · 速度 %.1f Tokens/s", g.TPS)
 				}
-				value := widgets.Label(c, note, 13, widgets.Body)
+				value := widgets.Label(c, note, 13, widgets.Body).FixedLineHeight(groupDetailHeight)
 				if g.LowHit {
 					tip = "缓存命中率 " + usage.HitPct(g.HitRate) + "，低于 50%\n" + tip
 					if g.Unpriced == 0 {
@@ -628,14 +653,16 @@ func (d *Explorer) groupRow(c *ui.Context, kind string, g stats.Group, portion f
 				widgets.Tip(c, value, tip)
 			})
 		})
-		if kind == "Agent" && d.showHiddenAgents && slices.Contains(d.Options.HiddenAgents, g.ID) {
-			widgets.Action(c, "取消隐藏 "+g.ID, func() {
-				d.Options.HiddenAgents = slices.DeleteFunc(d.Options.HiddenAgents, func(id string) bool { return id == g.ID })
-				d.Host.SaveLayout()
-			}).Height(32).PaddingX(6).Children(func() { widgets.Label(c, "取消隐藏", 13, widgets.Ink) })
-		} else if kind == "Agent" || kind == "模型" {
-			widgets.MoreMenu(c, key+" 操作", menu)
-		}
+		ui.Box(c).Size(groupActionWidth, groupRowHeight).Shrink(0).Center().Children(func() {
+			if kind == "Agent" && d.showHiddenAgents && slices.Contains(d.Options.HiddenAgents, g.ID) {
+				widgets.Tip(c, widgets.IconAction(c, "reveal", "取消隐藏 "+g.ID, func() {
+					d.Options.HiddenAgents = slices.DeleteFunc(d.Options.HiddenAgents, func(id string) bool { return id == g.ID })
+					d.Host.SaveLayout()
+				}).Size(groupActionWidth, 32), "取消隐藏 "+name)
+			} else if kind == "Agent" || kind == "模型" {
+				widgets.MoreMenu(c, key+" 操作", menu)
+			}
+		})
 	})
 }
 

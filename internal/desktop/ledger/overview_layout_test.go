@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/usage"
@@ -19,7 +20,10 @@ type overviewLayoutHost struct {
 	saves int
 }
 
-func (h *overviewLayoutHost) SavePreferences() { h.saves++ }
+func (h *overviewLayoutHost) SavePreferences()                     { h.saves++ }
+func (h *overviewLayoutHost) QuotaUpdated() time.Time              { return time.Time{} }
+func (h *overviewLayoutHost) CurrentProviders() core.ProviderNames { return nil }
+func (h *overviewLayoutHost) AccountName(id string) string         { return id }
 
 func saveOverviewPreview(t *testing.T, tt *ui.Tester, name string) {
 	t.Helper()
@@ -53,6 +57,10 @@ func checkAgentCounts(t *testing.T, tt *ui.Tester, agent, share string, labels .
 	t.Helper()
 	row := overviewBounds(t, tt, "Agent "+agent)
 	meter := overviewBounds(t, tt, share)
+	first := overviewBounds(t, tt, labels[0])
+	if meter.Y+meter.H > first.Y {
+		t.Fatalf("%s share %v moved down to wrapped details %v", agent, meter, first)
+	}
 	var previous ui.Rect
 	for _, label := range labels {
 		r := overviewBounds(t, tt, label)
@@ -87,6 +95,65 @@ func checkTokenPopover(t *testing.T, tt *ui.Tester, width, height int) {
 			t.Fatalf("%q at %v overlaps previous row ending at %.1f or escapes %v", label, r, bottom, box)
 		}
 		bottom = r.Y + r.H
+	}
+}
+
+func TestOverviewGroupColumns(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
+	for _, size := range []struct {
+		name  string
+		width int
+	}{{"small", 536}, {"default", 824}, {"wide", 1250}} {
+		t.Run(size.name, func(t *testing.T) {
+			// Distinct totals let the tester locate each group's label independently.
+			group := func(id string, n int) []stats.Group {
+				metrics := stats.Metrics{
+					Calls: 6, Input: (50 + n) * 1000, Output: 1000, Cost: float64(n + 1),
+					HasCache: true, HitRate: .94, TPS: 58, TTFT: 750,
+				}
+				return []stats.Group{{ID: id, Metrics: metrics}}
+			}
+			page := &stats.Page{
+				Sum:    stats.Metrics{Input: 100000},
+				Agents: group("Codex", 0), Models: group("gpt-5.4", 1),
+				Accounts: group("Team", 2), Callers: group("gateway-42816", 3),
+				Providers: group("OpenAI", 4),
+			}
+			page.Models[0].Provider = "openai"
+			d := Explorer{
+				Runtime: &core.Runtime{Ctx: t.Context(), Page: page, ContentWidth: float32(size.width)},
+				Host:    &overviewLayoutHost{},
+			}
+			if size.width >= 1210 {
+				d.Options.Sorts = map[string]string{"模型": "首字耗时", "供应商": "输出速度"}
+			}
+			tt := ui.NewTester(func(c *ui.Context) {
+				c.SetTheme(widgets.WindowTheme)
+				ui.Column(c).Fill().PaddingX(12).Background(widgets.Paper).Font(widgets.Tokens.Font.En).Children(func() {
+					d.breakdown(c, page)
+				})
+			}, size.width+24, 760)
+			saveOverviewPreview(t, tt, "ledger-columns-"+size.name)
+			var first [5]float32
+			for i, list := range overviewGroups(page) {
+				g := list.items[0]
+				name := overviewBounds(t, tt, d.groupName(list.name, g))
+				tokens := g.Input + g.Output
+				share := overviewBounds(t, tt, widgets.Pct(float64(tokens)/float64(page.Sum.Input)))
+				amount := overviewBounds(t, tt, widgets.ShortNum(tokens))
+				cost := overviewBounds(t, tt, widgets.Money(g.Cost, "", -1))
+				if delta := share.Y + share.H/2 - (amount.Y + amount.H/2); delta < -1 || delta > 1 {
+					t.Errorf("%s share %v not level with token count %v", list.name, share, amount)
+				}
+				columns := [5]float32{name.X, share.X, share.W, amount.X + amount.W, cost.X + cost.W}
+				if i == 0 {
+					first = columns
+				} else if columns != first {
+					t.Errorf("%s columns %v, want %v", list.name, columns, first)
+				}
+			}
+		})
 	}
 }
 
