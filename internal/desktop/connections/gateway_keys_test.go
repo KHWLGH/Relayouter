@@ -40,6 +40,34 @@ func gatewayKeyRow(t *testing.T, id string) Caller {
 	return Caller{}
 }
 
+// Exercise the same asynchronous copy-key read as the window, without
+// invoking the copy button. Tester labels may contain the synthetic value.
+func revealGatewayKey(t *testing.T, tt *ui.Tester, want string) {
+	t.Helper()
+	if err := tt.Click("查看密钥明文"); err != nil {
+		t.Fatal("missing gateway key reveal action")
+	}
+	for deadline := time.Now().Add(3 * time.Second); tt.HasText("正在读取…"); {
+		if time.Now().After(deadline) {
+			t.Fatal("gateway key read did not complete")
+		}
+		time.Sleep(time.Millisecond)
+		tt.Frame()
+	}
+	if want == "" {
+		if tt.HasText("隐藏密钥") || tt.HasText("synthetic-") {
+			t.Fatal("failed read exposed a credential")
+		}
+		return
+	}
+	if !tt.HasText(want) || !tt.HasText("隐藏密钥") || tt.Clipboard() != "" {
+		t.Fatal("reveal did not display exactly the requested key in place")
+	}
+	if _, exposed := tt.Access(want); exposed {
+		t.Fatal("key text was published as an accessibility label")
+	}
+}
+
 func TestGatewayKeyFormAndRotation(t *testing.T) {
 	testenv.IsolateAccounts(t)
 	widgets.LoadDesign()
@@ -86,6 +114,12 @@ func TestGatewayKeyFormAndRotation(t *testing.T) {
 	if k.Group != "Desk" || k.Masked != access.Masked(first) {
 		t.Fatal("import failed to create the requested group")
 	}
+	d.Gate.Busy = true
+	revealGatewayKey(t, tt, first)
+	d.Gate.Busy = false
+	if err := tt.Click("隐藏密钥"); err != nil || tt.HasText(first) {
+		t.Fatal("creation result did not hide on demand")
+	}
 	d.CreateKey()
 	tt.Frame()
 	click("输入应用名称")
@@ -100,8 +134,12 @@ func TestGatewayKeyFormAndRotation(t *testing.T) {
 	if other.ID == k.ID || other.Masked != k.Masked || !other.ReadOnly || other.Group != "" {
 		t.Fatal("identical names and masks selected the wrong key")
 	}
+	revealGatewayKey(t, tt, second)
 	d.gatewayKeyForm(&k)
 	tt.Frame()
+	if tt.HasText(second) {
+		t.Fatal("rotation form retained a previous key")
+	}
 	click("输入已有密钥")
 	tt.Type(second)
 	if got, err := h.sheet.Apply(t.Context()); err == nil || got != "" || strings.Contains(err.Error(), second) {
@@ -114,11 +152,132 @@ func TestGatewayKeyFormAndRotation(t *testing.T) {
 	if rotated.Group != k.Group || rotated.ID != k.ID || rotated.Masked == k.Masked {
 		t.Fatal("rotation did not preserve key identity and settings")
 	}
+	revealGatewayKey(t, tt, "synthetic-rotated-0001")
+	tt.Advance(30 * time.Second)
+	if tt.HasText("synthetic-") || !tt.HasText("查看密钥明文") {
+		t.Fatal("rotation result stayed visible after timeout")
+	}
 	if got, err := k.update("copy-key", access.Change{}); !errors.Is(err, core.ErrChanged) || got != "" {
 		t.Fatal("stale row copied a rotated key")
 	}
 	if _, ok := access.Authenticate(first); ok {
 		t.Fatal("old credential still worked")
+	}
+}
+
+func TestGatewayKeyRemasking(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
+	long := "synthetic-" + strings.Repeat("x", 242) + "0000"
+	const other = "synthetic-other-0000"
+	if err := access.Restore([]access.Key{
+		{ID: "one", Name: "Device", Secret: long},
+		{ID: "two", Name: "Device", Secret: other, Off: true},
+	}); err != nil {
+		t.Fatal("cannot set up isolated gateway keys")
+	}
+	h := &gatewayKeyHost{}
+	d := &Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context(), Section: "Gateway", Sub: "网关密钥", ContentWidth: 536}}
+	g := &GatewayView{Callers: map[string]Caller{}}
+	for _, id := range []string{"one", "two"} {
+		k := gatewayKeyRow(t, id)
+		g.Callers[id] = k
+		g.Keys = append(g.Keys, k.menuItem())
+	}
+	d.Gate.Data = g
+	var active *gatewayCopy
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(widgets.WindowTheme)
+		if d.Section == "Gateway" {
+			ui.Column(c).Fill().Children(func() { d.GatewayPage(c, d.Gate.Data) })
+		}
+		if h.sheet != nil {
+			open := true
+			ui.DialogBase(c, &open, func(_, panel ui.Element) {
+				panel.Width(458).Children(func() { h.sheet.Body(c) })
+			})
+		}
+		active = *gatewayKeySlot(c)
+	}, 536, 304)
+	tt.SetWindowActive(true)
+	tt.SetFocused(true)
+	if tt.HasText("synthetic-") || !tt.HasText("复制密钥") {
+		t.Fatal("compact detail did not start masked alongside the copy action")
+	}
+	for _, action := range []string{"hide", "blur", "inactive", "minimize", "timeout", "search", "refresh", "sheet", "selection", "unmount"} {
+		revealGatewayKey(t, tt, long)
+		box, ok := tt.Find(long)
+		if !ok || box.X < 0 || box.X+box.W > 536 || box.Y+box.H > 304 || box.H < 100 {
+			t.Fatal("long gateway key did not wrap inside the minimum detail pane")
+		}
+		r := active
+		switch action {
+		case "hide":
+			if err := tt.Click("隐藏密钥"); err != nil {
+				t.Fatal("could not hide the displayed key")
+			}
+		case "blur":
+			tt.SetFocused(false)
+		case "inactive":
+			tt.SetWindowActive(false)
+		case "minimize":
+			tt.SetWindowHidden(true)
+		case "timeout":
+			tt.Advance(29 * time.Second)
+			if !tt.HasText(long) {
+				t.Fatal("key expired prematurely")
+			}
+			tt.Advance(time.Second)
+		case "search":
+			d.keyMenu.Search = "Device"
+		case "refresh":
+			next := *g
+			d.Gate.Data = &next
+		case "sheet":
+			d.showSecret(g.Callers["one"])
+		case "selection":
+			if err := tt.Click("选择 two"); err != nil {
+				t.Fatal("could not change the key selection")
+			}
+		case "unmount":
+			d.Section = "Agents"
+		}
+		tt.Frame()
+		if r == nil || r.cancel != nil || r.pending != nil || r.value != "" || tt.HasText("synthetic-") {
+			t.Fatalf("%s retained the displayed credential or its pending read", action)
+		}
+		if action == "sheet" {
+			revealGatewayKey(t, tt, long)
+			if active == r || active.target.sheet != h.sheet || strings.Count(strings.Join(tt.Texts(), "\n"), long) != 1 {
+				t.Fatal("the result and the obscured detail shared a visible credential")
+			}
+		}
+		if action == "selection" {
+			d.ContentWidth = 980
+			tt.SetSize(980, 490)
+			revealGatewayKey(t, tt, other)
+			if tt.HasText(long) || !tt.HasText("已停用") {
+				t.Fatal("same-mask selection reused the other value or changed key state")
+			}
+			d.ContentWidth = 536
+			tt.SetSize(536, 304)
+		}
+		d.keyMenu.Selected, d.keyMenu.Search, d.Section = "one", "", "Gateway"
+		d.Gate.Data, h.sheet = g, nil
+		tt.SetWindowHidden(false)
+		tt.SetWindowActive(true)
+		tt.SetFocused(true)
+		tt.Frame()
+		if tt.HasText("synthetic-") {
+			t.Fatalf("%s allowed a credential to reappear", action)
+		}
+	}
+	if err := access.Restore([]access.Key{{ID: "one", Name: "Device", Secret: "synthetic-changed-0001"}}); err != nil {
+		t.Fatal("cannot rotate isolated key")
+	}
+	revealGatewayKey(t, tt, "")
+	if d.Notice != "无法查看密钥，请刷新后重试" {
+		t.Fatal("stale gateway key did not return the fixed, redacted error")
 	}
 }
 
