@@ -2,6 +2,8 @@ package connections
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"maps"
 	"net/url"
@@ -22,6 +24,8 @@ type endpoints struct {
 	vertex                             string
 }
 
+type endpointDigest [sha256.Size]byte
+
 func addresses(p *provider.Provider) endpoints {
 	e := endpoints{
 		chat: p.Chat, responses: p.Responses, anthropic: p.Anthropic, gemini: p.Gemini,
@@ -31,6 +35,15 @@ func addresses(p *provider.Provider) endpoints {
 		e.vertex = p.Vertex.BaseURL
 	}
 	return e
+}
+
+// Keep private URLs out of the catalog. Encode each protocol separately so
+// moving an address between protocols also invalidates a pending action.
+func (e endpoints) digest() endpointDigest {
+	data, _ := json.Marshal([]string{
+		e.chat, e.responses, e.anthropic, e.gemini, e.decide, e.decisions, e.models, e.media, e.vertex,
+	})
+	return sha256.Sum256(data)
 }
 
 func editableAddress(p *provider.Provider, raw string) bool {

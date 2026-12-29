@@ -15,19 +15,43 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 )
 
-// Only one row owns a read, including while it is still in flight. Each
-// click gets a new owner, even when reopening the same key immediately.
+type credentialNavigation struct {
+	selected, search, sub, tab, modelQuery string
+}
+
+func (d *Manager) credentialNavigation() credentialNavigation {
+	return credentialNavigation{
+		selected: d.ProviderMenu.Selected, search: d.ProviderMenu.Search,
+		sub: d.Sub, tab: d.ProviderTab, modelQuery: d.modelQuery,
+	}
+}
+
+func (d *Manager) canReadCredentials() bool {
+	return d.Section == "03-Providers" && !d.Saving && !d.Providers.Busy && d.Host.Showing(nil) &&
+		!d.Picker.Open && !d.focusModels && (d.Win == nil || d.Win.IsFocused()) && d.Ctx.Err() == nil
+}
+
+type credentialResult struct {
+	value string
+	err   error
+}
+
+// Each click owns a separate result channel, even when reopening the
+// same key immediately. Only the focused action can consume its result.
 type credentialRead struct {
-	id     string
-	cancel context.CancelFunc
-	value  string
-	until  time.Time
+	id       string
+	nav      credentialNavigation
+	copyOnly bool
+	cancel   context.CancelFunc
+	pending  <-chan credentialResult
+	value    string
+	until    time.Time
 }
 
 func (v *credentialList) hide() {
 	if r := v.read; r != nil {
 		r.cancel()
-		r.value = ""
+		*r = credentialRead{}
 		v.read = nil
 	}
 }
@@ -63,47 +87,48 @@ func readCredentials(ctx context.Context, client magpieapi.Client, p ProviderInf
 	return strings.Join(values, "\n"), ctx.Err()
 }
 
-func (d *Manager) accessKeys(v *credentialList, p ProviderInfo, keys []provider.KeyInfo, copyOnly bool) {
+func (d *Manager) accessKeys(window ui.Services, v *credentialList, p ProviderInfo, keys []provider.KeyInfo, copyOnly bool) {
 	v.hide()
-	if d.Win == nil || d.Saving || d.Providers.Busy || !d.Host.Showing(nil) || len(keys) == 0 || !copyOnly && len(keys) != 1 {
+	if !d.canReadCredentials() || copyOnly && d.Win == nil || len(keys) == 0 || !copyOnly && len(keys) != 1 {
 		return
 	}
 	ctx, cancel := context.WithCancel(d.Ctx)
-	r := &credentialRead{cancel: cancel}
-	if !copyOnly {
-		r.id = keys[0].ID
+	pending := make(chan credentialResult, 1)
+	v.read = &credentialRead{
+		id: keys[0].ID, nav: d.credentialNavigation(), copyOnly: copyOnly,
+		cancel: cancel, pending: pending,
 	}
-	v.read = r
-	catalog := d.Providers.Data
-	selected, search, sub, tab := d.ProviderMenu.Selected, d.ProviderMenu.Search, d.Sub, d.ProviderTab
 	go func() {
 		key, err := readCredentials(ctx, magpieapi.Local, p, keys)
 		if ctx.Err() != nil {
 			return
 		}
-		d.Win.Update(func() {
-			if v.read != r || ctx.Err() != nil {
-				return
-			}
-			if d.Providers.Data != catalog || d.Saving || d.Providers.Busy || !d.Host.Showing(nil) ||
-				d.Section != "03-Providers" || d.Sub != sub || d.ProviderTab != tab || !d.Win.IsFocused() ||
-				d.ProviderMenu.Selected != selected || d.ProviderMenu.Search != search {
-				v.hide()
-				return
-			}
-			if err != nil {
-				v.hide()
-				d.Tell(core.ErrorText(err))
-				return
-			}
-			if copyOnly {
-				v.hide()
-				d.copyCredential(key)
-				return
-			}
-			r.value, r.until = key, time.Now().Add(30*time.Second)
-		})
+		pending <- credentialResult{value: key, err: err}
+		window.Invalidate()
 	}()
+}
+
+func (d *Manager) pollCredential(c *ui.Context, v *credentialList, button ui.Element) {
+	r := v.read
+	if button.FocusLeft() {
+		v.hide()
+		return
+	}
+	select {
+	case result := <-r.pending:
+		r.pending = nil
+		switch {
+		case result.err != nil:
+			v.hide()
+			d.Tell(core.ErrorText(result.err))
+		case r.copyOnly:
+			v.hide()
+			d.copyCredential(result.value)
+		default:
+			r.value, r.until = result.value, c.Now().Add(30*time.Second)
+		}
+	default:
+	}
 }
 
 func (d *Manager) copyCredential(value string) {
@@ -116,32 +141,44 @@ func (d *Manager) copyCredential(value string) {
 
 func (d *Manager) keyAccessButtons(c *ui.Context, v *credentialList, p ProviderInfo, k provider.KeyInfo) {
 	busy := d.Saving || d.Providers.Busy
-	if v.read != nil && v.read.id == k.ID {
-		widgets.Quick(c, "mask", "隐藏密钥", v.hide)
-	} else {
-		widgets.Quick(c, "reveal", "查看密钥明文", func() { d.accessKeys(v, p, []provider.KeyInfo{k}, false) }).Disabled(busy)
+	window := c.Services()
+	active := v.read != nil && v.read.id == k.ID
+	reveal := active && !v.read.copyOnly
+	icon, label := "reveal", "查看密钥明文"
+	if reveal {
+		icon, label = "mask", "隐藏密钥"
 	}
-	widgets.Quick(c, "copy", "复制密钥", func() { d.accessKeys(v, p, []provider.KeyInfo{k}, true) }).Disabled(busy)
+	eye := widgets.IconAction(c, icon, "上游密钥显隐", func() {
+		if reveal {
+			v.hide()
+		} else {
+			d.accessKeys(window, v, p, []provider.KeyInfo{k}, false)
+		}
+	})
+	widgets.Tip(c, eye.Label(label), label).Disabled(busy)
+	copyKey := widgets.Quick(c, "copy", "复制密钥", func() {
+		d.accessKeys(window, v, p, []provider.KeyInfo{k}, true)
+	}).Disabled(busy)
+	if reveal {
+		d.pollCredential(c, v, eye)
+	} else if active {
+		d.pollCredential(c, v, copyKey)
+	}
 }
 
 func (v *credentialList) showKey(c *ui.Context, k provider.KeyInfo) {
 	r := v.read
-	if r == nil || r.id != k.ID {
+	if r == nil || r.copyOnly || r.id != k.ID {
 		return
 	}
 	if r.value == "" {
 		widgets.Label(c, "正在读取…", 12, widgets.Body).MarginBottom(6)
 		return
 	}
-	if left := time.Until(r.until); left > 0 {
-		c.After(left)
-	} else {
-		v.hide()
-		return
-	}
+	c.After(r.until.Sub(c.Now()))
 	// Plain text is deliberately not selectable: the explicit copy action
 	// marks the clipboard as confidential, including on Windows.
 	ui.Column(c).FillWidth().Padding(8).MarginBottom(6).Background(widgets.Soft).Radius(5).Children(func() {
-		ui.Text(c, r.value).FillWidth().Font(widgets.Tokens.Font.Mo).FontSize(13).TextColor(widgets.Ink).LineHeight(1.45)
+		ui.Text(c, r.value).AccessHidden(true).FillWidth().Font(widgets.Tokens.Font.Mo).FontSize(13).TextColor(widgets.Ink).LineHeight(1.45)
 	})
 }

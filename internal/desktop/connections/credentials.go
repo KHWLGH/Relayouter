@@ -62,8 +62,11 @@ func currentKeyList(p ProviderInfo) error {
 
 func (d *Manager) upstreamRow(c *ui.Context, p ProviderInfo, k provider.KeyInfo, i int) {
 	view := d.keyListView(c, p, i)
-	note := view.keyStatus(p, k)
+	note := view.keyStatus(p, k).summary
 	if !keyMatches(view.query, k, note) {
+		if view.read != nil && view.read.id == k.ID {
+			view.hide()
+		}
 		if i == len(p.Keys)-1 && view.shown == 0 {
 			widgets.Row(c, 42).Center().Children(func() {
 				widgets.Label(c, "没有匹配的密钥", 13, widgets.Body)

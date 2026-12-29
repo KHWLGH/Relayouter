@@ -18,7 +18,7 @@ type credentialList struct {
 	checks   map[string]keyCheck
 	issues   map[string]string
 	page     *stats.Page
-	failures map[string]stats.Request
+	recent   map[string]keyCheck
 	enabled  int
 	shown    int
 }
@@ -43,12 +43,15 @@ func (d *Manager) keyListView(c *ui.Context, p ProviderInfo, i int) *credentialL
 		v.hide()
 		v.catalog, v.selected, v.checks = d.Providers.Data, nil, nil
 	}
-	if v.read != nil && (d.Providers.Busy || d.Saving || c.WindowHidden() || !c.WindowActive() || !d.Host.Showing(nil)) {
-		v.hide()
+	if r := v.read; r != nil {
+		if !d.canReadCredentials() || r.nav != d.credentialNavigation() || c.WindowHidden() || !c.WindowActive() ||
+			r.value != "" && !c.Now().Before(r.until) {
+			v.hide()
+		}
 	}
 	if v.page != d.Page {
 		v.page = d.Page
-		v.failures = recentKeyFailures(d.Page, p.ID)
+		v.recent = recentKeyOutcomes(d.Page, p.ID)
 	}
 	v.enabled, v.shown = 0, 0
 	v.issues = liveKeyIssues(p.ID)
@@ -123,7 +126,7 @@ func (d *Manager) keySelection(c *ui.Context, p ProviderInfo, v *credentialList)
 	var selected []provider.KeyInfo
 	for _, k := range p.Keys {
 		if v.selected[k.ID] {
-			if !keyMatches(v.query, k, v.keyStatus(p, k)) {
+			if !keyMatches(v.query, k, v.keyStatus(p, k).summary) {
 				delete(v.selected, k.ID)
 				v.hide()
 				continue
@@ -131,12 +134,12 @@ func (d *Manager) keySelection(c *ui.Context, p ProviderInfo, v *credentialList)
 			selected = append(selected, k)
 		}
 	}
-	choose := func(include func(provider.KeyInfo, string) bool) {
+	choose := func(include func(provider.KeyInfo, keyCheck) bool) {
 		v.hide()
 		clear(v.selected)
 		for _, k := range p.Keys {
-			note := v.keyStatus(p, k)
-			if keyMatches(v.query, k, note) && (include == nil || include(k, note)) {
+			status := v.keyStatus(p, k)
+			if keyMatches(v.query, k, status.summary) && (include == nil || include(k, status)) {
 				v.selected[k.ID] = true
 			}
 		}
@@ -145,10 +148,10 @@ func (d *Manager) keySelection(c *ui.Context, p ProviderInfo, v *credentialList)
 		widgets.Button(c, "全选匹配", false, func() { choose(nil) })
 		widgets.Button(c, "按状态选择", false, nil).PopoverMenuButton(func(m *ui.Menu) {
 			if m.Item("选已停用").Chosen() {
-				choose(func(k provider.KeyInfo, _ string) bool { return !k.On })
+				choose(func(k provider.KeyInfo, _ keyCheck) bool { return !k.On })
 			}
 			if m.Item("选有错误").Chosen() {
-				choose(func(_ provider.KeyInfo, note string) bool { return strings.HasPrefix(note, "最后错误") })
+				choose(func(_ provider.KeyInfo, status keyCheck) bool { return status.failed })
 			}
 			if m.Item("取消选择").Chosen() {
 				v.hide()
@@ -157,9 +160,13 @@ func (d *Manager) keySelection(c *ui.Context, p ProviderInfo, v *credentialList)
 		})
 		ui.Spacer(c)
 		busy := d.Saving || d.Providers.Busy || len(selected) == 0
-		widgets.Quick(c, "copy", "复制所选密钥，每行一把", func() {
-			d.accessKeys(v, p, selected, true)
+		window := c.Services()
+		copyKeys := widgets.Quick(c, "copy", "复制所选密钥，每行一把", func() {
+			d.accessKeys(window, v, p, selected, true)
 		}).Disabled(busy)
+		if v.read != nil {
+			d.pollCredential(c, v, copyKeys)
+		}
 		b := widgets.Button(c, fmt.Sprintf("移除 %d 把", len(selected)), true, func() {
 			d.confirmKeyRemovals(p, selected)
 		}).Disabled(busy)

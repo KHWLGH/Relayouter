@@ -29,6 +29,7 @@ type ProviderCatalog struct {
 
 type ProviderInfo struct {
 	ID, Name, Host, Icon, routing, login string
+	addressDigest                        endpointDigest
 	off, Ready                           bool
 	offUntil                             *time.Time
 	Keys                                 []provider.KeyInfo
@@ -68,6 +69,7 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 			continue
 		}
 		info := ProviderInfo{ID: p.ID, Name: p.Shown(), Icon: p.Icon, Host: p.Host(), routing: p.Routing, off: p.Off, Ready: p.On()}
+		info.addressDigest = addresses(&p).digest()
 		info.privateHost = containsCredential(&p, info.Host)
 		info.allowedAgents, info.assignedAgents = len(p.OnlyAgents), len(p.AgentAccounts)
 		info.fallbacks = len(p.Fallback)
@@ -376,6 +378,11 @@ func (p ProviderInfo) requestTarget() (*provider.Provider, error) {
 	}
 	if live.ID != p.ID || live.Host() != p.Host || live.Forgot || live.Hidden ||
 		live.Off != p.off || (live.Account != nil) != (p.login != "") {
+		return nil, core.ErrChanged
+	}
+	// Catalog entries carry the full target digest. Local balance and key
+	// controls can also supply a minimal projection with just the host.
+	if p.addressDigest != (endpointDigest{}) && addresses(live).digest() != p.addressDigest {
 		return nil, core.ErrChanged
 	}
 	return live, nil

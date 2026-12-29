@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/gateway"
@@ -17,7 +18,8 @@ import (
 )
 
 type keyCheck struct {
-	ok      bool
+	at      time.Time
+	failed  bool
 	summary string
 }
 
@@ -66,28 +68,35 @@ func keyProblem(status int, why, detail string) string {
 	return reason
 }
 
-func recentKeyFailures(page *stats.Page, id string) map[string]stats.Request {
+// A later successful request clears a stale failed test. Canceled requests
+// say nothing about the key. The editor still links to the failure history.
+func recentKeyOutcomes(page *stats.Page, id string) map[string]keyCheck {
 	if page == nil {
 		return nil
 	}
-	failures := map[string]stats.Request{}
+	latest := map[string]keyCheck{}
 	for _, p := range []*stats.Page{page, page.Through} {
 		if p == nil {
 			continue
 		}
 		for _, r := range p.Rows {
-			if r.Provider != id || r.UpstreamKey == "" || r.Remote || r.Source != "" && r.Source != usage.SourceGateway {
+			if r.Provider != id || r.UpstreamKey == "" || r.Remote || r.Status == "取消" ||
+				r.Source != "" && r.Source != usage.SourceGateway {
 				continue
 			}
-			if !r.FailedTry && r.Code < 400 && r.Status != "失败" && r.Status != "拒绝" {
+			old := latest[r.UpstreamKey]
+			if old.at.After(r.At) || old.at.Equal(r.At) && old.failed {
 				continue
 			}
-			if old, ok := failures[r.UpstreamKey]; !ok || old.At.Before(r.At) {
-				failures[r.UpstreamKey] = r
+			switch {
+			case r.FailedTry || r.Code >= 400 || r.Status == "失败" || r.Status == "拒绝" || r.Status == "限流":
+				latest[r.UpstreamKey] = keyCheck{at: r.At, failed: true, summary: "最后错误 · " + keyFailureText(r)}
+			case r.Status == "成功" || r.Status == "重试成功" || r.Status == "" && r.Code >= 200 && r.Code < 300:
+				latest[r.UpstreamKey] = keyCheck{at: r.At}
 			}
 		}
 	}
-	return failures
+	return latest
 }
 
 func failedKeyQuery(id, ref string) stats.Query {
@@ -153,10 +162,7 @@ func liveKeyIssues(id string) map[string]string {
 	return issues
 }
 
-func (v *credentialList) keyStatus(p ProviderInfo, k provider.KeyInfo) string {
-	if check, ok := v.checks[k.ID]; ok {
-		return check.summary
-	}
+func (v *credentialList) keyStatus(p ProviderInfo, k provider.KeyInfo) keyCheck {
 	if k.On {
 		// Magpie uses a bare provider ID when only one key is enabled.
 		ref := p.ID
@@ -164,13 +170,15 @@ func (v *credentialList) keyStatus(p ProviderInfo, k provider.KeyInfo) string {
 			ref += "#" + k.ID
 		}
 		if note := v.issues[ref]; note != "" {
-			return "最后错误 · " + note
+			return keyCheck{failed: true, summary: "最后错误 · " + note}
 		}
 	}
-	if r, ok := v.failures[stats.SessionID("provider", k.ID)]; ok {
-		return "最后错误 · " + keyFailureText(r)
+	check := v.checks[k.ID]
+	last := v.recent[stats.SessionID("provider", k.ID)]
+	if last.at.After(check.at) || last.at.Equal(check.at) && last.failed {
+		return last
 	}
-	return ""
+	return check
 }
 
 func keyCheckTargets(p ProviderInfo, ref string) []provider.KeyInfo {
@@ -192,6 +200,7 @@ func checkUpstreamKeys(ctx context.Context, client magpieapi.Client, p ProviderI
 		refs[i] = k.ID
 	}
 	results, err := client.TestProviderKeys(ctx, p.ID, model, refs)
+	checkedAt := time.Now()
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, errors.New("密钥测试超时")
@@ -218,7 +227,7 @@ func checkUpstreamKeys(ctx context.Context, client magpieapi.Client, p ProviderI
 		if r.Millis > 0 {
 			text += " · " + widgets.Seconds(r.Millis)
 		}
-		checks[k.ID] = keyCheck{ok: r.OK, summary: text + " · " + model}
+		checks[k.ID] = keyCheck{at: checkedAt, failed: !r.OK, summary: text + " · " + model}
 	}
 	return checks, ctx.Err()
 }
@@ -280,7 +289,9 @@ func (d *Manager) testUpstreamKeys(p ProviderInfo, ref string, v *credentialList
 					v.checks = map[string]keyCheck{}
 				}
 				for id, check := range checks {
-					v.checks[id] = check
+					if !v.checks[id].at.After(check.at) {
+						v.checks[id] = check
+					}
 				}
 			}
 			return result, nil
@@ -292,7 +303,7 @@ func (d *Manager) testUpstreamKeys(p ProviderInfo, ref string, v *credentialList
 func keyCheckSheet(keys []provider.KeyInfo, checks map[string]keyCheck) *core.Sheet {
 	passed := 0
 	for _, check := range checks {
-		if check.ok {
+		if !check.failed {
 			passed++
 		}
 	}
