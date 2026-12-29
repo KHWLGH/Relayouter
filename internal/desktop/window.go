@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/relayouter/internal/backend"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
 
@@ -338,6 +339,22 @@ func (d *desktop) preferencePage(c *ui.Context) {
 	widgets.Rule(c)
 	d.TrayCloseControl(c)
 	d.localToggle(c, "启动时自动运行内置网关", &d.manualGateway)
+	locked := backend.CodexRestartLocked()
+	widgets.SwitchRow(c, "允许内置网关重启 Codex 后台服务", d.allowCodexRestart && !locked, locked, func(enabled bool) {
+		d.allowCodexRestart = enabled
+		d.SavePreferences()
+		if d.prefError != "" {
+			d.allowCodexRestart = false
+		}
+		backend.AllowCodexRestart(d.allowCodexRestart)
+	})
+	hint := "接入或断开后，可在当前任务完成时手动重启 Codex。"
+	if locked {
+		hint = "环境变量 RELAYOUTER_NO_CODEX_RESTART 已关闭自动重启。"
+	} else if d.allowCodexRestart {
+		hint = "接入或断开时，Magpie 可能重启本机其他配置目录的 Codex 后台服务。"
+	}
+	ui.Text(c, hint).FontSize(13).TextColor(widgets.Body).FillWidth().MarginTop(8).PaddingX(6)
 	widgets.Row(c, 58).Children(func() {
 		widgets.Heading(c, "自动检查本机用量")
 		ui.Spacer(c)

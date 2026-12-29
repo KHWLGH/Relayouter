@@ -3,6 +3,7 @@ package core
 type Prefs struct {
 	Night, Compact             bool
 	QuitOnClose, ManualGateway bool
+	AllowCodexRestart          bool
 	ExpandRail                 bool
 	Width, Height, Zoom        int
 	Usage                      usagePreferences

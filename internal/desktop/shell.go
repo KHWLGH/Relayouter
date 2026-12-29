@@ -30,6 +30,7 @@ func (d *desktop) loadPreferences() {
 	if err == nil && json.Unmarshal(data, &p) == nil {
 		d.LegacyNight = p.Night
 		d.quitOnClose, d.manualGateway = p.QuitOnClose, p.ManualGateway
+		d.allowCodexRestart = p.AllowCodexRestart
 		d.Options = p.Usage
 		d.ActivityListMode = d.Options.SessionList
 		if p.Usage.QuotaTable {
@@ -45,7 +46,11 @@ func (d *desktop) SavePreferences() {
 	if d.prefFile == "" {
 		return
 	}
-	data, err := json.Marshal(core.Prefs{Night: d.LegacyNight, QuitOnClose: d.quitOnClose, ManualGateway: d.manualGateway, Compact: d.compact, ExpandRail: d.expandRail, Zoom: d.zoomPercent, Width: d.savedWidth, Height: d.savedHeight, Usage: d.Options})
+	data, err := json.Marshal(core.Prefs{
+		Night: d.LegacyNight, QuitOnClose: d.quitOnClose, ManualGateway: d.manualGateway,
+		AllowCodexRestart: d.allowCodexRestart, Compact: d.compact, ExpandRail: d.expandRail,
+		Zoom: d.zoomPercent, Width: d.savedWidth, Height: d.savedHeight, Usage: d.Options,
+	})
 	dir := filepath.Dir(d.prefFile)
 	if err == nil {
 		err = os.MkdirAll(dir, 0700)

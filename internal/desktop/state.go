@@ -48,6 +48,7 @@ type desktop struct {
 	trayModels                           tray.Switcher
 	trayCopiedUntil                      time.Time
 	quitting, quitOnClose, manualGateway bool
+	allowCodexRestart                    bool
 	gatewayDone                          chan struct{}
 	externalGateway                      bool
 	compact                              bool

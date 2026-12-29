@@ -349,6 +349,40 @@ func TestWindowZoomAndNavigation(t *testing.T) {
 	}
 }
 
+func TestCodexRestartPreference(t *testing.T) {
+	widgets.LoadDesign()
+	dir := t.TempDir()
+	t.Setenv("AppData", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("RELAYOUTER_NO_CODEX_RESTART", "")
+	d := fixture()
+	d.loadPreferences()
+	d.Section, d.Sub = "Advanced", "本机偏好"
+	tt := ui.NewTester(d.view, defaultWidth, defaultHeight)
+	const title = "允许内置网关重启 Codex 后台服务"
+	if d.allowCodexRestart {
+		t.Fatal("restart enabled by default")
+	}
+	clickOn(t, tt, title)
+	again := newDesktop()
+	again.loadPreferences()
+	if !again.allowCodexRestart {
+		t.Fatal("did not persist restart preference")
+	}
+	t.Setenv("RELAYOUTER_NO_CODEX_RESTART", "1")
+	tt.Frame()
+	if !tt.HasText("环境变量 RELAYOUTER_NO_CODEX_RESTART 已关闭自动重启。") {
+		t.Fatal("missing environment override")
+	}
+	t.Setenv("RELAYOUTER_NO_CODEX_RESTART", "")
+	tt.Frame()
+	clickOn(t, tt, title)
+	again.loadPreferences()
+	if again.allowCodexRestart {
+		t.Fatal("restart still enabled after opting out")
+	}
+}
+
 func TestTraySettingsAndPaging(t *testing.T) {
 	widgets.LoadDesign()
 	d := fixture()

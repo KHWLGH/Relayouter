@@ -42,6 +42,8 @@ Windows 原生桌面客户端。MyGo 负责窗口与绘制，Magpie 提供网关
 
 「设置 → 通用」可选择浅色、深色、跟随系统、对比度与字体。开启「减少动态效果」或关闭 Windows 动画后，概览插画的雨滴会静止。标题栏的图钉切换窗口置顶。「设置 → 本机偏好」可调整启动时自动运行网关。Magpie 已暂停网关时，需手动启动。
 
+「设置 → 本机偏好 → 允许内置网关重启 Codex 后台服务」默认关闭，接入、断开或切换账号后，可等当前任务结束再手动重启 Codex 以载入新配置。开启后由内置 Magpie 判断何时重启。Windows 上 Magpie 无法通过进程环境区分不同的 `CODEX_HOME`，重启可能影响其他目录的 Codex 会话。此选项仅控制由 Relayouter 运行的网关。
+
 ## 本地开发
 
 在 Windows PowerShell 或 PowerShell 7 中运行。Go 版本要求见 [go.mod](go.mod)，当前在 Windows amd64、Go 1.27.4 下验证。
@@ -91,7 +93,7 @@ Windows 原生桌面客户端。MyGo 负责窗口与绘制，Magpie 提供网关
 
 模块路径位于 `github.com/yetone/magpie` 下，以满足 Go 对上游 `internal` 包的导入限制。升级 Magpie 时，用 `TestUsageHandler` 和 `TestSessionDeltaRecovery` 检查管理接口、标签及增量读取，用 `TestSnapshotMatchesMagpie` 对照统计口径。
 
-桌面测试使用临时用户目录和本机回环地址，并设置 `RELAYOUTER_NO_CODEX_RESTART=1`，关闭内置网关对 Codex 桌面应用的自动重启。Windows 上 Magpie 无法通过进程环境区分不同的 `CODEX_HOME`。日常运行时也可设置此变量，待当前任务完成后自行重启 Codex 以加载新配置。
+桌面测试使用临时用户目录和本机回环地址，并设置 `RELAYOUTER_NO_CODEX_RESTART=1`，强制关闭内置网关对 Codex 桌面应用的自动重启。日常运行时也可设置此变量，优先级高于本机偏好。
 
 `TestBackgroundUI` 临时构建带 `e2e` 标签的客户端，通过 `MYGO_AUTOMATION` 指定的本地套接字向隐藏窗口发送输入。测试把托盘面板挂在隐藏主窗口上，免去注册系统托盘图标。在供应商页选择 Codex 后，用 Ctrl+K 打开「切换模型」，再从托盘面板选择另一个模型。测试检查两个窗口的可见性与焦点、回读临时配置，并在退出后检查端口释放。设置 `RELAYOUTER_PREVIEWS` 可保存 `background-codex.png` 和 `background-tray.png`。正式程序只使用 `nogui` 标签，自动化插件仅随 `e2e` 编译。
 

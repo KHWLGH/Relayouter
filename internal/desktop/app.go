@@ -36,6 +36,7 @@ func Run() {
 	mygo.App.OnQuitCanceled(func() { d.quitting = false })
 	mygo.App.WhenReady(func() {
 		d.loadPreferences()
+		backend.AllowCodexRestart(d.allowCodexRestart)
 		prefs := settings.Ref()
 		d.loadAppearance(prefs)
 		stopAppearance := mygo.Theme.OnUpdated(d.applyAppearance)

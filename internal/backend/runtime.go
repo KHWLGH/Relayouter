@@ -4,6 +4,7 @@ package backend
 import (
 	"os"
 	"runtime/debug"
+	"sync/atomic"
 
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/catalog"
@@ -50,12 +51,37 @@ func RunHelper(args []string) bool {
 	return provider.TookOpenedURL(args)
 }
 
-func Initialize() {
-	// On Windows Magpie cannot distinguish app-servers by CODEX_HOME.
-	// An isolated gateway must never ask the desktop app to restart.
-	if os.Getenv("RELAYOUTER_NO_CODEX_RESTART") == "1" {
+// Windows cannot distinguish app-servers by CODEX_HOME. Installing one
+// callback before the gateway starts lets the UI change its policy without
+// replacing a function that Magpie may be calling on another goroutine.
+var allowCodexRestart atomic.Bool
+
+func CodexRestartLocked() bool {
+	return os.Getenv("RELAYOUTER_NO_CODEX_RESTART") == "1"
+}
+
+func AllowCodexRestart(enabled bool) {
+	allowCodexRestart.Store(enabled && !CodexRestartLocked())
+}
+
+func installCodexRestartPolicy() {
+	route := provider.CodexAppRoute
+	if CodexRestartLocked() || route == nil {
 		provider.CodexAppRoute = nil
+		return
 	}
+	provider.CodexAppRoute = func() (string, bool, bool) {
+		if !allowCodexRestart.Load() {
+			// Unknown is distinct from disconnecting the Agent: Magpie
+			// skips the restart check instead of seeing a route change.
+			return "", false, false
+		}
+		return route()
+	}
+}
+
+func Initialize() {
+	installCodexRestartPolicy()
 	build := version()
 	gateway.Version, catalog.Build, plugin.MagpieVersion = build, build, build
 	gateway.Window = true
