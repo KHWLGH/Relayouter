@@ -794,11 +794,7 @@ func TestPreview(t *testing.T) {
 	ui.NewTester(d.view, defaultWidth, defaultHeight).Frame()
 	render("context-list", defaultWidth, defaultHeight)
 	render("context-list-small", minWidth, minHeight)
-	d.ContextExpanded = selected.Agent + "\x00" + selected.Key
-	d.ContextJump = d.ContextExpanded
-	ui.NewTester(d.view, defaultWidth, defaultHeight).Frame()
-	render("context-inline", defaultWidth, defaultHeight)
-	d.ContextExpanded = ""
+	render("context-list-wide", 1220, 860)
 	d.OpenRoute(stats.Request{Route: selected.LatestID, At: selected.Last})
 	k := inspector.RouteKey(selected.LatestID)
 	d.Trace.Data = &inspector.TraceView{Rows: map[string]*inspector.TraceRow{k: {At: selected.Last, ID: selected.LatestID, Model: selected.Model, Provider: "OpenAI", Origin: "Codex", Millis: 3410, Ttft: 850, Status: "HTTP 200"}}, Prompt: selected.LatestPrompt()}

@@ -6,19 +6,8 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
 
-type promptPattern uint8
-
-const (
-	solidPart promptPattern = iota
-	horizontalPart
-	verticalPart
-	risingPart
-	fallingPart
-)
-
 type promptStyle struct {
 	light, dark ui.Color
-	pattern     promptPattern
 }
 
 type partEmphasis uint8
@@ -40,17 +29,16 @@ func (f promptHighlight) emphasis(cell promptCell) partEmphasis {
 }
 
 // Keep the same mark at every scale, from a single cell to a map tile.
-// The neutral outlined mark belongs only to unused context.
 var promptStyles = map[string]promptStyle{
-	gateway.PartSystem:   {ui.Hex("#313948"), ui.Hex("#E0E4ED"), solidPart},
-	gateway.PartTools:    {ui.Hex("#28768E"), ui.Hex("#77C4DB"), horizontalPart},
-	gateway.PartSkills:   {ui.Hex("#81599B"), ui.Hex("#CE9BE4"), fallingPart},
-	gateway.PartMemory:   {ui.Hex("#906A1C"), ui.Hex("#E4C56E"), verticalPart},
-	gateway.PartFiles:    {ui.Hex("#377C65"), ui.Hex("#76C6A3"), solidPart},
-	gateway.PartResults:  {ui.Hex("#B35628"), ui.Hex("#F3A77C"), risingPart},
-	gateway.PartChat:     {ui.Hex("#405CA2"), ui.Hex("#97AFFF"), solidPart},
-	gateway.PartUpstream: {ui.Hex("#69717C"), ui.Hex("#A2A9B1"), horizontalPart},
-	"":                   {ui.Hex("#E3E4E2"), ui.Hex("#353637"), solidPart},
+	gateway.PartSystem:   {ui.Hex("#313948"), ui.Hex("#E0E4ED")},
+	gateway.PartTools:    {ui.Hex("#28768E"), ui.Hex("#77C4DB")},
+	gateway.PartSkills:   {ui.Hex("#81599B"), ui.Hex("#CE9BE4")},
+	gateway.PartMemory:   {ui.Hex("#906A1C"), ui.Hex("#E4C56E")},
+	gateway.PartFiles:    {ui.Hex("#377C65"), ui.Hex("#76C6A3")},
+	gateway.PartResults:  {ui.Hex("#B35628"), ui.Hex("#F3A77C")},
+	gateway.PartChat:     {ui.Hex("#405CA2"), ui.Hex("#97AFFF")},
+	gateway.PartUpstream: {ui.Hex("#69717C"), ui.Hex("#A2A9B1")},
+	"":                   {ui.Hex("#DDDEDC"), ui.Hex("#3B3C3D")},
 }
 
 func partColor(p *ui.Painter, kind string) ui.Color {
@@ -64,56 +52,15 @@ func partColor(p *ui.Painter, kind string) ui.Color {
 	return style.light
 }
 
-func partTexture(p *ui.Painter, r ui.Rect, pattern promptPattern, ink ui.Color) {
-	if pattern == solidPart || min(r.W, r.H) < 4 {
-		return
-	}
-	// Keep strokes inside their mark, including narrow adjacent tiles.
-	var lines ui.Path
-	x, y, w, h := r.X+1, r.Y+1, r.W-2, r.H-2
-	step := min(float32(9), max(5, min(w, h)/4))
-	switch pattern {
-	case horizontalPart:
-		for dy := float32(2); dy < h; dy += step {
-			lines.MoveTo(x, y+dy).LineTo(x+w, y+dy)
-		}
-	case verticalPart:
-		for dx := float32(2); dx < w; dx += step {
-			lines.MoveTo(x+dx, y).LineTo(x+dx, y+h)
-		}
-	case risingPart, fallingPart:
-		for d := float32(3); d < w+h; d += step {
-			x1, x2 := max(0, d-h), min(d, w)
-			y1, y2 := d-x1, d-x2
-			if pattern == fallingPart {
-				y1, y2 = h-y1, h-y2
-			}
-			lines.MoveTo(x+x1, y+y1).LineTo(x+x2, y+y2)
-		}
-	}
-	p.StrokePath(&lines, 1.2, ink)
-}
-
 func paintPart(p *ui.Painter, r ui.Rect, kind string, emphasis partEmphasis) {
 	if r.W <= 0 || r.H <= 0 {
 		return
 	}
 	fill := partColor(p, kind)
-	edge := widgets.Dim
 	if emphasis == mutedPart {
 		fill = fill.Mix(widgets.Soft, .72)
-		edge = edge.Mix(widgets.Soft, .75)
 	}
 	p.Fill(r, fill, 1.3)
-	if kind == "" {
-		edge = edge.Mix(fill, .53)
-		if emphasis == focusedPart {
-			edge = widgets.Body
-		}
-		p.Stroke(r, edge, 1.3, 1)
-		return
-	}
-	partTexture(p, r, promptStyles[kind].pattern, fill.Mix(widgets.Reverse, .58))
 	if emphasis == focusedPart {
 		p.Stroke(r, widgets.Ink, 1.3, min(1.8, min(r.W, r.H)*.12))
 	}

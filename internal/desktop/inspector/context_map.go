@@ -131,9 +131,6 @@ func paintMap(p *ui.Painter, b ui.Rect, tiles []promptTile, focus promptHighligh
 		if tile.kind == "" {
 			text = widgets.Ink
 		}
-		if promptStyles[tile.kind].pattern != solidPart {
-			p.Fill(ui.Rect{X: rect.X + 4, Y: rect.Y + 3, W: labelWidth + 6, H: 18}, partColor(p, tile.kind), 2)
-		}
 		p.Text(rect.X+7, rect.Y+5, name, 12, text)
 	}
 }

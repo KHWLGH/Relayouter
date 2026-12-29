@@ -120,18 +120,17 @@ func checkPromptComposition(t *testing.T, tt *ui.Tester, d *Inspector, host *pro
 	promptBounds(t, tt, "15.4%")
 	promptBounds(t, tt, "62.6%")
 
-	// Scan the interior of both result markers for a contrasting hatch.
+	// Both swatches and the corresponding chart item use the same solid fill.
 	img := tt.Image()
+	x, y := chartPoint(t, d, grid, promptCell{gateway.PartResults, 0})
+	fill := img.RGBAAt(int(x*scale), int(y*scale))
 	for _, line := range []ui.Rect{row, legend} {
-		x := int((line.X + 10) * scale)
-		y := int((line.Y + line.H/2) * scale)
-		var low, high uint8 = 255, 0
+		start := int((line.X + 10) * scale)
+		middle := int((line.Y + line.H/2) * scale)
 		for offset := range int(10 * scale) {
-			green := img.RGBAAt(x+offset, y).G
-			low, high = min(low, green), max(high, green)
-		}
-		if high-low < 20 {
-			t.Fatalf("result marker has no texture at %+v", line)
+			if got := img.RGBAAt(start+offset, middle); got != fill {
+				t.Fatalf("result swatch at %+v: got %v, want solid %v", line, got, fill)
+			}
 		}
 	}
 	// Check what was actually painted, including the legend built before the ranking.
@@ -156,7 +155,6 @@ func checkPromptComposition(t *testing.T, tt *ui.Tester, d *Inspector, host *pro
 		t.Fatal("missing delayed prompt share", tt.Texts())
 	}
 
-	x, y := chartPoint(t, d, grid, promptCell{gateway.PartResults, 0})
 	tt.Move(x, y)
 	if accent(row) == unselected || accent(legend) == rest {
 		t.Fatal("chart did not link to the item and its category")

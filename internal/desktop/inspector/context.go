@@ -93,30 +93,30 @@ type ContextLedger struct {
 }
 
 type contextAnalysis struct {
-	ContextReport                                                               core.Dataset[ContextReport]
-	Tuning                                                                      core.Dataset[TuneState]
-	ContextPeriod                                                               int
-	contextAgent, ContextExpanded, ExpandedProfile, ExpandedAdvice, ContextJump string
-	ContextLimit                                                                int
-	ContextQuery, contextModel                                                  string
-	contextSort                                                                 string
-	FocusContextSearch                                                          bool
-	ContextChecked, tuningChecked                                               time.Time
-	contextList                                                                 contextResults
-	PromptLayout                                                                promptLayout
-	menuPoint                                                                   ContextPoint
-	MenuPointKey                                                                string
-	ContentsKind                                                                string
-	contentsLimit                                                               int
-	contentsRoute                                                               int64
-	DetailRestoreY                                                              float32
-	lastSeries                                                                  *ContextSession
-	detailRevision                                                              int64
-	Focus                                                                       core.ContextTarget
-	ContextDetail                                                               core.Dataset[ContextDetail]
-	ContextInputs                                                               core.Dataset[ContextLedger]
-	ContextInputOffset                                                          int
-	DetailScroll                                                                ui.ScrollState
+	ContextReport                                              core.Dataset[ContextReport]
+	Tuning                                                     core.Dataset[TuneState]
+	ContextPeriod                                              int
+	contextAgent, ExpandedProfile, ExpandedAdvice, ContextJump string
+	ContextLimit                                               int
+	ContextQuery, contextModel                                 string
+	contextSort                                                string
+	FocusContextSearch                                         bool
+	ContextChecked, tuningChecked                              time.Time
+	contextList                                                contextResults
+	PromptLayout                                               promptLayout
+	menuPoint                                                  ContextPoint
+	MenuPointKey                                               string
+	ContentsKind                                               string
+	contentsLimit                                              int
+	contentsRoute                                              int64
+	DetailRestoreY                                             float32
+	lastSeries                                                 *ContextSession
+	detailRevision                                             int64
+	Focus                                                      core.ContextTarget
+	ContextDetail                                              core.Dataset[ContextDetail]
+	ContextInputs                                              core.Dataset[ContextLedger]
+	ContextInputOffset                                         int
+	DetailScroll                                               ui.ScrollState
 }
 
 func (d *Inspector) ContextDays() int {
@@ -161,7 +161,7 @@ func (d *Inspector) LoadContext(force bool) {
 	days := d.ContextDays()
 	if d.ContextPeriod != days {
 		d.ContextPeriod = days
-		d.contextAgent, d.ContextExpanded, d.ExpandedProfile, d.ExpandedAdvice = "", "", "", ""
+		d.contextAgent, d.ExpandedProfile, d.ExpandedAdvice = "", "", ""
 		d.ContextLimit = 0
 		d.contextModel = ""
 		d.contextList = contextResults{}

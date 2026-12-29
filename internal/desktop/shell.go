@@ -512,9 +512,7 @@ func (d *desktop) shortcuts(c *ui.Context) {
 					d.CloseTopSession()
 				}
 			case "上下文":
-				if d.ContextExpanded != "" {
-					d.ContextExpanded = ""
-				} else if d.ContextQuery != "" {
+				if d.ContextQuery != "" {
 					d.ContextQuery = ""
 					d.ContextJump = "会话窗口"
 					d.ContextLimit = 0

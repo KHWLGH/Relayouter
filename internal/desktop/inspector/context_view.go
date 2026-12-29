@@ -155,7 +155,6 @@ func (d *Inspector) ContextToolbar(c *ui.Context) {
 
 func (d *Inspector) resetContextResults() {
 	d.ContextLimit = 0
-	d.ContextExpanded = ""
 	d.ContextJump = "会话窗口"
 }
 
@@ -200,7 +199,7 @@ func (d *Inspector) contextProfile(c *ui.Context, a *ContextAgent, open, hasSess
 	}
 	filterSessions := func() {
 		d.contextAgent = a.Agent
-		d.contextModel, d.ContextQuery, d.ContextExpanded = "", "", ""
+		d.contextModel, d.ContextQuery = "", ""
 		d.ContextLimit = 0
 		d.ContextJump = "会话窗口"
 	}
@@ -436,7 +435,6 @@ func (d *Inspector) contextSessions(c *ui.Context, list *contextResults, width f
 	for _, s := range entries[:min(len(entries), limit)] {
 		widgets.Rule(c)
 		id := s.Agent + "\x00" + s.Key
-		open := d.ContextExpanded == id
 		title := widgets.Fallback(s.Title, string([]rune(s.Key)[:min(12, len([]rune(s.Key)))]))
 		note := widgets.ContextAgentName(s.Agent)
 		if s.Model != "" {
@@ -452,23 +450,11 @@ func (d *Inspector) contextSessions(c *ui.Context, list *contextResults, width f
 		viewRequests := func() {
 			d.Host.Requests(stats.Query{Period: usage.All, Session: d.Host.SessionHashesFor(s.Agent, s.Key)})
 		}
-		toggle := func() {
-			if open {
-				d.ContextExpanded = ""
-			} else {
-				d.ContextExpanded = id
-				d.ContextJump = id
-			}
-		}
 		compact := width < 760
 		widgets.Row(c, 76).Gap(8).Children(func() {
-			b := widgets.Flex(widgets.Action(c, "展开会话 "+id, toggle)).Height(64).Gap(8).PaddingX(4)
-			if open && d.ContextJump == id {
-				b.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
-				d.ContextJump = ""
-			}
+			b := widgets.Flex(widgets.Action(c, "会话时间线 "+id, openWindow)).Height(64).PaddingX(10)
 			b.PopoverMenu(func(m *ui.Menu) {
-				if m.Item("会话全部窗口").Chosen() {
+				if m.Item("打开完整时间线").Chosen() {
 					openWindow()
 				}
 				if m.Item("缓存诊断").Chosen() {
@@ -484,11 +470,6 @@ func (d *Inspector) contextSessions(c *ui.Context, list *contextResults, width f
 					d.CopyText(s.Key)
 				}
 			}).Children(func() {
-				if open {
-					ui.Icon(c, widgets.DownIcon).Size(16, 16).TextColor(widgets.Body)
-				} else {
-					widgets.Icon(c, "next", 16, widgets.Body)
-				}
 				widgets.Flex(ui.Column(c)).Gap(8).Children(func() {
 					widgets.Tip(c, widgets.Label(c, title, 15, widgets.Ink).FontWeight(650), title)
 					widgets.Row(c, 20).Gap(12).Children(func() {
@@ -510,7 +491,7 @@ func (d *Inspector) contextSessions(c *ui.Context, list *contextResults, width f
 				if peak.ID > 0 {
 					d.selectContextPoint(s, peak)
 				} else {
-					toggle()
+					openWindow()
 				}
 			}
 			metrics := ui.Row(c).AlignItems(ui.Center).Gap(12)
@@ -536,18 +517,9 @@ func (d *Inspector) contextSessions(c *ui.Context, list *contextResults, width f
 				})
 			}
 			widgets.Tip(c, widgets.Action(c, "会话全部窗口 "+id, openWindow).Size(34, 36), "打开完整上下文时间线").Children(func() {
-				widgets.Icon(c, "up", 17, widgets.Body)
+				widgets.Icon(c, "next", 17, widgets.Body)
 			})
 		})
-		if open {
-			if s.Latest != nil {
-				d.promptWindow(c, s.LatestPrompt(), s)
-			} else if len(s.Points) > 0 {
-				d.contextTimeline(c, s, s.LatestID)
-			} else {
-				widgets.LinkRow(c, "查看请求", "最近一次请求没有记录提示词构成", viewRequests)
-			}
-		}
 	}
 	if len(entries) > limit {
 		widgets.Button(c, "显示更多会话", false, func() { d.ContextLimit = limit + 24 }).MarginBottom(15)

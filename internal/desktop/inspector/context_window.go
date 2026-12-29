@@ -293,7 +293,7 @@ func (d *Inspector) contextTimeline(c *ui.Context, s *ContextSession, id int64) 
 		if !point.CacheUnknown {
 			text += "   ·   读取 " + widgets.Number(point.Cache)
 		}
-		if !d.Focus.Active() || point.ID == id {
+		if point.ID == id {
 			text += "\n点击查看本次请求的路由"
 		} else {
 			text += "\n点击切换窗口，右键查看路由"
@@ -301,7 +301,7 @@ func (d *Inspector) contextTimeline(c *ui.Context, s *ContextSession, id int64) 
 		widgets.Tip(c, b, text)
 	}
 	b.Cursor(ui.CursorPointer).OnClick(func() {
-		if !d.Focus.Active() || point.ID == id {
+		if point.ID == id {
 			d.OpenRoute(stats.Request{Route: point.ID, At: point.Time})
 			return
 		}
@@ -552,9 +552,6 @@ func (d *Inspector) promptWindow(c *ui.Context, r RequestPrompt, s *ContextSessi
 		}
 		note := strings.Join(meta, "   ·   ")
 		widgets.Tip(c, widgets.Flex(widgets.Label(c, note, 13, widgets.Body)), note)
-		if !d.Focus.Active() && !d.RouteContext {
-			d.PromptActions(c, r.Point)
-		}
 	})
 	d.promptContents(c, r, &focus)
 }

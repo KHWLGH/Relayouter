@@ -99,30 +99,42 @@ func TestInspectorKeysAndCache(t *testing.T) {
 
 func TestContextTimelineRouting(t *testing.T) {
 	widgets.LoadDesign()
-	d := fixture()
-	d.Tab = "上下文"
-	s := &d.ContextReport.Data.Sessions[0]
-	d.ContextExpanded = s.Agent + "\x00" + s.Key
-	d.ContextScroll.Y = 500
-	tt := ui.NewTester(d.view, defaultWidth, defaultHeight)
-	b, ok := tt.Find("请求时间线")
-	if !ok || b.W == 0 || b.Y < 90 || b.Y+b.H > defaultHeight {
-		t.Fatalf("timeline not on screen: %v", b)
-	}
-	y := d.ContextScroll.Y
-	index := 5
-	tt.ClickAt(b.X+b.W*(float32(index)+.5)/float32(len(s.Points)), b.Y+b.H/2)
-	want := s.Points[index]
-	if d.Sub != "请求路由" || !d.RouteContext || d.RouteID != want.ID || !d.TraceDate.Equal(want.Time) {
-		t.Fatalf("clicked point %d but opened %s, #%d", want.ID, d.Sub, d.RouteID)
-	}
-	tt.Key(0, ui.KeyEscape)
-	if d.Tab != "上下文" || d.RouteContext || d.ContextScroll.Y != y || d.ContextExpanded == "" {
-		t.Fatalf("Esc did not restore the expanded session: %q/%q at %.1f, want %.1f", d.Tab, d.Sub, d.ContextScroll.Y, y)
-	}
-	d.Back(true)
-	if !d.RouteContext || d.RouteID != want.ID {
-		t.Fatal("forward lost the request's context")
+	for _, action := range []string{"会话时间线 ", "会话全部窗口 "} {
+		d := fixture()
+		d.Tab, d.ContextJump = "上下文", "会话窗口"
+		s := &d.ContextReport.Data.Sessions[0]
+		key := action + s.Agent + "\x00" + s.Key
+		tt := ui.NewTester(d.view, minWidth, minHeight)
+		tt.Frame()
+		top := d.ContextScroll.Y
+		clickOn(t, tt, key)
+		if d.Focus != s.Target() {
+			t.Fatalf("%q did not open the session timeline: %+v", action, d.Focus)
+		}
+		d.ContextDetail.Data = &inspector.ContextDetail{Series: s, RequestPrompt: s.LatestPrompt()}
+		tt.Frame()
+		b, ok := tt.Find("请求时间线")
+		if !ok || b.W == 0 || b.Y < 90 || b.Y+b.H > minHeight {
+			t.Fatalf("timeline not on screen: %v", b)
+		}
+		want := s.Points[len(s.Points)-1]
+		tt.ClickAt(b.X+b.W-b.W/(2*float32(len(s.Points))), b.Y+b.H/2)
+		if d.Sub != "请求路由" || !d.RouteContext || d.RouteID != want.ID || !d.TraceDate.Equal(want.Time) {
+			t.Fatalf("clicked point %d but opened %s, #%d", want.ID, d.Sub, d.RouteID)
+		}
+		tt.Key(0, ui.KeyEscape)
+		if d.Tab != "上下文" || d.RouteContext || d.Focus != s.Target() {
+			t.Fatal("Esc did not restore the session timeline")
+		}
+		tt.Key(0, ui.KeyEscape)
+		tt.Frame()
+		if d.Focus.Active() || d.ContextScroll.Y != top || tt.HasText("上下文窗口") {
+			t.Fatal("Esc did not restore the compact session list at its original position")
+		}
+		d.Back(true)
+		if d.Focus != s.Target() {
+			t.Fatal("forward lost the session timeline")
+		}
 	}
 }
 
@@ -144,7 +156,7 @@ func TestContextSparkAndPeak(t *testing.T) {
 		x, y := b.X+3+(b.W-6)*float32(i)/float32(len(s.Points)-1), b.Y+b.H/2
 		top := d.ContextScroll.Y
 		tt.ClickAt(x, y)
-		if !d.RouteContext || d.RouteID != want.ID || !d.TraceDate.Equal(want.Time) || d.ContextExpanded != "" {
+		if !d.RouteContext || d.RouteID != want.ID || !d.TraceDate.Equal(want.Time) {
 			t.Fatalf("spark opened #%d, want #%d at %v", d.RouteID, want.ID, size)
 		}
 		tt.Key(0, ui.KeyEscape)
@@ -289,7 +301,7 @@ func TestQuickSessionLookup(t *testing.T) {
 		t.Fatalf("context query %q", d.ContextQuery)
 	}
 	session := d.ContextReport.Data.Sessions[1]
-	row, ok := tt.Find("展开会话 " + session.Agent + "\x00" + session.Key)
+	row, ok := tt.Find("会话时间线 " + session.Agent + "\x00" + session.Key)
 	if !ok || row.Y < 150 || row.Y+row.H > minHeight {
 		t.Fatalf("result offscreen: %+v", row)
 	}
