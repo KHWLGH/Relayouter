@@ -117,6 +117,7 @@ func (d *desktop) Arrive(to core.Location) {
 	wasWatchingContext := d.watchingContext()
 	if to.Section != "Sessions" || to.Sub != "" {
 		d.SessionRates = history.SessionSpeeds{}
+		d.CloseReaderSearch()
 	}
 	d.MenuPointKey = ""
 	d.Picker, d.FocusLedgerSearch = widgets.UsagePicker{}, false
@@ -322,14 +323,20 @@ func (d *desktop) shortcuts(c *ui.Context) {
 		}
 	}
 	if d.Section == "Sessions" && d.Sub == "" {
-		if c.Shortcut(ui.Cmd, ui.KeyF) {
+		switch {
+		case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyF):
+			d.OpenReaderSearch()
+		case c.Shortcut(ui.Cmd, ui.KeyF):
+			d.CloseReaderSearch()
 			d.FocusBookSearch = true
-		}
-		if c.Shortcut(0, ui.KeyF3) {
-			d.ReaderList.StepMatch(1)
-		}
-		if c.Shortcut(ui.Shift, ui.KeyF3) {
-			d.ReaderList.StepMatch(-1)
+		case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyF3):
+			d.StepSessionHit(-1)
+		case c.Shortcut(ui.Cmd, ui.KeyF3):
+			d.StepSessionHit(1)
+		case c.Shortcut(ui.Shift, ui.KeyF3):
+			d.StepMessage(-1)
+		case c.Shortcut(0, ui.KeyF3):
+			d.StepMessage(1)
 		}
 	}
 	if d.Section == "02-Requests" && d.Sub == "" && d.Inspected == nil && !c.FocusTakesText() {
@@ -394,6 +401,8 @@ func (d *desktop) shortcuts(c *ui.Context) {
 			d.PickRank(stats.RankPick{})
 		} else if d.Section == "Sessions" && d.Sub == "回收站" {
 			d.LeaveTrash()
+		} else if d.Section == "Sessions" && d.CloseReaderSearch() {
+			return
 		} else if d.Section == "Sessions" && d.BookSelection != nil {
 			d.BookSelection = nil
 		} else if d.Section == "Sessions" && d.Phrase != "" {

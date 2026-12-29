@@ -464,6 +464,15 @@ func TestPreview(t *testing.T) {
 	render("session-search-small", minWidth, minHeight)
 	d.ReaderList.StepMatch(-1)
 	render("session-tool", defaultWidth, defaultHeight)
+	d.Books.Data.ByID["1"] = sessions.Session{ID: "1", Agent: "claude", Title: "调整图表刻度"}
+	d.BookHits.Data = &history.SessionHits{Phrase: d.Phrase, Status: "正文匹配 2 个会话", Matches: map[string]sessions.Hit{
+		"0": {Role: "user", Match: "用量", After: "页首次打开时"},
+		"1": {Role: "assistant", Match: "用量", After: "图表与费用刻度"},
+	}}
+	d.OpenReaderSearch()
+	ui.NewTester(d.view, defaultWidth, defaultHeight).Type("用量")
+	render("session-find", defaultWidth, defaultHeight)
+	render("session-find-small", minWidth, minHeight)
 	d.ResetBookNavigation()
 	d.Section, d.Sub = "03-Providers", ""
 	d.EditRule(d.Providers.Data.Groups["group-1"], d.Providers.Data.Groups["group-1"].Members, 0)

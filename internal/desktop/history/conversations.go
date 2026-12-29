@@ -198,6 +198,7 @@ func (d *Browser) LoadConversations(force bool) {
 }
 
 func (d *Browser) ClearReader() {
+	d.CloseReaderSearch()
 	if d.Reader.Stop != nil {
 		d.Reader.Stop()
 	}
@@ -222,7 +223,7 @@ func (d *Browser) readTranscript(id string, s sessions.Session) {
 // A search can finish after the selected transcript was opened. Reuse a
 // loaded match in place. Ask Magpie for the matching chunk only when needed.
 func (d *Browser) locateBookHit(id string, s sessions.Session) {
-	if d.LocatedID == id || d.SessionSub != "" || d.Reader.Busy {
+	if d.LocatedID == id || d.SessionSub != "" || d.Reader.Busy || d.findMessage.open {
 		return
 	}
 	hit, ok := d.bookHit(id)
@@ -245,6 +246,7 @@ func (d *Browser) locateBookHit(id string, s sessions.Session) {
 }
 
 func (d *Browser) startReader(id string, s sessions.Session, phrase string, hit sessions.Hit) {
+	d.CloseReaderSearch()
 	core.DiscardData(&d.Reader)
 	d.ReadingID = id
 	d.ReaderList = transcriptList{}
@@ -373,6 +375,11 @@ func (d *Browser) SessionView(c *ui.Context, book *Conversations) {
 			line += "   /   " + strings.Join(tags, " · ")
 		}
 		widgets.TitleRow(c, widgets.SessionName(s), line, func() {
+			if id == d.ReadingID && d.Reader.Data != nil {
+				widgets.Action(c, "会话内查找", d.OpenReaderSearch).Size(28, 32).Tooltip("在当前会话中查找   Ctrl + Shift + F").Children(func() {
+					ui.Icon(c, widgets.SearchIcon).Size(16, 16).TextColor(widgets.Ink)
+				})
+			}
 			d.resumeButton(c, s, true)
 			widgets.MoreMenu(c, "会话更多操作", func(m *ui.Menu) { d.conversationMenu(m, s, book.Tags[id]) })
 		})

@@ -19,14 +19,15 @@ import (
 // A transcript chunk can contain thousands of short tool calls. Retain
 // offsets into the source so hiding tools keeps the same message in view.
 type transcriptList struct {
-	Entry             *Transcript
-	search            string
-	saidOnly, details bool
-	Rows, Turns       []int
-	List              ui.ListState
-	expanded          map[int]bool
-	Match             int
-	Matches           []int
+	Entry                      *Transcript
+	search                     string
+	saidOnly, details, partial bool
+	Rows, Turns                []int
+	List                       ui.ListState
+	expanded                   map[int]bool
+	Match                      int
+	Matches                    []int
+	excerpt                    sessions.Hit
 }
 
 // Append one Magpie chunk or replace just the last one during a live
@@ -51,6 +52,7 @@ func JoinTranscript(previous, tail *Transcript) (*Transcript, error) {
 }
 
 func (d *Browser) loadTranscriptTail(s sessions.Session, previous *Transcript, from int) {
+	core.DiscardData(&d.findMessage.seek)
 	sub := d.SessionSub
 	core.LoadData(d.Runtime, &d.Reader, true, func(ctx context.Context) (*Transcript, error) {
 		tail, err := ReadSessionTranscript(ctx, previous.ID, s, from, "", sub)
@@ -89,7 +91,7 @@ func (t *Transcript) SearchMessages(search string) ([]int, int) {
 			continue
 		}
 		found = append(found, i)
-		if t.hit.Role != "" && p.Role != t.hit.Role {
+		if search != t.find || t.hit.Role != "" && p.Role != t.hit.Role {
 			continue
 		}
 		if match < 0 && (t.hit.Kind == p.Kind || t.hit.Kind == "" && spokenPart(p)) {
@@ -114,6 +116,9 @@ func (r *transcriptList) index(t *Transcript, saidOnly bool, search string) {
 	}
 	anchor := 0
 	sameChunk := r.Entry != nil && r.Entry.ID == t.ID && r.Entry.From == t.From
+	if !sameChunk {
+		r.expanded = nil
+	}
 	retainScroll := sameChunk && r.saidOnly == saidOnly
 	if sameChunk && (search == r.search || search == "") {
 		if search == "" {
@@ -136,10 +141,12 @@ func (r *transcriptList) index(t *Transcript, saidOnly bool, search string) {
 		}
 	}
 	r.Entry, r.saidOnly, r.search = t, saidOnly, search
+	r.partial = t.From > 0 || t.Next() > 0 || t.Source != "gateway" && slices.ContainsFunc(t.Parts, func(p sessions.Part) bool { return p.Cut > 0 })
 	if !retainScroll {
 		r.List = ui.ListState{}
 	}
 	r.rebuildRows()
+	r.updateExcerpt()
 	if !retainScroll && anchor > 0 && len(r.Rows) > 0 {
 		r.List.ScrollTo(min(len(r.Rows)-1, sort.SearchInts(r.Rows, anchor)), ui.Start)
 	}
@@ -176,11 +183,16 @@ func (r *transcriptList) StepMatch(delta int) {
 	if n == 0 {
 		return
 	}
+	i := sort.SearchInts(r.Matches, r.Match)
+	r.selectMatch(r.Matches[(i+delta+n)%n])
+}
+
+func (r *transcriptList) selectMatch(match int) {
 	previous := r.Match
-	i := sort.SearchInts(r.Matches, previous)
-	r.Match = r.Matches[(i+delta+n)%n]
+	r.Match = match
+	r.updateExcerpt()
 	detail := !spokenPart(r.Entry.Parts[r.Match])
-	if r.saidOnly && r.Match != previous && (detail || !spokenPart(r.Entry.Parts[previous])) {
+	if r.saidOnly && r.Match != previous && (detail || previous >= 0 && !spokenPart(r.Entry.Parts[previous])) {
 		r.rebuildRows()
 	} else if detail {
 		r.expandMatch()
@@ -188,24 +200,10 @@ func (r *transcriptList) StepMatch(delta int) {
 	r.List.ScrollTo(sort.SearchInts(r.Rows, r.Match), ui.Start)
 }
 
-func (r *transcriptList) matchControls(c *ui.Context) {
-	n := len(r.Matches)
-	if n == 0 {
-		return
-	}
-	current := sort.SearchInts(r.Matches, r.Match)
-	if n > 1 {
-		widgets.Action(c, "上一处命中", func() { r.StepMatch(-1) }).Size(26, 30).KeepFocus().Tooltip("上一条匹配消息   Shift + F3").Children(func() {
-			widgets.Icon(c, "prev", 14, widgets.Body)
-		})
-	}
-	widgets.Action(c, "定位命中消息", func() { r.StepMatch(0) }).Height(30).PaddingX(4).KeepFocus().Tooltip("在已加载的消息中定位匹配项").Children(func() {
-		widgets.Label(c, fmt.Sprintf("%d / %d 条", current+1, n), 13, widgets.Ink)
-	})
-	if n > 1 {
-		widgets.Action(c, "下一处命中", func() { r.StepMatch(1) }).Size(26, 30).KeepFocus().Tooltip("下一条匹配消息   F3").Children(func() {
-			widgets.Icon(c, "next", 14, widgets.Body)
-		})
+func (r *transcriptList) updateExcerpt() {
+	r.excerpt = sessions.Hit{}
+	if r.Match >= 0 {
+		r.excerpt = messageExcerpt(r.Entry.Parts[r.Match].Text, r.search)
 	}
 }
 
@@ -261,20 +259,20 @@ func (d *Browser) turnPicker(c *ui.Context, r *transcriptList) {
 
 func (d *Browser) parts(c *ui.Context, s sessions.Session, t *Transcript) {
 	r := &d.ReaderList
-	search := ""
-	if d.LocatedID == t.ID {
-		search = t.find
+	t = d.prepareReader(t)
+	if d.findMessage.open {
+		d.readerSearchBar(c, r)
 	}
-	r.index(t, d.Options.SaidOnly, search)
-	if len(r.Turns) > 1 || r.details || len(r.Matches) > 0 {
-		wrapMatches := r.details && len(r.Turns) > 1 && len(r.Matches) > 0 && d.ContentWidth < 710
+	showMatches := !d.findMessage.open && r.search != ""
+	if len(r.Turns) > 1 || r.details || showMatches {
+		wrapMatches := r.details && len(r.Turns) > 1 && showMatches && d.ContentWidth < 750
 		widgets.Row(c, 42).Gap(3).Children(func() {
 			if len(r.Turns) > 1 {
 				d.turnPicker(c, r)
 			}
 			ui.Spacer(c)
-			if len(r.Matches) > 0 && !wrapMatches {
-				r.matchControls(c)
+			if showMatches && !wrapMatches {
+				d.matchControls(c, r)
 				ui.Spacer(c)
 			}
 			if r.details {
@@ -292,7 +290,7 @@ func (d *Browser) parts(c *ui.Context, s sessions.Session, t *Transcript) {
 		if wrapMatches {
 			widgets.Row(c, 34).Gap(5).Children(func() {
 				widgets.Flex(widgets.Label(c, "搜索结果", 13, widgets.Body))
-				r.matchControls(c)
+				d.matchControls(c, r)
 			})
 		}
 	}
@@ -370,11 +368,14 @@ func (d *Browser) message(c *ui.Context, r *transcriptList, s sessions.Session, 
 			})
 		}
 		if idx == r.Match {
-			widgets.Label(c, "搜索命中", 12, widgets.Ink).FontWeight(640).Tooltip(r.Entry.find)
+			widgets.Label(c, "搜索命中", 12, widgets.Ink).FontWeight(640).Tooltip(r.search)
 		}
 		widgets.Action(c, "复制消息 "+n, func() { d.CopyText(p.Text) }).Disabled(p.Text == "").Padding(6).Children(func() { widgets.Label(c, "复制", 13, widgets.Body) })
 	})
 	if open {
+		if h := r.excerpt; idx == r.Match && h.Match != "" {
+			ui.RichText(c, ui.Span{Text: h.Before}, ui.Span{Text: h.Match, Weight: 700, Underline: true}, ui.Span{Text: h.After}).Font(c.Theme().Font).FontSize(14).TextColor(widgets.Ink).FillWidth().Padding(7).Background(widgets.Shade)
+		}
 		if p.Role == "assistant" && spokenPart(p) && p.Text != "" {
 			markdown.View(c.Key(idx), p.Text, &markdown.Options{Theme: &markdown.Theme{CodeFont: widgets.Tokens.Font.Mo}})
 		} else {

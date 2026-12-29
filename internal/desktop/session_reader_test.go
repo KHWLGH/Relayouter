@@ -368,6 +368,53 @@ func TestSessionNextMatch(t *testing.T) {
 	}
 }
 
+func TestSessionFindAndExportControls(t *testing.T) {
+	widgets.LoadDesign()
+	for _, size := range [][2]int{{defaultWidth, defaultHeight}, {minWidth, minHeight}} {
+		d := fixture()
+		d.Section = "Sessions"
+		d.Books.Data.ByID["1"] = sessions.Session{ID: "1", Agent: "claude", Title: "调整图表刻度"}
+		d.Phrase = "用量"
+		d.BookHits.Data = &history.SessionHits{Phrase: d.Phrase, Status: "正文匹配 2 个会话", Matches: map[string]sessions.Hit{"0": {Role: "user", Match: "用量"}, "1": {Role: "assistant", Match: "用量"}}}
+		tt := ui.NewTester(d.view, size[0], size[1])
+		tt.Key(ui.Cmd|ui.Shift, ui.KeyF)
+		tt.Type("历史")
+		tt.Frame()
+		if d.ReaderList.Match != 1 || d.Phrase != "用量" || len(d.BookRows(d.Books.Data)) != 2 {
+			t.Fatalf("local search selected %d in catalog %q (%d rows)", d.ReaderList.Match, d.Phrase, len(d.BookRows(d.Books.Data)))
+		}
+		tt.Key(0, ui.KeyF3)
+		if d.ReaderList.Match != 2 {
+			t.Fatal("local search did not advance to the next user turn")
+		}
+		tt.Key(0, ui.KeyEscape)
+		tt.Frame()
+		if d.Phrase != "用量" || d.ReaderList.Match != 0 {
+			t.Fatal("failed to restore catalog search")
+		}
+		clickOn(t, tt, "会话内查找")
+		clickOn(t, tt, "关闭会话内查找")
+		tt.Key(ui.Cmd, ui.KeyF3)
+		if d.SessionMenu.Selected != "1" {
+			t.Fatal("next matching session", d.SessionMenu.Selected)
+		}
+		tt.Key(ui.Cmd|ui.Shift, ui.KeyF3)
+		if d.SessionMenu.Selected != "0" {
+			t.Fatal("previous matching session")
+		}
+		clickOn(t, tt, "上个匹配会话")
+		if d.SessionMenu.Selected != "1" {
+			t.Fatal("did not loop through matching sessions")
+		}
+		d.BookSelection = map[string]bool{"0": true, "1": true}
+		tt.Frame()
+		clickOn(t, tt, "导出所选会话")
+		if d.Dialog == nil || d.Dialog.Title != "批量导出会话" || !tt.HasText("仅导出对话消息") {
+			t.Fatal("missing archive choices")
+		}
+	}
+}
+
 func TestOpenRankedConversation(t *testing.T) {
 	widgets.LoadDesign()
 	d := fixture()

@@ -37,6 +37,7 @@ type Browser struct {
 	SessionSub      string
 	FocusBookSearch bool
 	ReaderList      transcriptList
+	findMessage     readerSearch
 	bookNavigation
 	sessionManagement
 	Books            core.Dataset[Conversations]

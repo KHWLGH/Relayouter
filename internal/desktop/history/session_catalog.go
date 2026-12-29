@@ -106,13 +106,44 @@ func (d *Browser) stepBook(book *Conversations, delta int) {
 	for i := selected + delta; i >= 0 && i < len(rows); i += delta {
 		e := rows[i]
 		if e.ID != otherAgentsHeader && !strings.HasPrefix(e.ID, projectPrefix) {
-			book.cursor = i
-			d.SessionSub = ""
-			d.SessionMenu.Selected = e.ID
-			d.SessionMenu.Revealed = ""
-			d.readTranscript(e.ID, book.ByID[e.ID])
+			d.selectSession(book, i, e.ID)
 			return
 		}
+	}
+}
+
+func (d *Browser) selectSession(book *Conversations, index int, id string) {
+	book.cursor = index
+	d.SessionSub = ""
+	d.SessionMenu.Selected = id
+	d.SessionMenu.Revealed = ""
+	d.readTranscript(id, book.ByID[id])
+}
+
+// Keep the catalog's visible order, including hits under other agents.
+// A title-only result or a folded project has no message to jump to.
+func (d *Browser) StepSessionHit(delta int) {
+	book := d.Books.Data
+	if book == nil || d.Phrase == "" || (delta != 1 && delta != -1) {
+		return
+	}
+	rows := d.catalogRows(book, d.BookRows(book))
+	index := book.position(rows, d.SessionMenu.Selected)
+	if index < 0 && delta < 0 {
+		index = 0
+	}
+	for range rows {
+		index = (index + delta + len(rows)) % len(rows)
+		id := rows[index].ID
+		if _, ok := d.bookHit(id); !ok {
+			continue
+		}
+		if id == d.ReadingID && d.SessionSub == "" {
+			d.ReaderList.StepMatch(0)
+		} else {
+			d.selectSession(book, index, id)
+		}
+		return
 	}
 }
 
@@ -374,6 +405,11 @@ func (d *Browser) bookBulk(c *ui.Context, book *Conversations, rows []widgets.It
 		})
 		ui.Spacer(c)
 		none := len(d.BookSelection) == 0
+		widgets.Action(c, "导出所选会话", func() {
+			d.exportSessions(d.checkedSessions(book, rows))
+		}).Size(24, 32).Disabled(none || d.SessionWorking).Tooltip("导出所选会话为 Markdown 压缩包").Children(func() {
+			widgets.Icon(c, "export", 16, widgets.Body)
+		})
 		widgets.Action(c, "批量标签", func() {
 			d.EditLabels(d.checkedSessions(book, rows), "")
 		}).Disabled(none).Height(32).PaddingX(4).Children(func() { widgets.Label(c, "标签", 14, widgets.Ink) })

@@ -205,19 +205,24 @@ func (d *Browser) convertSession(s sessions.Session, to string) {
 	})
 }
 
-func WriteSessionMarkdown(ctx context.Context, s sessions.Session, said bool, path string) error {
+func sessionMarkdown(ctx context.Context, s sessions.Session, said bool) ([]byte, error) {
 	q := url.Values{"agent": {s.Agent}, "id": {s.ID}}
 	if said {
 		q.Set("only", "said")
 	}
 	response, err := magpieapi.Local.Get(ctx, "sessions/markdown", q, "")
 	if err != nil {
+		return nil, err
+	}
+	return response.Body, ctx.Err()
+}
+
+func WriteSessionMarkdown(ctx context.Context, s sessions.Session, said bool, path string) error {
+	data, err := sessionMarkdown(ctx, s, said)
+	if err != nil {
 		return err
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	return edit.WritePrivate(path, response.Body)
+	return edit.WritePrivate(path, data)
 }
 
 func (d *Browser) exportSession(s sessions.Session, said bool) {

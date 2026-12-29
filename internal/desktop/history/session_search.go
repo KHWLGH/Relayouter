@@ -82,14 +82,18 @@ func holdsTerms(text string, terms []string) bool {
 	if !strings.Contains(text, "%") {
 		return false
 	}
-	plain := sessionEscapes.ReplaceAllStringFunc(text, func(run string) string {
+	plain := unescapeSession(text)
+	return plain != text && holds(plain)
+}
+
+func unescapeSession(text string) string {
+	return sessionEscapes.ReplaceAllStringFunc(text, func(run string) string {
 		value, err := url.PathUnescape(run)
 		if err != nil || !utf8.ValidString(value) {
 			return run
 		}
 		return value
 	})
-	return plain != text && holds(plain)
 }
 
 type bookNavigation struct {
@@ -210,6 +214,7 @@ func FindOtherSessions(ctx context.Context, phrase, agent string, typed bool) (*
 }
 
 func (d *Browser) ResetBookNavigation() {
+	d.CloseReaderSearch()
 	core.DiscardData(&d.BookHits)
 	core.DiscardData(&d.OtherHits)
 	d.bookNavigation = bookNavigation{}
@@ -248,6 +253,7 @@ func (d *Browser) searchBody(phrase string, other bool) {
 }
 
 func (d *Browser) EditBookSearch() {
+	d.CloseReaderSearch()
 	core.DiscardData(&d.BookHits)
 	core.DiscardData(&d.OtherHits)
 	if book := d.Books.Data; book != nil {
@@ -357,9 +363,28 @@ func (d *Browser) bookFilters(c *ui.Context, book *Conversations) {
 		widgets.Action(c, "重新查找正文", d.searchBook).Height(24).Tooltip(d.BookHits.Issue).Children(func() { widgets.Label(c, "查找失败，点此重试", 13, widgets.Ink) })
 	case d.OtherHits.Issue != "":
 		widgets.Action(c, "重查其他 Agent", d.searchBook).Height(24).Tooltip(d.OtherHits.Issue).Children(func() { widgets.Label(c, "其他 Agent 查找失败，重试", 13, widgets.Ink) })
-	case d.BookHits.Data != nil && (d.BookHits.Data.indexing || d.OtherHits.Data == nil):
+	case d.BookHits.Data != nil && d.BookHits.Data.indexing:
 		widgets.Label(c, d.BookHits.Data.Status, 13, widgets.Body)
 	case d.OtherHits.Data != nil && d.OtherHits.Data.indexing:
 		widgets.Label(c, d.OtherHits.Data.Status, 13, widgets.Body)
+	case d.BookHits.Data != nil:
+		h := d.BookHits.Data
+		count := len(h.Matches)
+		if other := d.OtherHits.Data; other != nil && d.BookSelection == nil {
+			count += len(other.Ordered)
+		}
+		widgets.Row(c, 27).Gap(2).Children(func() {
+			widgets.Flex(widgets.Label(c, h.Status, 13, widgets.Body)).Tooltip(h.Status)
+			if count > 1 {
+				for _, step := range []struct {
+					icon, label, shortcut string
+					delta                 int
+				}{{"prev", "上个匹配会话", "Ctrl + Shift + F3", -1}, {"next", "下个匹配会话", "Ctrl + F3", 1}} {
+					widgets.Action(c, step.label, func() { d.StepSessionHit(step.delta) }).Size(24, 26).KeepFocus().Tooltip(step.label + "   " + step.shortcut).Children(func() {
+						widgets.Icon(c, step.icon, 14, widgets.Body)
+					})
+				}
+			}
+		})
 	}
 }
