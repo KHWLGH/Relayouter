@@ -795,13 +795,7 @@ func (d *Explorer) PriceEditor(model string, now ModelPricing, known []PriceRefe
 			return
 		}
 		d.Tell("价格已保存，正在重算用量")
-		if d.CancelRead != nil {
-			d.CancelRead()
-		}
-		d.Page, d.Preview, d.Reading = nil, nil, false
-		d.Host.InvalidateActivity()
-		d.Host.LoadAnalysis(true)
-		d.Host.Refresh()
+		d.Host.RepriceUsage()
 	}
 	return s
 }

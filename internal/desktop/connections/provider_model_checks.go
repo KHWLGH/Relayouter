@@ -1,0 +1,327 @@
+package connections
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+)
+
+// KeyList retains duplicate rows. TestEveryKey uses KeysOn, which tests
+// each enabled key only once. Keep the row number for identical masks.
+func (p ProviderInfo) modelTestKeys() []widgets.NamedValue {
+	var keys []widgets.NamedValue
+	seen := make(map[string]bool)
+	for i, k := range p.Keys {
+		if !k.On || k.ID == "" || seen[k.ID] {
+			continue
+		}
+		seen[k.ID] = true
+		label := fmt.Sprintf("密钥 %02d  %s", i+1, k.Masked)
+		keys = append(keys, widgets.NamedValue{Value: k.ID, Name: label})
+	}
+	return keys
+}
+
+// The header opens the picker. Row and batch actions pass the exact IDs
+// to test without losing the full selection needed to disable a failed model.
+func (d *Manager) testProviderModels(p ProviderInfo, ids []string) {
+	keys := p.modelTestKeys()
+	var models []widgets.NamedValue
+	if ids == nil {
+		if len(p.Models) == 0 {
+			return
+		}
+		ids = []string{p.Models[0].ID}
+		if len(p.Models) > 1 {
+			models = widgets.Values(modelIDs(p.Models))
+		}
+	}
+	pick := ""
+	title := "测试模型"
+	if len(ids) > 1 {
+		title = fmt.Sprintf("测试 %d 个已选模型", len(ids))
+	}
+	choices := []widgets.NamedValue{{Name: "自动选择"}, {Value: "*", Name: fmt.Sprintf("全部启用密钥 (%d)", len(keys))}}
+	choices = append(choices, keys...)
+	d.Host.PromptSheet(&core.Sheet{
+		Title: title, Submit: "发送测试",
+		Body: func(c *ui.Context) {
+			widgets.KeyValue(c, "供应商", p.Name+"  ·  "+p.DisplayHost())
+			if len(models) != 0 {
+				widgets.Row(c, 44).Gap(12).Children(func() {
+					widgets.Label(c, "选择模型", 14, widgets.Body)
+					widgets.Flex(widgets.SelectValue(c, "测试目标模型", ids[0], models, func(id string) { ids[0] = id }))
+				})
+			}
+			if len(keys) > 1 {
+				widgets.Row(c, 44).Gap(12).Children(func() {
+					widgets.Label(c, "测试范围", 14, widgets.Body)
+					widgets.Flex(widgets.SelectValue(c, "测试密钥", pick, choices, func(v string) { pick = v }))
+				})
+			}
+			if pick == "*" {
+				widgets.KeyValue(c, "模型 × 密钥", fmt.Sprintf("%d × %d = %d 组", len(ids), len(keys), len(ids)*len(keys)))
+			}
+			widgets.Paragraph(c, "测试会发送实际请求，可能产生用量费用。关闭面板可取消。")
+			if len(models) == 0 {
+				modelReviewList(c, ids)
+			}
+		},
+		SubmitLocal: func() {
+			selected, targets := pick, slices.Clone(ids)
+			d.Host.Prepare(fmt.Sprintf("正在测试 %d 个模型", len(targets)), func(ctx context.Context) (*core.Sheet, error) {
+				checks, err := p.checkModelsOn(ctx, targets, selected)
+				if err != nil {
+					return nil, err
+				}
+				return d.modelCheckResults(p, checks), ctx.Err()
+			})
+		},
+	})
+}
+
+type modelCheck struct {
+	id, summary     string
+	key             widgets.NamedValue
+	failed, skipped bool
+}
+
+func checkedModel(r provider.Result) modelCheck {
+	check := modelCheck{id: r.Model, failed: !r.OK}
+	switch {
+	case !r.OK:
+		// Never render a response body or a provider's echoed headers.
+		check.summary = keyProblem(r.Status, "", r.Error)
+	case r.Queued != "":
+		check.summary = "已排队"
+	default:
+		check.summary = "可用"
+		if r.Status != 0 {
+			check.summary += fmt.Sprintf(" · HTTP %d", r.Status)
+		}
+	}
+	if r.Protocol != "" {
+		check.summary += " · " + string(r.Protocol)
+	}
+	if r.Millis > 0 {
+		check.summary += " · " + widgets.Seconds(r.Millis)
+	}
+	return check
+}
+
+func (p ProviderInfo) checkModels(ctx context.Context, ids []string) ([]modelCheck, error) {
+	return p.checkModelsOn(ctx, ids, "")
+}
+
+func (p ProviderInfo) checkModelsOn(ctx context.Context, ids []string, pick string) ([]modelCheck, error) {
+	live, err := p.currentModels(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !live.On() || len(ids) == 0 {
+		return nil, core.ErrChanged
+	}
+	if live.ModelTest() != "" {
+		return nil, errors.New("此供应商不支持逐个模型发送测试请求")
+	}
+	keys := []widgets.NamedValue{{}} // one routed request per model
+	if pick != "" {
+		keys = p.modelTestKeys()
+		if live.Account != nil || len(keys) < 2 {
+			return nil, core.ErrChanged
+		}
+		if pick != "*" {
+			i := slices.IndexFunc(keys, func(k widgets.NamedValue) bool { return k.Value == pick })
+			if i < 0 {
+				return nil, core.ErrChanged
+			}
+			keys = keys[i : i+1]
+		}
+	}
+	var ask []string
+	var checks []modelCheck
+	skip := func(id, reason string) {
+		for _, k := range keys {
+			checks = append(checks, modelCheck{id: id, key: k, skipped: true, summary: reason})
+		}
+	}
+	disabled := provider.DisabledPattern()
+	for _, id := range ids {
+		if !p.Allowed[id] {
+			return nil, core.ErrChanged
+		}
+		switch {
+		case live.DecidesModel(id) && pick != "":
+			// System One is dispatched before the runtime reads TestOn.
+			skip(id, "跳过 · 决策接口不支持指定密钥")
+		case live.Decides() && !live.AsksDecideModels() && live.DecidesModel(id):
+			skip(id, "跳过 · 决策接口不支持单独测试")
+		case disabled(live.ID, id) != "":
+			skip(id, "跳过 · 已在 Magpie 中禁用")
+		default:
+			ask = append(ask, id)
+		}
+	}
+	// TestModels limits concurrent requests, but creates a goroutine per
+	// model. Bound the pending work too, and let dismissal cancel the run.
+	run, cancel := context.WithTimeout(ctx, 75*time.Second)
+	defer cancel()
+	for group := range slices.Chunk(ask, min(32, max(1, 256/len(keys)))) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if run.Err() != nil {
+			for _, id := range group {
+				skip(id, "跳过 · 批量测试超时")
+			}
+			continue
+		}
+		batch, err := probeModelGroup(run, live, keys, group)
+		if err != nil {
+			return nil, err
+		}
+		checks = append(checks, batch...)
+	}
+	if _, err := p.currentModels(ctx); err != nil {
+		return nil, err
+	}
+	return checks, nil
+}
+
+type modelTester interface {
+	TestModels(context.Context, []string) []provider.Result
+	TestEveryKey(context.Context, []string) []provider.KeyTest
+}
+
+func probeModelGroup(ctx context.Context, tester modelTester, keys []widgets.NamedValue, ids []string) ([]modelCheck, error) {
+	byKey := make(map[string][]provider.Result, len(keys))
+	if len(keys) == 1 {
+		k := keys[0].Value
+		if k != "" {
+			ctx = provider.TestOn(ctx, k)
+		}
+		byKey[k] = tester.TestModels(ctx, ids)
+	} else {
+		for _, result := range tester.TestEveryKey(ctx, ids) {
+			byKey[result.ID] = result.Results
+		}
+	}
+	if len(byKey) != len(keys) {
+		return nil, core.ErrChanged
+	}
+	checks := make([]modelCheck, 0, len(keys)*len(ids))
+	for i, id := range ids {
+		for _, key := range keys {
+			results := byKey[key.Value]
+			if len(results) != len(ids) {
+				return nil, core.ErrChanged
+			}
+			r := results[i]
+			check := checkedModel(r)
+			check.id, check.key = id, key
+			switch {
+			case len(keys) > 1 && i > 0 && !results[0].OK && results[0].Status == 401:
+				// TestEveryKey copies a refused key's first 401 to the rest.
+				check.failed, check.skipped = false, true
+				check.summary = "跳过 · 此密钥首次认证失败 (HTTP 401)"
+			case ctx.Err() != nil && !r.OK && r.Status == 0:
+				check.failed, check.skipped = false, true
+				check.summary = "未完成 · 批量测试超时"
+			}
+			checks = append(checks, check)
+		}
+	}
+	return checks, nil
+}
+
+func (d *Manager) modelCheckResults(p ProviderInfo, checks []modelCheck) *core.Sheet {
+	title := "模型测试结果"
+	options := []widgets.NamedValue{{Name: "全部密钥"}}
+	seen := make(map[string]bool)
+	for _, r := range checks {
+		if r.key.Value != "" && !seen[r.key.Value] {
+			title = "模型 × 密钥测试结果"
+			seen[r.key.Value] = true
+			options = append(options, r.key)
+		}
+	}
+	var filtered, failed []modelCheck
+	var removable []string
+	var selected, summary string
+	onlyFailed := false
+	selectKey := func(id string) {
+		selected = id
+		filtered, failed = checks, nil
+		if selected != "" {
+			filtered = nil
+		}
+		skipped := 0
+		for _, r := range checks {
+			if selected != "" {
+				if r.key.Value != selected {
+					continue
+				}
+				filtered = append(filtered, r)
+			}
+			if r.skipped {
+				skipped++
+			} else if r.failed {
+				failed = append(failed, r)
+				// A failed key says nothing about the other keys' access.
+				if len(options) == 1 && !p.accountAdded[r.id] {
+					removable = append(removable, r.id)
+				}
+			}
+		}
+		if len(failed) == 0 {
+			onlyFailed = false
+		}
+		summary = fmt.Sprintf("可用 %d   失败 %d   跳过 %d", len(filtered)-len(failed)-skipped, len(failed), skipped)
+	}
+	selectKey("")
+	return &core.Sheet{Title: title, FullBody: func(c *ui.Context) {
+		if len(options) > 2 {
+			widgets.SelectValue(c, "筛选测试密钥", selected, options, selectKey).FillWidth().MarginTop(10)
+		}
+		widgets.Row(c, 48).Gap(6).Children(func() {
+			widgets.Flex(widgets.Label(c, summary, 14, widgets.Ink))
+			if len(failed) > 0 {
+				widgets.Segment(c, "仅看失败模型", "仅看失败", onlyFailed, func() { onlyFailed = !onlyFailed })
+			}
+		})
+		widgets.Rule(c)
+		rows := filtered
+		if onlyFailed {
+			rows = failed
+		}
+		widgets.List(c.Key(fmt.Sprint(selected, onlyFailed)), nil, len(rows), func(i int) {
+			r := rows[i]
+			ui.Column(c.Key(r.key.Value + "/" + r.id)).FillWidth().Height(51).Justify(ui.Center).Gap(4).Children(func() {
+				widgets.Row(c, 20).Gap(8).Children(func() {
+					widgets.Tip(c, widgets.Flex(widgets.Label(c, r.id, 14, widgets.Ink)).FontWeight(600), r.id)
+					if r.key.Value != "" {
+						widgets.Tip(c, widgets.Label(c, r.key.Name, 13, widgets.Body).MaxWidth(180), r.key.Name)
+					}
+				})
+				widgets.Tip(c, widgets.Label(c, r.summary, 13, widgets.Body), r.summary)
+			})
+			widgets.Rule(c)
+		})
+		widgets.Rule(c)
+		widgets.Row(c, 58).Gap(8).Justify(ui.End).Children(func() {
+			if len(removable) > 0 {
+				widgets.Button(c, fmt.Sprintf("停用失败模型 (%d)", len(removable)), false, func() {
+					d.confirmModelBatch(p, removable, false, len(failed)-len(removable))
+				})
+			}
+			widgets.Button(c, "完成", true, func() { d.Host.PromptSheet(nil) })
+		})
+	}}
+}

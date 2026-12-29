@@ -16,9 +16,7 @@ type Host interface {
 	ChangeAfter(message string, apply func() error, after func())
 	ChoosePeriod(period usage.Period, id string)
 	CurrentProviders() core.ProviderNames
-	InvalidateActivity()
 	InvalidateUsage()
-	LoadAnalysis(force bool)
 	Navigate(to core.Location)
 	OpenConversation(id string)
 	OpenRequestContext(r stats.Request)
@@ -32,7 +30,7 @@ type Host interface {
 	QuotaStrip(c *ui.Context, width float32) float32
 	QuotaUpdated() time.Time
 	Read()
-	Refresh()
+	RepriceUsage()
 	Requests(q stats.Query)
 	SaveLayout()
 	SavePreferences()

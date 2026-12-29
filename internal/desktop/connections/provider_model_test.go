@@ -1,0 +1,443 @@
+package connections
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/testenv"
+)
+
+func TestProviderModelFiltersAndBatch(t *testing.T) {
+	p := ProviderInfo{
+		ID: "example", Mode: "selected", picks: []string{"manual", "hidden"}, patterns: []string{"auto-*"},
+		Allowed: map[string]bool{"manual": true, "auto-a": true, "auto-b": true, "fixed": true},
+		matched: map[string]bool{"auto-a": true, "auto-b": true},
+		noAPI:   map[string]bool{"hidden": true}, accountAdded: map[string]bool{"fixed": true},
+	}
+	for _, id := range []string{"manual", "auto-a", "auto-b", "fixed", "hidden", "more"} {
+		m := widgets.Item{ID: id, Name: id}
+		p.AllModels = append(p.AllModels, m)
+		if p.Allowed[id] {
+			p.Models = append(p.Models, m)
+		}
+	}
+	for _, test := range []struct{ filter, query, want string }{
+		{"", "example/auto-b", "auto-b"}, {"on", "AUTO", "auto-a,auto-b"}, {"off", "", "hidden,more"},
+		{"match", "a", "auto-a,auto-b"}, {"noAPI", "", "hidden"}, {"added", "", "fixed"},
+	} {
+		shown := p.modelsIn(test.query, test.filter)
+		if got := strings.Join(modelIDs(shown), ","); got != test.want {
+			t.Errorf("%s/%s got %s, want %s", test.filter, test.query, got, test.want)
+		}
+	}
+	v := modelList{filter: "off"}
+	rows := v.rows(p, "m")
+	if len(rows) != 1 || &rows[0] != &v.rows(p, "m")[0] {
+		t.Fatal("repeated frames rebuilt the filtered rows")
+	}
+	next := p
+	next.AllModels = slices.Clone(p.AllModels)
+	next.AllModels[5].Name = "new name"
+	if v.rows(next, "m")[0].Name != "new name" {
+		t.Fatal("a catalog reload kept old rows")
+	}
+	batch := p.modelBatch(p.AllModels)
+	if !slices.Equal(batch.enable, []string{"more"}) || batch.missing != 1 || batch.fixed != 1 ||
+		!slices.Equal(batch.disable, []string{"manual", "auto-a", "auto-b"}) || len(batch.test) != 4 {
+		t.Fatalf("wrong targets: %+v", batch)
+	}
+	ids, rules := p.toggleModels(batch.enable, true)
+	if !slices.Equal(ids, []string{"manual", "hidden", "more"}) || !slices.Equal(rules, p.patterns) {
+		t.Fatal("enabling lost explicit IDs or rules", ids, rules)
+	}
+	ids, rules = p.toggleModels([]string{"auto-a", "manual", "fixed"}, false)
+	if !slices.Equal(ids, []string{"hidden", "auto-b", "fixed"}) || len(rules) != 0 {
+		t.Fatal("disabling a rule match lost hidden picks or fixed models", ids, rules)
+	}
+}
+
+func modelFixture(t *testing.T, endpoint string, picks, patterns []string) func() ProviderInfo {
+	t.Helper()
+	testenv.IsolateAccounts(t)
+	p := provider.Provider{ID: "synthetic-models", Name: "合成供应商", Chat: endpoint + "/v1",
+		Key: "synthetic-provider-1234", NoBalanceProbe: true, Models: picks, Match: patterns}
+	if err := provider.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	return func() ProviderInfo {
+		t.Helper()
+		cat, err := ReadProviders(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cat.Sources[p.ID]
+	}
+}
+
+func applyModelSheet(t *testing.T, s *core.Sheet) string {
+	t.Helper()
+	got, err := s.Apply(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Success != nil {
+		s.Success(got)
+	}
+	return got
+}
+
+func TestProviderModelBatchCommit(t *testing.T) {
+	var refreshed atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" || r.Method != http.MethodGet {
+			t.Errorf("unexpected list request %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		items := []map[string]string{{"id": "auto-a"}, {"id": "auto-b"}, {"id": "extra"}}
+		if refreshed.Load() {
+			items = append(items, map[string]string{"id": "new-arrival"})
+		}
+		json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": items})
+	}))
+	defer server.Close()
+	read := modelFixture(t, server.URL, []string{"manual"}, []string{"auto-*"})
+	h := &providerEditorHost{t: t}
+	d := Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}
+	d.refetchModels(read())
+	applyModelSheet(t, h.sheet)
+	d.modelQuery = "x，y, x\nmanual"
+	d.addModel(read())
+	applyModelSheet(t, h.sheet)
+	p := read()
+	if !slices.Equal(p.picks, []string{"manual", "x", "y"}) || !p.Allowed["auto-a"] || d.modelQuery != "" {
+		t.Fatal("multi-ID addition lost the selection or search", p.picks, p.patterns)
+	}
+	d.confirmModelBatch(p, []string{"extra"}, true, 0)
+	pending := h.sheet
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := pending.Apply(ctx); !errors.Is(err, context.Canceled) || read().Allowed["extra"] {
+		t.Fatal("cancelled batch wrote a selection", err)
+	}
+	refreshed.Store(true)
+	d.refetchModels(p)
+	applyModelSheet(t, h.sheet)
+	if _, err := pending.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("a changed vendor list did not invalidate the confirmation", err)
+	}
+	p = read()
+	if !slices.Equal(modelIDs(p.filterModels("近 7 天新增", false)), []string{"new-arrival"}) {
+		t.Fatal("refresh did not mark the new vendor model", p.AllModels)
+	}
+	d.confirmModelBatch(p, p.modelBatch(p.modelsIn("", "off")).enable, true, 0)
+	applyModelSheet(t, h.sheet)
+	p = read()
+	if !p.Allowed["extra"] || !p.Allowed["new-arrival"] || len(p.patterns) != 1 {
+		t.Fatal("batch enable did not preserve automatic matching")
+	}
+	d.confirmModelBatch(p, []string{"auto-a", "x"}, false, 0)
+	applyModelSheet(t, h.sheet)
+	p = read()
+	if p.Allowed["auto-a"] || p.Allowed["x"] || !p.Allowed["auto-b"] || !p.Allowed["y"] || len(p.patterns) != 0 {
+		t.Fatal("batch exclusion did not freeze only the remaining matches", p.picks)
+	}
+	d.confirmModelBatch(p, modelIDs(p.Models), false, 0)
+	applyModelSheet(t, h.sheet)
+	if got := read(); got.Mode != "none" || len(got.Models) != 0 {
+		t.Fatal("removing the last selection exposed the vendor list")
+	}
+	// A rename can itself move a model out of a rule. It must be
+	// recoverable from the unselected row without first enabling it.
+	if _, _, err := provider.SetModelID(p.ID+"/extra", "renamed"); err != nil {
+		t.Fatal(err)
+	}
+	p = read()
+	widgets.LoadDesign()
+	d.modelMapping(p, p.filterModels("renamed", false)[0])
+	tt := modelSheetTester(h.sheet)
+	clickModelControl(t, tt, "输入本地模型 ID")
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Key(0, ui.KeyBackspace)
+	applyModelSheet(t, h.sheet)
+	if got := read(); got.Mode != "none" || len(got.filterModels("extra", false)) != 1 {
+		t.Fatal("restoring the mapping changed model availability")
+	}
+}
+
+func modelSheetTester(s *core.Sheet) *ui.Tester {
+	return ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(widgets.WindowTheme)
+		ui.Column(c).Fill().PaddingX(12).Children(func() {
+			if s.FullBody != nil {
+				s.FullBody(c)
+			} else {
+				widgets.ScrollPage(c, "模型表单", func() { s.Body(c) })
+			}
+		})
+	}, 458, 420)
+}
+
+func clickModelControl(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	if err := tt.Click(label); err != nil {
+		t.Fatal(label, err, tt.Texts())
+	}
+	tt.Frame()
+}
+
+func TestProviderModelSettings(t *testing.T) {
+	read := modelFixture(t, "http://127.0.0.1:1", []string{"before", "other"}, nil)
+	widgets.LoadDesign()
+	h := &providerEditorHost{t: t}
+	d := Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}
+	p := read()
+	d.modelMapping(p, p.Models[0])
+	tt := modelSheetTester(h.sheet)
+	clickModelControl(t, tt, "输入本地模型 ID")
+	tt.Type("other")
+	if _, err := h.sheet.Apply(t.Context()); err == nil {
+		t.Fatal("mapping displaced a second model", p.picks, tt.Texts())
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("after")
+	if got := applyModelSheet(t, h.sheet); got != "after" || d.modelQuery != "after" {
+		t.Fatal("did not follow the mapped model", got)
+	}
+	if _, err := h.sheet.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("stale ID mapping was accepted", err)
+	}
+	p = read()
+	mapped := p.filterModels("before", true)
+	if len(mapped) != 1 || mapped[0].ID != "after" || settings.Ref().ModelIDs[p.ID+"/after"] != "before" {
+		t.Fatal("original model ID was not searchable after mapping", p.AllModels)
+	}
+	d.modelQuery = "before"
+	d.addModel(p)
+	if _, err := h.sheet.Apply(t.Context()); err == nil {
+		t.Fatal("the original ID was added a second time beside its mapping")
+	}
+	d.modelMapping(p, mapped[0])
+	tt = modelSheetTester(h.sheet)
+	clickModelControl(t, tt, "输入本地模型 ID")
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Key(0, ui.KeyBackspace)
+	applyModelSheet(t, h.sheet)
+	p = read()
+	m := p.Models[0]
+	if m.ID != "before" || p.Allowed["after"] {
+		t.Fatal("clearing the mapping did not restore the original ID")
+	}
+	d.modelImages(p, m)
+	tt = modelSheetTester(h.sheet)
+	clickModelControl(t, tt, "向 Agent 声明图片输入能力 允许")
+	applyModelSheet(t, h.sheet)
+	if enabled, ok := provider.ImageOverride(p.ID, m.ID); !ok || !enabled {
+		t.Fatal("image override missing")
+	}
+	if _, err := h.sheet.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("stale image edit was accepted", err)
+	}
+	d.modelImages(read(), m)
+	clickModelControl(t, modelSheetTester(h.sheet), "向 Agent 声明图片输入能力 自动")
+	applyModelSheet(t, h.sheet)
+	if _, ok := provider.ImageOverride(p.ID, m.ID); ok {
+		t.Fatal("image override survived reset")
+	}
+	d.modelReasoning(read(), m)
+	tt = modelSheetTester(h.sheet)
+	clickModelControl(t, tt, "推理等级 自选")
+	if _, err := h.sheet.Apply(t.Context()); err == nil {
+		t.Fatal("empty custom levels were accepted")
+	}
+	clickModelControl(t, tt, "推理等级 low")
+	applyModelSheet(t, h.sheet)
+	ref := p.ID + "/" + m.ID
+	if !slices.Equal(settings.Ref().ModelEfforts[ref], []string{"low"}) {
+		t.Fatal("chosen reasoning levels missing")
+	}
+	for _, mode := range []string{"禁用", "自动"} {
+		d.modelReasoning(read(), m)
+		clickModelControl(t, modelSheetTester(h.sheet), "推理等级 "+mode)
+		applyModelSheet(t, h.sheet)
+		if provider.Reasonless(p.ID, m.ID) != (mode == "禁用") || len(settings.Ref().ModelEfforts[ref]) != 0 {
+			t.Fatal("reasoning setting was not reset", mode)
+		}
+	}
+}
+
+func TestProviderModelChecks(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		var req struct{ Model string }
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" || json.NewDecoder(r.Body).Decode(&req) != nil {
+			t.Errorf("unexpected test request %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch req.Model {
+		case "ok":
+			fmt.Fprint(w, `{"model":"ok","choices":[{"message":{"role":"assistant","content":"yes"},"finish_reason":"stop"}]}`)
+		case "bad":
+			w.WriteHeader(http.StatusForbidden)
+			fmt.Fprint(w, `{"error":{"message":"private-echo"}}`)
+		default:
+			t.Errorf("tested excluded model %s", req.Model)
+		}
+	}))
+	defer server.Close()
+	read := modelFixture(t, server.URL, []string{"ok", "bad", "disabled", "untested"}, nil)
+	if err := provider.SetDisabledModels([]string{"synthetic-models/disabled"}); err != nil {
+		t.Fatal(err)
+	}
+	p := read()
+	h := &providerEditorHost{t: t}
+	d := Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}
+	widgets.LoadDesign()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := p.checkModels(ctx, []string{"ok"}); !errors.Is(err, context.Canceled) {
+		t.Fatal("cancelled a batch before sending", err)
+	}
+	d.testProviderModels(p, []string{"ok", "bad", "disabled"})
+	if requests.Load() != 0 || h.sheet.SubmitLocal == nil {
+		t.Fatal("test started before confirmation")
+	}
+	h.sheet.SubmitLocal()
+	tt := modelSheetTester(h.sheet)
+	if !tt.HasText("可用 1   失败 1   跳过 1") || strings.Contains(strings.Join(tt.Texts(), " "), "private-echo") {
+		t.Fatal("wrong results or a raw provider error", tt.Texts())
+	}
+	clickModelControl(t, tt, "仅看失败模型")
+	if tt.HasText("ok") || tt.HasText("disabled") || !tt.HasText("bad") {
+		t.Fatal("result filter did not narrow the list")
+	}
+	clickModelControl(t, tt, "停用失败模型 (1)")
+	if !read().Allowed["bad"] || h.sheet.Submit != "停用" {
+		t.Fatal("a failed request disabled a model without review")
+	}
+	applyModelSheet(t, h.sheet)
+	if got := read(); got.Allowed["bad"] || !got.Allowed["ok"] || !got.Allowed["untested"] || !got.Allowed["disabled"] {
+		t.Fatal("disabling the failed model affected other picks", got.picks)
+	}
+	before := requests.Load()
+	if _, err := p.checkModels(t.Context(), []string{"bad"}); !errors.Is(err, core.ErrChanged) || requests.Load() != before {
+		t.Fatal("a stale batch sent a test request", err)
+	}
+	p = read()
+	d.confirmModelBatch(p, []string{"ok"}, false, 0)
+	live, err := provider.Find(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	live.Chat = server.URL + "/changed"
+	if err := provider.Save(*live); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.sheet.Apply(t.Context()); !errors.Is(err, core.ErrChanged) || !read().Allowed["ok"] {
+		t.Fatal("a stale confirmation changed a replacement endpoint", err)
+	}
+}
+
+func TestProviderModelLayout(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
+	defer widgets.Theme(false)
+	p := ProviderInfo{ID: "local", Name: "合成供应商", Host: "localhost", Mode: "selected", Ready: true, Allowed: map[string]bool{}}
+	for i := range 1000 {
+		id := fmt.Sprintf("model-%04d", i)
+		m := widgets.Item{ID: id, Name: id, Note: "128k 上下文 · 8k 输出"}
+		p.AllModels = append(p.AllModels, m)
+		if i%2 == 0 {
+			p.Models = append(p.Models, m)
+			p.picks = append(p.picks, id)
+			p.Allowed[id] = true
+		}
+	}
+	for _, size := range [][2]int{{560, 420}, {660, 600}, {1280, 760}} {
+		for _, dark := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%dx%d/dark=%t", size[0], size[1], dark), func(t *testing.T) {
+				widgets.Theme(dark)
+				h := &credentialHost{}
+				d := Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context(), Section: "03-Providers"}, ProviderTab: "可用模型"}
+				d.Providers.Data = &ProviderCatalog{Items: []widgets.Item{{ID: p.ID, Name: p.Name}}, Sources: map[string]ProviderInfo{p.ID: p}}
+				d.ProviderMenu.Selected = p.ID
+				d.modelQuery = "model-00"
+				padding := float32(12)
+				if size[0] > 1000 {
+					padding = 92
+				}
+				d.ContentWidth = float32(size[0]) - 2*padding
+				tt := ui.NewTester(func(c *ui.Context) {
+					c.SetTheme(widgets.WindowTheme)
+					ui.Column(c).Fill().PaddingX(padding).PaddingTop(116).Children(func() {
+						d.ProviderView(c, d.Providers.Data)
+					})
+				}, size[0], size[1])
+				if dark {
+					tt.SetScale(2)
+				}
+				for _, row := range [][]string{
+					{"模型查找", "清除模型搜索", "拉取模型", "模型批量操作", "添加模型"},
+					{"模型范围", "模型筛选", "仅看已选模型"},
+					{"提供 model-0000", "复制模型 model-0000", "测试此模型", "模型操作 model-0000"},
+				} {
+					var right float32
+					for _, label := range row {
+						r, ok := tt.Find(label)
+						if !ok || r.W < 12 || r.X < right || r.X+r.W > float32(size[0]) || r.Y+r.H > float32(size[1]) {
+							t.Fatalf("control outside the row: %s %+v, previous edge %f", label, r, right)
+						}
+						right = r.X + r.W
+					}
+				}
+				clickModelControl(t, tt, "模型批量操作")
+				clickModelControl(t, tt, "启用筛选结果 (50)")
+				if h.sheet == nil || h.sheet.Title != "启用 50 个模型" {
+					t.Fatal("filtered batch confirmation missing")
+				}
+				clickModelControl(t, tt, "模型筛选")
+				clickModelControl(t, tt, "选择模型筛选 off")
+				if _, found := tt.Find("提供 model-0000"); found {
+					t.Fatal("unselected filter kept a selected model")
+				}
+				clickModelControl(t, tt, "仅看已选模型")
+				if _, found := tt.Find("提供 model-0001"); found {
+					t.Fatal("selection filter kept an unselected row")
+				}
+				d.focusModels = true
+				tt.Frame()
+				if _, found := tt.Find("提供 model-0001"); !found {
+					t.Fatal("model search focus did not clear the filter")
+				}
+				clickModelControl(t, tt, "模型操作 model-0000")
+				if !tt.HasText("模型 ID 映射") {
+					t.Fatal("missing model mapping action")
+				}
+				clickModelControl(t, tt, "协议与能力")
+				for _, name := range []string{"图片输入", "推理等级", "最大输出"} {
+					r, ok := tt.Find(name)
+					if !ok || r.X < 0 || r.X+r.W > float32(size[0]) || r.Y < 0 || r.Y+r.H > float32(size[1]) {
+						t.Fatal("unreachable capability", name, r)
+					}
+				}
+			})
+		}
+	}
+}

@@ -17,6 +17,21 @@ import (
 
 func (d *desktop) Refresh() { d.startRefresh(true) }
 
+// Provider-specific and shared model prices affect the same historical
+// totals. Keep navigation, request selection and session filters intact.
+func (d *desktop) RepriceUsage() {
+	if d.CancelRead != nil {
+		d.CancelRead()
+	}
+	d.Page, d.Preview, d.Reading = nil, nil, false
+	d.InvalidateActivity()
+	d.Budgets.Stale = true
+	if d.Section == "01-Usage" {
+		d.LoadAnalysis(true)
+	}
+	d.Refresh()
+}
+
 func (d *desktop) retryLedger() {
 	if d.ReadError != "" && d.RefreshError == "" && d.Index != nil {
 		d.Read()

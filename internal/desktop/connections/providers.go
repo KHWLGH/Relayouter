@@ -8,11 +8,9 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
-	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
@@ -229,7 +227,7 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 }
 
 func (d *Manager) providerRequests(c *ui.Context, p ProviderInfo) {
-	widgets.Tip(c, widgets.Action(c, "测试模型", func() { d.testModel(p) }).Height(30).Gap(5).MarginRight(7), "选择模型发送测试请求").
+	widgets.Tip(c, widgets.Action(c, "测试模型", func() { d.testProviderModels(p, nil) }).Height(30).Gap(5).MarginRight(7), "选择模型和密钥发送测试请求").
 		Disabled(d.Saving || d.Providers.Busy || !p.Ready || len(p.Models) == 0).Children(func() {
 		widgets.Icon(c, "test", 15, widgets.Body)
 		if d.credentialWidth() >= 350 {
@@ -386,42 +384,6 @@ func (p ProviderInfo) requestTarget() (*provider.Provider, error) {
 		return nil, core.ErrChanged
 	}
 	return live, nil
-}
-
-func (d *Manager) testModel(p ProviderInfo) {
-	names := make([]string, len(p.Models))
-	for i, m := range p.Models {
-		names[i] = m.ID
-	}
-	if len(names) == 0 {
-		return
-	}
-	model := names[0]
-	d.Host.PromptSheet(&core.Sheet{Title: "测试模型   /   " + p.Name, Submit: "发送测试", Body: func(c *ui.Context) {
-		widgets.Choice(c, "模型", &model, names)
-		widgets.Paragraph(c, "Magpie 会向供应商发送实际测试请求，可能产生用量费用。")
-	}, Apply: func(ctx context.Context) (string, error) {
-		ctx, cancel := context.WithTimeout(ctx, 75*time.Second)
-		defer cancel()
-		live, err := p.requestTarget()
-		if err != nil {
-			return "", err
-		}
-		if !live.On() || !slices.ContainsFunc(live.Exposed(), func(m catalog.Model) bool { return m.ID == model }) {
-			return "", core.ErrChanged
-		}
-		results := live.TestModels(ctx, []string{model})
-		if len(results) == 0 {
-			return "", fmt.Errorf("此模型未返回测试结果")
-		}
-		result := results[0]
-		if !result.OK {
-			return "", fmt.Errorf("%s", redact.Scrub(widgets.Fallback(result.Error, "模型测试失败")))
-		}
-		return fmt.Sprintf("成功    /    %s    /    HTTP %d    /    %s", result.Protocol, result.Status, widgets.Seconds(result.Millis)), nil
-	}, Success: func(result string) {
-		d.Host.PromptSheet(&core.Sheet{Title: "测试结果", Body: func(c *ui.Context) { widgets.KeyValue(c, "模型", model); widgets.Paragraph(c, result) }})
-	}})
 }
 
 func (c *ProviderCatalog) ProviderName(id string) string {
