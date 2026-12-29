@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/backup"
 	"github.com/yetone/magpie/internal/fx"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
@@ -62,6 +63,7 @@ func Run() {
 		_ = d.Win.SetIcon(assets.Icon)
 		if !backgroundAutomation {
 			d.installTray()
+			go backup.RunAuto(ctx)
 		}
 		d.loadTrayPreferences(prefs)
 		if opts.Hidden && d.tray == nil && !backgroundAutomation {

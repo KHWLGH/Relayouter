@@ -1,0 +1,283 @@
+package preferences
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/backup"
+	"github.com/yetone/magpie/internal/gitaddr"
+	"github.com/yetone/magpie/internal/library"
+	"github.com/yetone/magpie/internal/redact"
+	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+)
+
+type backupPart struct {
+	name, description string
+	selected          *bool
+}
+
+func backupName(name string) string {
+	if strings.Contains(name, "://") {
+		name, _, _ = strings.Cut(name, "?")
+		name = gitaddr.WithoutUser(name)
+	}
+	return redact.Scrub(name)
+}
+
+func backupHasKeys(b backup.Bundle, scope *bool) bool {
+	if scope != nil {
+		return *scope
+	}
+	return b.Keys
+}
+
+// A missing part in an older file is distinct from an empty collection.
+func backupParts(b backup.Bundle, parts *backup.Parts) []backupPart {
+	var rows []backupPart
+	add := func(name, description string, selected *bool) {
+		rows = append(rows, backupPart{name, description, selected})
+	}
+	if b.Providers != nil || b.Groups != nil || b.Searches != nil || b.Plugins != nil || b.Proxies != nil || b.AutoGroups != nil || len(b.Order)+len(b.GroupOrder) > 0 {
+		add("供应商与路由组", fmt.Sprintf("%d 个供应商 · %d 个组", len(b.Providers), len(b.Groups)), &parts.Providers)
+	}
+	if b.Settings != nil || b.GatewayKeys != nil {
+		label := "本机专属设置除外"
+		if b.GatewayKeys != nil {
+			label = fmt.Sprintf("%d 个网关密钥", len(*b.GatewayKeys))
+		}
+		add("偏好设置", label, &parts.Settings)
+	}
+	if len(b.Profiles) > 0 {
+		add("配置方案", fmt.Sprintf("%d 份", len(b.Profiles)), &parts.Profiles)
+	}
+	if len(b.Agents) > 0 {
+		add("Agent 配置", fmt.Sprintf("%d 个字段", len(b.Agents)), &parts.Agents)
+	}
+	if b.AgentFiles != nil && len(*b.AgentFiles) > 0 {
+		add("Agent 自有设置文件", fmt.Sprintf("%d 份 · 按键合并", len(*b.AgentFiles)), &parts.AgentFiles)
+	}
+	if l := b.Library; l != nil {
+		items := []string{fmt.Sprintf("指令集 %d", len(l.Texts))}
+		if !l.Leaves(library.PartSkills) {
+			items = append(items, fmt.Sprintf("技能 %d", len(l.Skills)))
+		}
+		if !l.Leaves(library.PartMCP) {
+			items = append(items, fmt.Sprintf("MCP %d", len(l.MCP)))
+		}
+		add("资源库", strings.Join(items, " · "), &parts.Library)
+	}
+	if b.Memory != nil {
+		add("记忆", fmt.Sprintf("%d 条 · 合并", len(b.Memory.Memories)), &parts.Memory)
+	}
+	if b.Usage != nil {
+		add("用量历史", fmt.Sprintf("%d 次请求 · 合并", b.Usage.Calls), &parts.Usage)
+	}
+	if b.SignIns != nil {
+		add("登录状态", fmt.Sprintf("%d 个账户 · %d 个插件", len(b.SignIns.Logins), len(b.SignIns.Plugins)), &parts.SignIns)
+	}
+	return rows
+}
+
+func (d *Editor) backupImportSheet(name string, bundle backup.Bundle) *core.Sheet {
+	parts := backup.Parts{KeepKeysHere: true}
+	rows := backupParts(bundle, &parts)
+	var skills, mcp *bool
+	if !bundle.Library.Leaves(library.PartSkills) {
+		skills = new(true)
+	}
+	if !bundle.Library.Leaves(library.PartMCP) {
+		mcp = new(true)
+	}
+	settingsKeys := backupHasKeys(bundle, bundle.SettingsKeys)
+	hasKeys := settingsKeys || backupHasKeys(bundle, bundle.ProvidersKeys) || backupHasKeys(bundle, bundle.LibraryKeys)
+	plugins := bundle.NewPlugins()
+	install := make([]bool, len(plugins))
+	return &core.Sheet{Title: "选择要恢复的内容", Submit: "确认恢复", Body: func(c *ui.Context) {
+		widgets.KeyValue(c, "文件", name)
+		widgets.KeyValue(c, "创建时间", bundle.Created.Local().Format(time.DateTime))
+		if hasKeys {
+			widgets.Paragraph(c, "备份包含密钥，所选类别中的密钥可能覆盖本机值。")
+		}
+		widgets.Paragraph(c, "仅恢复勾选项。同名配置可能被替换，未带入的技能和 MCP 服务沿用本机内容。")
+		for _, row := range rows {
+			widgets.Row(c, 40).Gap(8).Children(func() {
+				ui.Checkbox(c.Key(row.name), row.selected, row.name)
+				widgets.Flex(widgets.Label(c, row.description, 13, widgets.Body)).TextAlign(ui.End)
+			})
+			if row.selected == &parts.Settings && parts.Settings && settingsKeys && bundle.GatewayKeys != nil {
+				widgets.Checked(c, "保留本机独有的网关密钥和账户组", &parts.KeepKeysHere)
+			}
+			if row.selected == &parts.Library && parts.Library {
+				backupLibraryChecks(c, skills, mcp)
+			}
+			widgets.Rule(c)
+		}
+		if parts.Providers && len(plugins) > 0 {
+			widgets.SectionLabel(c, "选择安装的插件")
+			for i, spec := range plugins {
+				ui.Checkbox(c.Key(i), &install[i], backupName(spec)).MarginTop(10)
+			}
+		}
+		if len(bundle.PluginsLeft) > 0 {
+			widgets.KeyValue(c, "导出时留在原机的插件", fmt.Sprint(len(bundle.PluginsLeft)))
+		}
+	}, Dismiss: func() {
+		bundle = backup.Bundle{}
+	}, Apply: func(ctx context.Context) (string, error) {
+		if !slices.ContainsFunc(rows, func(row backupPart) bool { return *row.selected }) {
+			return "", errors.New("请至少选择一项")
+		}
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		b := bundle
+		b.Library = b.Library.Leaving(backup.LibraryOff(skills, mcp)...)
+		selected := parts
+		for i, spec := range plugins {
+			if selected.Providers && install[i] {
+				selected.Plugins = append(selected.Plugins, spec)
+			}
+		}
+		r, err := backup.Restore(b, selected)
+		return restoreReport(r, err, ""), nil
+	}, Success: d.showRestoreReport}
+}
+
+// AutoStatus admits only Magpie backup names with a verified bundle. Bind
+// the confirmation to the folder, record and exact file the user inspected.
+func readAutoFile(dir string, selected backup.AutoBackup) ([]byte, error) {
+	v := backup.AutoStatus()
+	if v.Dir != dir || !slices.Contains(v.Backups, selected) {
+		return nil, core.ErrChanged
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	return root.ReadFile(selected.Name)
+}
+
+func (p *backupPage) previewAuto(dir string, selected backup.AutoBackup) {
+	p.Host.Prepare("本机备份预览", func(ctx context.Context) (*core.Sheet, error) {
+		data, err := readAutoFile(dir, selected)
+		if err != nil {
+			return nil, err
+		}
+		var file struct{ Bundle backup.Bundle }
+		if json.Unmarshal(data, &file) != nil {
+			return nil, errors.New("无法读取备份内容")
+		}
+		digest := sha256.Sum256(data)
+		rows := backupParts(file.Bundle, &backup.Parts{})
+		// AutoRestore installs every missing plugin. Recheck the list
+		// independently of changes to the file itself.
+		available := backup.Bundle{Plugins: file.Bundle.Plugins}
+		plugins := available.NewPlugins()
+		var approve bool
+		return &core.Sheet{Title: "本机备份预览", Submit: "恢复此备份", Body: func(c *ui.Context) {
+			widgets.KeyValue(c, backupKind(selected), selected.Made.Local().Format(time.DateTime))
+			widgets.KeyValue(c, "文件", selected.Name)
+			widgets.KeyValue(c, "大小", backupSize(selected.Size))
+			widgets.Rule(c)
+			for _, row := range rows {
+				widgets.KeyValue(c, row.name, row.description)
+			}
+			if selected.SignIns {
+				widgets.Paragraph(c, "包含加密登录状态。当前口令无法解锁时将跳过该项。")
+			}
+			widgets.Rule(c)
+			widgets.Paragraph(c, "将恢复此版本的全部配置。系统会先保存本机配置，可从「最近备份」中的恢复前副本回退。")
+			if len(plugins) > 0 {
+				widgets.SectionLabel(c, "需安装的插件")
+				for _, name := range plugins {
+					widgets.Paragraph(c, backupName(name))
+				}
+				widgets.Checked(c, "确认安装以上插件", &approve)
+			}
+		}, Apply: func(ctx context.Context) (string, error) {
+			if len(plugins) > 0 && !approve {
+				return "", errors.New("请先确认安装列出的插件")
+			}
+			current, err := readAutoFile(dir, selected)
+			if err != nil || sha256.Sum256(current) != digest {
+				return "", errors.New("备份已变动，请刷新后重新预览")
+			}
+			if !slices.Equal(plugins, available.NewPlugins()) {
+				return "", errors.New("待安装插件已变动，请重新预览")
+			}
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
+			r, before, err := backup.AutoRestore(selected.Name, "Relayouter")
+			if err != nil && before.Name == "" {
+				return "", errors.New("无法校验备份或保存恢复前副本，请检查配置和目录权限")
+			}
+			return restoreReport(r, err, before.Name), nil
+		}, Success: func(report string) {
+			p.refresh()
+			p.showRestoreReport(report)
+		}}, ctx.Err()
+	})
+}
+
+func restoreReport(r backup.Result, err error, before string) string {
+	title := "已恢复所选内容"
+	if err != nil {
+		// Restore writes each part in sequence. Show partial results and
+		// invalidate the affected views instead of blindly retrying the write.
+		title = "恢复中断，部分内容可能已写入。请检查本机状态后再试。"
+	}
+	lines := []string{title}
+	if before != "" {
+		lines = append(lines, "恢复前副本　"+before)
+	}
+	lines = append(lines, fmt.Sprintf("供应商新增 %d，替换 %d，待补密钥 %d，待登录 %d", r.Added, r.Replaced, len(r.NeedKey), len(r.SignIn)),
+		fmt.Sprintf("配置方案 %d，Agent 字段更新 %d，跳过 %d", r.Profiles, r.Agents, len(r.Skipped)))
+	if r.Settings {
+		lines = append(lines, "偏好设置已恢复")
+	}
+	if r.Library || len(r.LibraryProblems) > 0 {
+		lines = append(lines, fmt.Sprintf("资源库问题 %d 项", len(r.LibraryProblems)))
+	}
+	if r.Memory {
+		lines = append(lines, "记忆已合并")
+	}
+	if r.Usage != nil {
+		lines = append(lines, fmt.Sprintf("新增用量记录 %d 条", *r.Usage))
+	}
+	if r.AgentFiles != nil {
+		lines = append(lines, fmt.Sprintf("Agent 文件更新 %d，问题 %d", len(r.AgentFiles.Written), len(r.AgentFiles.Problems)))
+	}
+	if r.SignInsLocked {
+		lines = append(lines, "登录状态未能解锁，已跳过")
+	}
+	if s := r.SignIns; s != nil {
+		lines = append(lines, fmt.Sprintf("账户新增 %d，更新 %d，保留 %d，需本机登录 %d", s.Added, s.Updated, s.Kept, len(s.Stay)+len(s.Local)))
+	}
+	if len(r.Plugins)+len(r.PluginErrors)+len(r.PluginsLeft)+len(r.PluginsSkipped) > 0 {
+		lines = append(lines, fmt.Sprintf("插件安装 %d，失败 %d，跳过 %d，留在原机 %d", len(r.Plugins), len(r.PluginErrors), len(r.PluginsSkipped), len(r.PluginsLeft)))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// Restores, syncs and their undo operations may install or remove page
+// plugins while the user stays in Settings.
+func (d *Editor) refreshRestoredData() {
+	d.LoadPluginPages(true)
+	d.Host.InvalidateUsage()
+}
+
+func (d *Editor) showRestoreReport(info string) {
+	d.refreshRestoredData()
+	d.Host.PromptSheet(&core.Sheet{Title: "恢复结果", Body: func(c *ui.Context) { widgets.Paragraph(c, info) }})
+}

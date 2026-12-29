@@ -2,7 +2,7 @@ package preferences
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"os"
 	"path/filepath"
 	"time"
@@ -17,42 +17,134 @@ import (
 
 var backupTypes = []mygo.FileFilter{{Name: "Magpie 加密备份", Extensions: []string{backup.Ext}}}
 
+type backupStatus struct {
+	auto backup.AutoView
+	sync syncStatus
+}
+
+type backupPage struct {
+	*Editor
+	source   *Configuration
+	status   core.Dataset[backupStatus]
+	expanded bool
+}
+
+func (p *backupPage) refresh() {
+	p.source = p.Settings.Data
+	core.LoadData(p.Runtime, &p.status, true, func(ctx context.Context) (*backupStatus, error) {
+		v := &backupStatus{auto: backup.AutoStatus()}
+		if v.auto.Error != "" {
+			v.auto.Error = "备份失败，请检查本机配置和目录权限后重试。"
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		v.sync = localSyncStatus()
+		return v, nil
+	})
+}
+
 func (d *Editor) backups(c *ui.Context) {
-	widgets.SectionLabel(c, "备份与恢复")
-	widgets.LinkRow(c, "创建加密备份", "保存配置，可选密钥和用量历史", d.exportBackup)
-	widgets.LinkRow(c, "从本机备份恢复", "选择 Magpie 备份文件和所需内容", d.importBackup)
+	panel := ui.Column(c.Key("备份与恢复")).FillWidth().Shrink(0)
+	p := ui.Local(panel, "备份", func() backupPage { return backupPage{Editor: d} })
+	panel.OnUnmount(func() { core.DiscardData(&p.status) })
+	if p.source != d.Settings.Data || !p.status.Busy && p.status.Data == nil && p.status.Issue == "" {
+		p.refresh()
+	}
+	panel.Children(func() { p.rows(c) })
+}
+
+func (p *backupPage) rows(c *ui.Context) {
+	widgets.Row(c, 52).Gap(8).Children(func() {
+		widgets.Flex(widgets.Heading(c, "备份与恢复"))
+		widgets.Quick(c, "refresh", "刷新本机状态", p.refresh).Disabled(p.status.Busy || p.Saving)
+		widgets.Button(c, "备份设置", false, p.editAutoBackup).Disabled(p.Saving)
+		widgets.Button(c, "立即备份", true, p.backupNow).Disabled(p.Saving || p.status.Busy)
+	})
+	widgets.Rule(c)
+	core.ShowData(p.refresh, c, &p.status, func(c *ui.Context, v *backupStatus) {
+		p.autoRows(c, v.auto)
+	})
+	widgets.LinkRow(c, "创建加密备份", "导出配置及可选数据", p.exportBackup)
+	widgets.LinkRow(c, "从本机备份恢复", "预览并选择恢复内容", p.importBackup)
+	if v := p.status.Data; v != nil {
+		p.syncRows(c, v.sync)
+	}
+}
+
+type backupOptions struct {
+	library, skills, mcp, memory     bool
+	keys, usage, signIns, agentFiles bool
+}
+
+func (o backupOptions) collect() (backup.Bundle, error) {
+	b, err := backup.Collect(o.keys, "Relayouter")
+	if err != nil {
+		return b, err
+	}
+	if !o.library {
+		b.Library = nil
+	} else {
+		b.Library = b.Library.Leaving(backup.LibraryOff(&o.skills, &o.mcp)...)
+	}
+	if !o.memory {
+		b.Memory = nil
+	}
+	if o.usage {
+		if err := backup.WithUsage(&b); err != nil {
+			return b, err
+		}
+	}
+	if o.signIns {
+		if err := backup.WithSignIns(&b); err != nil {
+			return b, err
+		}
+	}
+	if o.agentFiles {
+		backup.WithAgentFiles(&b)
+	}
+	backup.WithPluginsLeft(&b)
+	return b, nil
 }
 
 func (d *Editor) exportBackup() {
 	var password, repeat string
-	var keys, usage bool
-	d.Host.PromptSheet(&core.Sheet{Title: "创建加密备份", Submit: "选择保存位置", Body: func(c *ui.Context) {
+	opt := backupOptions{library: true, skills: true, mcp: true, memory: true}
+	d.Host.PromptSheet(&core.Sheet{Title: "创建加密备份", Submit: "选择保存位置", Transient: true, Body: func(c *ui.Context) {
+		widgets.Paragraph(c, "包含供应商、路由组、偏好、方案和 Agent 配置。请自行保管备份口令。")
 		widgets.Input(c, "备份口令", "输入备份口令", &password).Password()
 		widgets.Input(c, "再次输入", "确认口令", &repeat).Password()
-		widgets.Checked(c, "包含密钥", &keys)
-		widgets.Checked(c, "包含用量历史", &usage)
+		widgets.Checked(c, "包含资源库", &opt.library)
+		if opt.library {
+			backupLibraryChecks(c, &opt.skills, &opt.mcp)
+		}
+		widgets.Checked(c, "包含记忆", &opt.memory)
+		widgets.Checked(c, "包含 Agent 自有设置文件", &opt.agentFiles)
+		widgets.Checked(c, "包含用量历史", &opt.usage)
+		widgets.Checked(c, "包含密钥", &opt.keys)
+		widgets.Checked(c, "包含可复制的登录状态", &opt.signIns)
+	}, Dismiss: func() {
+		password, repeat = "", ""
 	}, Apply: func(ctx context.Context) (string, error) {
 		if password == "" || repeat != password {
-			return "", fmt.Errorf("请输入两次相同的备份口令")
+			return "", errors.New("请输入两次相同的备份口令")
 		}
 		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: d.Win, Title: "保存加密备份", DefaultPath: "Relayouter-" + time.Now().Format("20060102-1504") + backup.Ext, Filters: backupTypes})
 		if err != nil || path == "" {
 			return "", err
 		}
-		b, err := backup.Collect(keys, "Relayouter")
+		b, err := opt.collect()
 		if err != nil {
-			return "", err
-		}
-		if usage {
-			if err := backup.WithUsage(&b); err != nil {
-				return "", err
-			}
+			return "", errors.New("无法完整读取所选内容，请检查配置后重试")
 		}
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
 		data, err := backup.Seal(b, password)
 		if err != nil {
+			return "", err
+		}
+		if err := ctx.Err(); err != nil {
 			return "", err
 		}
 		return path, edit.WritePrivate(path, data)
@@ -65,10 +157,15 @@ func (d *Editor) exportBackup() {
 
 func (d *Editor) importBackup() {
 	var pass string
-	var bundle backup.Bundle
-	d.Host.PromptSheet(&core.Sheet{Title: "从本机备份恢复", Submit: "选择备份并读取", Body: func(c *ui.Context) {
+	var preview *core.Sheet
+	d.Host.PromptSheet(&core.Sheet{Title: "从本机备份恢复", Submit: "选择备份并读取", Transient: true, Body: func(c *ui.Context) {
 		widgets.Input(c, "备份口令", "输入创建备份时的口令", &pass).Password()
+	}, Dismiss: func() {
+		pass = ""
 	}, Apply: func(ctx context.Context) (string, error) {
+		if pass == "" {
+			return "", errors.New("请输入备份口令")
+		}
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: d.Win, Title: "选择备份文件", Filters: backupTypes})
 		if err != nil || len(paths) == 0 {
 			return "", err
@@ -77,38 +174,18 @@ func (d *Editor) importBackup() {
 		if err != nil {
 			return "", err
 		}
-		bundle, err = backup.Open(file, pass)
-		return paths[0], err
-	}, Success: func(path string) {
-		if path == "" {
-			return
+		bundle, err := backup.Open(file, pass)
+		if errors.Is(err, backup.ErrPassphrase) {
+			return "", errors.New("口令不匹配或备份文件已被修改")
 		}
-		parts := backup.Parts{KeepKeysHere: true}
-		d.Host.PromptSheet(&core.Sheet{Title: "选择要恢复的内容", Submit: "确认恢复", Body: func(c *ui.Context) {
-			widgets.KeyValue(c, "文件", filepath.Base(path))
-			widgets.KeyValue(c, "创建时间", bundle.Created.Local().Format(time.DateTime))
-			widgets.Paragraph(c, "所选内容将写入本机 Magpie 配置，并可能覆盖已有的同名项目。")
-			widgets.Checked(c, "供应商与路由组", &parts.Providers)
-			if parts.Providers && bundle.Keys {
-				widgets.Checked(c, "保留本机密钥", &parts.KeepKeysHere)
-			}
-			widgets.Checked(c, "偏好设置", &parts.Settings)
-			widgets.Checked(c, "配置方案", &parts.Profiles)
-			widgets.Checked(c, "Agent 配置", &parts.Agents)
-			widgets.Checked(c, "资源库", &parts.Library)
-			widgets.Checked(c, "用量历史", &parts.Usage)
-		}, Apply: func(context.Context) (string, error) {
-			if !parts.Providers && !parts.Settings && !parts.Profiles && !parts.Agents && !parts.Library && !parts.Usage {
-				return "", fmt.Errorf("请至少选择一项")
-			}
-			r, err := backup.Restore(bundle, parts)
-			if err != nil {
-				return "", err
-			}
-			return fmt.Sprintf("新增供应商 %d，替换 %d，待补充密钥 %d，跳过 %d，资源问题 %d", r.Added, r.Replaced, len(r.NeedKey), len(r.Skipped), len(r.LibraryProblems)), nil
-		}, Success: func(info string) {
-			d.Host.InvalidateUsage()
-			d.Host.PromptSheet(&core.Sheet{Title: "恢复结果", Body: func(c *ui.Context) { widgets.Paragraph(c, info) }})
-		}})
+		if err != nil {
+			return "", errors.New("无法读取备份，请检查文件完整性和版本")
+		}
+		preview = d.backupImportSheet(filepath.Base(paths[0]), bundle)
+		return "", ctx.Err()
+	}, Success: func(string) {
+		if preview != nil {
+			d.Host.PromptSheet(preview)
+		}
 	}})
 }

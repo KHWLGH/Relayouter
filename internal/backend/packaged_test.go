@@ -23,6 +23,7 @@ import (
 	"unsafe"
 
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/backup"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
@@ -145,7 +146,17 @@ func TestPackagedDesktop(t *testing.T) {
 	if err := settings.Save(initial); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
+	// The real timer first wakes two minutes after startup. Exercise it
+	// on demand without delaying the normal listener smoke test.
+	checkBackup := initial.OpenInTray && os.Getenv("RELAYOUTER_CHECK_AUTO_BACKUP") == "1"
+	timeout := 100 * time.Second
+	if checkBackup {
+		timeout += 150 * time.Second
+		if err := backup.SaveAuto(backup.AutoConfig{Dir: filepath.Join(root, "scheduled")}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), timeout)
 	defer cancel()
 	cmd := launchDesktop(t, ctx, exe, initial.OpenInTray)
 	alive := func() bool { return gatewayAlive(addr, cmd.Process.Pid) }
@@ -190,6 +201,17 @@ func TestPackagedDesktop(t *testing.T) {
 			t.Fatal("background startup revealed the window")
 		}
 		checkForwarding(t, root, addr, cmd.Process.Pid)
+		if checkBackup {
+			t.Logf("waiting for scheduled backup in isolated tray process %d", cmd.Process.Pid)
+			expected := filepath.Join(root, "scheduled")
+			waitFor(t, 150*time.Second, "scheduled backup missing", func() bool {
+				if entries, _ := os.ReadDir(expected); len(entries) == 0 {
+					return false
+				}
+				status := backup.AutoStatus()
+				return status.Dir == expected && len(status.Backups) == 1 && status.Backups[0].Reason == backup.ReasonAuto && status.Backups[0].Size > 0
+			})
+		}
 		if windows.IsWindowVisible(win) || !alive() {
 			t.Fatal("background forwarding changed the window or listener")
 		}
