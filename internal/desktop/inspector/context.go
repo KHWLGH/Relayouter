@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -35,6 +36,7 @@ type ContextSession struct {
 	LatestID                         int64
 	Points                           []ContextPoint
 	detailed                         bool
+	hashes                           string
 }
 
 type ContextScore struct {
@@ -70,6 +72,7 @@ type ContextReport struct {
 	Agents   []ContextAgent
 	Sessions []ContextSession
 	digest   [sha256.Size]byte
+	recent   []contextVersion
 }
 
 type RequestPrompt struct {
@@ -108,6 +111,7 @@ type contextAnalysis struct {
 	contentsRoute                                                               int64
 	DetailRestoreY                                                              float32
 	lastSeries                                                                  *ContextSession
+	detailRevision                                                              int64
 	Focus                                                                       core.ContextTarget
 	ContextDetail                                                               core.Dataset[ContextDetail]
 	ContextInputs                                                               core.Dataset[ContextLedger]
@@ -131,6 +135,7 @@ func (d *Inspector) ResetContextFocus() {
 	d.DetailScroll = ui.ScrollState{}
 	d.DetailRestoreY = 0
 	d.ContextInputOffset = 0
+	d.detailRevision = 0
 	d.Focus = core.ContextTarget{}
 }
 
@@ -179,16 +184,15 @@ func (d *Inspector) LoadContext(force bool) {
 		d.Tuning.Stale = true
 	}
 	q := url.Values{"days": {strconv.Itoa(days)}}
-	prev := d.ContextReport.Data
+	prev, run := d.ContextReport.Data, d.Running
+	if force {
+		prev = nil
+	}
 	if force || !d.ContextReport.Busy && (prev == nil || d.ContextReport.Stale) {
 		d.ContextChecked = now
 	}
 	core.LoadData(d.Runtime, &d.ContextReport, force, func(ctx context.Context) (*ContextReport, error) {
-		response, err := magpieapi.Local.Get(ctx, "context", q, "")
-		if err != nil {
-			return nil, err
-		}
-		return decodeContextReport(response.Body, prev)
+		return readContextReport(ctx, days, prev, contextTrace(ctx, run))
 	})
 	if force || !d.Tuning.Busy && (d.Tuning.Data == nil || d.Tuning.Stale) {
 		d.tuningChecked = now
@@ -225,6 +229,7 @@ func (d *Inspector) CloseContextDetail() {
 }
 
 func (d *Inspector) ShowContext(f core.ContextTarget) {
+	f.Hash = d.Host.SessionHashes(f.Hash)
 	d.Host.Navigate(core.Location{Section: "01-Usage", Tab: "上下文", Query: d.Base(), Focus: f})
 }
 
@@ -233,7 +238,7 @@ func (d *Inspector) OpenRequestContext(r stats.Request) {
 }
 
 func (d *Inspector) OpenSessionContext(s *sessionstats.LocalConversation) {
-	d.ShowContext(core.ContextTarget{Agent: s.Agent, Key: s.ID, Hash: s.Hash(), First: s.Start, Last: s.Last, Title: widgets.SessionName(s.Session)})
+	d.ShowContext(core.ContextTarget{Agent: widgets.Fallback(s.App, s.Agent), Key: s.ID, Hash: sessionstats.SessionHashes(&s.Session), First: s.Start, Last: s.Last, Title: widgets.SessionName(s.Session)})
 }
 
 func (d *Inspector) OpenSessionCache(hash, title string) {
@@ -243,21 +248,46 @@ func (d *Inspector) OpenSessionCache(hash, title string) {
 }
 
 func (s *ContextSession) Target() core.ContextTarget {
-	return core.ContextTarget{Agent: s.Agent, Key: s.Key, Hash: stats.SessionID(s.Agent, s.Key), First: s.First, Last: s.Last, Title: s.Title, Model: s.Model}
+	hash := s.hashes
+	if hash == "" {
+		hash = stats.SessionID(s.Agent, s.Key)
+	}
+	return core.ContextTarget{Agent: s.Agent, Key: s.Key, Hash: hash, First: s.First, Last: s.Last, Title: s.Title, Model: s.Model}
 }
 
 func (s *ContextSession) LatestPrompt() RequestPrompt {
 	pt := ContextPoint{ID: s.LatestID, Time: s.Last, CacheUnknown: true}
-	if i := slices.IndexFunc(s.Points, func(p ContextPoint) bool { return p.ID == s.LatestID }); i >= 0 {
+	if i := s.pointIndex(s.LatestID, s.Last); i >= 0 {
 		pt = s.Points[i]
 	}
 	return RequestPrompt{Point: pt, Prompt: s.Latest, agent: s.Agent, model: s.Model}
 }
 
+func (s *ContextSession) pointIndex(id int64, at time.Time) int {
+	return slices.IndexFunc(s.Points, func(p ContextPoint) bool {
+		return p.ID == id && (at.IsZero() || p.Time.Equal(at))
+	})
+}
+
+func (s *ContextSession) latestIs(f core.ContextTarget) bool {
+	return s.LatestID == f.Route && (f.At.IsZero() || s.Last.Equal(f.At))
+}
+
+func (s *ContextSession) conflictsWith(f core.ContextTarget) bool {
+	return f.Route > 0 && !f.At.IsZero() && s.pointIndex(f.Route, time.Time{}) >= 0 && s.pointIndex(f.Route, f.At) < 0
+}
+
 func (d *Inspector) loadContextDetail(force bool) {
 	f, run, report := d.Focus, d.Running, d.ContextReport.Data
+	// A session follows new ledger entries. A selected point stays pinned.
+	if f.Route == 0 && d.Page != nil && d.detailRevision != d.Page.Revision {
+		d.detailRevision = d.Page.Revision
+		force = force || d.ContextDetail.Busy
+		d.ContextDetail.Stale = true
+	}
 	if force {
 		report = nil
+		d.lastSeries = nil
 		core.DiscardData(&d.ContextInputs)
 	} else if s := d.lastSeries; s != nil && s.Key == f.Key && s.Agent == f.Agent && f.Route > 0 {
 		report = &ContextReport{Sessions: []ContextSession{*s}}
@@ -306,15 +336,22 @@ func (d *Inspector) loadLedgerInputs(f core.ContextTarget) {
 // prompt was ever recorded. Keep the selected request exact even if the
 // session has a newer prompt, or has been compacted since then.
 func ReadContextDetail(ctx context.Context, f core.ContextTarget, run *core.LocalGateway, report *ContextReport) (*ContextDetail, error) {
+	return readContextDetail(ctx, f, report, contextTrace(ctx, run))
+}
+
+func readContextDetail(ctx context.Context, f core.ContextTarget, report *ContextReport, recent func() []gateway.Route) (*ContextDetail, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	out := &ContextDetail{}
 	if report != nil && f.Route > 0 {
 		for i := range report.Sessions {
 			s := &report.Sessions[i]
-			if !slices.ContainsFunc(s.Points, func(pt ContextPoint) bool { return pt.ID == f.Route }) {
+			if s.pointIndex(f.Route, f.At) < 0 || f.Key != "" && !matchesContextSession(f, s.Agent, s.Key) {
 				continue
 			}
 			out.Series = s
-			if s.LatestID == f.Route && s.Latest != nil {
+			if s.latestIs(f) && s.Latest != nil {
 				out.RequestPrompt = s.LatestPrompt()
 			}
 			f.Key, f.Agent, f.First, f.Last = s.Key, s.Agent, s.First, s.Last
@@ -323,50 +360,59 @@ func ReadContextDetail(ctx context.Context, f core.ContextTarget, run *core.Loca
 	}
 	if f.Route > 0 && out.Prompt == nil {
 		out.Point = ContextPoint{ID: f.Route, Time: f.At, CacheUnknown: true}
-		r, ok := routeByID(ctx, f.Route, f.At, run)
+		r, ok := findContextRoute(ctx, f.Route, f.At, recent)
 		if ok {
+			key := contextRouteSession(&r)
+			if r.ParentSession == "" && r.Session == "" && out.Series == nil {
+				var owners contextOwners
+				key = owners.session(&r)
+			}
+			if f.Key != "" && out.Series == nil && !matchesContextSession(f, contextAgentName(r.Agent), key) {
+				return out, ctx.Err()
+			}
 			out.RequestPrompt = promptFromRoute(r)
 			if f.Key == "" && r.Sub == "" {
-				f.Key = widgets.Fallback(r.ParentSession, widgets.Fallback(r.Session, r.Conv))
-				f.Agent = r.Agent
+				f.Key = key
+				f.Agent = contextAgentName(r.Agent)
 				f.First, f.Last = r.Time, r.Time
 			}
 		}
 	}
 	// A list row has only a short tail. Fetch the longer timeline once
 	// when opening a point from it, then reuse that series when stepping.
-	if ctx.Err() != nil || out.Series != nil && (out.Series.detailed || out.Series.Requests <= len(out.Series.Points)) {
+	if ctx.Err() != nil || out.Series != nil && out.Series.detailed {
 		return out, ctx.Err()
 	}
 	if f.Route == 0 && f.Key == "" && f.Hash != "" {
 		list, err := sessionstats.ReadActivityList(ctx, nil)
-		if err != nil {
-			return nil, err
-		}
-		for i := range list.Sessions {
-			s := &list.Sessions[i]
-			if s.Hash() == f.Hash {
-				f.Key, f.Agent, f.First, f.Last = s.ID, s.Agent, s.Start, s.Last
+		for key := range strings.SplitSeq(f.Hash, usage.PickSep) {
+			if s, ok := list.SessionByHash(strings.TrimPrefix(key, "gateway-")); ok {
+				f.Key, f.Agent, f.First, f.Last = s.ID, widgets.Fallback(s.App, s.Agent), s.Start, s.Last
+				if !strings.Contains(f.Hash, usage.PickSep) {
+					f.Hash = sessionstats.SessionHashes(&s)
+				}
 				break
+			}
+		}
+		if f.Key == "" {
+			f = contextTargetByHash(f, recent())
+			if f.Key == "" && err != nil {
+				return nil, err
 			}
 		}
 	}
 	if f.Agent != "" && f.Key != "" && (f.Last.IsZero() || !f.Last.In(gateway.HistoryZone()).Before(contextOldestDay())) {
-		q := url.Values{"agent": {f.Agent}, "id": {f.Key}}
-		if !f.First.IsZero() {
-			q.Set("from", f.First.Format(time.RFC3339))
-		}
-		if !f.Last.IsZero() {
-			q.Set("to", f.Last.Format(time.RFC3339))
-		}
-		var reply struct{ Session *ContextSession }
-		if err := magpieapi.Local.Call(ctx, "context/session", q, nil, &reply); err != nil && out.Prompt == nil && out.Series == nil {
+		s, err := readContextSession(ctx, f, recent())
+		if err != nil && out.Prompt == nil && out.Series == nil {
 			return nil, err
 		}
-		if s := reply.Session; s != nil {
+		if s != nil && !s.conflictsWith(f) {
 			s.detailed = true
+			if hasContextHash(f.Hash, s.Agent, s.Key) {
+				s.hashes = f.Hash
+			}
 			out.Series = s
-			if f.Route == 0 || f.Route == s.LatestID {
+			if f.Route == 0 || out.Prompt == nil && s.latestIs(f) {
 				out.RequestPrompt = s.LatestPrompt()
 			}
 		}
@@ -394,17 +440,18 @@ func contextOldestDay() time.Time {
 }
 
 func routeByID(ctx context.Context, id int64, at time.Time, run *core.LocalGateway) (gateway.Route, bool) {
-	if r, ok := gateway.HistoryRoute(id, at.In(gateway.HistoryZone())); ok {
+	return findContextRoute(ctx, id, at, contextTrace(ctx, run))
+}
+
+func findContextRoute(ctx context.Context, id int64, at time.Time, recent func() []gateway.Route) (gateway.Route, bool) {
+	if ctx.Err() != nil {
+		return gateway.Route{}, false
+	}
+	if r, ok := gateway.HistoryRoute(id, at.In(gateway.HistoryZone())); ok && (at.IsZero() || r.Time.Equal(at)) {
 		return r, true
 	}
-	var trace gateway.TraceState
-	if run != nil {
-		trace = run.Server.Trace(ctx, 0, 0)
-	} else if ctx.Err() == nil {
-		trace, _ = gateway.OwnerTrace(ctx, 0, 0)
-	}
-	for _, r := range trace.Routes {
-		if r.ID == id {
+	for _, r := range recent() {
+		if r.ID == id && (at.IsZero() || r.Time.Equal(at)) {
 			return r, true
 		}
 	}

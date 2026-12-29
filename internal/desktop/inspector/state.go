@@ -23,6 +23,8 @@ type Host interface {
 	Reload()
 	Requests(q stats.Query)
 	SavePreferences()
+	SessionHashes(hash string) string
+	SessionHashesFor(agent, id string) string
 	Visit(section, sub string)
 }
 

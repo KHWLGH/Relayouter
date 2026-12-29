@@ -36,7 +36,7 @@ func (d *Inspector) ContextView(c *ui.Context, width float32) {
 			if v.Series != nil {
 				d.lastSeries = v.Series
 				if f.Hash == "" {
-					f.Hash = stats.SessionID(v.Series.Agent, v.Series.Key)
+					f.Hash = d.Host.SessionHashesFor(v.Series.Agent, v.Series.Key)
 				}
 			}
 			d.contextHeading(c, f, title, v.Prompt != nil)
@@ -447,7 +447,9 @@ func (d *Inspector) contextSessions(c *ui.Context, list *contextResults, width f
 		}
 		openWindow := func() { d.ShowContext(s.Target()) }
 		read := func() { d.Host.OpenConversation(stats.SessionID(s.Agent, s.Key)) }
-		viewRequests := func() { d.Host.Requests(stats.Query{Period: usage.All, Session: stats.SessionID(s.Agent, s.Key)}) }
+		viewRequests := func() {
+			d.Host.Requests(stats.Query{Period: usage.All, Session: d.Host.SessionHashesFor(s.Agent, s.Key)})
+		}
 		toggle := func() {
 			if open {
 				d.ContextExpanded = ""
@@ -468,7 +470,7 @@ func (d *Inspector) contextSessions(c *ui.Context, list *contextResults, width f
 					openWindow()
 				}
 				if m.Item("缓存诊断").Chosen() {
-					d.OpenSessionCache(stats.SessionID(s.Agent, s.Key), title)
+					d.OpenSessionCache(d.Host.SessionHashesFor(s.Agent, s.Key), title)
 				}
 				if m.Item("阅读会话").Chosen() {
 					read()
@@ -489,7 +491,7 @@ func (d *Inspector) contextSessions(c *ui.Context, list *contextResults, width f
 					widgets.Tip(c, widgets.Label(c, title, 15, widgets.Ink).FontWeight(650), title)
 					widgets.Row(c, 20).Gap(12).Children(func() {
 						widgets.Tip(c, widgets.Flex(widgets.Label(c, note, 13, widgets.Body)), widgets.ContextAgentName(s.Agent)+"   ·   "+s.Model)
-						widgets.Tip(c, widgets.Label(c, widgets.SessionLast(s.Last), 13, widgets.Body).Shrink(0), s.Last.Local().Format(time.DateTime))
+						widgets.Tip(c, widgets.Label(c, widgets.SessionLast(s.Last), 13, widgets.Body).Shrink(0), s.Last.In(widgets.DisplayZone()).Format(time.DateTime))
 					})
 				})
 			})

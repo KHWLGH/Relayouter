@@ -144,9 +144,11 @@ func (d *Inspector) readCall(ref callRef, selected *stats.Request) {
 			}
 		}
 		if target.archive == "" && selected != nil {
-			if src, err := stats.ResolveRequest(ctx, *selected); err == nil {
-				target.archive = src.Archive
+			src, err := stats.ResolveRequest(ctx, *selected)
+			if err != nil {
+				return nil, err
 			}
+			target.archive = src.Archive
 		}
 		if target.archive != "" {
 			return d.archivePreview(ctx, target)

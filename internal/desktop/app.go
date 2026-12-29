@@ -131,6 +131,7 @@ func Run() {
 }
 
 func (d *desktop) Requests(q stats.Query) {
+	q.Session = d.SessionHashes(q.Session)
 	d.Navigate(core.Location{Section: "02-Requests", Tab: "请求", Query: q, RequestJump: true})
 }
 
