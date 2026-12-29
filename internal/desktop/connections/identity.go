@@ -56,7 +56,18 @@ func (d *Manager) providerIdentity(c *ui.Context, p ProviderInfo) {
 		}
 		button("edit", "编辑", "编辑配置", func() { d.editAddresses(p.ID) })
 		if p.login == "" {
-			button("trash", "删除", "删除供应商", func() { d.confirmProviderDelete(p) })
+			widgets.MoreMenu(c, "供应商更多操作", func(m *ui.Menu) {
+				if m.Item("复制供应商").Chosen() {
+					d.copyProvider(p)
+				}
+				if m.Item("修改供应商 ID").Chosen() {
+					d.renameProvider(p)
+				}
+				m.Separator()
+				if m.Item("删除供应商").Chosen() {
+					d.confirmProviderDelete(p)
+				}
+			}).Disabled(busy)
 		} else {
 			button("mask", "隐藏", "隐藏订阅供应商", func() { d.confirmProviderDelete(p) })
 		}
