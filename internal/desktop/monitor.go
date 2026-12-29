@@ -52,7 +52,7 @@ func (d *desktop) refreshControls(c *ui.Context) {
 	case "会话":
 		busy, updated = d.Activity.Busy, d.ActivityChecked
 	case "上下文":
-		busy = d.ContextDetail.Busy || d.ContextReport.Busy || d.Tuning.Busy
+		busy = d.ContextDetail.Busy || d.ContextInputs.Busy || d.ContextReport.Busy || d.Tuning.Busy
 		if !d.Focus.Active() && d.ContextReport.Data != nil && d.ContextReport.Issue == "" {
 			updated = d.ContextChecked
 		}

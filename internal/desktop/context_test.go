@@ -5,6 +5,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/desktop/inspector"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
@@ -193,6 +194,46 @@ func TestContextLocateRequest(t *testing.T) {
 		tt.Frame()
 		if d.Focus.Route != pt.ID || d.Picker.Open || len(d.Previous) != 0 {
 			t.Fatalf("request picker failed at %v: %d, want %d", size, d.Focus.Route, pt.ID)
+		}
+	}
+}
+
+func TestContextCacheNavigation(t *testing.T) {
+	widgets.LoadDesign()
+	for _, size := range [][2]int{{minWidth, minHeight}, {defaultWidth, defaultHeight}} {
+		d := fixture()
+		d.Tab = "上下文"
+		s := &d.ContextReport.Data.Sessions[0]
+		d.Focus = s.Target()
+		d.ContextDetail.Data = &inspector.ContextDetail{Series: s, RequestPrompt: s.LatestPrompt()}
+		tt := ui.NewTester(d.view, size[0], size[1])
+		clickOn(t, tt, "会话缓存诊断")
+		hash := s.Target().Hash
+		if !d.Focus.CacheView || d.Focus.Hash != hash || d.ContextDetail.Data != nil {
+			t.Fatal("cache target", d.Focus)
+		}
+		ledger := previewCache(d)
+		for _, action := range []struct{ label, measure string }{
+			{"查看缓存未命中", "cache-miss"}, {"查看缓存未报告", "cache-unknown"}, {"查看下降后请求", ""},
+		} {
+			d.ContextInputs.Data = ledger
+			tt.Frame()
+			clickOn(t, tt, action.label)
+			q := d.Query
+			if d.Section != "02-Requests" || q.Session != hash || q.Measure != action.measure || q.Period != usage.All {
+				t.Fatalf("wrong cache filter for %s at %v: %+v", action.label, size, q)
+			}
+			if p := ledger.Cache.After; action.measure == "" && (q.Route != p.Route || q.Since != p.At.UnixNano() || q.Before != q.Since+1 || q.Model != p.Model || q.Provider != p.Provider) {
+				t.Fatalf("inexact cache point %+v", q)
+			}
+			d.Back(false)
+			if !d.Focus.CacheView || d.Focus.Hash != hash {
+				t.Fatal("cache navigation was lost")
+			}
+		}
+		d.Back(false)
+		if d.Focus != s.Target() {
+			t.Fatal("did not restore prompt")
 		}
 	}
 }

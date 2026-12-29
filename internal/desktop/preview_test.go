@@ -345,6 +345,27 @@ func previewReader(d *desktop) *inspector.PromptReader {
 	return r
 }
 
+func previewCache(d *desktop) *inspector.ContextLedger {
+	s := d.ContextReport.Data.Sessions[0]
+	page := &stats.InputPage{ID: s.Target().Hash, More: true}
+	for i := range stats.InputPageSize {
+		p := stats.CacheReading{At: s.Last.Add(-time.Duration(i) * time.Minute), Model: s.Model, Provider: "OpenAI",
+			Route: s.LatestID - int64(i), Input: 800 + i*38, Read: 56000 - i*1220}
+		switch i {
+		case 1:
+			p.Input, p.Read, p.Unknown = 51400, 0, true
+		case 2:
+			p.Input, p.Read, p.Write = 41829, 0, 5020
+		case 3:
+			p.Input, p.Read = 4620, 89800
+		}
+		page.Prompts = append(page.Prompts, p)
+	}
+	return &inspector.ContextLedger{InputPage: page, Cache: &stats.SessionCache{
+		Known: 68, Unknown: 3, Misses: 6, Input: 290500, Write: 18200, Read: 2468420, Peak: page.Prompts[3], Before: page.Prompts[3], After: page.Prompts[2],
+	}}
+}
+
 func TestPreview(t *testing.T) {
 	folder := os.Getenv("RELAYOUTER_PREVIEWS")
 	if folder == "" {
@@ -646,6 +667,13 @@ func TestPreview(t *testing.T) {
 	render("prompt-reply", defaultWidth, defaultHeight)
 	d.PromptSheet(nil)
 	d.Options.ContextMap = false
+	d.ResetContextFocus()
+	d.Focus = selected.Target()
+	d.Focus.CacheView = true
+	d.ContextInputs.Data = previewCache(d)
+	render("context-cache", defaultWidth, defaultHeight)
+	render("context-cache-small", minWidth, minHeight)
+	render("context-cache-wide", 1070, 870)
 	d.ResetContextFocus()
 	d.ContextJump = "会话窗口"
 	ui.NewTester(d.view, defaultWidth, defaultHeight).Frame()

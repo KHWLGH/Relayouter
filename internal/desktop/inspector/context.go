@@ -83,6 +83,12 @@ type ContextDetail struct {
 	RequestPrompt
 }
 
+type ContextLedger struct {
+	*stats.InputPage
+	Cache    *stats.SessionCache
+	Revision int64
+}
+
 type contextAnalysis struct {
 	ContextReport                                                               core.Dataset[ContextReport]
 	Tuning                                                                      core.Dataset[TuneState]
@@ -104,7 +110,7 @@ type contextAnalysis struct {
 	lastSeries                                                                  *ContextSession
 	Focus                                                                       core.ContextTarget
 	ContextDetail                                                               core.Dataset[ContextDetail]
-	ContextInputs                                                               core.Dataset[stats.InputPage]
+	ContextInputs                                                               core.Dataset[ContextLedger]
 	ContextInputOffset                                                          int
 	DetailScroll                                                                ui.ScrollState
 }
@@ -136,6 +142,13 @@ func (d *Inspector) ClearContext() {
 }
 
 func (d *Inspector) LoadContext(force bool) {
+	if d.Focus.CacheView {
+		if force {
+			core.DiscardData(&d.ContextInputs)
+		}
+		d.loadLedgerInputs(d.Focus)
+		return
+	}
 	if d.Focus.Active() {
 		d.loadContextDetail(force)
 		return
@@ -223,6 +236,12 @@ func (d *Inspector) OpenSessionContext(s *sessionstats.LocalConversation) {
 	d.ShowContext(core.ContextTarget{Agent: s.Agent, Key: s.ID, Hash: s.Hash(), First: s.Start, Last: s.Last, Title: widgets.SessionName(s.Session)})
 }
 
+func (d *Inspector) OpenSessionCache(hash, title string) {
+	if hash != "" {
+		d.ShowContext(core.ContextTarget{Hash: hash, Title: title, CacheView: true})
+	}
+}
+
 func (s *ContextSession) Target() core.ContextTarget {
 	return core.ContextTarget{Agent: s.Agent, Key: s.Key, Hash: stats.SessionID(s.Agent, s.Key), First: s.First, Last: s.Last, Title: s.Title, Model: s.Model}
 }
@@ -249,11 +268,12 @@ func (d *Inspector) loadContextDetail(force bool) {
 }
 
 func (d *Inspector) loadLedgerInputs(f core.ContextTarget) {
-	if f.Hash == "" || d.Index == nil || d.Page == nil || d.ContextInputs.Issue != "" {
+	if f.Hash == "" || d.Index == nil || d.Page == nil || d.Page.Revision == 0 || d.ContextInputs.Issue != "" {
 		return
 	}
 	idx, page, offset := d.Index, d.Page, d.ContextInputOffset
-	core.LoadData(d.Runtime, &d.ContextInputs, false, func(ctx context.Context) (*stats.InputPage, error) {
+	previous := d.ContextInputs.Data
+	core.LoadData(d.Runtime, &d.ContextInputs, false, func(ctx context.Context) (*ContextLedger, error) {
 		if !page.Query.Overview() || page.Query.Period != usage.All {
 			var err error
 			page, err = idx.Read(ctx, stats.Query{Period: usage.All})
@@ -261,7 +281,24 @@ func (d *Inspector) loadLedgerInputs(f core.ContextTarget) {
 				return nil, err
 			}
 		}
-		return idx.SessionInputs(ctx, page, f.Hash, offset)
+		// Paging a long history only reads the next 24 entries. Reuse
+		// the aggregate exclusively for this session and generation.
+		out := &ContextLedger{Revision: page.Revision}
+		if previous != nil && previous.Revision == page.Revision && previous.ID == f.Hash {
+			out.Cache = previous.Cache
+		}
+		var err error
+		if out.Cache == nil {
+			out.Cache, err = idx.SessionCache(ctx, page, f.Hash)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if offset >= out.Cache.Known+out.Cache.Unknown {
+			offset = max(0, (out.Cache.Known+out.Cache.Unknown-1)/stats.InputPageSize*stats.InputPageSize)
+		}
+		out.InputPage, err = idx.SessionInputs(ctx, page, f.Hash, offset)
+		return out, err
 	})
 }
 

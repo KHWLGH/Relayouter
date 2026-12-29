@@ -105,6 +105,7 @@ func (d *desktop) refreshAnalysis(revision int64) {
 	d.Activity.Stale = true
 	d.Budgets.Stale = true
 	d.ContextReport.Stale = true
+	core.DiscardData(&d.ContextInputs)
 	d.Tuning.Stale = true
 	if d.Section == "01-Usage" {
 		d.LoadAnalysis(false)
@@ -180,7 +181,7 @@ func (d *desktop) usagePage(c *ui.Context, width float32) {
 	if tab == "上下文" && d.Focus.Active() {
 		state = &d.DetailScroll
 		key = "窗口详情"
-		if v := d.ContextDetail.Data; d.DetailRestoreY > 0 && v != nil && (v.Prompt != nil || d.ContextInputs.Data != nil || d.ContextInputs.Issue != "") {
+		if v := d.ContextDetail.Data; d.DetailRestoreY > 0 && (v != nil && v.Prompt != nil || d.ContextInputs.Data != nil || d.ContextInputs.Issue != "") {
 			state.Y = d.DetailRestoreY
 			d.DetailRestoreY = 0
 		}

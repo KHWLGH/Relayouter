@@ -18,7 +18,7 @@ type SessionList struct {
 type InputPage struct {
 	ID      string
 	Offset  int
-	Prompts []Prompt
+	Prompts []CacheReading
 	More    bool
 }
 
@@ -94,7 +94,7 @@ func (x *Index) SessionInputs(ctx context.Context, p *Page, session string, offs
 	}
 	defer tx.Rollback()
 	where, args := (Query{Session: session}).condition(p)
-	rows, err := tx.QueryContext(ctx, "SELECT detail FROM facts"+where+" AND has_input=1 ORDER BY ts DESC,id LIMIT ? OFFSET ?", append(args, InputPageSize+1, offset)...)
+	rows, err := tx.QueryContext(ctx, "SELECT detail,cache_known FROM facts"+where+" AND has_input=1 ORDER BY ts DESC,id LIMIT ? OFFSET ?", append(args, InputPageSize+1, offset)...)
 	if err != nil {
 		return nil, err
 	}
@@ -107,13 +107,14 @@ func (x *Index) SessionInputs(ctx context.Context, p *Page, session string, offs
 		}
 		var data []byte
 		var r Request
-		if err := rows.Scan(&data); err != nil {
+		var known bool
+		if err := rows.Scan(&data, &known); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(data, &r); err != nil {
 			return nil, err
 		}
-		out.Prompts = append(out.Prompts, Prompt{At: r.At, Model: r.Model, Input: r.Input, Read: r.Read, Write: r.Write})
+		out.Prompts = append(out.Prompts, cacheReading(&r, known))
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

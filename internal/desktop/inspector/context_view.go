@@ -19,6 +19,11 @@ import (
 func (d *Inspector) ContextView(c *ui.Context, width float32) {
 	widgets.Rule(c)
 	if d.Focus.Active() {
+		if f := d.Focus; f.CacheView {
+			d.contextHeading(c, f, widgets.Fallback(f.Title, "会话"), false)
+			d.ledgerInputs(c, f, width)
+			return
+		}
 		core.ShowData(d.Host.Reload, c, &d.ContextDetail, func(c *ui.Context, v *ContextDetail) {
 			f := d.Focus
 			title := widgets.Fallback(f.Title, widgets.ContextAgentName(f.Agent))
@@ -34,18 +39,7 @@ func (d *Inspector) ContextView(c *ui.Context, width float32) {
 					f.Hash = stats.SessionID(v.Series.Agent, v.Series.Key)
 				}
 			}
-			widgets.Row(c, 46).Gap(10).Children(func() {
-				widgets.Flex(widgets.Heading(c, title)).Tooltip(title)
-				if f.Hash != "" {
-					widgets.Action(c, "会话记录", func() { d.Host.OpenConversation(f.Hash) }).Height(34).PaddingX(5).Children(func() {
-						widgets.Label(c, "阅读会话", 14, widgets.Ink)
-					})
-					widgets.Action(c, "全部请求", func() { d.Host.Requests(stats.Query{Period: usage.All, Session: f.Hash}) }).Height(34).PaddingX(5).Gap(5).Children(func() {
-						widgets.Label(c, "全部请求", 14, widgets.Ink)
-						widgets.Icon(c, "next", 15, widgets.Body)
-					})
-				}
-			})
+			d.contextHeading(c, f, title, v.Prompt != nil)
 			if v.Prompt != nil {
 				d.promptWindow(c, v.RequestPrompt, v.Series)
 				return
@@ -53,8 +47,8 @@ func (d *Inspector) ContextView(c *ui.Context, width float32) {
 			if v.Series != nil && len(v.Series.Points) > 0 {
 				d.contextTimeline(c, v.Series, v.Point.ID)
 			}
-			d.loadLedgerInputs(f)
-			d.ledgerInputs(c, f)
+			d.missingPrompt(c, f, v.Series)
+			d.ledgerInputs(c, f, width)
 		})
 		return
 	}
@@ -86,6 +80,26 @@ func (d *Inspector) ContextView(c *ui.Context, width float32) {
 	if !advice {
 		d.tuneView(c)
 	}
+}
+
+func (d *Inspector) contextHeading(c *ui.Context, f core.ContextTarget, title string, cacheAction bool) {
+	widgets.Row(c, 46).Gap(10).Children(func() {
+		widgets.Flex(widgets.Heading(c, title)).Tooltip(title)
+		if f.Hash != "" {
+			if cacheAction {
+				widgets.Action(c, "会话缓存诊断", func() { d.OpenSessionCache(f.Hash, title) }).Height(34).PaddingX(5).Children(func() {
+					widgets.Label(c, "缓存诊断", 14, widgets.Ink)
+				})
+			}
+			widgets.Action(c, "会话记录", func() { d.Host.OpenConversation(f.Hash) }).Height(34).PaddingX(5).Children(func() {
+				widgets.Label(c, "阅读会话", 14, widgets.Ink)
+			})
+			widgets.Action(c, "全部请求", func() { d.Host.Requests(stats.Query{Period: usage.All, Session: f.Hash}) }).Height(34).PaddingX(5).Gap(5).Children(func() {
+				widgets.Label(c, "全部请求", 14, widgets.Ink)
+				widgets.Icon(c, "next", 15, widgets.Body)
+			})
+		}
+	})
 }
 
 func (d *Inspector) contextProfiles(c *ui.Context, r *ContextReport, hasSessions map[string]bool, width float32) {
@@ -452,6 +466,9 @@ func (d *Inspector) contextSessions(c *ui.Context, list *contextResults, width f
 				if m.Item("会话全部窗口").Chosen() {
 					openWindow()
 				}
+				if m.Item("缓存诊断").Chosen() {
+					d.OpenSessionCache(stats.SessionID(s.Agent, s.Key), title)
+				}
 				if m.Item("阅读会话").Chosen() {
 					read()
 				}
@@ -555,48 +572,4 @@ func PeakPoint(s *ContextSession) (ContextPoint, string) {
 		return largest, widgets.ShortNum(largest.Tokens)
 	}
 	return ContextPoint{}, widgets.ShortNum(s.Peak)
-}
-
-func (d *Inspector) ledgerInputs(c *ui.Context, f core.ContextTarget) {
-	widgets.Rule(c)
-	if f.Route > 0 {
-		widgets.Row(c, 62).Children(func() {
-			widgets.Label(c, "这次请求没有保存提示词构成", 15, widgets.Body)
-			ui.Spacer(c)
-			widgets.Button(c, "查看路由", false, func() { d.OpenRoute(stats.Request{Route: f.Route, At: f.At}) })
-		})
-	} else {
-		widgets.Row(c, 52).Children(func() { widgets.Label(c, "最近 30 天未找到这段会话的网关窗口", 15, widgets.Body) })
-	}
-	if f.Input+f.Read+f.Write > 0 {
-		widgets.KeyValue(c, "所选请求的输入", widgets.Number(f.Input)+" Token")
-		widgets.KeyValue(c, "缓存读取 / 写入", widgets.Number(f.Read)+"   /   "+widgets.Number(f.Write))
-	}
-	core.ShowData(d.Host.Reload, c, &d.ContextInputs, func(c *ui.Context, rows *stats.InputPage) {
-		if len(rows.Prompts) == 0 {
-			return
-		}
-		widgets.SectionLabel(c, "账本输入记录")
-		for _, p := range rows.Prompts {
-			widgets.Row(c, 46).Gap(14).Children(func() {
-				widgets.Label(c, p.At.Local().Format(time.DateTime), 14, widgets.Body)
-				widgets.Flex(widgets.Label(c, p.Model, 14, widgets.Ink)).Tooltip(p.Model)
-				widgets.Label(c, "输入 "+widgets.ShortNum(p.Input)+"    读取 "+widgets.ShortNum(p.Read)+"    写入 "+widgets.ShortNum(p.Write), 14, widgets.Body)
-			})
-			widgets.Rule(c)
-		}
-		if rows.Offset > 0 || rows.More {
-			widgets.Row(c, 55).Gap(12).Children(func() {
-				for i, name := range []string{"较新记录", "更早记录"} {
-					offset := rows.Offset + (i*2-1)*stats.InputPageSize
-					widgets.Button(c, name, false, func() {
-						d.ContextInputOffset = offset
-						core.DiscardData(&d.ContextInputs)
-						d.loadLedgerInputs(f)
-						d.DetailScroll.Y = 0
-					}).Disabled(offset < 0 || i == 1 && !rows.More)
-				}
-			})
-		}
-	})
 }

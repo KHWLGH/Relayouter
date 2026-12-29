@@ -14,6 +14,7 @@ type ContextTarget struct {
 	First, Last, At                time.Time
 	Route                          int64
 	Input, Read, Write             int
+	CacheView                      bool
 }
 
 func (f ContextTarget) Active() bool { return f.Route > 0 || f.Key != "" || f.Hash != "" }

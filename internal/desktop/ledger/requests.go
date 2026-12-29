@@ -416,7 +416,16 @@ func (d *Explorer) detail(c *ui.Context, r stats.Request) {
 	}
 	widgets.KeyValue(c, "首字 / 总耗时", widgets.Seconds(r.TTFT)+"   /   "+widgets.Seconds(r.Duration))
 	widgets.Rule(c)
-	widgets.Row(c, 43).Children(func() { widgets.Heading(c, "Token 明细") })
+	widgets.Row(c, 43).Children(func() {
+		widgets.Heading(c, "Token 明细")
+		if r.Session != "" {
+			ui.Spacer(c)
+			widgets.Action(c, "会话缓存诊断", func() { d.Host.OpenSessionCache(r.Session, r.Model) }).Height(32).Gap(4).PaddingX(6).Children(func() {
+				widgets.Label(c, "缓存诊断", 13, widgets.Ink)
+				widgets.Icon(c, "next", 14, widgets.Body)
+			})
+		}
+	})
 	widgets.KeyValue(c, "输入 / 输出", widgets.Number(r.Input)+"   /   "+widgets.Number(r.Output))
 	if r.Reasoning > 0 {
 		widgets.KeyValue(c, "其中推理", widgets.Number(r.Reasoning))

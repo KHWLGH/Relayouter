@@ -265,6 +265,9 @@ func TestSessionPaginationAndScope(t *testing.T) {
 	if _, err := x.SessionInputs(t.Context(), p, id, 0); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal("stale session", err)
 	}
+	if _, err := x.SessionCache(t.Context(), p, id); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("stale session cache", err)
+	}
 	if _, err := x.ActiveSessions(t.Context(), p); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal("stale session list", err)
 	}

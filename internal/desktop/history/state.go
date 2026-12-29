@@ -16,6 +16,7 @@ type Host interface {
 	InvalidateUsage()
 	ModelPrice(model string)
 	OpenSessionContext(s *sessionstats.LocalConversation)
+	OpenSessionCache(hash, title string)
 	PricePicker(c *ui.Context, anchor ui.Element, counts func() map[string]int)
 	Refresh()
 	Reload()

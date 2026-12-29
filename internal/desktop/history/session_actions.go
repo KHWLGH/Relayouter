@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
+	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
 // The native client sends identifiers. Magpie reopens the listed session
@@ -76,6 +77,9 @@ func (d *Browser) resumeButton(c *ui.Context, s sessions.Session, primary bool) 
 func (d *Browser) conversationMenu(m *ui.Menu, s sessions.Session, tags []string) {
 	if m.Item("会话详情").Chosen() {
 		d.sessionDetails(s, tags)
+	}
+	if m.Item("缓存诊断").Chosen() {
+		d.Host.OpenSessionCache(stats.SessionID(s.Agent, s.ID), widgets.SessionName(s))
 	}
 	if m.Item("添加标签…").Chosen() {
 		d.EditLabels([]sessions.Session{s}, "")

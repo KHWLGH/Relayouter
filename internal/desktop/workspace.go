@@ -43,6 +43,9 @@ func (d *desktop) Reload() {
 		case "额度", "概览":
 			d.FetchQuota(true, nil)
 		case "会话", "上下文":
+			if d.Focus.Hash != "" && (d.Page == nil || d.Page.Revision == 0 || d.ReadError != "" || d.RefreshError != "") {
+				d.retryLedger()
+			}
 			d.LoadAnalysis(true)
 		}
 		if d.Section == "02-Requests" || d.Tab == "概览" {

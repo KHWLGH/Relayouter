@@ -22,6 +22,7 @@ type Host interface {
 	Navigate(to core.Location)
 	OpenConversation(id string)
 	OpenRequestContext(r stats.Request)
+	OpenSessionCache(hash, title string)
 	OpenRoute(r stats.Request)
 	Prepare(title string, read func(context.Context) (*core.Sheet, error))
 	PricePicker(c *ui.Context, anchor ui.Element, counts func() map[string]int)
