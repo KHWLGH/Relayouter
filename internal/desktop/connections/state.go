@@ -9,6 +9,7 @@ import (
 
 type Host interface {
 	core.DialogHost
+	PluginActions(c *ui.Context, kind, id, name string)
 	Change(message string, apply func() error)
 	ChangeAfter(message string, apply func() error, after func())
 	Confirm(title, explanation, verb string, apply func() error)

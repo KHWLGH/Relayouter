@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh">
+<meta charset="utf-8">
+<style>
+  html, body, iframe { width: 100%; height: 100%; margin: 0; border: 0; display: block }
+  body { font: 14px "Microsoft YaHei UI", sans-serif; color: #404040; background: #fafafa }
+  body.dark { color: #eee; background: #191919 }
+  output { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; background: inherit; overflow-wrap: anywhere }
+  output[hidden] { display: none }
+</style>
+<body>
+<iframe title="插件页面" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
+<output>正在打开插件…</output>
+<script nonce="{{.Nonce}}">
+  const frame = document.querySelector("iframe")
+  const statusBox = document.querySelector("output")
+  const dark = {{.Dark}}
+  const action = {{.Action}}
+  document.body.classList.toggle("dark", dark)
+  const tokens = dark
+    ? {bg:"#191919", card:"#242424", fg:"#fafafa", "fg-2":"#ddd", muted:"#bbb", faint:"#999", line:"#444", green:"#80d9a2", red:"#ff918d", amber:"#f6c56b"}
+    : {bg:"#fafafa", card:"#fff", fg:"#151515", "fg-2":"#333", muted:"#626262", faint:"#888", line:"#ddd", green:"#218449", red:"#be3636", amber:"#a36308"}
+  Object.assign(tokens, {accent:tokens.fg, "accent-fg":tokens.bg, "accent-soft":tokens.line, pane:tokens.card, font:'"Microsoft YaHei UI", sans-serif', code:"Consolas, monospace"})
+  const theme = {dark, tokens, lang:"zh", wall:false, panel:{{.Panel}}, context:{{.Context}} || {}, visible:true, service:""}
+  const send = data => frame.contentWindow.postMessage({magpie:1, ...data}, "*")
+  const timeout = setTimeout(() => showError("插件加载超时，请检查页面文件或插件服务。"), 15000)
+  function showError(message) {
+    clearTimeout(timeout)
+    statusBox.textContent = message
+    statusBox.hidden = false
+  }
+  async function call(method, params) {
+    const response = await fetch("/bridge", {
+      method:"POST",
+      headers:{"Content-Type":"application/json", "X-Relayouter-Frame":{{.Nonce}}},
+      body:JSON.stringify({method, params})
+    })
+    if (!response.ok) throw new Error(await response.text())
+    return response.json()
+  }
+  let failed = false
+  addEventListener("message", async event => {
+    const msg = event.data
+    if (event.source !== frame.contentWindow || event.origin !== "null" || msg?.magpie !== 1) return
+    const {id, method, params} = msg
+    try {
+      switch (method) {
+        case "hello":
+          send({id, result:theme})
+          if (action) send({event:"action", data:action})
+          break
+        case "theme":
+          send({id, result:theme})
+          break
+        case "size":
+        case "busy":
+          break
+        case "error":
+          failed = true
+          showError("插件运行出错　" + (params?.message || "请检查插件版本"))
+          break
+        case "text.copy":
+          if (document.activeElement !== frame || !document.hasFocus() || !navigator.userActivation.isActive) throw new Error("请在插件中点击复制")
+          await navigator.clipboard.writeText(String(params.text))
+          send({id, result:{ok:true}})
+          break
+        default:
+          send({id, result:await call(method, params)})
+      }
+    } catch (error) {
+      send({id, error:error.message})
+    }
+  })
+  frame.addEventListener("load", () => {
+    clearTimeout(timeout)
+    if (!failed) statusBox.hidden = true
+  })
+  frame.src = {{.Src}}
+</script>
+</body>
+</html>

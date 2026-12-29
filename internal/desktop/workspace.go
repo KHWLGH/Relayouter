@@ -95,6 +95,9 @@ func (d *desktop) FetchSection(force bool) {
 	case "Artifacts":
 		core.LoadData(d.Runtime, &d.Works, force, resources.ReadWorks)
 	case "Advanced":
+		if d.Sub == "插件" {
+			d.LoadPluginPages(true)
+		}
 		if d.Sub != "本机偏好" {
 			core.LoadData(d.Runtime, &d.Settings, force, preferences.ReadSettings)
 		}

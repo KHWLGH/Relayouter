@@ -96,6 +96,7 @@ func Symbol(path string) *ui.SVG {
 }
 
 var Icons = map[string]*ui.SVG{
+	"trash":        Symbol("M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"),
 	"close":        CloseIcon,
 	"model":        Symbol("M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5"),
 	"sort":         Symbol("M3 5h12M3 10h9M3 15h5M17 9v12m-4-4 4 4 4-4"),

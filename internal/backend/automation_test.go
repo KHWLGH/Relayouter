@@ -49,6 +49,7 @@ func TestBackgroundUI(t *testing.T) {
 	if err := settings.Save(s); err != nil {
 		t.Fatal(err)
 	}
+	installTestPage(t)
 	port, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -77,6 +78,7 @@ func TestBackgroundUI(t *testing.T) {
 	main := ui.hiddenWindows(1)[0].ID
 	ui.window = main
 	waitUntil(t, "missing isolated gateway", func() bool { return gatewayAlive(addr, cmd.Process.Pid) })
+	ui.checkPluginPage()
 	ui.search("localtest/demo", "demo")
 	ui.press(ui.find("设为主模型 localtest/demo"))
 	// A single available Agent saves immediately. Otherwise the same

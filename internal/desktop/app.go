@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/magpie/relayouter/assets"
 	"github.com/yetone/magpie/relayouter/internal/backend"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/desktop/preferences"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
@@ -26,6 +27,9 @@ func Run() {
 	backend.Initialize()
 	defer backend.Shutdown()
 	widgets.LoadDesign()
+	if err := preferences.RegisterPluginProtocol(); err != nil {
+		log.Print(err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	d := newDesktop()

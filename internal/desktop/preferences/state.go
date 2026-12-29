@@ -3,6 +3,7 @@ package preferences
 import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 )
 
 type Host interface {
@@ -23,6 +24,8 @@ type Editor struct {
 	*core.Runtime
 	Host           Host
 	Settings       core.Dataset[Configuration]
+	PluginPages    core.Dataset[[]magpieapi.PluginPage]
+	pluginFilter   string
 	ThemeMode      string
 	LegacyNight    bool
 	sample         string

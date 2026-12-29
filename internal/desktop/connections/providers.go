@@ -179,6 +179,7 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 	}, func(id string) {
 		p := cat.Sources[id]
 		widgets.TitleRow(c, p.Name, widgets.Fallback(p.Host, id), func() {
+			d.Host.PluginActions(c, "provider", p.ID, p.Name)
 			widgets.IconButton(c, "test", "测试模型", false, func() { d.testModel(p) }).Disabled(!p.Ready || len(p.Models) == 0)
 			if p.login == "" {
 				widgets.Quick(c, "edit", "编辑配置", func() { d.editAddresses(p.ID) })

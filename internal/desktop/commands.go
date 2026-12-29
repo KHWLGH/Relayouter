@@ -10,6 +10,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/history"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 )
 
 type commandState struct {
@@ -22,6 +23,7 @@ type commandState struct {
 }
 
 type commandSource struct {
+	plugins   *[]magpieapi.PluginPage
 	term      string
 	agents    *connections.AgentCatalog
 	providers *connections.ProviderCatalog
@@ -63,6 +65,7 @@ var morePages = []entry{
 func (d *desktop) matchingCommands() []command {
 	term := strings.TrimSpace(d.find)
 	key := commandSource{term: term, agents: d.Agents.Data, providers: d.Providers.Data, reveal: d.Options.RevealAccounts}
+	key.plugins = d.PluginPages.Data
 	if book := d.Books.Data; book != nil && !d.Books.Stale {
 		key.book, key.bookSize = book, len(book.Items)
 	}
@@ -110,6 +113,13 @@ func (d *desktop) matchingCommands() []command {
 		}
 	}
 	if term != "" {
+		if key.plugins != nil {
+			for _, page := range *key.plugins {
+				if page.Slot == "" && widgets.Matches(term, page.Label(), page.Title, page.Key) {
+					results = append(results, command{page.Label(), "插件页面", "插件", func() { d.OpenPlugin(page, nil, nil) }})
+				}
+			}
+		}
 		results = append(results, d.catalogCommands(key)...)
 		results = append(results, hints...)
 		results = append(results,

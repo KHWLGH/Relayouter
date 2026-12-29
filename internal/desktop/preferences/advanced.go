@@ -43,6 +43,8 @@ type permission struct {
 
 type extension struct {
 	name, id                    string
+	parts                       []pluginrt.Part
+	settings                    string
 	enabled, builtin, essential bool
 }
 
@@ -76,15 +78,19 @@ func ReadSettings(ctx context.Context) (*Configuration, error) {
 		for _, m := range manifests {
 			for _, state := range composed {
 				if state.ID == m.ID {
-					v.plugins = append(v.plugins, extension{widgets.Fallback(m.Name, m.ID), m.ID, state.Enabled, true, m.Essential})
+					v.plugins = append(v.plugins, extension{name: widgets.Fallback(m.Name, m.ID), id: m.ID, enabled: state.Enabled, builtin: true, essential: m.Essential, parts: m.Parts, settings: m.SetAt})
 					break
 				}
 			}
 		}
 	}
-	for _, p := range plugin.Load().Plugins {
-		name := plugin.Name(p.Spec)
-		v.plugins = append(v.plugins, extension{name, name, !p.Off, false, false})
+	installed, err := plugin.LoadNow()
+	if err != nil {
+		v.pluginIssue = core.ErrorText(err)
+	}
+	for _, p := range installed.Plugins {
+		name := widgets.Fallback(plugin.InstalledName(p.Spec), plugin.PackageName(p.Spec))
+		v.plugins = append(v.plugins, extension{name: widgets.Fallback(name, plugin.Name(p.Spec)), id: p.Spec, enabled: !p.Off})
 	}
 	return v, ctx.Err()
 }
@@ -546,44 +552,6 @@ func (d *Editor) maskTester(c *ui.Context, v *Configuration) {
 	})
 	widgets.SectionLabel(c, "预览")
 	widgets.Paragraph(c, d.masked)
-}
-
-func (d *Editor) plugins(c *ui.Context, v *Configuration) {
-	widgets.TitleRow(c, "插件管理", "Magpie 内置与本机扩展", func() {
-		widgets.Button(c, "安装插件", false, func() {
-			var spec string
-			d.Host.PromptSheet(&core.Sheet{Title: "安装插件", Submit: "安装", Body: func(c *ui.Context) { widgets.Input(c, "插件来源", "名称或仓库地址", &spec) }, Apply: func(ctx context.Context) (string, error) {
-				_, err := plugin.Add(ctx, strings.TrimSpace(spec))
-				return "", err
-			}})
-		})
-	})
-	if v.pluginIssue != "" {
-		widgets.Paragraph(c, v.pluginIssue)
-	}
-	for _, builtin := range []bool{true, false} {
-		heading := "已安装的扩展"
-		if builtin {
-			heading = "内置插件"
-		}
-		widgets.SectionLabel(c, heading)
-		for _, p := range v.plugins {
-			if p.builtin != builtin {
-				continue
-			}
-			if p.essential {
-				widgets.KeyValue(c, p.name, "核心组件")
-				widgets.Rule(c)
-				continue
-			}
-			d.Host.Toggle(c.Key(p.id), p.name, p.enabled, func() error {
-				if p.builtin {
-					return pluginrt.Set(p.id, !p.enabled)
-				}
-				return plugin.SetOff(p.id, p.enabled)
-			})
-		}
-	}
 }
 
 func (d *Editor) InvalidateSettings() { d.Settings.Stale = true }

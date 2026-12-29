@@ -33,6 +33,7 @@ func (d *Manager) AgentView(c *ui.Context, catalog *AgentCatalog) {
 			state, wire = "已接入", "断开接入"
 		}
 		widgets.TitleRow(c, a.Name, "本机   /   "+state, func() {
+			d.Host.PluginActions(c, "agent", a.ID, a.Name)
 			if len(a.Options) != 0 && (len(catalog.Quick) == 0 || catalog.Quick[0] != id) {
 				tip := "移到 Agent 列表和托盘首位"
 				if a.Hidden {
