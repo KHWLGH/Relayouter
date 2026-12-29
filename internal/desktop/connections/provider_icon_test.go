@@ -41,11 +41,12 @@ func TestProviderIconCatalog(t *testing.T) {
 	}
 	widgets.LoadDesign()
 	d := Manager{Runtime: &core.Runtime{Ctx: t.Context()}}
-	v := newProviderIcon(&provider.Provider{ID: "custom"})
+	editor := newProviderEditor(&provider.Provider{ID: "custom"})
+	v := &editor.icon
 	s := &core.Sheet{}
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(widgets.WindowTheme)
-		ui.Column(c).Fill().Children(func() { d.providerIconField(c, s, "custom", &v) })
+		ui.Column(c).Fill().Children(func() { d.providerIconField(c, s, editor) })
 	}, 508, 260)
 	click := func(label string) {
 		t.Helper()

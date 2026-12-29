@@ -1,6 +1,7 @@
 package connections
 
 import (
+	"context"
 	"errors"
 	"os"
 	"strings"
@@ -13,15 +14,28 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 )
 
-// A selected file stays in the sheet until Save. Switching presets or
-// cancelling the sheet discards both the bytes and their preview.
+// Keep the picture and its provenance together, including when undoing a
+// replacement with the same content-addressed file but a different URL.
+type providerIconChoice struct {
+	icon, from string
+	data       []byte
+	preview    ui.ImageSource
+}
+
 type providerIconDraft struct {
-	icon, defaultIcon string
-	data              []byte
-	preview           ui.ImageSource
-	open              bool
-	query             string
-	choices           []string
+	providerIconChoice
+	previous    *providerIconChoice
+	defaultIcon string
+	open        bool
+	query       string
+	choices     []string
+
+	extract bool
+	address string
+	issue   error
+	pending *providerIconJob
+	fetch   providerIconFetch
+	parent  context.Context
 }
 
 func newProviderIcon(p *provider.Provider) providerIconDraft {
@@ -29,26 +43,53 @@ func newProviderIcon(p *provider.Provider) providerIconDraft {
 	if preset := provider.Preset(p.Preset); preset != nil {
 		def = widgets.Fallback(preset.Icon, def)
 	}
-	return providerIconDraft{icon: p.Icon, defaultIcon: def}
+	return providerIconDraft{
+		providerIconChoice: providerIconChoice{icon: p.Icon, from: p.IconFrom},
+		defaultIcon:        def, fetch: fetchProviderIcon,
+	}
 }
 
-func (v *providerIconDraft) choose(icon string) {
-	v.icon, v.data, v.preview = icon, nil, nil
+func (v *providerIconDraft) closePicker() {
+	v.stopLookup()
+	v.extract, v.address = false, ""
+	v.parent = nil
 	v.open, v.query = false, ""
 }
 
+func (v *providerIconDraft) replace(choice providerIconChoice) {
+	old := v.providerIconChoice
+	if old.icon != choice.icon || old.from != choice.from || len(old.data) != 0 || len(choice.data) != 0 {
+		v.previous = &old
+	}
+	v.providerIconChoice = choice
+}
+
+func (v *providerIconDraft) choose(icon string) {
+	v.closePicker()
+	v.replace(providerIconChoice{icon: icon})
+}
+
+func (v *providerIconDraft) undo() {
+	v.closePicker()
+	if v.previous != nil {
+		v.providerIconChoice, v.previous = *v.previous, nil
+	}
+}
+
 func (v *providerIconDraft) apply(p *provider.Provider) error {
-	id := v.icon
+	if err := v.finishLookup(p); err != nil {
+		return err
+	}
+	id, from := v.icon, v.from
 	if len(v.data) != 0 {
 		var err error
 		id, err = provider.StoreIcon(v.data)
 		if err != nil {
 			return err
 		}
-	} else if id == p.Icon {
-		return nil
+		from = ""
 	}
-	p.Icon, p.IconFrom = id, ""
+	p.Icon, p.IconFrom = id, from
 	return nil
 }
 
@@ -70,6 +111,7 @@ func (d *Manager) chooseProviderImage(sheet *core.Sheet, v *providerIconDraft) {
 	if d.Win == nil || sheet.Working {
 		return
 	}
+	v.closePicker()
 	sheet.Working, sheet.Issue = true, ""
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
@@ -89,23 +131,44 @@ func (d *Manager) chooseProviderImage(sheet *core.Sheet, v *providerIconDraft) {
 			if err != nil {
 				sheet.Issue = core.ErrorText(err)
 			} else if img != nil {
-				v.choose("")
-				v.data, v.preview = data, img
+				v.replace(providerIconChoice{data: data, preview: img})
 			}
 		})
 	}()
 }
 
-func (d *Manager) providerIconField(c *ui.Context, sheet *core.Sheet, id string, v *providerIconDraft) {
+func (d *Manager) providerIconField(c *ui.Context, sheet *core.Sheet, editor *providerEditor) {
+	v := &editor.icon
+	group := ui.Column(c.Key(v)).FillWidth().Shrink(0)
+	ui.Local(group, "lookup", func() providerIconOwner {
+		return providerIconOwner{sheet: sheet, draft: v}
+	})
+	editor.pollIcon()
+	group.Children(func() {
+		d.providerIconActions(c, sheet, editor)
+		if v.extract {
+			d.providerIconSourceField(c, sheet, editor)
+		}
+		if v.open {
+			v.catalog(c, sheet)
+		}
+	})
+}
+
+func (d *Manager) providerIconActions(c *ui.Context, sheet *core.Sheet, editor *providerEditor) {
+	v, id := &editor.icon, editor.id
 	custom := v.preview != nil || strings.HasPrefix(v.icon, "file:")
 	name, upload := strings.TrimSuffix(v.icon, "-color"), "上传图片"
 	switch {
 	case custom:
 		name, upload = "自定义图片", "更换图片"
+		if v.preview != nil && len(v.data) == 0 {
+			name = "已提取图标"
+		}
 	case name == "" || v.icon == "generic":
 		name = "默认图标"
 	}
-	widgets.Row(c, 52).Gap(8).Children(func() {
+	widgets.Row(c, 48).Gap(6).Children(func() {
 		if v.preview != nil {
 			widgets.BrandImage(c, v.preview, 32)
 		} else if id == "" && (v.icon == "" || v.icon == "generic") {
@@ -115,9 +178,21 @@ func (d *Manager) providerIconField(c *ui.Context, sheet *core.Sheet, id string,
 		} else {
 			widgets.Brand(c, id, v.icon, 32)
 		}
-		widgets.Flex(widgets.Label(c, name, 14, widgets.Ink)).FontWeight(600)
+		widgets.Flex(widgets.Label(c, name, 13, widgets.Ink)).FontWeight(600)
+		widgets.Segment(c, "提取图标", "提取图标", v.extract, func() {
+			open := !v.extract
+			v.closePicker()
+			v.extract = open
+			if open && v.from != "" && editor.validIconURL(v.from) {
+				v.address = v.from
+			}
+			sheet.Issue = ""
+		})
 		widgets.Segment(c, "内置图标", "内置图标", v.open, func() {
-			v.open = !v.open
+			open := !v.open
+			v.closePicker()
+			v.open = open
+			sheet.Issue = ""
 			if v.open && v.choices == nil {
 				v.choices = magpieapi.ProviderIcons(provider.Presets())
 			}
@@ -125,14 +200,75 @@ func (d *Manager) providerIconField(c *ui.Context, sheet *core.Sheet, id string,
 		widgets.Tip(c, widgets.IconButton(c, "folder", upload, false, func() {
 			d.chooseProviderImage(sheet, v)
 		}), "PNG、JPEG、GIF、WebP、ICO 或 SVG，最大 1 MB")
+		if v.previous != nil {
+			widgets.Button(c, "撤销", false, func() {
+				v.undo()
+				sheet.Issue = ""
+			})
+		}
 		widgets.Button(c, "重置", false, func() {
 			v.choose(v.defaultIcon)
 			sheet.Issue = ""
-		}).Disabled(v.preview == nil && (v.icon == "" || v.icon == v.defaultIcon))
+		}).Disabled(!v.extract && v.preview == nil && (v.icon == "" || v.icon == v.defaultIcon))
 	})
-	if !v.open {
-		return
+}
+
+func (d *Manager) providerIconSourceField(c *ui.Context, sheet *core.Sheet, editor *providerEditor) {
+	v := &editor.icon
+	v.parent = d.Ctx
+	window := c.Services()
+	start := func() {
+		sheet.Issue = ""
+		editor.startIcon(d.Ctx, window)
 	}
+	preview := func() {
+		if strings.TrimSpace(v.address) != "" && v.pending == nil {
+			start()
+		}
+	}
+	api, use := "从 API 提取", "预览"
+	if v.issue != nil {
+		if v.address == "" {
+			api = "重试 API 提取"
+		} else {
+			use = "重试"
+		}
+	} else if v.address != "" && v.address == v.from {
+		use = "重新提取"
+	}
+	widgets.Row(c, 40).Gap(6).Children(func() {
+		widgets.Tip(c, widgets.Button(c, api, false, func() {
+			v.address = ""
+			start()
+		}).Disabled(v.pending != nil), "从当前 API 地址查找网站图标，仅使用公网主机名和端口")
+		input := widgets.Flex(widgets.SearchField(c, "图标网址", &v.address, "网站或图片地址，如 example.com"))
+		input.Label("网站或图片地址").OnSubmit(preview).OnChange(func() {
+			v.stopLookup()
+			sheet.Issue = ""
+		})
+		if editor.privateIconAddress(v.address) {
+			input.Password().AccessHidden(true)
+		}
+		if v.pending != nil {
+			widgets.Button(c, "取消提取", false, v.closePicker)
+		} else {
+			widgets.Button(c, use, true, preview).Disabled(strings.TrimSpace(v.address) == "")
+		}
+		if v.issue != nil {
+			widgets.Button(c, "放弃提取", false, func() {
+				v.closePicker()
+				sheet.Issue = ""
+			})
+		}
+	})
+	if v.issue != nil && sheet.Issue == "" {
+		widgets.Paragraph(c, v.issue.Error())
+	} else if v.pending != nil {
+		widgets.Label(c, "正在提取图标…", 13, widgets.Body)
+	}
+}
+
+func (v *providerIconDraft) catalog(c *ui.Context, sheet *core.Sheet) {
 	widgets.SearchField(c, "搜索内置图标", &v.query, "按品牌名称搜索图标").Label("搜索内置图标")
 	var matches []string
 	for _, icon := range v.choices {
@@ -169,6 +305,6 @@ func (d *Manager) providerIconField(c *ui.Context, sheet *core.Sheet, id string,
 				})
 			}
 		})
-	}).FillWidth().Height(float32(min(4, rows) * 38)).Shrink(0)
+	}).FillWidth().PaddingRight(widgets.ScrollGutter).Height(float32(min(4, rows) * 38)).Shrink(0)
 	widgets.Rule(c)
 }

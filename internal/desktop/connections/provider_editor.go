@@ -57,8 +57,13 @@ func editableAddress(p *provider.Provider, raw string) bool {
 	if err != nil || containsCredential(p, decoded) || redact.Scrub(decoded) != decoded {
 		return false
 	}
+	for _, secret := range []string{p.AccessKeyID, p.SecretAccessKey, p.SessionToken} {
+		if len(secret) >= 4 && strings.Contains(decoded, secret) {
+			return false
+		}
+	}
 	for header, secret := range p.Headers {
-		if redact.SecretHeader(header) && len(secret) >= 4 && strings.Contains(decoded, secret) {
+		if (redact.SecretHeader(header) || provider.SecretHeader(header)) && len(secret) >= 4 && strings.Contains(decoded, secret) {
 			return false
 		}
 	}
@@ -94,62 +99,45 @@ func (e endpoints) apply(p *provider.Provider) error {
 }
 
 type providerAddress struct {
-	title, hint, text string
-	target            *string
-	private, replace  bool
-}
-
-func (a *providerAddress) field(c *ui.Context) {
-	if !a.private {
-		widgets.Input(c, a.title, a.hint, &a.text)
-		return
-	}
-	widgets.Row(c, 36).MarginTop(6).Children(func() {
-		widgets.Flex(widgets.Label(c, a.title, 14, widgets.Body))
-		verb := "更换"
-		if a.replace {
-			verb = "撤销"
-		}
-		widgets.Button(c.Key(a.title), verb, false, func() {
-			a.replace = !a.replace
-			a.text = ""
-		})
-	})
-	if a.replace {
-		ui.TextInput(c.Key(a.title), &a.text).Label(a.title).Placeholder("新地址，留空移除").Height(38).FillWidth().
-			PaddingX(10).Border(1, widgets.Line).Background(widgets.Soft).Radius(4)
-	} else {
-		widgets.Row(c, 38).PaddingX(10).Background(widgets.Soft).Radius(4).Children(func() {
-			widgets.Label(c, "已保留专用地址", 13, widgets.Body)
-		})
-	}
+	api, title, hint, text string
+	initial                string
+	target                 *string
+	private, replace       bool
 }
 
 type providerEditor struct {
 	before            *provider.Provider
+	preset            *provider.PresetDef
 	name, id, key     string
 	modelIDs          string
 	project, location string
+	workspace         string
 	icon              providerIconDraft
 	urls              endpoints
 	fields            []providerAddress
-	primary           int
-	expanded, listOff bool
+	tab, baseAPI      string
+	adding, listOff   bool
+	unredacted        bool
+	options           providerOptions
+	fill              providerQuickFill
 }
 
 func newProviderEditor(p *provider.Provider) *providerEditor {
 	v := &providerEditor{
 		before: p, name: p.Name, id: p.ID, urls: addresses(p), listOff: p.ListOff,
+		unredacted: p.Unredacted,
 	}
 	if p.Account != nil {
 		v.name = p.DisplayName
 		return v
 	}
+	v.preset = provider.Preset(p.Preset)
 	v.icon = newProviderIcon(p)
-	add := func(title, hint string, target *string) {
-		field := providerAddress{title: title, hint: hint, target: target, private: !editableAddress(p, *target)}
+	v.options = newProviderOptions(p)
+	add := func(api, title, hint string, target *string) {
+		field := providerAddress{api: api, title: title, hint: hint, target: target, private: !v.displayAddress(*target)}
 		if !field.private {
-			field.text = *target
+			field.text, field.initial = *target, *target
 		}
 		v.fields = append(v.fields, field)
 	}
@@ -158,111 +146,146 @@ func newProviderEditor(p *provider.Provider) *providerEditor {
 		if p.Vertex != nil {
 			v.project, v.location = p.Vertex.Project, p.Vertex.Location
 		}
-		add("Vertex API 地址", "仅 API Key 可自定义，留空使用 Google", &v.urls.vertex)
+		add("vertex", "Vertex API 地址", "仅 API Key 可自定义，留空使用 Google", &v.urls.vertex)
 	case p.IsRemoteMagpie():
-		add("远程 Magpie 地址", "http://主机:端口", &v.urls.chat)
+		add("remote", "远程 Magpie 地址", "http://主机:端口", &v.urls.chat)
 	default:
-		add("OpenAI Chat", "https://…/v1", &v.urls.chat)
-		add("OpenAI Responses", "https://…/v1", &v.urls.responses)
-		add("Anthropic Messages", "https://…", &v.urls.anthropic)
-		add("Google Gemini", "https://…/v1beta", &v.urls.gemini)
-		v.primary = len(v.fields)
-		add("决策 API · System One", "https://…/v1", &v.urls.decide)
-		add("OpenAI Decisions", "https://…/v1", &v.urls.decisions)
-		add("模型列表地址", "完整的模型列表 URL", &v.urls.models)
-		add("媒体 API 地址", "图片与视频的 API 根地址", &v.urls.media)
-		v.expanded = p.Decide != "" || p.Decisions != "" || p.ModelsURL != "" || p.MediaURL != ""
+		add("chat", "OpenAI Chat", "https://…/v1", &v.urls.chat)
+		add("responses", "OpenAI Responses", "https://…/v1", &v.urls.responses)
+		add("anthropic", "Anthropic Messages", "https://…", &v.urls.anthropic)
+		add("gemini", "Google Gemini", "https://…/v1beta", &v.urls.gemini)
+		add("decide", "决策 API · System One", "https://…/v1", &v.urls.decide)
+		add("decisions", "OpenAI Decisions", "https://…/v1", &v.urls.decisions)
+		add("models", "模型列表地址", "完整的模型列表 URL", &v.urls.models)
+		add("media", "媒体 API 地址", "图片与视频的 API 根地址", &v.urls.media)
 	}
-	if v.primary == 0 {
-		v.primary = len(v.fields)
-	}
+	v.baseAPI = v.initialAPI()
 	return v
 }
 
-func (v *providerEditor) endpointRows(c *ui.Context, fields []providerAddress) {
-	for start := 0; start < len(fields); start += 2 {
-		ui.Row(c).FillWidth().Gap(12).Children(func() {
-			for i := start; i < min(start+2, len(fields)); i++ {
-				widgets.Flex(ui.Column(c)).Children(func() { fields[i].field(c) })
+// Keep the field targets stable for the icon picker. Each pass starts
+// with the saved URLs, so undoing a replacement also undoes a failed Save.
+func (v *providerEditor) draftURLs() endpoints {
+	v.urls = addresses(v.before)
+	for _, field := range v.fields {
+		if !field.private || field.replace {
+			scheme := "https"
+			if field.api == "remote" || v.preset != nil && v.preset.Kind == provider.KindLocal {
+				scheme = "http"
 			}
-		})
-	}
-}
-
-func (v *providerEditor) addressFields(c *ui.Context) {
-	if v.before.IsVertex() {
-		ui.Row(c).FillWidth().Gap(12).Children(func() {
-			widgets.Flex(ui.Column(c)).Children(func() { widgets.Input(c, "Google Cloud 项目 ID", "项目 ID 或使用 API Key", &v.project) })
-			widgets.Flex(ui.Column(c)).Children(func() { widgets.Input(c, "区域", "global", &v.location) })
-		})
-	}
-	v.endpointRows(c, v.fields[:v.primary])
-	if v.primary < len(v.fields) {
-		label := "更多地址"
-		if v.expanded {
-			label = "收起更多地址"
-		}
-		widgets.Row(c, 38).Gap(8).MarginTop(6).Children(func() {
-			widgets.Button(c, label, false, func() { v.expanded = !v.expanded })
-			widgets.Flex(widgets.Label(c, "决策、模型列表与媒体 API", 13, widgets.Body))
-		})
-		if v.expanded {
-			v.endpointRows(c, v.fields[v.primary:])
+			*field.target = provider.WithScheme(field.text, scheme)
 		}
 	}
-	if !v.before.DecideOnly() {
-		widgets.Checked(c, "停用模型列表拉取，仅使用手动填写的模型", &v.listOff)
+	if v.preset != nil && v.workspace != "" {
+		v.urls.decide = strings.ReplaceAll(v.urls.decide, provider.WorkspaceID, strings.TrimSpace(v.workspace))
 	}
+	return v.urls
 }
 
 func (v *providerEditor) apply(p *provider.Provider) error {
+	next := *p
+	next.Unredacted = v.unredacted
 	if p.Account != nil {
-		p.DisplayName = strings.TrimSpace(v.name)
+		next.DisplayName = strings.TrimSpace(v.name)
+		*p = next
 		return nil
 	}
 	if strings.TrimSpace(v.name) == "" {
 		return errors.New("请填写显示名称")
 	}
-	v.urls = addresses(p)
-	for _, field := range v.fields {
-		if !field.private || field.replace {
-			*field.target = strings.TrimSpace(field.text)
-		}
-	}
-	if p.IsVertex() {
+	next.Name, next.ListOff = strings.TrimSpace(v.name), v.listOff
+	if next.IsVertex() {
 		vertex := provider.Vertex{}
-		if p.Vertex != nil {
-			vertex = *p.Vertex
+		if next.Vertex != nil {
+			vertex = *next.Vertex
 		}
 		vertex.Project, vertex.Location = strings.TrimSpace(v.project), strings.TrimSpace(v.location)
-		p.Vertex = &vertex
+		next.Vertex = &vertex
 	}
-	if err := v.urls.apply(p); err != nil {
+	urls := v.draftURLs()
+	if a := v.field("decide"); a != nil && v.preset != nil && strings.Contains(a.text, provider.WorkspaceID) && !workspaceName.MatchString(strings.TrimSpace(v.workspace)) {
+		return errors.New("请填写有效的工作空间 ID")
+	}
+	for _, field := range v.fields {
+		if field.private && !field.replace || !field.private && *field.target == field.initial {
+			continue
+		}
+		decoded, _ := url.PathUnescape(*field.target)
+		if v.privateOption(decoded) || v.privateOption(*field.target) {
+			return errors.New("API 地址包含凭据，请改用密钥或请求头")
+		}
+	}
+	if err := urls.apply(&next); err != nil {
 		return err
 	}
-	p.Name, p.ListOff = strings.TrimSpace(v.name), v.listOff
-	return v.icon.apply(p)
+	if next.IsVertex() {
+		if next.Key == "" && urls.vertex != "" {
+			return errors.New("自定义 Vertex 地址需要 API Key，Google 凭据仅可用于官方地址")
+		}
+	} else if len(v.fields) > 1 && v.preset == nil {
+		if *v.field(v.baseAPI).target == "" {
+			return errors.New("请填写主协议地址，或将已有地址的协议选为主协议")
+		}
+		if v.adding || v.baseAPI != v.initialAPI() || urls != addresses(v.before) {
+			next.BaseAPI = v.baseAPI
+		}
+	}
+	if err := v.options.apply(&next); err != nil {
+		return err
+	}
+	if err := v.icon.apply(&next); err != nil {
+		return err
+	}
+	*p = next
+	return nil
 }
 
 func (v *providerEditor) save() error {
 	before := v.before
 	p, err := provider.Find(before.ID)
 	if err != nil {
-		return err
+		return core.ErrChanged
 	}
 	if p.ID != before.ID || p.Forgot || p.Hidden || (p.Account != nil) != (before.Account != nil) ||
 		p.Preset != before.Preset || p.Name != before.Name || p.DisplayName != before.DisplayName ||
-		p.Icon != before.Icon || p.IconFrom != before.IconFrom || p.ListOff != before.ListOff ||
-		addresses(p) != addresses(before) || !sameVertex(p.Vertex, before.Vertex) {
+		p.Icon != before.Icon || p.IconFrom != before.IconFrom || p.ListOff != before.ListOff || p.Unredacted != before.Unredacted ||
+		p.BaseAPI != before.BaseAPI || addresses(p) != addresses(before) || !sameVertex(p.Vertex, before.Vertex) {
 		return core.ErrChanged
 	}
-	if p.Account == nil && (p.Key != before.Key || !slices.Equal(p.Keys, before.Keys) || !maps.Equal(p.Headers, before.Headers)) {
+	if p.Account == nil && (p.Key != before.Key || !slices.Equal(p.Keys, before.Keys) ||
+		!maps.Equal(p.Headers, before.Headers) || !sameProviderOptions(p, before)) {
 		return core.ErrChanged
 	}
 	if err := v.apply(p); err != nil {
 		return err
 	}
-	return provider.Save(*p)
+	return providerSaveError(provider.Save(*p))
+}
+
+// Magpie validation can quote a URL, an account, a file path or a server
+// fingerprint. Keep errors in this sheet independent of the submitted data.
+func providerSaveError(err error) error {
+	if err == nil {
+		return nil
+	}
+	message := err.Error()
+	switch {
+	case strings.Contains(message, "needs an API key"):
+		return errors.New("请填写供应商的 API Key")
+	case strings.Contains(message, "already added with that key"):
+		return errors.New("该地址与密钥已添加，请检查已有供应商")
+	case strings.Contains(message, "provider id"), strings.Contains(message, "pick another"):
+		return errors.New("请使用未被占用的小写英文、数字和短横线作为供应商 ID")
+	case strings.Contains(message, "workspace ID"):
+		return errors.New("请在决策地址中填写工作空间 ID")
+	case strings.Contains(message, "Vertex"), strings.Contains(message, "Google Cloud"), strings.Contains(message, "service account"), strings.Contains(message, "credentials file"):
+		return errors.New("请检查 Vertex 项目、区域、凭据文件完整路径和服务账号")
+	case strings.Contains(message, "endpoint"), strings.Contains(message, "base URL"):
+		return errors.New("请检查供应商的 API 地址")
+	case strings.Contains(message, "proxy"):
+		return errors.New("请检查供应商和密钥使用的代理是否可用")
+	}
+	return errors.New("保存失败，请检查供应商设置与本机配置文件权限")
 }
 
 func sameVertex(a, b *provider.Vertex) bool {
@@ -281,6 +304,7 @@ func (d *Manager) AddProvider() {
 
 func (d *Manager) providerSheet(presets []provider.PresetDef) *core.Sheet {
 	v := newProviderEditor(&provider.Provider{})
+	v.adding = true
 	var preset provider.PresetDef
 	choices := []widgets.NamedValue{{Name: "自定义供应商"}}
 	for _, p := range presets {
@@ -308,35 +332,51 @@ func (d *Manager) providerSheet(presets []provider.PresetDef) *core.Sheet {
 		}
 		// Keep keys, typed URLs and uploaded pictures scoped to their preset.
 		v, preset, form.Issue = newProviderEditor(&next), selected, ""
+		v.adding = true
 	}
 	form.Body = func(c *ui.Context) {
+		v.tabs(c)
+		if v.tab != "" {
+			v.optionPage(c.Key(v.tab), form)
+			return
+		}
 		widgets.Row(c, 34).Gap(6).Children(func() {
 			title := widgets.Fallback(preset.Name, "搜索供应商预设")
 			widgets.Flex(widgets.PickValue(c, "供应商预设", "03-Providers", title, preset.ID, choices, choose))
 			widgets.Segment(c, "自定义供应商", "自定义", preset.ID == "", func() { choose("") })
+			if preset.ID == "" {
+				widgets.Segment(c, "快捷填写", "快捷填写", v.fill.open, func() {
+					v.fill.open = !v.fill.open
+					v.fill.text = ""
+				})
+			}
 		})
 		c = c.Key(preset.ID)
-		d.providerIconField(c, form, v.id, &v.icon)
-		widgets.Rule(c)
-		ui.Row(c).FillWidth().Gap(12).Children(func() {
-			widgets.Flex(ui.Column(c)).Children(func() { widgets.Input(c, "显示名称", "供应商名称", &v.name) })
-			widgets.Flex(ui.Column(c)).Children(func() { widgets.Input(c, "供应商 ID", "留空自动生成", &v.id) })
-		})
-		hint := "输入密钥，本机或内网服务可留空"
-		if preset.NoKey || v.before.IsVertex() {
-			hint = "可选"
-		}
-		widgets.Input(c, "API Key", widgets.Fallback(preset.KeyHint, hint), &v.key).Password()
-		v.addressFields(c)
-		widgets.Area(c, "模型 ID   /   每行一个，留空使用默认列表", &v.modelIDs, 92)
+		v.basicFields(c, form)
+		d.providerIconField(c, form, v)
+		v.maskingField(c)
 	}
-	form.Apply = func(context.Context) (string, error) {
+	form.Apply = func(ctx context.Context) (string, error) {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
 		p := *v.before
-		p.ID, p.Key, p.Models = strings.TrimSpace(v.id), strings.TrimSpace(v.key), widgets.SplitList(v.modelIDs)
+		p.ID, p.Models = strings.TrimSpace(v.id), widgets.SplitList(v.modelIDs)
+		p.Key = strings.TrimSpace(v.key)
+		if keys := provider.SplitKeys(v.key); len(keys) > 1 {
+			if p.IsVertex() {
+				return "", errors.New("Vertex 仅支持一把 API Key")
+			}
+			p.Key = keys[0]
+			for _, key := range keys[1:] {
+				p.Keys = append(p.Keys, provider.KeyAccount{Key: key})
+			}
+		}
 		if err := v.apply(&p); err != nil {
 			return "", err
 		}
-		return provider.Add(p)
+		id, err := provider.Add(p)
+		return id, providerSaveError(err)
 	}
 	form.Success = func(id string) {
 		d.selectAccount(id, "")
@@ -348,10 +388,7 @@ func (d *Manager) providerSheet(presets []provider.PresetDef) *core.Sheet {
 func (d *Manager) editAddresses(id string) {
 	d.Host.Prepare("编辑配置", func(ctx context.Context) (*core.Sheet, error) {
 		p, err := provider.Find(id)
-		if err != nil {
-			return nil, err
-		}
-		if p.ID != id || p.Hidden || p.Forgot {
+		if err != nil || p.ID != id || p.Hidden || p.Forgot {
 			return nil, core.ErrChanged
 		}
 		v := newProviderEditor(p)
@@ -360,20 +397,28 @@ func (d *Manager) editAddresses(id string) {
 			if p.Account != nil {
 				widgets.KeyValue(c, "订阅供应商", p.Name)
 				widgets.Input(c, "显示名称", "留空恢复默认名称", &v.name)
-			} else {
-				d.providerIconField(c, form, id, &v.icon)
-				widgets.Rule(c)
-				widgets.Input(c, "显示名称", "供应商名称", &v.name)
-				v.addressFields(c)
-				widgets.Paragraph(c, "更改 API 地址后，原有密钥将用于新地址。")
+				widgets.KeyValue(c, "供应商 ID", id)
+				v.maskingField(c)
+				return
 			}
-			widgets.KeyValue(c, "供应商 ID", id)
-			if p.Account == nil {
-				current := ProviderInfo{ID: id, Name: p.Shown(), Host: p.Host(), Icon: p.Icon, Keys: p.KeyList()}
-				widgets.LinkRow(c, "删除供应商", p.Shown(), func() { d.confirmProviderDelete(current) })
+			v.tabs(c)
+			if v.tab != "" {
+				v.optionPage(c.Key(v.tab), form)
+				return
 			}
+			v.basicFields(c, form)
+			d.providerIconField(c, form, v)
+			v.maskingField(c)
+			widgets.Rule(c)
+			current := ProviderInfo{ID: id, Name: p.Shown(), Host: p.Host(), Icon: p.Icon, Keys: p.KeyList()}
+			widgets.LinkRow(c, "删除供应商", p.Shown(), func() { d.confirmProviderDelete(current) })
 		}
-		form.Apply = func(context.Context) (string, error) { return "", v.save() }
+		form.Apply = func(ctx context.Context) (string, error) {
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
+			return "", v.save()
+		}
 		return form, ctx.Err()
 	})
 }
