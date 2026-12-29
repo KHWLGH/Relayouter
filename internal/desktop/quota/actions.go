@@ -324,6 +324,49 @@ func (d *Dashboard) runCheckins(cards []provider.SubscriptionQuota) {
 	}()
 }
 
+const warmSlack = 10 * time.Minute
+
+func (d *Dashboard) canWarm(q provider.SubscriptionQuota, now time.Time) bool {
+	if q.From != "" || q.User == "" || q.Error != "" || q.ReadError != "" || (q.Provider != "codex" && q.Provider != "claude") {
+		return false
+	}
+	if now.Sub(d.warmed[resetAccount(q)]) < warmSlack || !slices.ContainsFunc(d.warmAccounts[q.Provider], func(user string) bool {
+		return strings.EqualFold(user, q.User)
+	}) {
+		return false
+	}
+	for _, w := range q.Windows {
+		if w.Name != "5 hours" || w.Text || w.Unlimited {
+			continue
+		}
+		if w.ResetsAt != nil && !w.ResetsAt.After(now) {
+			return true
+		}
+		return w.Used == 0 && (w.ResetsAt == nil || w.ResetsAt.Sub(now) >= 5*time.Hour-warmSlack)
+	}
+	return q.Provider == "claude" && len(q.Windows) == 0
+}
+
+func (d *Dashboard) warmAccount(q provider.SubscriptionQuota) {
+	if !d.canWarm(q, time.Now()) {
+		d.Tell("账号状态已更新，请刷新额度")
+		return
+	}
+	key := resetAccount(q)
+	d.Host.PromptSheet(&core.Sheet{Title: "立即预热", Submit: "预热", Transient: true, Body: func(c *ui.Context) {
+		widgets.Paragraph(c, "向「"+d.CardName(q)+"」发送一次小请求，启动此账号的 5 小时额度窗口。")
+	}, Apply: func(ctx context.Context) (string, error) {
+		return "", d.AccountAPI.Call(ctx, "warm-now", nil, map[string]string{"agent": q.Provider, "user": q.User}, nil)
+	}, Success: func(string) {
+		if d.warmed == nil {
+			d.warmed = make(map[quotaAccount]time.Time)
+		}
+		d.warmed[key] = time.Now()
+		d.Tell("账号已预热")
+		d.FetchQuota(true, &q)
+	}})
+}
+
 func canReset(q provider.SubscriptionQuota) bool {
 	return q.Resets != nil && q.Resets.Count > 0 && !q.Resets.ByWindow && (q.Provider == "codex" || q.From != "" && strings.HasSuffix(q.Provider, "/codex"))
 }

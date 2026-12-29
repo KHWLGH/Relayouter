@@ -10,14 +10,15 @@ import (
 )
 
 type Snapshot struct {
-	ReadAt      time.Time
+	ReadAt        time.Time
 	ProviderIcons map[string]string
-	Cards       []provider.SubscriptionQuota
-	Display     QuotaPresentation
-	Settings    settings.Settings
-	OffCheckins []provider.SubscriptionQuota
-	Automatic   map[string]bool
-	TimedOut    bool
+	WarmAccounts  map[string][]string
+	Cards         []provider.SubscriptionQuota
+	Display       QuotaPresentation
+	Settings      settings.Settings
+	OffCheckins   []provider.SubscriptionQuota
+	Automatic     map[string]bool
+	TimedOut      bool
 }
 
 // The cache path never asks a vendor for new readings. A single-account
@@ -49,7 +50,8 @@ func Load(ctx context.Context, previous []provider.SubscriptionQuota, ask bool, 
 	result := &Snapshot{
 		ReadAt: now, Cards: cards, Display: PrepareQuotaCards(cards),
 		ProviderIcons: make(map[string]string, len(providers)),
-		Settings: settings.Load(), OffCheckins: provider.OffCheckins(),
+		WarmAccounts:  make(map[string][]string),
+		Settings:      settings.Load(), OffCheckins: provider.OffCheckins(),
 		Automatic: make(map[string]bool), TimedOut: timedOut,
 	}
 	// Most API providers have no allowance card. Preserve their icon IDs
@@ -60,6 +62,16 @@ func Load(ctx context.Context, previous []provider.SubscriptionQuota, ask bool, 
 		}
 	}
 	for _, q := range cards {
+		if q.From == "" && q.User != "" && (q.Provider == "codex" || q.Provider == "claude") {
+			if _, read := result.WarmAccounts[q.Provider]; !read {
+				result.WarmAccounts[q.Provider] = nil
+				for _, login := range provider.Logins(q.Provider) {
+					if login.User != "" && login.Lapsed == "" {
+						result.WarmAccounts[q.Provider] = append(result.WarmAccounts[q.Provider], login.User)
+					}
+				}
+			}
+		}
 		if q.Checkins {
 			result.Automatic[q.CheckinBy] = vendorAuto(q.CheckinBy, &result.Settings)
 		}

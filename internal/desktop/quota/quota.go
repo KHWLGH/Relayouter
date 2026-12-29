@@ -445,6 +445,9 @@ func (d *Dashboard) cardMenu(q provider.SubscriptionQuota) func(*ui.Menu) {
 		if m.Item("额度明细与估算").Chosen() {
 			d.quotaDetails(q)
 		}
+		if d.canWarm(q, time.Now()) && m.Item("立即预热此账号…").Disabled(d.QuotaLoading || d.checking || d.Saving).Chosen() {
+			d.warmAccount(q)
+		}
 		if q.From == "" && !slices.Contains(d.TrayPrefs.Hidden, q.Provider) {
 			if m.Item("固定到托盘").Checked(d.pinIndex(q) >= 0).Disabled(d.Saving).Chosen() {
 				d.togglePin(q)

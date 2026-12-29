@@ -13,6 +13,41 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
+func TestWarmOnlyIdleAccount(t *testing.T) {
+	now := time.Now()
+	end := now.Add(5 * time.Hour)
+	q := provider.SubscriptionQuota{Provider: "codex", User: "Test", Windows: []provider.QuotaWindow{{Name: "5 hours", ResetsAt: &end}}}
+	d := Dashboard{warmAccounts: map[string][]string{"codex": {"test"}, "claude": {"test"}}}
+	if !d.canWarm(q, now) {
+		t.Fatal("idle window missing")
+	}
+	d.warmed = map[quotaAccount]time.Time{resetAccount(q): now}
+	if d.canWarm(q, now.Add(time.Minute)) {
+		t.Fatal("warm-up permitted twice")
+	}
+	d.warmed = nil
+	q.Windows[0].Used = 3
+	if d.canWarm(q, now) {
+		t.Fatal("running account offered warm-up")
+	}
+	end = now.Add(-time.Minute)
+	if !d.canWarm(q, now) {
+		t.Fatal("expired window treated as running")
+	}
+	q.Windows = nil
+	if d.canWarm(q, now) {
+		t.Fatal("plan without a five-hour window offered warm-up")
+	}
+	q.Provider = "claude"
+	if !d.canWarm(q, now) {
+		t.Fatal("unread local Claude account missing warm-up")
+	}
+	q.From = "other-device"
+	if d.canWarm(q, now) {
+		t.Fatal("remote account offered local warm-up")
+	}
+}
+
 func TestQuotaLegend(t *testing.T) {
 	now := time.Date(2026, 12, 1, 6, 0, 0, 0, time.Local)
 	line := provider.QuotaLine{Name: "5 小时"}

@@ -52,6 +52,8 @@ type Dashboard struct {
 	checkProgress                  string
 	checkResults                   []checkinResult
 	resetSince                     map[quotaAccount]time.Time
+	warmAccounts                   map[string][]string
+	warmed                         map[quotaAccount]time.Time
 	QuotaQuery                     string
 	FocusQuotaSearch               bool
 	ShowHiddenCards                bool
