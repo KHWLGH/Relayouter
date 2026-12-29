@@ -1,0 +1,233 @@
+package connections
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/filememo"
+	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+)
+
+type AgentCatalog struct {
+	Items     []widgets.Item
+	Agents    map[string]AgentInfo
+	Quick     []string
+	supported []string
+	targets   map[string][]modelTarget
+}
+
+type modelTarget struct {
+	agentID, value string
+	field          widgets.Item
+}
+
+// Agent values may carry an agent-specific prefix. Ref is the catalog ID
+// Magpie supplies specifically for matching options across different agents.
+func (catalog *AgentCatalog) AddTargets(id string, field widgets.Item, options []agent.Option) {
+	if field.ID != "model" {
+		return
+	}
+	if catalog.targets == nil {
+		catalog.targets = make(map[string][]modelTarget)
+	}
+	for _, option := range options {
+		if option.Ref == "" || option.Value == "" {
+			continue
+		}
+		choices := catalog.targets[option.Ref]
+		if len(choices) > 0 && choices[len(choices)-1].agentID == id {
+			continue
+		}
+		catalog.targets[option.Ref] = append(choices, modelTarget{id, option.Value, field})
+	}
+}
+
+type AgentInfo struct {
+	ID, Name  string
+	Connected bool
+	Hidden    bool
+	path      string
+	Fields    []widgets.Item
+	Choices   map[string][]widgets.NamedValue
+	Options   map[string][]agent.Option
+}
+
+func RescanAgents(ctx context.Context) (*AgentCatalog, error) {
+	agent.Rescan()
+	return ReadAgents(ctx)
+}
+
+func ReadAgents(ctx context.Context) (*AgentCatalog, error) {
+	defer filememo.Hold()()
+	defer provider.Hold()()
+	out := &AgentCatalog{Agents: map[string]AgentInfo{}}
+	all := agent.All()
+	for _, a := range all {
+		if !a.Nested {
+			out.supported = append(out.supported, a.Name)
+		}
+	}
+	shown, hidden := settings.Arrange(*settings.Ref(), agent.DetectedIn(all), func(a *agent.Agent) string { return a.ID })
+	for i, a := range append(shown, hidden...) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		info := AgentInfo{
+			ID: a.ID, Name: a.Name, path: a.Path, Connected: a.Wired(), Hidden: i >= len(shown),
+			Choices: map[string][]widgets.NamedValue{}, Options: map[string][]agent.Option{},
+		}
+		note := "未接入"
+		if info.Connected {
+			note = "已接入"
+		}
+		values := a.Values()
+		for _, f := range a.Fields {
+			if f.CLI || f.Wire || f.Options == nil || f.Get == nil {
+				continue
+			}
+			v := values[f.Key]
+			picks := a.Picks(f, values)
+			info.Choices[f.Key] = agentChoices(picks)
+			if quickField(f.Key, picks) {
+				info.Options[f.Key] = picks
+			}
+			name := widgets.Fallback(f.Label, f.Key)
+			switch strings.ToLower(f.Key) {
+			case "model":
+				name = "主模型"
+			case "effort", "reasoning_effort":
+				name = "推理强度"
+			case "subagent":
+				name = "子 Agent 默认模型"
+			case "subagent_model":
+				name = "子 Agent 模型"
+			case "subagent_effort":
+				name = "子 Agent 推理强度"
+			case "compact_model":
+				name = "压缩模型"
+			case "advisor":
+				name = "顾问模型"
+			case "small":
+				name = "轻量模型"
+			}
+			field := widgets.Item{ID: f.Key, Name: name, Note: v}
+			info.Fields = append(info.Fields, field)
+			out.AddTargets(a.ID, field, picks)
+		}
+		if info.Hidden {
+			note = "已隐藏   /   " + note
+		}
+		if main := info.Primary(); main.Note != "" {
+			note += "   /   " + main.Note
+		}
+		out.Items = append(out.Items, widgets.Item{ID: a.ID, Name: a.Name, Note: note})
+		out.Agents[a.ID] = info
+		if !info.Hidden && len(info.Options) > 0 {
+			out.Quick = append(out.Quick, a.ID)
+		}
+	}
+	return out, nil
+}
+
+// Some agents expose tier-specific model fields instead of a single "model".
+// A catalog reference also identifies model pickers supplied by plugins.
+func quickField(key string, options []agent.Option) bool {
+	if len(options) == 0 {
+		return false
+	}
+	switch key {
+	case "model", "effort", "reasoning_effort", "small", "subagent", "subagent_model", "subagent_effort", "compact_model", "advisor", "opus", "sonnet", "haiku":
+		return true
+	}
+	return slices.ContainsFunc(options, func(o agent.Option) bool { return o.Ref != "" })
+}
+
+func (a AgentInfo) QuickField(id string) (widgets.Item, bool) {
+	for _, field := range a.Fields {
+		if field.ID == id && len(a.Options[id]) > 0 {
+			return field, true
+		}
+	}
+	return widgets.Item{}, false
+}
+
+func (a AgentInfo) Primary() widgets.Item {
+	if field, ok := a.QuickField("model"); ok {
+		return field
+	}
+	for _, field := range a.Fields {
+		if len(a.Options[field.ID]) > 0 {
+			return field
+		}
+	}
+	return widgets.Item{}
+}
+
+func (a AgentInfo) SaveChoice(field widgets.Item, value string) error {
+	live, err := agent.Find(a.ID)
+	if err != nil {
+		return err
+	}
+	if live.Path != a.path || !live.Detected() {
+		return core.ErrChanged
+	}
+	return saveAgentChoice(live, a, field, value)
+}
+
+func saveAgentChoice(updated *agent.Agent, a AgentInfo, f widgets.Item, value string) error {
+	field := updated.Field(f.ID)
+	if field == nil || field.CLI || field.Wire || updated.ID != a.ID || updated.Wired() != a.Connected {
+		return core.ErrChanged
+	}
+	cur := updated.Values()
+	// A model pick can rewrite its dependent effort, and vice versa.
+	// Reject a picker that predates another change to this Agent's models.
+	for _, dependency := range a.Fields {
+		if len(a.Options[dependency.ID]) > 0 && cur[dependency.ID] != dependency.Note {
+			return core.ErrChanged
+		}
+	}
+	if cur[f.ID] != f.Note || !slices.ContainsFunc(updated.Picks(*field, cur), func(o agent.Option) bool { return o.Value == value }) {
+		return core.ErrChanged
+	}
+	return updated.Pick(f.ID, value)
+}
+
+// Share the upstream ordering with the Agents page. Keep the other IDs,
+// including agents that are temporarily offline or on another machine.
+func (a AgentInfo) moveFirst() error {
+	return settings.Edit(func(s *settings.Settings) error {
+		if a.Hidden != slices.Contains(s.AgentsHidden, a.ID) {
+			return core.ErrChanged
+		}
+		remove := func(id string) bool { return id == a.ID }
+		s.AgentOrder = append([]string{a.ID}, slices.DeleteFunc(s.AgentOrder, remove)...)
+		if a.Hidden {
+			s.AgentsHidden = slices.DeleteFunc(s.AgentsHidden, remove)
+		}
+		return nil
+	})
+}
+
+func agentChoices(options []agent.Option) []widgets.NamedValue {
+	out := make([]widgets.NamedValue, 0, len(options))
+	labels := make(map[string]bool, len(options))
+	for i, v := range options {
+		name := widgets.Fallback(v.Label, widgets.Fallback(v.Value, "默认"))
+		if v.Group != "" {
+			name = v.Group + "  /  " + name
+		}
+		if labels[name] {
+			name += fmt.Sprintf("  ·  %d", i+1)
+		}
+		labels[name] = true
+		out = append(out, widgets.NamedValue{Value: v.Value, Name: name})
+	}
+	return out
+}

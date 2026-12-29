@@ -350,6 +350,15 @@ func TestTrayPanel(t *testing.T) {
 	d.trayToday.Data = &stats.Page{Sum: stats.Metrics{Calls: 15, Input: 100, Output: 23, Tokens: 456}}
 	d.trayToday.Data.Through = &stats.Page{Sum: stats.Metrics{Calls: 8, Errors: 3, Input: 45, Output: 15, Tokens: 248}}
 	tt := ui.NewTester(d.trayView, trayWidth, trayHeight)
+	tt.Press(95, 101)
+	tt.Release(95, 101)
+	if !d.trayModels.Open() || !tt.HasText("推理强度") {
+		t.Fatal("clicking first agent did not open the in-panel model picker")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if d.trayModels.Open() {
+		t.Fatal("Escape did not return to tray home")
+	}
 	if !tt.HasText("123") || tt.HasText("456") || !tt.HasText(d.CardName(d.Quotas[1])) ||
 		tt.HasText(d.CardName(d.Quotas[0])) || tt.HasText(d.CardName(d.Quotas[2])) {
 		t.Fatal("tray metrics or hidden accounts are inconsistent with the overview")

@@ -6,28 +6,46 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/allowance"
+	"github.com/yetone/magpie/relayouter/internal/desktop/connections"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/desktop/tray"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
 const (
 	trayWidth  = 358
-	trayHeight = 347
+	trayHeight = 488
 )
 
 func (d *desktop) showTrayPanel() {
-	if d.quitting || d.tray == nil || d.trayPanel != nil {
+	d.openPanel(false)
+}
+
+func (d *desktop) openPanel(models bool) {
+	if d.quitting || d.tray == nil {
+		return
+	}
+	if d.trayPanel != nil {
+		if models {
+			d.trayModels.All()
+			d.trayPanel.Invalidate()
+		}
 		return
 	}
 	s := settings.Ref()
 	d.loadAppearance(s)
 	d.loadTrayPreferences(s)
 	d.trayPage = 0
+	d.trayModels = tray.Switcher{}
+	if models {
+		d.trayModels.All()
+	}
 	d.trayCopiedUntil = time.Time{}
 	panel := mygo.NewFlyout(mygo.FlyoutOptions{
 		Tray: d.tray, Placement: mygo.PlacementTopEnd, Gap: 6,
@@ -40,10 +58,12 @@ func (d *desktop) showTrayPanel() {
 	panel.OnClosed(func() {
 		if d.trayPanel == panel {
 			d.trayPanel = nil
+			d.trayModels = tray.Switcher{}
 			core.DiscardData(&d.trayToday)
 			d.scheduleTrayRefresh()
 		}
 	})
+	d.readTrayAgents()
 	panel.Show()
 	d.readTrayToday()
 	d.FetchTrayCards()
@@ -67,6 +87,52 @@ func (d *desktop) showTrayPanel() {
 	}
 }
 
+func (d *desktop) readTrayAgents() {
+	if !d.Agents.Busy {
+		core.LoadData(d.Runtime, &d.Agents, true, connections.ReadAgents)
+	}
+}
+
+func (d *desktop) switchBlocked() string {
+	switch {
+	case d.Dialog != nil:
+		return "请先处理主窗口中的对话框"
+	case d.Saving:
+		return "正在保存配置…"
+	case d.Agents.Busy:
+		return "正在检测本机 Agent…"
+	case d.Agents.Stale || d.Agents.Issue != "":
+		return "请按 Ctrl+R 重新检测 Agent"
+	}
+	return ""
+}
+
+func (d *desktop) switchAgent(a connections.AgentInfo, field widgets.Item, option agent.Option) {
+	if d.switchBlocked() != "" {
+		return
+	}
+	name := widgets.Fallback(option.Label, widgets.Fallback(option.Value, "默认"))
+	message := a.Name + " → " + name
+	panel := d.trayPanel
+	d.writeChange(message, func() error {
+		return a.SaveChoice(field, option.Value)
+	}, func(ok bool) {
+		// A failed connect may already have written part of the wiring.
+		// Re-read the live configuration even after the flyout closed.
+		d.InvalidateRelated()
+		core.LoadData(d.Runtime, &d.Agents, true, connections.ReadAgents)
+		if d.Section == "03-Providers" || d.Section == "Gateway" || d.Section == "Advanced" {
+			d.loadSection()
+		}
+		if d.trayPanel != nil {
+			if d.trayPanel == panel {
+				d.trayModels.Result(a.ID, field.ID, d.Notice, ok)
+			}
+			d.trayPanel.Invalidate()
+		}
+	})
+}
+
 func (d *desktop) readTrayToday() {
 	if d.trayPanel == nil {
 		return
@@ -86,7 +152,14 @@ func (d *desktop) readTrayToday() {
 
 func (d *desktop) trayView(c *ui.Context) {
 	c.SetTheme(widgets.WindowTheme)
+	d.trayModels.Navigate(c)
 	refresh := func() {
+		if !d.Agents.Busy && !d.Saving {
+			core.LoadData(d.Runtime, &d.Agents, true, connections.RescanAgents)
+		}
+		if d.trayModels.Open() {
+			return
+		}
 		if !d.Refreshing {
 			d.startRefresh(false)
 		}
@@ -97,25 +170,43 @@ func (d *desktop) trayView(c *ui.Context) {
 	if c.Shortcut(ui.Cmd, ui.KeyR) {
 		refresh()
 	}
-	ui.Column(c).FillWidth().PaddingX(16).PaddingY(8).Background(widgets.Paper).Font(widgets.Tokens.Font.En).Children(func() {
-		widgets.Row(c, 40).Gap(6).Children(func() {
-			widgets.Label(c, "Relayouter", 18, widgets.Ink).FontWeight(750).LetterSpacing(-.6)
-			ui.Spacer(c)
-			if d.QuotaLoading || d.Refreshing {
-				widgets.Label(c, "更新中", 12, widgets.Body)
-				c.After(300 * time.Millisecond)
-			} else {
-				widgets.Quick(c, "refresh", "刷新用量和额度  Ctrl+R", refresh)
+	if d.Agents.Busy || d.Saving {
+		c.After(120 * time.Millisecond)
+	}
+	agentID := d.trayModels.AgentID()
+	manage := d.fromTray(func() { d.OpenAgent(agentID) })
+	ui.Scroll(c.Key("tray-scroll")).FillWidth().Background(widgets.Paper).Children(func() {
+		ui.Column(c).FillWidth().Shrink(0).PaddingX(16).PaddingY(8).Font(widgets.Tokens.Font.En).Children(func() {
+			if d.Agents.Issue != "" {
+				widgets.Action(c, "重新检测 Agent", d.readTrayAgents).FillWidth().Height(33).Tooltip(d.Agents.Issue).Children(func() {
+					widgets.Label(c, "读取 Agent 失败，点击重试", 13, widgets.Body)
+				})
 			}
-			widgets.Quick(c, "Advanced", "托盘设置", d.fromTray(func() { d.OpenSettings("托盘") }))
-			widgets.IconButton(c, "up", "主窗口", true, d.fromTray(nil))
+			if d.trayModels.Open() && d.Agents.Data != nil {
+				d.trayModels.View(c, d.Agents.Data, d.switchBlocked(), d.switchAgent, manage)
+				return
+			}
+			widgets.Row(c, 40).Gap(6).Children(func() {
+				widgets.Label(c, "Relayouter", 18, widgets.Ink).FontWeight(750).LetterSpacing(-.6)
+				ui.Spacer(c)
+				if d.QuotaLoading || d.Refreshing {
+					widgets.Label(c, "更新中", 12, widgets.Body)
+					c.After(300 * time.Millisecond)
+				} else {
+					widgets.Quick(c, "refresh", "刷新模型、用量和额度  Ctrl+R", refresh)
+				}
+				widgets.Quick(c, "Advanced", "托盘设置", d.fromTray(func() { d.OpenSettings("托盘") }))
+				widgets.IconButton(c, "up", "主窗口", true, d.fromTray(nil))
+			})
+			widgets.Rule(c)
+			d.trayModels.Home(c, d.Agents.Data, manage)
+			widgets.Rule(c)
+			d.trayUsage(c)
+			widgets.Rule(c)
+			d.trayQuotas(c)
+			widgets.Rule(c)
+			d.trayGateway(c)
 		})
-		widgets.Rule(c)
-		d.trayUsage(c)
-		widgets.Rule(c)
-		d.trayQuotas(c)
-		widgets.Rule(c)
-		d.trayGateway(c)
 	})
 }
 

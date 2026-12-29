@@ -4,7 +4,9 @@ Windows 原生桌面客户端。MyGo 负责窗口与绘制，Magpie 提供网关
 
 直接启动 `dist\Relayouter.exe` 即可使用内置 Magpie。初次使用可以在「供应商」添加 API 或登录订阅，再到「Agents」接入客户端。已有 Magpie 的用户共用供应商、密钥、路由和账本。若其他进程已提供网关，Relayouter 使用现有服务，端口释放后按本机偏好接管。
 
-关窗默认驻留托盘。左键打开快速面板，查看今日用量、账号额度和网关状态。点击失败次数或账号可直达相应记录，Ctrl+R 刷新用量与额度。右键可进入用量页面、复制地址、启停内置网关或退出。再次启动会唤回窗口。按 Ctrl+Q 完全退出并关闭本进程的网关。
+关窗默认驻留托盘。左键打开快速面板，查看当前模型、今日用量、账号额度和网关状态。点击失败次数或账号可直达相应记录，Ctrl+R 刷新模型、用量与额度。右键可切换模型、进入用量页面、复制地址、启停内置网关或退出。再次启动会唤回窗口。按 Ctrl+Q 完全退出并关闭本进程的网关。
+
+点击托盘中的 Agent 行可搜索模型、供应商或路由组，点击右侧强度可单独调整推理级别。Ctrl+K 查找全部可切换的 Agent，方向键选择，Enter 应用，Esc 返回。选择网关模型会通过 Magpie 接入并更新该 Agent 的本机配置，部分客户端需新建会话或重启后生效。可在 Agents 页将常用项移到列表和托盘首位。选择器里的 Ctrl+R 仅重新检测 Agent。
 
 「设置 → 托盘」可调整启动驻留、关窗行为、左键操作、费用显示和额度刷新间隔。点击账号旁的图钉固定到托盘，首个账号的额度百分比会显示在托盘图标上。可以单独选择每个供应商的额度时间窗口。定时刷新读取本机额度缓存，Ctrl+R 向供应商发起查询。
 
@@ -53,6 +55,7 @@ Windows 原生桌面客户端。MyGo 负责窗口与绘制，Magpie 提供网关
 | [connections](internal/desktop/connections) | Agent 接入、供应商、凭据、模型、路由组和网关 |
 | [resources](internal/desktop/resources) | 资源库、资源编辑和作品 |
 | [preferences](internal/desktop/preferences) | 设置、权限、插件和备份 |
+| [tray](internal/desktop/tray) | 托盘中的 Agent、模型与推理强度选择器，复用接入页的模型目录 |
 
 模块路径位于 `github.com/yetone/magpie` 下，以满足 Go 对上游 `internal` 包的导入限制。升级 Magpie 时，先跑 `TestUsageHandler` 检查管理接口，再跑 `TestSnapshotMatchesMagpie` 对照统计口径。部分页面仍直接依赖上游数据类型和业务函数。
 

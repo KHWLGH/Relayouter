@@ -93,7 +93,11 @@ func (d *desktop) updateTray() {
 		return
 	}
 	d.QuotaChanged()
-	items := []*mygo.MenuItem{trayAction("打开 Relayouter", d.revealWindow), trayAction("快速面板", d.showTrayPanel)}
+	items := []*mygo.MenuItem{
+		trayAction("打开 Relayouter", d.revealWindow),
+		trayAction("快速面板", d.showTrayPanel),
+		trayAction("切换模型", func() { d.openPanel(true) }),
+	}
 	if d.Win.IsVisible() && !d.Win.IsMinimized() {
 		items = append(items, trayAction("隐藏到托盘", d.Win.Hide))
 	}

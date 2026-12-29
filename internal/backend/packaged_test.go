@@ -17,6 +17,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/provider"
@@ -46,6 +47,11 @@ func TestPackagedDesktop(t *testing.T) {
 		t.Setenv(name, root)
 	}
 	t.Setenv("PATH", filepath.Join(os.Getenv("SystemRoot"), "System32"))
+	t.Setenv("MAGPIE_NO_KEYCHAIN", "1")
+	codex := filepath.Join(root, "config.toml")
+	if err := os.WriteFile(codex, []byte("model = \"before\"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -54,11 +60,12 @@ func TestPackagedDesktop(t *testing.T) {
 	ln.Close()
 	t.Setenv("MAGPIE_ADDR", addr)
 	initial := settings.Defaults()
+	initial.AgentOrder = []string{"codex"}
 	initial.OnTop, initial.Theme, initial.Contrast = true, "dark", settings.ContrastMore
 	if err := settings.Save(initial); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 24*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 48*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe)
 	cmd.Dir = root
@@ -150,6 +157,7 @@ func TestPackagedDesktop(t *testing.T) {
 		windows.EnumWindows(enum, nil)
 		return panel != 0 && windows.IsWindowVisible(panel)
 	})
+	checkTraySwitch(t, panel, codex)
 	if windows.IsWindowVisible(win) {
 		t.Fatal("quick panel also restored the main window")
 	}
@@ -199,6 +207,56 @@ func TestPackagedDesktop(t *testing.T) {
 	}
 }
 
+// Exercise the packaged native panel, targeting only its own MyGo surface.
+// The first row is the isolated Codex above, the model comes from checkForwarding.
+func checkTraySwitch(t *testing.T, panel windows.HWND, path string) {
+	t.Helper()
+	user := windows.NewLazySystemDLL("user32.dll")
+	class, err := windows.UTF16PtrFromString("MyGoSurface")
+	if err != nil {
+		t.Fatal(err)
+	}
+	surface, _, _ := user.NewProc("FindWindowExW").Call(uintptr(panel), 0, uintptr(unsafe.Pointer(class)), 0)
+	if surface == 0 {
+		t.Fatal("tray surface missing")
+	}
+	getRect := user.NewProc("GetClientRect")
+	// Windows converts the sender's client coordinates to the target DPI.
+	// Use the sender's client rectangle even if the app is per-monitor aware.
+	size := func() (width, height int) {
+		var box [4]int32
+		if ok, _, _ := getRect.Call(surface, uintptr(unsafe.Pointer(&box[0]))); ok == 0 || box[2] == 0 {
+			return 0, 0
+		}
+		return int(box[2]), int(box[3] * 358 / box[2])
+	}
+	// FitContent grows when Agent rows replace the loading message.
+	waitUntil(t, "no Agent rows in tray", func() bool {
+		_, h := size()
+		return h >= 365 && h < 480
+	})
+	width, before := size()
+	point := uintptr((101*width/358)<<16 | (95 * width / 358))
+	send := user.NewProc("PostMessageW")
+	send.Call(surface, 0x200, 0, point)
+	send.Call(surface, 0x201, 1, point)
+	send.Call(surface, 0x202, 0, point)
+	waitUntil(t, "model picker missing", func() bool {
+		_, h := size()
+		return h != before && h > 150
+	})
+	// Submit in the same burst as the search text, before the next frame.
+	for _, r := range "localtest/demo" {
+		send.Call(surface, 0x102, uintptr(r), 1)
+	}
+	send.Call(surface, 0x100, 0x0D, 0x1C0001)
+	send.Call(surface, 0x101, 0x0D, 0xC01C0001)
+	waitUntil(t, "tray selection did not reach isolated Codex", func() bool {
+		data, err := os.ReadFile(path)
+		return err == nil && bytes.Contains(data, []byte(`model = "localtest/demo"`))
+	})
+}
+
 // Start empty, add a provider while the app is hidden, then make a real
 // request to the local listener. The only upstream is in this test.
 func checkForwarding(t *testing.T, root, addr string) {
@@ -215,7 +273,7 @@ func checkForwarding(t *testing.T, root, addr string) {
 		io.WriteString(w, `{"id":"test","model":"demo","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"relay-ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":2,"total_tokens":3}}`)
 	}))
 	defer upstream.Close()
-	if err := provider.Save(provider.Provider{ID: "localtest", Name: "Local", Chat: upstream.URL + "/v1", Key: "sample-key", Models: []string{"demo"}}); err != nil {
+	if err := provider.Save(provider.Provider{ID: "localtest", Name: "Local", Chat: upstream.URL + "/v1", Key: "sample-key", Models: []string{"other", "demo"}}); err != nil {
 		t.Fatal(err)
 	}
 	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 4 * time.Second}

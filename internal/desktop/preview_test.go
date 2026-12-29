@@ -33,6 +33,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/preferences"
 	"github.com/yetone/magpie/relayouter/internal/desktop/quota"
 	"github.com/yetone/magpie/relayouter/internal/desktop/resources"
+	"github.com/yetone/magpie/relayouter/internal/desktop/tray"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/sessionstats"
 	"github.com/yetone/magpie/relayouter/internal/stats"
@@ -87,7 +88,25 @@ func fixture() *desktop {
 		info.AllModels = info.Models
 		d.Providers.Data.Sources[pid] = info
 		agent := []string{"Codex", "Claude Code", "Gemini CLI", "OpenCode"}[i]
-		a := connections.AgentInfo{ID: agent, Name: agent, Choices: map[string][]widgets.NamedValue{"model": {{Value: p.Models[i].ID, Name: name + "  /  " + p.Models[i].ID}, {Value: "other", Name: "Other model"}}, "effort": {{Value: "高", Name: "高"}, {Value: "低", Name: "低"}}}, Connected: true, Fields: []widgets.Item{{ID: "model", Name: "主模型", Note: p.Models[i].ID}, {ID: "effort", Name: "推理强度", Note: "高"}}}
+		a := connections.AgentInfo{
+			ID: agent, Name: agent, Connected: true,
+			Choices: map[string][]widgets.NamedValue{
+				"model":  {{Value: p.Models[i].ID, Name: name + "  /  " + p.Models[i].ID}, {Value: "other", Name: "Other model"}},
+				"effort": {{Value: "高", Name: "高"}, {Value: "低", Name: "低"}},
+			},
+			Fields: []widgets.Item{{ID: "model", Name: "主模型", Note: p.Models[i].ID}, {ID: "effort", Name: "推理强度", Note: "高"}},
+			Options: map[string][]agentpkg.Option{
+				"effort": {{Value: "", Label: "默认", Takes: "中"}, {Value: "低"}, {Value: "中"}, {Value: "高"}, {Value: "极高"}},
+				"model":  {{Value: "", Label: "使用默认设置"}, {Value: "local", Label: "GPT-5.4", Direct: "OpenAI"}},
+			},
+		}
+		for j, model := range p.Models {
+			a.Options["model"] = append(a.Options["model"], agentpkg.Option{
+				Label: model.ID, Value: model.ID, Ref: group.Members[j], Group: []string{"OpenAI", "Anthropic", "Google AI", "DeepSeek"}[j],
+			})
+		}
+		a.Options["model"] = append(a.Options["model"], agentpkg.Option{Value: "group/group-1", Label: group.Name, Ref: "group/group-1"}, agentpkg.Option{Value: "openai/gpt-5.4-mini", Label: "GPT-5.4 mini", Ref: "openai/gpt-5.4-mini", Group: "OpenAI"})
+		d.Agents.Data.Quick = append(d.Agents.Data.Quick, a.ID)
 		d.Agents.Data.Items = append(d.Agents.Data.Items, widgets.Item{ID: agent, Name: agent, Note: "已接入   /   " + p.Models[i].ID})
 		d.Agents.Data.Agents[a.ID] = a
 		var picks []agentpkg.Option
@@ -340,7 +359,7 @@ func TestPreview(t *testing.T) {
 	render := func(name string, w, h int) {
 		t.Log(name)
 		view := d.view
-		if name == "tray" || name == "tray-pinned" {
+		if name == "tray" || name == "tray-pinned" || name == "tray-models" || name == "tray-effort" || name == "tray-directory" {
 			view = d.trayView
 		}
 		img := ui.Render(view, w, h, 1)
@@ -355,6 +374,13 @@ func TestPreview(t *testing.T) {
 	}
 	d.trayToday.Data = d.Page
 	render("tray", trayWidth, trayHeight)
+	d.trayModels.All()
+	render("tray-directory", trayWidth, 270)
+	d.trayModels.Select("Codex", "model")
+	render("tray-models", trayWidth, 465)
+	d.trayModels.Select("Codex", "effort")
+	render("tray-effort", trayWidth, 357)
+	d.trayModels = tray.Switcher{}
 	d.TrayPrefs.Picks = []string{provider.QuotaCardID(d.Quotas[1]), provider.QuotaCardID(d.Quotas[0]), provider.QuotaCardID(d.Quotas[3]), provider.QuotaCardID(d.Quotas[2])}
 	d.TrayPrefs.Windows = map[string][]string{d.Quotas[0].Provider: {"7d"}}
 	d.TrayPrefs.Pace = true

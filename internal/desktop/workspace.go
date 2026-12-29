@@ -30,6 +30,10 @@ func (d *desktop) InvalidateRelated() {
 }
 
 func (d *desktop) Reload() {
+	if d.Section == "Agents" {
+		core.LoadData(d.Runtime, &d.Agents, true, connections.RescanAgents)
+		return
+	}
 	if d.Section == "02-Requests" && d.Sub != "" {
 		d.FetchSection(true)
 		return

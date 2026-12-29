@@ -2,15 +2,39 @@ package connections
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/testenv"
 )
+
+func TestAgentOrdering(t *testing.T) {
+	testenv.IsolateMagpie(t)
+	if err := settings.Edit(func(s *settings.Settings) error {
+		s.AgentOrder = []string{"remote", "codex", "cli"}
+		s.AgentsHidden = []string{"codex", "other"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	a := AgentInfo{ID: "codex", Hidden: true}
+	if err := a.moveFirst(); err != nil {
+		t.Fatal(err)
+	}
+	got := settings.Ref()
+	if !slices.Equal(got.AgentOrder, []string{"codex", "remote", "cli"}) || !slices.Equal(got.AgentsHidden, []string{"other"}) {
+		t.Fatal("moving an Agent lost other preferences", got.AgentOrder, got.AgentsHidden)
+	}
+	if err := a.moveFirst(); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("expected stale visibility guard", err)
+	}
+}
 
 func TestProviderControls(t *testing.T) {
 	testenv.IsolateMagpie(t)

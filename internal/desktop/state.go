@@ -15,6 +15,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/preferences"
 	"github.com/yetone/magpie/relayouter/internal/desktop/quota"
 	"github.com/yetone/magpie/relayouter/internal/desktop/resources"
+	"github.com/yetone/magpie/relayouter/internal/desktop/tray"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -41,6 +42,7 @@ type desktop struct {
 	trayNumber                           string
 	trayTip                              string
 	trayPage                             int
+	trayModels                           tray.Switcher
 	trayCopiedUntil                      time.Time
 	quitting, quitOnClose, manualGateway bool
 	gatewayDone                          chan struct{}
