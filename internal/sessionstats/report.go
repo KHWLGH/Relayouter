@@ -44,6 +44,7 @@ type LocalConversation struct {
 
 type ActivityList struct {
 	tag      string
+	byHash   map[string]int
 	Sessions []LocalConversation
 	Labels   []labels.Count
 }

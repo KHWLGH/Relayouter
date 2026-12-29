@@ -222,17 +222,21 @@ func deleteManaged(ctx context.Context, rows []sessions.Managed) sessionOutcome 
 	return out
 }
 
-func (d *Browser) planSessionDelete(list []sessions.Session) {
+func (d *Browser) planSessionDelete(list []sessions.Session, pick smallSelection) {
 	d.Host.Prepare("删除会话", func(ctx context.Context) (*core.Sheet, error) {
 		rows, err := ManagedSelection(ctx, list)
 		if err != nil {
 			return nil, err
 		}
-		return d.DeleteSheet(rows), nil
+		return d.deleteSheet(rows, nil, pick), nil
 	})
 }
 
 func (d *Browser) DeleteSheet(rows []sessions.Managed) *core.Sheet {
+	return d.deleteSheet(rows, nil, smallSelection{})
+}
+
+func (d *Browser) deleteSheet(rows []sessions.Managed, review *emptyReview, pick smallSelection) *core.Sheet {
 	var regular, permanent, gateway, forget, readonly int
 	var total int64
 	for _, s := range rows {
@@ -251,12 +255,17 @@ func (d *Browser) DeleteSheet(rows []sessions.Managed) *core.Sheet {
 		}
 	}
 	title, verb := "删除会话", "移入回收站"
-	if permanent != 0 {
+	if review != nil {
+		title = "清理空会话"
+	} else if permanent != 0 {
 		title, verb = "确认永久删除", "永久删除"
 	} else if forget == len(rows)-readonly {
 		verb = "从列表移除"
 	}
 	form := &core.Sheet{Title: title, Submit: verb, Transient: true, Body: func(c *ui.Context) {
+		if pick.limit > 0 {
+			widgets.Paragraph(c, fmt.Sprintf("按低于 %dk Token 选择，提交时将复核用量。", pick.limit/1000))
+		}
 		if permanent > 0 {
 			widgets.Paragraph(c, fmt.Sprintf("将调用 OpenCode 永久删除 %d 个会话及其子会话。此操作无法撤销。", permanent))
 		}
@@ -278,7 +287,12 @@ func (d *Browser) DeleteSheet(rows []sessions.Managed) *core.Sheet {
 		}
 		widgets.SectionLabel(c, "已选 "+widgets.Number(len(rows))+" 个会话")
 		for _, s := range rows[:min(len(rows), 12)] {
-			widgets.KeyValue(c, widgets.ContextAgentName(s.Agent), widgets.SessionName(s.Session))
+			if review != nil {
+				widgets.KeyValue(c, widgets.ContextAgentName(widgets.Fallback(s.App, s.Agent)), s.ID)
+				widgets.Paragraph(c, s.Path)
+				continue
+			}
+			widgets.KeyValue(c, widgets.ContextAgentName(widgets.Fallback(s.App, s.Agent)), widgets.SessionName(s.Session))
 		}
 		if len(rows) > 12 {
 			widgets.Label(c, "还有 "+widgets.Number(len(rows)-12)+" 个会话", 14, widgets.Body)
@@ -299,10 +313,19 @@ func (d *Browser) DeleteSheet(rows []sessions.Managed) *core.Sheet {
 		if err != nil {
 			return "", err
 		}
+		now := time.Now()
 		for i, s := range fresh {
 			old := rows[i]
+			if pick.limit > 0 && (s.Pending || !idleSince(s.Last, now) || tokenCount(s.Conversation().Tokens, pick.withCache) >= pick.limit) {
+				return "", errors.New("所选会话的用量或活动状态已变化，请重新按 Token 选择")
+			}
 			if s.Deletable != old.Deletable || s.Permanent != old.Permanent || s.Forget != old.Forget || s.Path != old.Path {
 				return "", errors.New("会话的文件或删除方式已变化，请重新选择")
+			}
+		}
+		if review != nil {
+			if _, err := review.check(ctx, fresh); err != nil {
+				return "", err
 			}
 		}
 		out = deleteManaged(ctx, fresh)

@@ -108,7 +108,16 @@ type CodexChange struct {
 }
 
 func canMoveCodex(s sessions.Session) bool {
-	return s.Agent == "codex" && !s.Gateway && s.Role != "subagent" && !s.ReadOnly
+	return s.Agent == "codex" && s.ID != "" && !s.Gateway && s.Role != "subagent" && s.ParentSession == "" && !s.ReadOnly
+}
+
+func needsCodexMove(row sessions.Managed) bool {
+	return canMoveCodex(row.Session) && !row.Pending && row.Provider != "" &&
+		row.UsesProvider != "" && row.Provider != row.UsesProvider
+}
+
+func codexChange(row sessions.Managed) CodexChange {
+	return CodexChange{row.ID, widgets.SessionName(row.Session), row.Provider, row.UsesProvider}
 }
 
 func (d *Browser) planCodexMove(list []sessions.Session) {
@@ -128,10 +137,9 @@ func (d *Browser) planCodexMove(list []sessions.Session) {
 		}
 		var changes []CodexChange
 		for _, row := range rows {
-			if row.ReadOnly || row.Provider == "" || row.UsesProvider == "" || row.Provider == row.UsesProvider || row.Role == "subagent" {
-				continue
+			if needsCodexMove(row) {
+				changes = append(changes, codexChange(row))
 			}
-			changes = append(changes, CodexChange{row.ID, widgets.SessionName(row.Session), row.Provider, row.UsesProvider})
 		}
 		if len(changes) == 0 {
 			return nil, errors.New("所选会话中没有需要迁移到当前供应商的 Codex 主会话")
@@ -248,7 +256,7 @@ func moveCodex(ctx context.Context, chosen []CodexChange, undo bool) ([]sessions
 	names := map[string]string{}
 	for i, row := range rows {
 		mv := chosen[i]
-		if row.ReadOnly || row.Role == "subagent" || row.Provider != mv.From || !undo && row.UsesProvider != mv.To {
+		if !canMoveCodex(row.Session) || row.Pending || row.Provider != mv.From || !undo && row.UsesProvider != mv.To {
 			return nil, sessionOutcome{}, errors.New("会话的供应商已变化，请刷新后重试")
 		}
 		names[mv.ID] = mv.Title

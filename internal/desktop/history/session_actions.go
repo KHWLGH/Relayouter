@@ -14,7 +14,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
-	"github.com/yetone/magpie/relayouter/internal/stats"
+	"github.com/yetone/magpie/relayouter/internal/sessionstats"
 )
 
 // The native client sends identifiers. Magpie reopens the listed session
@@ -79,7 +79,7 @@ func (d *Browser) conversationMenu(m *ui.Menu, s sessions.Session, tags []string
 		d.sessionDetails(s, tags)
 	}
 	if m.Item("缓存诊断").Chosen() {
-		d.Host.OpenSessionCache(stats.SessionID(s.Agent, s.ID), widgets.SessionName(s))
+		d.Host.OpenSessionCache(d.SessionHashes(sessionstats.SessionHashes(&s)), widgets.SessionName(s))
 	}
 	if m.Item("添加标签…").Chosen() {
 		d.EditLabels([]sessions.Session{s}, "")
@@ -98,14 +98,14 @@ func (d *Browser) conversationMenu(m *ui.Menu, s sessions.Session, tags []string
 	if s.Path != "" && m.Item("复制会话文件路径").Chosen() {
 		d.CopyText(s.Path)
 	}
-	if s.Agent == "codex" && !s.Gateway && !s.ReadOnly && m.Item("迁移到当前 Codex 供应商…").Disabled(d.Saving).Chosen() {
+	if canMoveCodex(s) && m.Item("迁移到当前 Codex 供应商…").Disabled(d.Saving).Chosen() {
 		d.planCodexMove([]sessions.Session{s})
 	}
 	if canRelocateClaude(s) && m.Item("迁移 Claude 项目…").Disabled(d.Saving).Chosen() {
 		d.PlanClaudeMove(s)
 	}
 	if m.Item("删除会话…").Disabled(d.Saving).Chosen() {
-		d.planSessionDelete([]sessions.Session{s})
+		d.planSessionDelete([]sessions.Session{s}, smallSelection{})
 	}
 }
 
@@ -118,21 +118,11 @@ func (d *Browser) sessionMenuItems(m *ui.Menu, s sessions.Session) {
 			d.CopyText(s.Resume)
 		}
 	}
-	for _, target := range s.Carry {
-		if s.Gateway || target.Agent == "" || target.Command == "" && !target.Convert {
-			continue
-		}
-		title := "在 " + widgets.ContextAgentName(target.Agent) + " 中继续"
-		if target.Convert {
-			title = "转换后" + title + "…"
-		}
-		if m.Item(title).Disabled(d.SessionWorking || d.Saving).Chosen() {
-			if target.Convert {
-				d.convertSession(s, target.Agent)
-			} else {
-				d.resumeSession(s, target.Agent)
-			}
-		}
+	if !s.Gateway && len(s.Carry) > 0 {
+		d.carryMenu(m, s, true)
+		m.Submenu("复制其他 Agent 续聊命令", func(menu *ui.Menu) {
+			d.carryMenu(menu, s, false)
+		})
 	}
 	if m.Item("复制会话 ID").Chosen() {
 		d.CopyText(s.ID)
@@ -146,17 +136,51 @@ func (d *Browser) sessionMenuItems(m *ui.Menu, s sessions.Session) {
 	}
 }
 
+func (d *Browser) carryMenu(m *ui.Menu, s sessions.Session, open bool) {
+	for _, target := range s.Carry {
+		if target.Agent == "" || target.Command == "" && !target.Convert {
+			continue
+		}
+		name := widgets.ContextAgentName(target.Agent)
+		if target.Agent == "claude" && s.Agent == "claude" {
+			name = "claude"
+		}
+		title := "复制 " + name + " 续聊命令"
+		if open {
+			title = "在 " + name + " 中继续"
+		}
+		if target.Convert {
+			title = "转换后" + title + "…"
+		}
+		if !m.Item(title).Disabled((open || target.Convert) && (d.SessionWorking || d.Saving)).Chosen() {
+			continue
+		}
+		switch {
+		case target.Convert:
+			d.convertSession(s, target.Agent, open)
+		case open:
+			d.resumeSession(s, target.Agent)
+		default:
+			d.CopyText(target.Command)
+		}
+	}
+}
+
 // Some targets need their own copy. The original file is read by Magpie;
 // if opening a terminal fails the new copy already exists and can be used.
-func (d *Browser) convertSession(s sessions.Session, to string) {
+func (d *Browser) convertSession(s sessions.Session, to string, open bool) {
 	target := widgets.ContextAgentName(to)
+	submit, action := "创建并复制命令", "复制新会话的续聊命令"
+	if open {
+		submit, action = "创建并续聊", "在终端中打开"
+	}
 	var carried sessions.CarryResult
 	d.Host.PromptSheet(&core.Sheet{
-		Title: "在 " + target + " 中继续", Submit: "创建并续聊", Transient: true,
+		Title: "在 " + target + " 中继续", Submit: submit, Transient: true,
 		Body: func(c *ui.Context) {
-			widgets.Paragraph(c, "将在 "+target+" 的会话目录中创建副本，并在终端中打开。")
+			widgets.Paragraph(c, "将在 "+target+" 的会话目录中创建副本，并"+action+"。")
 			widgets.KeyValue(c, "会话", widgets.SessionName(s))
-			widgets.KeyValue(c, "来源", widgets.ContextAgentName(s.Agent))
+			widgets.KeyValue(c, "来源", widgets.ContextAgentName(widgets.Fallback(s.App, s.Agent)))
 			if s.Cwd != "" {
 				widgets.KeyValue(c, "项目", s.Cwd)
 			}
@@ -175,18 +199,24 @@ func (d *Browser) convertSession(s sessions.Session, to string) {
 				if chooseErr != nil || len(dirs) == 0 {
 					return "", chooseErr
 				}
+				if ctx.Err() != nil {
+					return "", ctx.Err()
+				}
 				result, err = sessions.CarryOverInFolder(source, to, dirs[0])
 			}
 			if err != nil {
 				return "", err
 			}
 			carried = result
+			if !open {
+				return result.Command, nil
+			}
 			if err := LaunchSession(ctx, result.Agent, result.ID, ""); err != nil {
 				return core.ErrorText(err), nil
 			}
 			return "", nil
 		},
-		Success: func(issue string) {
+		Success: func(value string) {
 			if carried.ID == "" {
 				return
 			}
@@ -196,12 +226,20 @@ func (d *Browser) convertSession(s sessions.Session, to string) {
 			} else if d.Tab == "会话" {
 				d.LoadActivity(true)
 			}
-			if issue == "" {
+			if !open {
+				if value == "" {
+					d.Tell("已创建 " + target + " 会话，未生成续聊命令")
+				} else {
+					d.CopyText(value)
+				}
+				return
+			}
+			if value == "" {
 				d.Tell("已在 " + target + " 中继续")
 				return
 			}
 			d.Host.PromptSheet(&core.Sheet{Title: "已创建 " + target + " 会话", Body: func(c *ui.Context) {
-				widgets.Paragraph(c, "终端打开失败。"+issue)
+				widgets.Paragraph(c, "终端打开失败。"+value)
 				widgets.KeyValue(c, "新会话 ID", carried.ID)
 				widgets.Button(c, "复制续聊命令", true, func() { d.CopyText(carried.Command) }).Disabled(carried.Command == "")
 			}})

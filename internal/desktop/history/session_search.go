@@ -2,9 +2,11 @@ package history
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -105,6 +107,7 @@ type bookNavigation struct {
 	SessionRates                              SessionSpeeds
 	BookSelection                             map[string]bool
 	selectionAnchor                           string
+	smallPick                                 smallSelection
 	ClosedProjects                            map[string]bool
 }
 
@@ -114,6 +117,7 @@ type SessionHits struct {
 	Ordered  []string
 	Status   string
 	indexing bool
+	partial  bool
 	retry    time.Time
 }
 
@@ -155,6 +159,7 @@ func FindSessions(ctx context.Context, phrase, agent string, typed bool) (*Sessi
 		h.Matches[stats.SessionID(widgets.Fallback(m.Agent, agent), m.ID)] = m.Hit
 	}
 	h.indexing = result.Listing || result.Indexed < result.Listed
+	h.partial = result.Cut || result.Unread
 	switch {
 	case result.Listing:
 		h.Status = "正在整理会话索引…"
@@ -173,35 +178,128 @@ func FindSessions(ctx context.Context, phrase, agent string, typed bool) (*Sessi
 	return h, nil
 }
 
-// A second query reserves its own result limit for the other agents. It
-// uses the local text index, so it can finish before a large agent scan.
-func FindOtherSessions(ctx context.Context, phrase, agent string, typed bool) (*SessionHits, error) {
-	if off := sessions.OwnOff.Load(); off != nil && (*off)() {
-		return &SessionHits{Phrase: phrase}, nil
+// A display app can use multiple agents' files, and a single file agent
+// may hold several apps. Capture the selection before starting a search
+// so that adding a linked session cannot race the worker.
+type sessionSearchScope struct {
+	agents  []string
+	own     map[string]bool
+	outside map[string]int
+}
+
+func (scope sessionSearchScope) shared() bool {
+	return len(scope.agents) > 1 || scope.outside[scope.agents[0]] > 0
+}
+
+func (book *Conversations) searchScope(app string) sessionSearchScope {
+	if app == "" || book == nil {
+		return sessionSearchScope{agents: []string{app}}
 	}
-	q := url.Values{"not": {agent}, "q": {phrase}, "limit": {"20"}}
-	if typed {
-		q.Set("only", "typed")
-	}
-	var result struct {
-		Hits []struct {
-			Agent, ID string
-			Hit       sessions.Hit
+	scope := sessionSearchScope{own: make(map[string]bool), outside: make(map[string]int)}
+	for id, s := range book.ByID {
+		if widgets.Fallback(s.App, s.Agent) != app {
+			scope.outside[s.Agent]++
+			continue
 		}
-		Indexed, Total int
-		Listing, Cut   bool
+		scope.own[strings.TrimPrefix(id, "gateway-")] = true
+		if !slices.Contains(scope.agents, s.Agent) {
+			scope.agents = append(scope.agents, s.Agent)
+		}
 	}
-	if err := magpieapi.Local.Call(ctx, "sessions/said", q, nil, &result); err != nil {
+	if len(scope.agents) == 0 {
+		scope.agents = []string{app}
+	}
+	slices.Sort(scope.agents)
+	return scope
+}
+
+func (scope sessionSearchScope) find(ctx context.Context, phrase string, typed, other bool) (*SessionHits, error) {
+	if other {
+		if scope.shared() {
+			return findOtherSessions(ctx, phrase, "", typed, scope.own)
+		}
+		return FindOtherSessions(ctx, phrase, scope.agents[0], typed)
+	}
+	if !scope.shared() {
+		return FindSessions(ctx, phrase, scope.agents[0], typed)
+	}
+	out := &SessionHits{Phrase: phrase, Matches: make(map[string]sessions.Hit)}
+	for _, agent := range scope.agents {
+		hits, err := FindSessions(ctx, phrase, agent, typed)
+		if err != nil {
+			return nil, err
+		}
+		for id, hit := range hits.Matches {
+			if scope.own[id] {
+				out.Matches[id] = hit
+			}
+		}
+		out.partial = out.partial || hits.partial
+		// Search stops at a per-file-agent limit. Newer CLI matches can
+		// otherwise fill it before a Desktop session is reached.
+		if hits.partial && scope.outside[agent] > 0 && len(out.Matches) < len(scope.own) {
+			found, err := indexedSessions(ctx, phrase, agent, "", typed, len(scope.own)+scope.outside[agent])
+			if err != nil {
+				return nil, err
+			}
+			for _, row := range found.Hits {
+				id := stats.SessionID(row.Session.Agent, row.Session.ID)
+				if scope.own[id] {
+					out.Matches[id] = row.Hit
+				}
+			}
+			if found.Listing || found.Indexed < found.Total {
+				out.indexing = true
+				out.retry = time.Now().Add(3 * time.Second)
+			}
+		}
+	}
+	out.Status = fmt.Sprintf("正文匹配 %d 个会话", len(out.Matches))
+	if out.partial {
+		out.Status += "（部分查找）"
+	}
+	return out, ctx.Err()
+}
+
+// A second query reserves its own result limit for the other agents.
+func FindOtherSessions(ctx context.Context, phrase, agent string, typed bool) (*SessionHits, error) {
+	return findOtherSessions(ctx, phrase, agent, typed, nil)
+}
+
+// The HTTP index endpoint caps results at 100 before app filtering.
+// Reserve space for the entries of other apps sharing the same files.
+func indexedSessions(ctx context.Context, phrase, agent, except string, typed bool, limit int) (sessions.SaidFound, error) {
+	if off := sessions.OwnOff.Load(); off != nil && (*off)() {
+		return sessions.SaidFound{}, nil
+	}
+	search := sessions.SearchSaid
+	if typed {
+		search = sessions.SearchSaidTyped
+	}
+	result, err := search(ctx, sessions.NeedleOf(phrase), agent, except, limit)
+	if errors.Is(err, sessions.ErrNoWords) {
+		err = nil
+	}
+	return result, err
+}
+
+func findOtherSessions(ctx context.Context, phrase, agent string, typed bool, exclude map[string]bool) (*SessionHits, error) {
+	const limit = 20
+	result, err := indexedSessions(ctx, phrase, "", agent, typed, limit+len(exclude))
+	if err != nil {
 		return nil, err
 	}
-	h := &SessionHits{Phrase: phrase, Matches: make(map[string]sessions.Hit, len(result.Hits))}
+	h := &SessionHits{Phrase: phrase, Matches: make(map[string]sessions.Hit, limit)}
 	for _, row := range result.Hits {
-		id := stats.SessionID(row.Agent, row.ID)
-		if _, ok := h.Matches[id]; ok || id == "" || row.Agent == agent {
+		id := stats.SessionID(row.Session.Agent, row.Session.ID)
+		if _, ok := h.Matches[id]; ok || id == "" || exclude[id] || row.Session.Agent == agent {
 			continue
 		}
 		h.Matches[id] = row.Hit
 		h.Ordered = append(h.Ordered, id)
+		if len(h.Ordered) == limit {
+			break
+		}
 	}
 	h.indexing = result.Listing || result.Indexed < result.Total
 	if h.indexing {
@@ -221,6 +319,7 @@ func (d *Browser) ResetBookNavigation() {
 	d.SessionMenu = core.Collection{}
 	if book := d.Books.Data; book != nil {
 		book.filter = ConversationFilter{}
+		book.maintenance = nil
 		book.Grouped, book.catalog, book.filtered, book.suggested = nil, nil, nil, nil
 	}
 }
@@ -233,22 +332,27 @@ func (d *Browser) searchBook() {
 		core.DiscardData(&d.OtherHits)
 		return
 	}
-	d.searchBody(phrase, false)
+	if d.Books.Busy && d.SessionAgent != "" {
+		d.SearchDue = time.Now().Add(150 * time.Millisecond)
+		return
+	}
+	scope := d.Books.Data.searchScope(d.SessionAgent)
+	d.searchBody(phrase, false, scope)
 	if d.SessionAgent != "" {
-		d.searchBody(phrase, true)
+		d.searchBody(phrase, true, scope)
 	} else {
 		core.DiscardData(&d.OtherHits)
 	}
 }
 
-func (d *Browser) searchBody(phrase string, other bool) {
-	agent, typed := d.SessionAgent, d.Options.TypedOnly
-	target, search := &d.BookHits, FindSessions
+func (d *Browser) searchBody(phrase string, other bool, scope sessionSearchScope) {
+	typed := d.Options.TypedOnly
+	target := &d.BookHits
 	if other {
-		target, search = &d.OtherHits, FindOtherSessions
+		target = &d.OtherHits
 	}
 	core.LoadData(d.Runtime, target, true, func(ctx context.Context) (*SessionHits, error) {
-		return search(ctx, phrase, agent, typed)
+		return scope.find(ctx, phrase, typed, other)
 	})
 }
 
@@ -285,7 +389,7 @@ func (d *Browser) updateBookSearch(c *ui.Context) {
 		if wait := time.Until(h.retry); wait > 0 {
 			c.After(wait)
 		} else {
-			d.searchBody(h.Phrase, target == &d.OtherHits)
+			d.searchBody(h.Phrase, target == &d.OtherHits, d.Books.Data.searchScope(d.SessionAgent))
 		}
 	}
 }

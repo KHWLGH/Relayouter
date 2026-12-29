@@ -26,7 +26,11 @@ func (d *Browser) UpdateActivity(f sessionstats.ActivityFilter) {
 }
 
 func (d *Browser) sessionTokens(t sessions.Tokens) int {
-	if d.Options.WithCache {
+	return tokenCount(t, d.Options.WithCache)
+}
+
+func tokenCount(t sessions.Tokens, withCache bool) int {
+	if withCache {
 		return sessionstats.AllSessionTokens(t)
 	}
 	return t.Input + t.Output
@@ -640,5 +644,5 @@ func (d *Browser) CloseRecentDetail() {
 }
 
 func (d *Browser) sessionRequests(s *sessionstats.LocalConversation) {
-	d.Host.Requests(stats.Query{Period: usage.All, Session: s.Hash()})
+	d.Host.Requests(stats.Query{Period: usage.All, Session: d.SessionHashes(sessionstats.SessionHashes(&s.Session))})
 }

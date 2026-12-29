@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/sessions"
@@ -213,6 +214,7 @@ func (d *Browser) bookProject(c *ui.Context, book *Conversations, e widgets.Item
 		if m.Item("选择项目中的会话").Chosen() {
 			d.BookSelection = make(map[string]bool)
 			d.selectionAnchor = ""
+			d.smallPick = smallSelection{}
 			for _, row := range d.BookRows(book) {
 				if book.ByID[row.ID].Cwd == folder {
 					d.BookSelection[row.ID] = true
@@ -234,6 +236,7 @@ func (d *Browser) bookProject(c *ui.Context, book *Conversations, e widgets.Item
 }
 
 func (d *Browser) selectBookRow(visible []widgets.Item, id string, on, span bool) {
+	d.smallPick = smallSelection{}
 	if d.BookSelection == nil {
 		d.BookSelection = make(map[string]bool)
 		d.selectionAnchor = d.SessionMenu.Selected
@@ -267,7 +270,8 @@ func (d *Browser) selectBookRow(visible []widgets.Item, id string, on, span bool
 func (d *Browser) bookEntry(c *ui.Context, book *Conversations, e widgets.Item, active bool, visible []widgets.Item, open func()) {
 	s := book.ByID[e.ID]
 	tags := book.Tags[e.ID]
-	other := d.SessionAgent != "" && widgets.Fallback(s.App, s.Agent) != d.SessionAgent
+	client := widgets.Fallback(s.App, s.Agent)
+	other := d.SessionAgent != "" && client != d.SessionAgent
 	menu := func(m *ui.Menu) {
 		if m.Item("打开会话").Chosen() {
 			open()
@@ -300,12 +304,12 @@ func (d *Browser) bookEntry(c *ui.Context, book *Conversations, e widgets.Item, 
 			if active {
 				ui.Box(c).Absolute().Left(0).Width(3).Height(21).Radius(2).Background(widgets.Ink)
 			}
-			if s.Agent != "" && d.ContentWidth >= 760 && d.BookSelection == nil {
-				widgets.Brand(c, s.Agent, d.Clients.Icons[s.Agent], 18)
+			if client != "" && d.ContentWidth >= 760 && d.BookSelection == nil {
+				widgets.Brand(c, client, d.Clients.Icons[client], 18)
 			}
 			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 				if other {
-					widgets.Tip(c, widgets.Label(c, widgets.ContextAgentName(widgets.Fallback(s.App, s.Agent))+"  ·  "+widgets.SessionLast(s.Last), 12, widgets.Body), s.Cwd)
+					widgets.Tip(c, widgets.Label(c, widgets.ContextAgentName(client)+"  ·  "+widgets.SessionLast(s.Last), 12, widgets.Body), s.Cwd)
 				}
 				widgets.Tip(c, widgets.Label(c, e.Name, 14, widgets.Ink).FontWeight(640), e.Name)
 				if h, hit := d.bookHit(e.ID); hit && h.Match != "" {
@@ -336,6 +340,7 @@ func (d *Browser) bookFooter(c *ui.Context, book *Conversations, rows, visible [
 		d.bookBulk(c, book, rows)
 		return
 	}
+	d.maintenanceActions(c, book.maintenanceFor(rows))
 	widgets.Row(c, 32).Gap(3).Children(func() {
 		start := len(rows)
 		if d.Options.GroupByFolder && d.sessionFolder == "" {
@@ -378,7 +383,67 @@ func (d *Browser) bookFooter(c *ui.Context, book *Conversations, rows, visible [
 		widgets.Tip(c, widgets.Action(c, "多选会话", func() {
 			d.BookSelection = make(map[string]bool)
 			d.selectionAnchor = ""
+			d.smallPick = smallSelection{}
 		}).Height(32).PaddingX(4), "Ctrl 点选，Shift 连选").Children(func() { widgets.Label(c, "多选", 13, widgets.Ink) })
+	})
+}
+
+type smallSelection struct {
+	limit     int
+	withCache bool
+}
+
+var smallLimits = [...]int{10000, 20000, 50000, 100000}
+
+func idleSince(last, now time.Time) bool {
+	return !last.IsZero() && now.Sub(last) >= sessions.ActiveWindow
+}
+
+// Count all thresholds in one pass. Each row needs only one lookup of
+// its whole conversation and its potentially many live gateway aliases.
+func (d *Browser) smallSessions(book *Conversations, rows []widgets.Item, now time.Time) [len(smallLimits)][]string {
+	var matches [len(smallLimits)][]string
+	for _, row := range rows {
+		s := book.ByID[row.ID]
+		if !idleSince(s.Last, now) {
+			continue
+		}
+		if speed := d.SessionRates.forSession(&s); speed != nil && speed.Live {
+			continue
+		}
+		tokens := d.sessionTokens(s.Conversation().Tokens)
+		for i, limit := range smallLimits {
+			if tokens < limit {
+				matches[i] = append(matches[i], row.ID)
+			}
+		}
+	}
+	return matches
+}
+
+func (d *Browser) tokenSelectionMenu(c *ui.Context, book *Conversations, rows []widgets.Item) {
+	label := "按 Token 选择"
+	if d.smallPick.limit > 0 {
+		label = fmt.Sprintf("低于 %dk Token", d.smallPick.limit/1000)
+	}
+	widgets.Tip(c, ui.ButtonBase(c.Key("按 Token 选择会话")).Label("按 Token 选择会话").FillWidth().Height(27).Gap(5),
+		"选择筛选范围内低于指定用量的会话，跳过正在生成和最近一分钟活跃的会话").Cursor(ui.CursorPointer).PopoverMenuButton(func(m *ui.Menu) {
+		matches := d.smallSessions(book, rows, time.Now())
+		for i, limit := range smallLimits {
+			pick := smallSelection{limit, d.Options.WithCache}
+			ids := matches[i]
+			title := fmt.Sprintf("低于 %dk Token · %d 个会话", limit/1000, len(ids))
+			if m.Item(title).Checked(pick == d.smallPick).Chosen() {
+				d.BookSelection = make(map[string]bool, len(ids))
+				for _, id := range ids {
+					d.BookSelection[id] = true
+				}
+				d.selectionAnchor, d.smallPick = "", pick
+			}
+		}
+	}).Children(func() {
+		widgets.Label(c, label, 13, widgets.Ink)
+		ui.Icon(c, widgets.DownIcon).Size(13, 13).TextColor(widgets.Body)
 	})
 }
 
@@ -395,11 +460,13 @@ func (d *Browser) bookBulk(c *ui.Context, book *Conversations, rows []widgets.It
 		d.BookSelection = selected
 	}
 	book.selectionChecked = true
+	d.tokenSelectionMenu(c, book, rows)
 	widgets.Row(c, 32).Gap(3).Children(func() {
 		all := len(rows) > 0 && len(d.BookSelection) == len(rows)
 		widgets.Tip(c, ui.Checkbox(c.Key("全选会话"), &all, widgets.Number(len(d.BookSelection))).Label("全选会话"), "全选当前筛选结果").OnChange(func() {
 			clear(d.BookSelection)
 			d.selectionAnchor = ""
+			d.smallPick = smallSelection{}
 			if all {
 				for _, e := range rows {
 					d.BookSelection[e.ID] = true
@@ -417,7 +484,7 @@ func (d *Browser) bookBulk(c *ui.Context, book *Conversations, rows []widgets.It
 			d.EditLabels(d.checkedSessions(book, rows), "")
 		}).Disabled(none).Height(32).PaddingX(4).Children(func() { widgets.Label(c, "标签", 14, widgets.Ink) })
 		widgets.Action(c, "批量删除会话", func() {
-			d.planSessionDelete(d.checkedSessions(book, rows))
+			d.planSessionDelete(d.checkedSessions(book, rows), d.smallPick)
 		}).Disabled(none || d.Saving).Height(32).PaddingX(4).Children(func() { widgets.Label(c, "删除", 14, widgets.Ink) })
 		widgets.Action(c, "结束多选", func() { d.BookSelection = nil }).Height(32).PaddingX(4).Children(func() { widgets.Label(c, "取消", 14, widgets.Body) })
 	})

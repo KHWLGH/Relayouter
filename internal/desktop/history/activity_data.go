@@ -97,7 +97,7 @@ func visibleConversations(x *sessionstats.SessionActivity, search string) []*ses
 	rows := make([]*sessionstats.LocalConversation, 0, len(x.Matching))
 	byKey := make(map[string]*sessionstats.LocalConversation, len(x.Matching))
 	for _, s := range x.Matching {
-		if search != "" && !widgets.Matches(search, s.Title, s.Nickname, s.Agent, s.Name, s.Cwd, s.ID, strings.Join(s.Labels, " ")) &&
+		if search != "" && !widgets.Matches(search, s.Title, s.Nickname, s.Agent, s.App, s.Name, s.Cwd, s.ID, strings.Join(s.Labels, " ")) &&
 			!slices.ContainsFunc(s.Models, func(m sessions.Model) bool { return widgets.Matches(search, m.Model) }) {
 			continue
 		}

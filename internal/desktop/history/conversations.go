@@ -22,6 +22,7 @@ import (
 type Conversations struct {
 	Items            []widgets.Item
 	ByID             map[string]sessions.Session
+	aliases          map[string]string
 	agents           []string
 	folders          []string
 	Marked           labels.View
@@ -34,6 +35,9 @@ type Conversations struct {
 	suggested        *SessionHits
 	cursor           int
 	selectionChecked bool
+	moves            map[string]CodexChange
+	empty            []sessions.Session
+	maintenance      *sessionMaintenance
 }
 
 type ConversationFilter struct {
@@ -42,7 +46,7 @@ type ConversationFilter struct {
 }
 
 func (book *Conversations) matches(e widgets.Item, s sessions.Session, search string) bool {
-	if widgets.Matches(search, e.Name, e.Note, s.Cwd, s.Title, s.Nickname, s.ID) || widgets.Matches(search, book.Tags[e.ID]...) {
+	if widgets.Matches(search, e.Name, e.Note, s.Cwd, s.Title, s.Nickname, s.ID, s.App, s.Agent) || widgets.Matches(search, book.Tags[e.ID]...) {
 		return true
 	}
 	for _, model := range s.Conversation().Models {
@@ -63,6 +67,7 @@ func (book *Conversations) Rows(filter ConversationFilter) []widgets.Item {
 		return book.filtered
 	}
 	book.filter = filter
+	book.maintenance = nil
 	book.Grouped, book.catalog = nil, nil
 	book.selectionChecked = false
 	if filter == (ConversationFilter{}) {
@@ -97,8 +102,24 @@ type Transcript struct {
 }
 
 func ReadSessions(ctx context.Context) (*Conversations, error) {
-	book := &Conversations{ByID: map[string]sessions.Session{}}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	list := sessions.ForgottenOut(sessions.List(sessions.All))
+	book, err := catalogSessions(ctx, list)
+	if err != nil {
+		return nil, err
+	}
+	book.discoverMaintenance(ctx)
+	return book, ctx.Err()
+}
+
+func catalogSessions(ctx context.Context, list []sessions.Session) (*Conversations, error) {
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	book := &Conversations{ByID: map[string]sessions.Session{}, aliases: map[string]string{}}
+	usage.ClaudeSides(list)
 	if extra := usage.GatewayBeside(list, sessions.All); extra.Len() > 0 {
 		list = sessions.MergeExternal(list, extra.All())
 	}
@@ -128,6 +149,7 @@ func ReadSessions(ctx context.Context) (*Conversations, error) {
 			}
 		}
 		book.indexLabels(id, &s)
+		book.indexAliases(id, &s)
 		book.Items = append(book.Items, widgets.Item{ID: id, Name: widgets.SessionName(s), Note: note})
 		book.ByID[id] = s
 		if !slices.Contains(book.agents, agent) {
@@ -158,6 +180,12 @@ func (book *Conversations) indexLabels(id string, s *sessions.Session) {
 }
 
 func (d *Browser) OpenConversation(id string) {
+	if row := d.Books.Data.ResolveID(id); row != "" {
+		id = row
+	} else if s, ok := d.SessionByHash(id); ok {
+		d.showConversation(stats.SessionID(s.Agent, s.ID), &s)
+		return
+	}
 	d.showConversation(id, nil)
 }
 
@@ -277,23 +305,25 @@ func ReadSessionTranscript(ctx context.Context, id string, s sessions.Session, f
 }
 
 func (book *Conversations) IncludeLinked(extra *sessions.Session, id string) {
-	if extra == nil || stats.SessionID(extra.Agent, extra.ID) != id {
+	if extra == nil || id == "" || extra.Agent == "" || stats.SessionID(extra.Agent, extra.ID) != id {
 		return
 	}
-	if _, ok := book.ByID[id]; ok {
+	if book.ResolveID(id) != "" {
 		return
 	}
 	if book.ByID == nil {
 		book.ByID = make(map[string]sessions.Session)
 	}
 	book.ByID[id] = *extra
+	book.indexAliases(id, extra)
 	book.indexLabels(id, extra)
+	book.maintenance = nil
 	book.Grouped, book.catalog = nil, nil
 	book.filter = ConversationFilter{}
 	book.selectionChecked = false
-	note := widgets.ContextAgentName(extra.Agent) + "  ·  " + widgets.SessionLast(extra.Last)
-	book.Items = append([]widgets.Item{{ID: id, Name: widgets.SessionName(*extra), Note: note}}, book.Items...)
 	agent := widgets.Fallback(extra.App, extra.Agent)
+	note := widgets.ContextAgentName(agent) + "  ·  " + widgets.SessionLast(extra.Last)
+	book.Items = append([]widgets.Item{{ID: id, Name: widgets.SessionName(*extra), Note: note}}, book.Items...)
 	if !slices.Contains(book.agents, agent) {
 		book.agents = append(book.agents, agent)
 		slices.Sort(book.agents)
@@ -312,16 +342,13 @@ func (d *Browser) SessionView(c *ui.Context, book *Conversations) {
 			d.LinkedSession = nil
 		}
 	}
-	if id := d.RequestedSession; id != "" {
-		if _, ok := book.ByID[id]; !ok {
-			if _, exists := book.ByID["gateway-"+id]; exists {
-				id = "gateway-" + id
-			} else if d.Books.Busy {
-				IndexProgress(c, "正在定位会话…")
-				return
-			}
+	if d.RequestedSession != "" {
+		id := book.ResolveID(d.RequestedSession)
+		if id == "" && d.Books.Busy {
+			IndexProgress(c, "正在定位会话…")
+			return
 		}
-		if _, ok := book.ByID[id]; !ok {
+		if id == "" {
 			widgets.Empty(c, "当前可读会话中未找到该请求的正文")
 			widgets.Row(c, 44).Gap(10).Children(func() {
 				widgets.Button(c, "返回", true, func() { d.Host.Back(false) })
@@ -429,7 +456,7 @@ func (d *Browser) SessionView(c *ui.Context, book *Conversations) {
 			})
 			widgets.Button(c, "上下文", false, func() { d.Host.OpenSessionContext(&sessionstats.LocalConversation{Session: s}) })
 			widgets.Button(c, "会话请求", false, func() {
-				d.Host.Requests(stats.Query{Period: usage.All, Session: stats.SessionID(s.Agent, s.ID)})
+				d.Host.Requests(stats.Query{Period: usage.All, Session: sessionstats.SessionHashes(&s)})
 			})
 		})
 	})

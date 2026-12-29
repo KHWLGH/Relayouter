@@ -49,6 +49,7 @@ func ReadActivityList(ctx context.Context, prev *ActivityList) (*ActivityList, e
 			return nil, errors.New("会话列表缺少会话标识")
 		}
 	}
+	next.byHash = next.hashIndex()
 	return next, nil
 }
 
@@ -85,6 +86,7 @@ func (l *ActivityList) applyDelta(data []byte, prev *ActivityList) error {
 		rows = append(rows, s)
 	}
 	l.Sessions, l.Labels = rows, delta.Labels
+	l.byHash = l.hashIndex()
 	return nil
 }
 
