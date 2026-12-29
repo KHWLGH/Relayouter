@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/provider"
@@ -56,7 +57,8 @@ func currentKey(p ProviderInfo, k provider.KeyInfo) (*provider.Provider, error) 
 		return nil, core.ErrChanged
 	}
 	for _, key := range live.KeyList() {
-		if key.ID == k.ID && key.Masked == k.Masked && key.On == k.On && key.Active == k.Active && key.Name == k.Name && key.Protocol == k.Protocol && key.Weight == k.Weight {
+		if key.ID == k.ID && key.Masked == k.Masked && key.On == k.On && key.Active == k.Active &&
+			key.Name == k.Name && key.Protocol == k.Protocol && key.Weight == k.Weight && sameExpiry(key.OffUntil, k.OffUntil) {
 			return live, nil
 		}
 	}
@@ -66,14 +68,18 @@ func currentKey(p ProviderInfo, k provider.KeyInfo) (*provider.Provider, error) 
 func (d *Manager) upstreamRow(c *ui.Context, p ProviderInfo, k provider.KeyInfo, i int) {
 	name := widgets.Fallback(k.Name, fmt.Sprintf("密钥 %02d", i+1))
 	keyID := stats.SessionID("provider", k.ID)
+	canPause := p.canPauseKey(k)
 	enabled := func() {
 		on := k.On
-		ui.Switch(c.Key("启用 "+k.ID), &on).Label("启用 " + name).Tooltip(widgets.SwitchText(k.On) + "密钥").Disabled(d.Saving || d.Providers.Busy).OnChange(func() {
+		tip := widgets.SwitchText(k.On) + "密钥"
+		if !canPause {
+			tip = lastKeyHint
+		} else if k.OffUntil != nil {
+			tip = pauseStatus(k.OffUntil) + "，点击提前启用"
+		}
+		ui.Switch(c.Key("启用 "+k.ID), &on).Label("启用 " + name).Tooltip(tip).Disabled(d.Saving || d.Providers.Busy || !canPause).OnChange(func() {
 			d.Host.Change("已"+widgets.SwitchText(k.On)+name, func() error {
-				if _, err := currentKey(p, k); err != nil {
-					return err
-				}
-				return provider.SetKeyOn(p.ID, k.ID, !k.On)
+				return p.setKeyEnabled(k, !k.On, 0)
 			})
 		})
 	}
@@ -93,6 +99,14 @@ func (d *Manager) upstreamRow(c *ui.Context, p ProviderInfo, k provider.KeyInfo,
 			}
 			if m.Item("编辑密钥").Chosen() {
 				d.manageKey(p, k)
+			}
+			if k.On || k.OffUntil != nil {
+				item := m.Submenu("临时停用", d.pauseMenu(name, func(pause time.Duration) error {
+					return p.setKeyEnabled(k, false, pause)
+				})).Disabled(d.Saving || d.Providers.Busy || !canPause)
+				if !canPause {
+					item.Tooltip(lastKeyHint)
+				}
 			}
 			if m.Item("消费上限").Chosen() {
 				d.EditSpendLimit(p.ID, k.ID, "", false)
@@ -124,6 +138,12 @@ func (d *Manager) upstreamRow(c *ui.Context, p ProviderInfo, k provider.KeyInfo,
 					return provider.UseKey(p.ID, k.ID)
 				})
 			}).Size(62, 32).Disabled(d.Saving || d.Providers.Busy).Children(func() { widgets.Label(c, "设为首选", 13, widgets.Ink) })
+		} else if k.OffUntil != nil {
+			until := k.OffUntil.Local()
+			ui.Column(c).Width(62).Gap(3).Tooltip(pauseStatus(k.OffUntil)).Children(func() {
+				widgets.Label(c, until.Format("01/02"), 12, widgets.Body).FillWidth().TextAlign(ui.Center)
+				widgets.Label(c, until.Format("15:04")+" 恢复", 12, widgets.Body).FillWidth().TextAlign(ui.Center)
+			})
 		} else {
 			widgets.Label(c, "已停用", 13, widgets.Body).Width(62).TextAlign(ui.Center)
 		}
@@ -192,17 +212,32 @@ func (d *Manager) manageKey(p ProviderInfo, k provider.KeyInfo) {
 	}
 	d.Host.PromptSheet(&core.Sheet{Title: "编辑上游密钥", Body: func(c *ui.Context) {
 		widgets.KeyValue(c, p.Name, k.Masked)
-		widgets.Input(c, "名称", "显示名称", &name)
-		widgets.Input(c, "路由权重", "默认 1", &weight)
-		widgets.NamedChoice(c, "协议", &proto, keyProtocols)
-		if d.Page != nil {
-			if u, ok := d.Page.Keys[stats.SessionID("provider", k.ID)]; ok {
-				widgets.SectionLabel(c, widgets.Periods[d.Query.Period]+"用量")
-				widgets.KeyValue(c, "请求 / Token", widgets.Number(u.Calls)+"   /   "+widgets.Number(u.Tokens))
-				widgets.KeyValue(c, "预估费用", fmt.Sprintf("$%.4f", u.Cost))
-			}
+		if k.OffUntil != nil {
+			widgets.KeyValue(c, "状态", pauseStatus(k.OffUntil))
 		}
-		widgets.SectionLabel(c, "密钥管理")
+		ui.Row(c).FillWidth().Gap(12).Children(func() {
+			widgets.Flex(ui.Column(c)).Children(func() { widgets.Input(c, "名称", "显示名称", &name) })
+			ui.Column(c).Width(124).Children(func() { widgets.Input(c, "路由权重", "默认 1", &weight) })
+		})
+		widgets.NamedChoice(c, "协议", &proto, keyProtocols)
+		widgets.Row(c, 52).PaddingTop(6).Gap(8).Children(func() {
+			widgets.Heading(c, "密钥管理")
+			ui.Spacer(c)
+			if k.On || k.OffUntil != nil {
+				if !p.canPauseKey(k) {
+					widgets.Label(c, "仅此密钥可用", 13, widgets.Body).Tooltip(lastKeyHint)
+					return
+				}
+				b := widgets.IconButton(c, "clock", "临时停用", false, nil)
+				if k.Active {
+					b.Tooltip("下一把启用的密钥将成为首选，这把密钥到期后恢复为备用")
+				}
+				b.PopoverMenuButton(d.pauseMenu("密钥", func(pause time.Duration) error {
+					return p.setKeyEnabled(k, false, pause)
+				}))
+			}
+		})
+		widgets.Rule(c)
 		limit := "设置每日、每月或累计上限"
 		if value, ok := p.keyLimits[k.ID]; ok {
 			limit = limitLabel(value)
@@ -221,6 +256,13 @@ func (d *Manager) manageKey(p ProviderInfo, k provider.KeyInfo) {
 				note = "校准金额、重置周期与赠款"
 			}
 			widgets.LinkRow(c, "手动余额", note, func() { d.editKeyBalance(p, k) })
+		}
+		if d.Page != nil {
+			if u, ok := d.Page.Keys[stats.SessionID("provider", k.ID)]; ok {
+				widgets.SectionLabel(c, widgets.Periods[d.Query.Period]+"用量")
+				widgets.KeyValue(c, "请求 / Token", widgets.Number(u.Calls)+"   /   "+widgets.Number(u.Tokens))
+				widgets.KeyValue(c, "预估费用", fmt.Sprintf("$%.4f", u.Cost))
+			}
 		}
 		widgets.LinkRow(c, "移除密钥", "从此供应商中删除", func() {
 			d.Host.Confirm("移除密钥", "从 "+p.Name+" 移除 "+widgets.Fallback(k.Name, k.Masked)+"。", "移除", func() error {

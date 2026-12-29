@@ -28,6 +28,7 @@ type ProviderCatalog struct {
 type ProviderInfo struct {
 	ID, Name, Host, routing, login string
 	off, Ready                     bool
+	offUntil                       *time.Time
 	Keys                           []provider.KeyInfo
 	BalanceQuery, OwnBalance       bool
 	KeyBalanceAuth                 bool
@@ -60,6 +61,7 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 			continue
 		}
 		info := ProviderInfo{ID: p.ID, Name: p.Shown(), Host: p.Host(), routing: p.Routing, off: p.Off, Ready: p.On()}
+		info.offUntil = p.OffUntilAt()
 		if p.Account != nil {
 			info.readAccounts(&p)
 		} else {
@@ -109,7 +111,11 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 		if info.login != "" {
 			count = fmt.Sprintf("%d 个账号", len(info.accounts))
 		}
-		out.Items = append(out.Items, widgets.Item{ID: info.ID, Name: info.Name, Note: count + "   /   " + status})
+		note := count + "   /   " + status
+		if info.offUntil != nil {
+			note = pauseStatus(info.offUntil)
+		}
+		out.Items = append(out.Items, widgets.Item{ID: info.ID, Name: info.Name, Note: note})
 		out.Sources[p.ID] = info
 	}
 	groups, err := provider.StoredGroups()
@@ -172,17 +178,20 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 			if p.login == "" {
 				widgets.Quick(c, "edit", "编辑配置", func() { d.editAddresses(p.ID) })
 			}
+			busy := d.Saving || d.Providers.Busy
+			tip := widgets.SwitchText(!p.off) + "供应商"
+			if p.offUntil != nil {
+				tip = pauseStatus(p.offUntil) + "，点击提前启用"
+			}
+			if !p.off || p.offUntil != nil {
+				widgets.Quick(c.Key(p.ID), "clock", "临时停用供应商", nil).Disabled(busy).PopoverMenuButton(d.pauseMenu(p.Name, func(pause time.Duration) error {
+					return p.setEnabled(false, pause)
+				}))
+			}
 			enabled := !p.off
-			ui.Switch(c.Key("供应商开关"), &enabled).Label("启用供应商").Tooltip(widgets.SwitchText(enabled) + "供应商").Disabled(d.Saving || d.Providers.Busy).OnChange(func() {
+			ui.Switch(c.Key("供应商开关"), &enabled).Label("启用供应商").Tooltip(tip).Disabled(busy).OnChange(func() {
 				d.Host.Change("已"+widgets.SwitchText(!p.off)+p.Name, func() error {
-					live, err := provider.Find(p.ID)
-					if err != nil {
-						return err
-					}
-					if live.ID != p.ID || live.Off != p.off {
-						return core.ErrChanged
-					}
-					return provider.SetOff(p.ID, !p.off)
+					return p.setEnabled(p.off, 0)
 				})
 			})
 		})

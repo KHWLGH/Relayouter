@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/agent"
@@ -96,6 +97,71 @@ func TestProviderControls(t *testing.T) {
 	}
 	if load().Mode != "none" {
 		t.Fatal("empty selection must not expose all models")
+	}
+}
+
+func TestProviderPauses(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	p := provider.Provider{
+		ID: "studio", Name: "Studio", Chat: "http://127.0.0.1:1/v1", NoBalanceProbe: true,
+		Key: "first-1111", Keys: []provider.KeyAccount{{Key: "second-2222"}}, Models: []string{"sample"},
+	}
+	if err := provider.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	load := func() ProviderInfo {
+		t.Helper()
+		cat, err := ReadProviders(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		info := cat.Sources[p.ID]
+		if len(info.Keys) != 2 {
+			t.Fatal("missing key")
+		}
+		return info
+	}
+	initial := load()
+	if err := initial.setKeyEnabled(initial.Keys[0], false, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	paused := load()
+	first, old := paused.Keys[0], paused.Keys[1]
+	if first.ID != initial.Keys[1].ID || !first.Active || !first.On || old.On || old.OffUntil == nil {
+		t.Fatal("pausing the primary did not promote the standby")
+	}
+	if paused.canPauseKey(first) || paused.setKeyEnabled(first, false, time.Hour) == nil {
+		t.Fatal("cannot stop the only available key")
+	}
+	if err := paused.setKeyEnabled(old, false, 4*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if err := paused.setKeyEnabled(old, true, 0); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("an older switch canceled a newer key pause", err)
+	}
+	fresh := load()
+	if err := fresh.setKeyEnabled(fresh.Keys[1], true, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := fresh.setEnabled(false, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	stopped := load()
+	if !stopped.off || stopped.Ready || stopped.offUntil == nil || !stopped.Keys[1].On || stopped.Keys[1].OffUntil != nil {
+		t.Fatal("provider and key pauses were not independent")
+	}
+	if err := stopped.setEnabled(false, 12*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if err := stopped.setEnabled(true, 0); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("an older switch canceled a newer provider pause", err)
+	}
+	if err := load().setEnabled(true, 0); err != nil {
+		t.Fatal(err)
+	}
+	restored := load()
+	if !restored.Ready || restored.offUntil != nil || restored.Keys[0].ID != first.ID || !restored.canPauseKey(first) {
+		t.Fatal("early resume lost the preferred key or the provider deadline")
 	}
 }
 

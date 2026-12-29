@@ -2,7 +2,6 @@ package connections
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -45,10 +44,6 @@ func (p ProviderInfo) activeUser() string {
 		}
 	}
 	return ""
-}
-
-func sameExpiry(a, b *time.Time) bool {
-	return a == b || a != nil && b != nil && a.Equal(*b)
 }
 
 // Re-read both sides of a switch. A different current login or an expired
@@ -109,7 +104,7 @@ func accountStatus(a provider.Login) string {
 	case a.Lapsed != "":
 		return "授权异常"
 	case a.OffUntil != nil:
-		return "停用至 " + a.OffUntil.Local().Format("01/02 15:04")
+		return pauseStatus(a.OffUntil)
 	case a.Paused:
 		return "网关已暂停使用"
 	case !a.On:
@@ -270,17 +265,8 @@ func (d *Manager) accountDetails(p ProviderInfo, a provider.Login) {
 			})
 		})
 		if a.On && !a.Paused {
-			widgets.SectionLabel(c, "临时停用")
-			widgets.Row(c, 55).Gap(8).Children(func() {
-				for _, hours := range []int{1, 4, 12, 24} {
-					label := fmt.Sprintf("%d 小时", hours)
-					widgets.Button(c, label, false, func() {
-						d.Host.PromptSheet(nil)
-						d.Host.Change("已停用账号 "+label, func() error {
-							return p.setAccount(a, false, time.Duration(hours)*time.Hour)
-						})
-					}).Disabled(d.Saving)
-				}
+			d.pauseButtons(c, "账号", func(pause time.Duration) error {
+				return p.setAccount(a, false, pause)
 			})
 		}
 		widgets.LinkRow(c, "账号别名", widgets.Fallback(p.aliases[a.User], "设置显示名称"), func() { d.renameAccount(p, a) })
