@@ -71,7 +71,7 @@ func (d *Inspector) LoadMasks(force bool) {
 			if r.Blocked {
 				note = "已拦截"
 			}
-			v.Items = append(v.Items, widgets.Item{ID: id, Name: widgets.Fallback(r.Model, widgets.Fallback(r.Agent, r.What)), Note: r.Time.Local().Format("01/02 15:04") + "   /   " + note})
+			v.Items = append(v.Items, widgets.Item{ID: id, Name: widgets.Fallback(r.Model, widgets.Fallback(r.Agent, r.What)), Note: r.Time.In(widgets.DisplayZone()).Format("01/02 15:04") + "   /   " + note})
 			// Text is obtained separately, after checking the current policy.
 			r.Snips = nil
 			r.Sent = ""
@@ -154,7 +154,7 @@ func (d *Inspector) maskDetail(c *ui.Context, r maskrec.Record, links bool) {
 	if r.Blocked {
 		status = "已拦截"
 	}
-	widgets.TitleRow(c, widgets.Fallback(r.Model, r.What), r.Time.Local().Format(time.DateTime), func() { widgets.Label(c, status, 14, widgets.Ink).FontWeight(600) })
+	widgets.TitleRow(c, widgets.Fallback(r.Model, r.What), r.Time.In(widgets.DisplayZone()).Format(time.DateTime), func() { widgets.Label(c, status, 14, widgets.Ink).FontWeight(600) })
 	widgets.Rule(c)
 	widgets.KeyValue(c, "Agent / 供应商", widgets.Display(r.Agent)+"   /   "+widgets.Display(r.Provider))
 	widgets.KeyValue(c, "替换 / 耗时", fmt.Sprintf("%d 处   /   %.2f ms", r.N, float64(r.Took)/1000))

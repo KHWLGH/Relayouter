@@ -106,7 +106,7 @@ func (d *Inspector) contextTracePage(c *ui.Context, v *TraceView) {
 		return
 	}
 	widgets.ScrollPage(c, "请求上下文 "+key, func() {
-		widgets.TitleRow(c, widgets.Display(r.Model), r.At.Local().Format(time.DateTime)+"   /   #"+key, func() {
+		widgets.TitleRow(c, widgets.Display(r.Model), r.At.In(widgets.DisplayZone()).Format(time.DateTime)+"   /   #"+key, func() {
 			widgets.Label(c, r.Status, 14, widgets.Body)
 			widgets.Button(c, "关联请求", false, func() { d.Host.Requests(stats.Query{Period: usage.All, Route: r.ID}) })
 			widgets.Button(c, "当日路由", false, func() {
@@ -172,7 +172,7 @@ func (d *Inspector) TracePage(c *ui.Context, v *TraceView) {
 			return
 		}
 		widgets.ScrollPage(c, "trace-"+id, func() {
-			widgets.TitleRow(c, widgets.Display(r.Model), r.At.Local().Format(time.DateTime)+"    /    #"+id, func() { widgets.Label(c, r.Status, 15, widgets.Ink).FontWeight(650) })
+			widgets.TitleRow(c, widgets.Display(r.Model), r.At.In(widgets.DisplayZone()).Format(time.DateTime)+"    /    #"+id, func() { widgets.Label(c, r.Status, 15, widgets.Ink).FontWeight(650) })
 			d.traceModel(c, r)
 			widgets.Row(c, 84).Gap(8).Children(func() {
 				for i, title := range []string{widgets.Fallback(r.Origin, "客户端"), "Magpie", widgets.Fallback(r.Provider, "等待上游")} {
@@ -201,6 +201,11 @@ func (d *Inspector) TracePage(c *ui.Context, v *TraceView) {
 			})
 			d.traceActions(c, r)
 			widgets.Rule(c)
+			if !r.active {
+				widgets.LinkRow(c, "请求与响应", "HTTP 头、正文与归档", func() {
+					d.openCall(callRef{route: r.ID, archive: r.archive, at: r.At})
+				})
+			}
 			if r.reason != "" {
 				widgets.KeyValue(c, "失败原因", r.reason)
 			}
@@ -304,7 +309,7 @@ func (d *Inspector) traceAttempts(c *ui.Context, r *TraceRow) {
 					widgets.Label(c, "等待重试 "+widgets.Seconds(t.again), 13, widgets.Body)
 				}
 				if !t.until.IsZero() {
-					widgets.Tip(c, widgets.Label(c, "当时冷却至 "+t.until.Local().Format("01/02 15:04"), 13, widgets.Body), t.until.Local().Format(time.DateTime))
+					widgets.Tip(c, widgets.Label(c, "当时冷却至 "+t.until.In(widgets.DisplayZone()).Format("01/02 15:04"), 13, widgets.Body), t.until.In(widgets.DisplayZone()).Format(time.DateTime))
 				}
 			})
 		}

@@ -35,8 +35,8 @@ func SessionLast(t time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
-	t = t.Local()
-	now := time.Now()
+	t = t.In(DisplayZone())
+	now := time.Now().In(t.Location())
 	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	switch {
 	case !t.Before(day) && t.Before(day.AddDate(0, 0, 1)):

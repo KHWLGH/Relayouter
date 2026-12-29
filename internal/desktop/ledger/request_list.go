@@ -80,9 +80,9 @@ func (d *Explorer) requestCells(c *ui.Context, request *stats.Request, selected 
 	}
 	if request != nil {
 		r := request
-		stamp = r.At.Format("15:04:05")
+		stamp = r.At.In(widgets.DisplayZone()).Format("15:04:05")
 		if date {
-			stamp = r.At.Format("01/02 15:04")
+			stamp = r.At.In(widgets.DisplayZone()).Format("01/02 15:04")
 		}
 		model, provider = widgets.Display(r.Model), widgets.Display(r.Provider)
 		tokens = widgets.Number(r.Input + r.Output + r.Read + r.Write)
@@ -182,17 +182,30 @@ func (d *Explorer) rowMenu(m *ui.Menu, i int, r stats.Request) {
 	if m.Item("请求详情").Chosen() {
 		d.inspectRow(i, r)
 	}
-	if r.Route > 0 && m.Item("打开请求路由").Chosen() {
+	if !r.Remote && r.Route > 0 && m.Item("打开请求路由").Chosen() {
 		d.Selected = i
 		d.Host.OpenRoute(r)
 	}
-	if r.Session != "" && m.Item("阅读会话").Chosen() {
+	if !r.Remote && r.Session != "" && m.Item("阅读会话").Chosen() {
 		d.Selected = i
 		d.Host.OpenConversation(r.Session)
 	}
-	if (r.Route > 0 || r.Session != "") && m.Item("查看上下文").Chosen() {
+	if !r.Remote && (r.Route > 0 || r.Session != "") && m.Item("查看上下文").Chosen() {
 		d.Selected = i
 		d.Host.OpenRequestContext(r)
+	}
+	if hasLocalContent(r) && m.Item("本次输入与输出").Chosen() {
+		d.Selected = i
+		d.Host.OpenRequestContent(r)
+	}
+	if !r.Remote && r.Route > 0 && m.Item("请求与响应").Chosen() {
+		d.Selected = i
+		d.Host.OpenRequestWire(r)
+	}
+	if r.Computer != "" && m.Item("同一设备的请求").Chosen() {
+		q := d.Query.TimeRange()
+		q.Computer = r.Computer
+		d.Host.Requests(q)
 	}
 	m.Separator()
 	for _, target := range []struct{ name, value string }{{"模型", r.Model}, {"供应商", r.Provider}, {"Agent", r.Agent}} {
@@ -225,13 +238,13 @@ func (d *Explorer) peekBar(c *ui.Context, r stats.Request) {
 	ui.Column(c).FillWidth().Background(widgets.Soft).Padding(5, 10).Shrink(0).Children(func() {
 		widgets.Row(c, 30).Gap(7).Children(func() {
 			widgets.Tip(c, widgets.Flex(widgets.Heading(c, widgets.Display(r.Model))), r.Model)
-			if r.Route > 0 {
+			if !r.Remote && r.Route > 0 {
 				widgets.Button(c, "路由", false, func() { d.Host.OpenRoute(r) })
 			}
-			if r.Session != "" {
+			if !r.Remote && r.Session != "" {
 				widgets.Button(c, "阅读会话", false, func() { d.Host.OpenConversation(r.Session) })
 			}
-			if r.Route > 0 || r.Session != "" {
+			if !r.Remote && (r.Route > 0 || r.Session != "") {
 				widgets.Button(c, "上下文", false, func() { d.Host.OpenRequestContext(r) }).Label("速览上下文")
 			}
 			widgets.Tip(c, widgets.Button(c, "请求详情", true, func() { d.inspectRow(d.Selected, r) }), "打开请求详情   Enter")

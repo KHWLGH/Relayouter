@@ -64,7 +64,7 @@ func (d *Inspector) ledgerInputs(c *ui.Context, f core.ContextTarget, width floa
 				read, write = "—", "—"
 			}
 			d.cacheLink(c, f.Hash, "输入记录 "+strconv.Itoa(rows.Offset+i), p).FillWidth().Height(38).PaddingX(4).Gap(6).Children(func() {
-				cacheColumns(c, compact, p.At.Local().Format("01/02 15:04:05"), widgets.Display(p.Model), widgets.ShortNum(p.Total()), read, write, cacheRate(p), false)
+				cacheColumns(c, compact, p.At.In(widgets.DisplayZone()).Format("01/02 15:04:05"), widgets.Display(p.Model), widgets.ShortNum(p.Total()), read, write, cacheRate(p), false)
 			})
 		}
 		d.cachePages(c, f, rows)
@@ -94,7 +94,7 @@ func cacheColumns(c *ui.Context, compact bool, stamp, model, total, read, write,
 }
 
 func (d *Inspector) cacheLink(c *ui.Context, session, label string, p stats.CacheReading) ui.Element {
-	tip := p.At.Local().Format(time.DateTime) + "   ·   " + p.Model + "   ·   " + p.Provider + "\n总输入 " + widgets.Number(p.Total()) + " Token"
+	tip := p.At.In(widgets.DisplayZone()).Format(time.DateTime) + "   ·   " + p.Model + "   ·   " + p.Provider + "\n总输入 " + widgets.Number(p.Total()) + " Token"
 	if !p.Unknown {
 		tip += "   ·   读取 " + widgets.Number(p.Read) + "   ·   写入 " + widgets.Number(p.Write)
 	}
@@ -139,7 +139,7 @@ func (d *Inspector) cacheSummary(c *ui.Context, session string, s *stats.Session
 		widgets.Label(c, "峰值输入", 14, widgets.Body)
 		widgets.Label(c, widgets.Number(p.Total())+" Token", 14, widgets.Ink).FontWeight(620)
 		widgets.Flex(widgets.Label(c, p.Model, 13, widgets.Body))
-		widgets.Label(c, p.At.Local().Format("01/02 15:04:05"), 13, widgets.Body)
+		widgets.Label(c, p.At.In(widgets.DisplayZone()).Format("01/02 15:04:05"), 13, widgets.Body)
 		widgets.Icon(c, "next", 14, widgets.Body)
 	})
 	if !s.After.At.IsZero() {
@@ -168,7 +168,7 @@ func (d *Inspector) cacheSummary(c *ui.Context, session string, s *stats.Session
 					label = "查看下降后请求"
 				}
 				widgets.Flex(d.cacheLink(c, session, label, point)).Height(32).Gap(6).PaddingX(4).Children(func() {
-					widgets.Flex(widgets.Label(c, point.At.Local().Format("01/02 15:04:05"), 13, widgets.Body))
+					widgets.Flex(widgets.Label(c, point.At.In(widgets.DisplayZone()).Format("01/02 15:04:05"), 13, widgets.Body))
 					widgets.Label(c, cacheRate(point), 15, widgets.Ink).FontWeight(620)
 				})
 			}

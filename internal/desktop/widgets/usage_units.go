@@ -5,6 +5,7 @@ import (
 	"math"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/yetone/magpie/internal/fx"
 	"github.com/yetone/magpie/internal/provider"
@@ -20,12 +21,22 @@ type DisplayUnits struct {
 	Chinese, totalCNY, trayCNY, ByProvider bool
 	Yuan                                   map[string]bool
 	Rate                                   fx.Rate
+	zone                                   *time.Location
 }
 
 var UsageUnits atomic.Pointer[DisplayUnits]
 
+// A shifted reporting day changes buckets only. Clock labels always show
+// the time in the configured zone, including each date's DST offset.
+func DisplayZone() *time.Location {
+	if u := UsageUnits.Load(); u != nil && u.zone != nil {
+		return u.zone
+	}
+	return time.Local
+}
+
 func ReadUnits(s *settings.Settings) *DisplayUnits {
-	u := &DisplayUnits{Chinese: s.ChineseUnits, totalCNY: s.TotalCostIn() == "cny", ByProvider: s.Currency == settings.CurrencyByProvider}
+	u := &DisplayUnits{Chinese: s.ChineseUnits, totalCNY: s.TotalCostIn() == "cny", ByProvider: s.Currency == settings.CurrencyByProvider, zone: s.Location()}
 	if u.ByProvider {
 		u.Yuan = provider.YuanPricedSet()
 	}

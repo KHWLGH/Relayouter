@@ -22,6 +22,8 @@ type Host interface {
 	Navigate(to core.Location)
 	OpenConversation(id string)
 	OpenRequestContext(r stats.Request)
+	OpenRequestContent(r stats.Request)
+	OpenRequestWire(r stats.Request)
 	OpenSessionCache(hash, title string)
 	OpenRoute(r stats.Request)
 	Prepare(title string, read func(context.Context) (*core.Sheet, error))
@@ -46,6 +48,7 @@ type Explorer struct {
 	ShowFilters       bool
 	Filters           filterForm
 	KeyChoices        core.Dataset[[]widgets.NamedValue]
+	requestChoices    core.Dataset[requestChoices]
 	exporting         bool
 	Selected          int
 	RequestPeek       bool

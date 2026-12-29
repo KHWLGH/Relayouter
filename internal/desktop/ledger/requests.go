@@ -59,6 +59,7 @@ func (d *Explorer) keepManualFilters(q stats.Query) {
 		{prev.Caller, q.Caller, &last.Query.Caller},
 		{prev.Purpose, q.Purpose, &last.Query.Purpose},
 		{prev.Computer, q.Computer, &last.Query.Computer},
+		{prev.Label, q.Label, &last.Query.Label},
 	} {
 		if f.was != f.value {
 			*f.stored = f.value
@@ -337,7 +338,7 @@ func (d *Explorer) LeaveRequest() {
 
 func SameRequest(a, b stats.Request) bool {
 	return a.Route == b.Route && a.At.Equal(b.At) && a.Agent == b.Agent && a.Model == b.Model &&
-		a.Provider == b.Provider && a.Source == b.Source && a.Attempt == b.Attempt && a.Session == b.Session
+		a.Provider == b.Provider && a.Source == b.Source && a.Attempt == b.Attempt && a.Session == b.Session && a.Computer == b.Computer
 }
 
 func (d *Explorer) canMoveInspector(delta int) bool {
@@ -365,10 +366,17 @@ func (d *Explorer) requestInspector(c *ui.Context, r stats.Request) {
 		}
 		ui.Spacer(c)
 		if r.Session != "" {
-			widgets.Button(c, "同一会话", false, func() { d.Host.Requests(stats.Query{Period: usage.All, Session: r.Session}) })
-			widgets.Button(c, "阅读会话", false, func() { d.Host.OpenConversation(r.Session) })
+			widgets.Button(c, "同一会话", false, func() {
+				q := d.Query.TimeRange()
+				q.Session = r.Session
+				q.Computer = r.Computer
+				d.Host.Requests(q)
+			})
+			if !r.Remote {
+				widgets.Button(c, "阅读会话", false, func() { d.Host.OpenConversation(r.Session) })
+			}
 		}
-		if r.Route > 0 || r.Session != "" {
+		if !r.Remote && (r.Route > 0 || r.Session != "") {
 			widgets.Button(c, "上下文", true, func() { d.Host.OpenRequestContext(r) })
 		}
 	})
@@ -378,13 +386,17 @@ func (d *Explorer) requestInspector(c *ui.Context, r stats.Request) {
 	})
 }
 
+func hasLocalContent(r stats.Request) bool {
+	return !r.Remote && (r.Session != "" || r.Agent == "agy" || r.Agent == "antigravity")
+}
+
 func (d *Explorer) detail(c *ui.Context, r stats.Request) {
 	widgets.Row(c, 46).PaddingX(10).Gap(10).Background(widgets.Soft).Children(func() {
 		widgets.Heading(c, "请求详情")
 		d.requestStatus(c, r)
 		widgets.Label(c, sourceName(r.Source), 13, widgets.Body)
 		ui.Spacer(c)
-		widgets.Tip(c, widgets.Label(c, r.At.Format(time.DateTime), 13, widgets.Body), "请求时间")
+		widgets.Tip(c, widgets.Label(c, r.At.In(widgets.DisplayZone()).Format(time.DateTime), 13, widgets.Body), "请求时间")
 		widgets.Action(c, "请求诊断", func() { d.inspectTiming(r) }).Padding(7).Gap(4).Children(func() {
 			widgets.Label(c, "诊断", 13, widgets.Ink).FontWeight(600)
 			widgets.Icon(c, "next", 14, widgets.Body)
@@ -413,13 +425,22 @@ func (d *Explorer) detail(c *ui.Context, r stats.Request) {
 			widgets.Icon(c, "next", 14, widgets.Body)
 		})
 	}
-	if r.Route != 0 {
+	d.requestOrigin(c, r)
+	if r.Route != 0 && !r.Remote {
 		widgets.Action(c, "打开请求路由", func() { d.Host.OpenRoute(r) }).FillWidth().Height(31).Gap(10).Children(func() {
 			widgets.Label(c, "请求路由", 14, widgets.Body)
 			ui.Spacer(c)
 			widgets.Label(c, "#"+strconv.FormatInt(r.Route, 10), 15, widgets.Ink)
 			widgets.Icon(c, "next", 16, widgets.Ink)
 		})
+	}
+	if hasLocalContent(r) {
+		widgets.LinkRow(c, "本次输入与输出", "从本机会话读取", func() { d.Host.OpenRequestContent(r) })
+	}
+	if r.Route != 0 && !r.Remote {
+		widgets.LinkRow(c, "请求与响应", "HTTP 头、正文与归档", func() { d.Host.OpenRequestWire(r) })
+	} else if r.Remote {
+		widgets.KeyValue(c, "请求正文", "请在来源设备上查看")
 	}
 	widgets.KeyValue(c, "首字 / 总耗时", widgets.Seconds(r.TTFT)+"   /   "+widgets.Seconds(r.Duration))
 	widgets.Rule(c)
@@ -443,15 +464,26 @@ func (d *Explorer) detail(c *ui.Context, r stats.Request) {
 		widgets.Label(c, "上游请求频率受限", 14, widgets.Body).MarginTop(8)
 	}
 	if r.Caller != "" {
-		widgets.LinkRow(c, "同一网关密钥", "请求", func() { d.Host.Requests(stats.Query{Period: d.Query.Period, Caller: r.Caller}) })
+		name := d.groupName("网关密钥", stats.Group{ID: r.Caller})
+		widgets.LinkRow(c, "同一网关密钥", name, func() {
+			q := d.Query.TimeRange()
+			q.Caller = r.Caller
+			d.Host.Requests(q)
+		})
 	}
 	if r.UpstreamKey != "" {
 		widgets.LinkRow(c, "同一上游密钥", "请求", func() {
-			d.Host.Requests(stats.Query{Period: d.Query.Period, Provider: r.Provider, UpstreamKey: r.UpstreamKey})
+			q := d.Query.TimeRange()
+			q.Provider, q.UpstreamKey = r.Provider, r.UpstreamKey
+			d.Host.Requests(q)
 		})
 	}
 	if r.Provider != "" && r.Session == "" {
-		widgets.Button(c, "同一供应商", false, func() { q := d.Base(); q.Provider = r.Provider; d.Host.Requests(q) })
+		widgets.LinkRow(c, "同一供应商", "请求", func() {
+			q := d.Query.TimeRange()
+			q.Provider = r.Provider
+			d.Host.Requests(q)
+		})
 	}
 }
 

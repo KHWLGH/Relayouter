@@ -20,6 +20,7 @@ type TraceRow struct {
 	Model, Origin, Provider, Status string
 	group, groupID, strategy, rule  string
 	reason, agent, effort           string
+	archive                         string
 	target, targetReason            string
 	skippedSubagent                 string
 	served, counted                 string
@@ -148,7 +149,7 @@ func traceSummary(r *gateway.Route) *TraceRow {
 	canceled := r.Canceled || r.Done && usage.CanceledBy(r.Status, r.Error)
 	row := &TraceRow{At: r.Time, ID: r.ID, Model: r.Model, Origin: widgets.Fallback(r.CallerKeyName, r.Agent), Provider: r.Provider,
 		Status: traceStatus(r.Status, r.Done, canceled), tokens: r.Tokens, Millis: r.Millis, Ttft: r.TTFT,
-		agent: r.Agent, effort: r.Effort, served: r.Served, counted: r.Counted, swapped: r.Swapped,
+		agent: r.Agent, effort: r.Effort, served: r.Served, counted: r.Counted, swapped: r.Swapped, archive: r.Archive,
 		queued: r.Queued, retried: r.Retried, bytes: r.Bytes, active: !r.Done && !canceled,
 		canceled: canceled, failed: r.Done && !canceled && (r.Status >= 400 || r.Error != ""), limited: r.Status == 429}
 	if g := r.Group; g != nil {
@@ -282,7 +283,7 @@ func MergeTrace(previous *TraceView, state gateway.TraceState) *TraceView {
 			v.rerouted++
 		}
 		name := widgets.Fallback(r.Model, widgets.Fallback(r.Provider, "请求 #"+key))
-		v.items = append(v.items, widgets.Item{ID: key, Name: name, Note: r.At.Local().Format("15:04:05") + "   /   " + r.Status})
+		v.items = append(v.items, widgets.Item{ID: key, Name: name, Note: r.At.In(widgets.DisplayZone()).Format("15:04:05") + "   /   " + r.Status})
 	}
 	return v
 }

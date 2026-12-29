@@ -68,6 +68,7 @@ func (d *desktop) FetchSection(force bool) {
 		switch d.Sub {
 		case "":
 			d.ReadQuota(force)
+			d.LoadRequestChoices(true)
 			d.LoadRequestPlot()
 		case "请求路由":
 			d.LoadTrace(force)

@@ -102,6 +102,9 @@ func FilterDescription(q stats.Query) string {
 	if q.Session != "" {
 		parts = append(parts, "指定会话")
 	}
+	if q.Label != "" {
+		parts = append(parts, "标签 "+q.Label)
+	}
 	if q.Account != "" {
 		parts = append(parts, "指定订阅账号")
 	}
@@ -123,10 +126,13 @@ func FilterDescription(q stats.Query) string {
 		parts = append(parts, widgets.NameOf(requestMeasures, q.Measure))
 	}
 	switch q.Computer {
+	case "":
 	case usage.ThisComputer:
 		parts = append(parts, "本机")
 	case usage.OtherComputers:
 		parts = append(parts, "其他设备")
+	default:
+		parts = append(parts, "指定设备")
 	}
 	if q.Route != 0 {
 		parts = append(parts, fmt.Sprintf("路由 #%d", q.Route))
@@ -154,6 +160,7 @@ func (d *Explorer) OpenFilters() {
 	d.ShowFilters = true
 	d.Filters = RangeForm(d.Query, time.Now().In(usage.Zone("")))
 	d.ReadKeyChoices(true)
+	d.LoadRequestChoices(true)
 }
 
 // Drilling into a chart narrows an existing range. Both editors must
@@ -232,10 +239,11 @@ func (d *Explorer) extraFilters(c *ui.Context, f *filterForm, p *stats.Page) {
 	}
 	widgets.NamedChoice(c, "用途", &q.Purpose, choices)
 	widgets.NamedChoice(c, "用量指标", &q.Measure, requestMeasures)
-	widgets.NamedChoice(c, "设备", &q.Computer, []widgets.NamedValue{{Value: "", Name: "所有设备"}, {Value: usage.ThisComputer, Name: "本机"}, {Value: usage.OtherComputers, Name: "其他设备"}})
-	if keys := d.KeyChoices.Data; keys != nil {
-		widgets.NamedChoice(c, "网关密钥", &q.Caller, *keys)
-	} else if d.KeyChoices.Issue != "" {
+	d.deviceAndLabelFilters(c, q)
+	if keys := d.callerChoices(p.Callers, q.Caller); len(keys) > 0 {
+		widgets.NamedChoice(c, "网关密钥", &q.Caller, keys)
+	}
+	if d.KeyChoices.Issue != "" {
 		widgets.Paragraph(c, d.KeyChoices.Issue)
 	}
 	widgets.Checked(c, "只看记录了脱敏耗时的请求", &q.Masked)
@@ -337,8 +345,9 @@ func (d *Explorer) exportRequests() {
 }
 
 func (d *Explorer) inspectTiming(r stats.Request) {
+	scope := d.Query.TimeRange()
 	d.Host.PromptSheet(&core.Sheet{Title: "请求诊断", Body: func(c *ui.Context) {
-		widgets.KeyValue(c, "时间", r.At.Format("2006-01-02 15:04:05.000"))
+		widgets.KeyValue(c, "时间", r.At.In(widgets.DisplayZone()).Format("2006-01-02 15:04:05.000"))
 		widgets.KeyValue(c, "状态", r.Status)
 		for _, v := range [][2]string{{"错误类型", r.Reason}, {"请求模型", r.Requested}, {"路由模型", r.Model}, {"上游模型名", r.Wire}, {"应答模型", r.Served}, {"推理强度", r.Effort}, {"上游服务", r.Target}, {"协议路径", r.Endpoint}} {
 			if v[1] != "" {
@@ -363,19 +372,28 @@ func (d *Explorer) inspectTiming(r stats.Request) {
 		if r.Route != 0 {
 			widgets.LinkRow(c, "同一路由的请求", fmt.Sprintf("#%d", r.Route), func() {
 				d.Host.PromptSheet(nil)
-				d.Host.Requests(stats.Query{Period: usage.All, Route: r.Route})
+				q := scope
+				q.Route, q.Computer = r.Route, r.Computer
+				if !r.Remote {
+					q.Computer = usage.ThisComputer
+				}
+				d.Host.Requests(q)
 			})
 		}
 		if r.Caller != "" {
 			widgets.LinkRow(c, "同一网关密钥", "查看请求", func() {
 				d.Host.PromptSheet(nil)
-				d.Host.Requests(stats.Query{Period: usage.All, Caller: r.Caller})
+				q := scope
+				q.Caller = r.Caller
+				d.Host.Requests(q)
 			})
 		}
 		if r.UpstreamKey != "" {
 			widgets.LinkRow(c, "同一上游密钥", "查看请求", func() {
 				d.Host.PromptSheet(nil)
-				d.Host.Requests(stats.Query{Period: usage.All, Provider: r.Provider, UpstreamKey: r.UpstreamKey})
+				q := scope
+				q.Provider, q.UpstreamKey = r.Provider, r.UpstreamKey
+				d.Host.Requests(q)
 			})
 		}
 	}})

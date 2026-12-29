@@ -271,7 +271,7 @@ func (d *Inspector) openPromptItem(p ContextPoint, part gateway.PromptPart, pick
 
 func (r *PromptReader) Sheet(d *Inspector) *core.Sheet {
 	return &core.Sheet{
-		Title: "请求 #" + RouteKey(r.Point.ID) + "   ·   " + r.Point.Time.Local().Format("01/02 15:04:05"),
+		Title: "请求 #" + RouteKey(r.Point.ID) + "   ·   " + r.Point.Time.In(widgets.DisplayZone()).Format("01/02 15:04:05"),
 		Width: 860,
 		Opened: func() {
 			if r.Selected >= 0 {

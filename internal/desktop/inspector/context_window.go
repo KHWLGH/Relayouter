@@ -247,7 +247,7 @@ func (d *Inspector) contextSpark(c *ui.Context, s *ContextSession, key string, w
 		if pt.Window > 0 {
 			note += "   ·   " + widgets.Pct(float64(pt.Tokens)/float64(pt.Window))
 		}
-		widgets.Tip(c, b, note+"\n"+pt.Time.Local().Format(time.DateTime)+"\n点击查看请求路由，右键查看上下文或回复")
+		widgets.Tip(c, b, note+"\n"+pt.Time.In(widgets.DisplayZone()).Format(time.DateTime)+"\n点击查看请求路由，右键查看上下文或回复")
 	}
 	b.Cursor(ui.CursorPointer).OnClick(func() {
 		d.OpenRoute(stats.Request{Route: pt.ID, At: pt.Time})
@@ -291,7 +291,7 @@ func (d *Inspector) contextTimeline(c *ui.Context, s *ContextSession, id int64) 
 	at := min(n-1, max(0, int(mx/max(1, b.Bounds().W)*float32(n))))
 	point := pts[at]
 	if hover {
-		text := fmt.Sprintf("%s   ·   #%d\n%s Token", point.Time.Local().Format(time.DateTime), point.ID, widgets.Number(point.Tokens))
+		text := fmt.Sprintf("%s   ·   #%d\n%s Token", point.Time.In(widgets.DisplayZone()).Format(time.DateTime), point.ID, widgets.Number(point.Tokens))
 		if point.Window > 0 {
 			text += "   ·   " + widgets.Pct(float64(point.Tokens)/float64(point.Window))
 		}
@@ -329,7 +329,7 @@ func (d *Inspector) contextTimeline(c *ui.Context, s *ContextSession, id int64) 
 		}
 	})
 	widgets.Row(c, 30).Children(func() {
-		widgets.Label(c, pts[0].Time.Local().Format("01/02 15:04"), 12, widgets.Body)
+		widgets.Label(c, pts[0].Time.In(widgets.DisplayZone()).Format("01/02 15:04"), 12, widgets.Body)
 		ui.Spacer(c)
 		i := slices.IndexFunc(pts, func(pt ContextPoint) bool { return pt.ID == id })
 		if i >= 0 && n > 1 {
@@ -348,7 +348,7 @@ func (d *Inspector) contextTimeline(c *ui.Context, s *ContextSession, id int64) 
 			ui.Spacer(c)
 		}
 		if n > 1 {
-			widgets.Label(c, pts[n-1].Time.Local().Format("01/02 15:04"), 12, widgets.Body)
+			widgets.Label(c, pts[n-1].Time.In(widgets.DisplayZone()).Format("01/02 15:04"), 12, widgets.Body)
 		}
 	})
 }
@@ -371,7 +371,7 @@ func (d *Inspector) contextPointPicker(c *ui.Context, s *ContextSession, current
 		opts := make([]widgets.Item, n)
 		for i, point := range s.Points {
 			id := RouteKey(point.ID)
-			name := fmt.Sprintf("%d   %s   #%s", i+offset+1, point.Time.Local().Format("01/02 15:04:05"), id)
+			name := fmt.Sprintf("%d   %s   #%s", i+offset+1, point.Time.In(widgets.DisplayZone()).Format("01/02 15:04:05"), id)
 			opts[i] = widgets.Item{ID: id, Name: name, Note: widgets.ShortNum(point.Tokens)}
 		}
 		*p = widgets.UsagePicker{Key: key, Open: true, Focus: true, Cursor: current, Options: opts, Visible: slices.Clone(opts)}
@@ -507,7 +507,7 @@ func (d *Inspector) promptWindow(c *ui.Context, r RequestPrompt, s *ContextSessi
 				d.contextTimeline(c, s, r.Point.ID)
 				return
 			}
-			widgets.KeyValue(c, "请求时间", r.Point.Time.Local().Format(time.DateTime))
+			widgets.KeyValue(c, "请求时间", r.Point.Time.In(widgets.DisplayZone()).Format(time.DateTime))
 			widgets.KeyValue(c, "Agent", widgets.ContextAgentName(r.agent))
 		})
 	})
@@ -545,7 +545,7 @@ func (d *Inspector) promptWindow(c *ui.Context, r RequestPrompt, s *ContextSessi
 		if p.Counted {
 			measured = "供应商计量"
 		}
-		meta := []string{r.Point.Time.Local().Format("15:04:05"), "#" + RouteKey(id), measured}
+		meta := []string{r.Point.Time.In(widgets.DisplayZone()).Format("15:04:05"), "#" + RouteKey(id), measured}
 		if s != nil && s.Compacts > 0 {
 			meta = append(meta, fmt.Sprintf("压缩 %d 次", s.Compacts))
 		}
