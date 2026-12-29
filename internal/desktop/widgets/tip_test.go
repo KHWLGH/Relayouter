@@ -8,6 +8,50 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestTipReusedRowInDialog(t *testing.T) {
+	LoadDesign()
+	for _, zoom := range []float32{.8, 1, 1.25, 1.5} {
+		open, clicked := true, false
+		description := "first value"
+		tt := ui.NewTester(func(c *ui.Context) {
+			c.SetTheme(WindowTheme)
+			c.SetZoom(zoom)
+			ui.DialogBase(c, &open, func(back, panel ui.Element) {
+				panel.Absolute().Right(12).Bottom(12).Width(250).Padding(8)
+				Action(c, "row", func() { clicked = true }).FillWidth().Height(38).Children(func() {
+					Tip(c, Label(c, "inside", 13, Ink).FillWidth().TextAlign(ui.End), description)
+				})
+			})
+		}, 810, 510)
+		tt.SetScale(1.5)
+		r, found := tt.Find("inside")
+		if !found {
+			t.Fatal("missing dialog row")
+		}
+		x, y := r.X+r.W-8, r.Y+r.H/2
+		tt.Move(x, y)
+		tt.Advance(TipDelay + time.Millisecond)
+		bubble, found := tt.Find(description)
+		if !found || bubble.Y >= y || bubble.X+bubble.W > 810 || bubble.X < x-150 {
+			t.Fatalf("zoom %g, pointer %v,%v, bubble %v, text %v", zoom, x, y, bubble, tt.Texts())
+		}
+		description = "another value"
+		tt.Frame()
+		tt.Advance(TipDelay - time.Millisecond)
+		if tt.HasText(description) || tt.HasText("first value") {
+			t.Fatal("row replacement reused an old tooltip")
+		}
+		tt.Advance(2 * time.Millisecond)
+		if !tt.HasText(description) {
+			t.Fatal("missing updated tooltip")
+		}
+		tt.ClickAt(x, y)
+		if !clicked {
+			t.Fatal("nested tooltip intercepted the row action")
+		}
+	}
+}
+
 func TestTipAfterMovingWithinChart(t *testing.T) {
 	LoadDesign()
 	tt := ui.NewTester(func(c *ui.Context) {

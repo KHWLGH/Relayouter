@@ -6,12 +6,13 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const TipDelay = 850 * time.Millisecond
+const TipDelay = 650 * time.Millisecond
 
 type tipRest struct {
 	since  time.Time
 	bounds ui.Rect
 	x, y   float32
+	text   string
 }
 
 func restFor(target ui.Element) *tipRest {
@@ -24,7 +25,7 @@ func restFor(target ui.Element) *tipRest {
 func ChartPointer(c *ui.Context, chart ui.Element) (float32, float32, bool) {
 	x, y, over := chart.PointerPosition()
 	if !over {
-		restFor(chart).since = time.Time{}
+		*restFor(chart) = tipRest{}
 		ui.TooltipBase(c, chart, func(tip ui.Element) { tip.Size(0, 0) })
 	}
 	return x, y, over
@@ -52,12 +53,13 @@ func Tip(c *ui.Context, target ui.Element, text string) ui.Element {
 		}
 	}
 	if !over {
-		rest.since = time.Time{}
+		*rest = tipRest{}
 	} else {
 		bounds := target.Bounds()
 		dx, dy := x-rest.x, y-rest.y
-		if rest.since.IsZero() || bounds != rest.bounds || dx*dx+dy*dy > 36 {
-			*rest = tipRest{c.Now(), bounds, x, y}
+		// A filtered list can replace a row at exactly the same position.
+		if rest.since.IsZero() || text != rest.text || bounds != rest.bounds || dx*dx+dy*dy > 36 {
+			*rest = tipRest{since: c.Now(), bounds: bounds, x: x, y: y, text: text}
 			c.After(TipDelay)
 		}
 	}

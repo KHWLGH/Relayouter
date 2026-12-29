@@ -12,8 +12,8 @@ import (
 // Magpie persists vendor readings but keeps manual estimates only in
 // memory after a full read. A cold start or single-provider refresh still
 // needs those cards, without asking other vendors to populate the cache.
-func withEstimates(cards []provider.SubscriptionQuota, now time.Time) []provider.SubscriptionQuota {
-	for _, p := range provider.All() {
+func withEstimates(cards []provider.SubscriptionQuota, providers []provider.Provider, now time.Time) []provider.SubscriptionQuota {
+	for _, p := range providers {
 		if p.Off || p.Hidden || len(p.KeyOwnBalances) == 0 || !p.TakesOwnBalance() {
 			continue
 		}

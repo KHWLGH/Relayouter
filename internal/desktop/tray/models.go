@@ -124,6 +124,7 @@ func (s *Switcher) row(c *ui.Context, a connections.AgentInfo, highlighted bool)
 			main.Background(widgets.Shade)
 		}
 		main.Children(func() {
+			widgets.Brand(c, a.ID, a.Icon, 17)
 			widgets.Label(c, a.Name, 13, widgets.Ink).MaxWidth(125).Shrink(0).FontWeight(600)
 			widgets.Flex(widgets.Label(c, title, 13, widgets.Body)).TextAlign(ui.End)
 			widgets.Icon(c, "switch", 14, widgets.Body)

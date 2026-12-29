@@ -135,6 +135,7 @@ func (d *Inspector) tuneView(c *ui.Context) {
 	}
 	for _, a := range report.Agents {
 		widgets.Row(c, 32).Gap(9).Children(func() {
+			widgets.Brand(c, a.Agent, d.Clients.Icons[a.Agent], 18)
 			widgets.Label(c, widgets.ContextAgentName(a.Agent), 16, widgets.Ink).FontWeight(670)
 			widgets.Label(c, widgets.Number(a.Calls)+" 次调用", 13, widgets.Body)
 			if len(a.Advice) == 0 {

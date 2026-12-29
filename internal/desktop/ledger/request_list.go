@@ -68,6 +68,16 @@ func (d *Explorer) requestCells(c *ui.Context, request *stats.Request, selected 
 	}
 	stamp, model, provider := "时间", "模型", "供应商"
 	tokens, first, duration, cost := "Tokens", "首字", "耗时", "费用"
+	identity := func(label, id, icon string, width float32) {
+		if request == nil || id == "" {
+			cell(label, width, false)
+			return
+		}
+		ui.Row(c).Width(width).Shrink(0).AlignItems(ui.Center).Gap(5).Children(func() {
+			widgets.Brand(c, id, icon, 16)
+			cell(label, 0, false)
+		})
+	}
 	if request != nil {
 		r := request
 		stamp = r.At.Format("15:04:05")
@@ -90,7 +100,19 @@ func (d *Explorer) requestCells(c *ui.Context, request *stats.Request, selected 
 		if selected {
 			t.FontWeight(650)
 		}
-		cell(provider, min(140, d.ContentWidth*.143), false)
+		if d.ContentWidth >= 930 {
+			label, id := "Agent", ""
+			if request != nil {
+				id = request.Agent
+				label = widgets.Fallback(d.Clients.Names[id], widgets.Display(id))
+			}
+			identity(label, id, d.Clients.Icons[id], min(152, d.ContentWidth*.13))
+		}
+		id := ""
+		if request != nil {
+			id = request.Provider
+		}
+		identity(provider, id, d.ProviderIcons[id], min(148, d.ContentWidth*.15))
 		cell(tokens, min(102, d.ContentWidth*.135), true)
 		if d.ContentWidth >= 810 {
 			cell(first, 68, true)

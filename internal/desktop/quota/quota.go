@@ -291,14 +291,23 @@ func (d *Dashboard) QuotaReading(q provider.SubscriptionQuota) (string, float64,
 
 func (d *Dashboard) quotaPreview(c *ui.Context, q provider.SubscriptionQuota, name string, showMeter bool) {
 	value, share, tip := d.QuotaReading(q)
-	b := widgets.Flex(widgets.Action(c, "额度 "+allowance.CardID(q), func() { d.OpenCard(q) })).Height(36).Gap(9).PopoverMenu(d.cardMenu(q))
+	b := widgets.Flex(widgets.Action(c, "额度 "+allowance.CardID(q), func() { d.OpenCard(q) })).Height(36).Gap(6).PopoverMenu(d.cardMenu(q))
 	widgets.Tip(c, b, tip).Children(func() {
+		d.QuotaBrand(c, q, 17)
 		widgets.Flex(widgets.Label(c, name, 14, widgets.Body))
 		if showMeter && share >= 0 {
 			ui.Column(c).Width(44).Children(func() { widgets.Meter(c, share/100, 4) })
 		}
 		widgets.Label(c, value, 14, widgets.Ink).MaxWidthPercent(55)
 	})
+}
+
+func (d *Dashboard) QuotaBrand(c *ui.Context, q provider.SubscriptionQuota, size float32) {
+	icon := q.Icon
+	if q.From == "" {
+		icon = widgets.Fallback(d.ProviderIcons[q.Provider], icon)
+	}
+	widgets.Brand(c, q.Provider, icon, size)
 }
 
 func (d *Dashboard) quotaBasis(c *ui.Context) {
@@ -754,6 +763,7 @@ func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, layou
 				} else {
 					ui.Icon(c, widgets.DownIcon).Size(14, 14).TextColor(widgets.Body)
 				}
+				d.QuotaBrand(c, q, 19)
 				widgets.Tip(c, widgets.Flex(widgets.Label(c, d.CardName(q), 15, widgets.Ink)).FontWeight(700), d.CardName(q))
 			})
 			d.quotaRefreshButton(c, q)

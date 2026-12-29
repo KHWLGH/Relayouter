@@ -184,7 +184,15 @@ func (d *Inspector) TracePage(c *ui.Context, v *TraceView) {
 						bg, col = widgets.Ink, widgets.Reverse
 					}
 					widgets.Flex(ui.Column(c)).Height(59).PaddingX(5).Gap(4).Background(bg).Radius(4).Center().Children(func() {
-						widgets.Tip(c, widgets.Label(c, title, 14, col).FillWidth().TextAlign(ui.Center).FontWeight(600), title)
+						ui.Row(c).FillWidth().Center().Gap(6).Children(func() {
+							if i == 0 && r.agent != "" {
+								widgets.Brand(c, r.agent, d.Clients.Icons[r.agent], 17)
+							}
+							if i == 2 && r.Provider != "" {
+								widgets.Brand(c, r.Provider, d.ProviderIcons[r.Provider], 17)
+							}
+							widgets.Tip(c, widgets.Label(c, title, 14, col).MinWidth(0).FontWeight(600), title)
+						})
 						if i == 2 && r.served != "" && !r.swapped {
 							widgets.Tip(c, widgets.Label(c, r.served, 12, widgets.Body).FillWidth().TextAlign(ui.Center), "上游返回模型   ·   "+r.served)
 						}

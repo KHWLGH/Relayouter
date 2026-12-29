@@ -224,6 +224,7 @@ func (d *Inspector) contextProfile(c *ui.Context, a *ContextAgent, open, hasSess
 				} else {
 					widgets.Icon(c, "next", 16, widgets.Body)
 				}
+				widgets.Brand(c, a.Agent, d.Clients.Icons[a.Agent], 26)
 				widgets.Tip(c, widgets.Label(c, strconv.Itoa(a.Score), 26, widgets.Ink).FontWeight(720).LetterSpacing(-1), "综合评分，满分 100")
 				widgets.Flex(ui.Column(c)).Gap(5).Children(func() {
 					widgets.Label(c, name, 17, widgets.Ink).FontWeight(700)

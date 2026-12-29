@@ -402,7 +402,14 @@ func (d *Explorer) detail(c *ui.Context, r stats.Request) {
 			d.filterRow(target.name, r)
 		}).FillWidth().Height(31).Gap(8), "筛选"+target.name+"   /   "+target.value).Children(func() {
 			widgets.Label(c, target.name, 14, widgets.Body)
-			widgets.Flex(widgets.Label(c, target.value, 14, widgets.Ink)).TextAlign(ui.End)
+			ui.Spacer(c)
+			switch target.name {
+			case "Agent":
+				widgets.Brand(c, r.Agent, d.Clients.Icons[r.Agent], 17)
+			case "供应商":
+				widgets.Brand(c, r.Provider, d.ProviderIcons[r.Provider], 17)
+			}
+			widgets.Label(c, target.value, 14, widgets.Ink).MinWidth(0).MaxWidthPercent(70)
 			widgets.Icon(c, "next", 14, widgets.Body)
 		})
 	}

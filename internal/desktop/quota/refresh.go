@@ -156,6 +156,7 @@ func (d *Dashboard) finishRefresh(one *provider.SubscriptionQuota, timedOut bool
 
 func (d *Dashboard) applyQuota(snapshot *allowance.Snapshot) {
 	d.QuotaReadAt = snapshot.ReadAt
+	d.ProviderIcons = snapshot.ProviderIcons
 	d.Quotas, d.QuotaDisplay = snapshot.Cards, snapshot.Display
 	d.ReconcileResets(snapshot.Cards)
 	if !d.Options.QuotaModeChosen {

@@ -224,6 +224,7 @@ func (d *Dashboard) tableGroup(c *ui.Context, g quotaGroup, initial bool) bool {
 			} else {
 				widgets.Icon(c, "next", 15, widgets.Body)
 			}
+			d.QuotaBrand(c, g.Quota, 20)
 			name := widgets.Fallback(g.Quota.Name, g.Quota.Provider)
 			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 				widgets.Tip(c, widgets.Label(c, name, 14, widgets.Ink).FontWeight(650), name)
@@ -290,6 +291,9 @@ func (d *Dashboard) tableAccount(c *ui.Context, item allowance.QuotaRow, columns
 				ui.Icon(c, widgets.DownIcon).Size(14, 14).TextColor(widgets.Body)
 			} else {
 				widgets.Icon(c, "next", 14, widgets.Body)
+			}
+			if !grouped {
+				d.QuotaBrand(c, q, 20)
 			}
 			widgets.Flex(ui.Column(c)).Gap(5).Children(func() {
 				name := widgets.Fallback(q.Name, q.Provider)

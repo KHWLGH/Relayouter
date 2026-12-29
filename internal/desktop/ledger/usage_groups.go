@@ -498,6 +498,11 @@ func (d *Explorer) groupRow(c *ui.Context, kind string, g stats.Group, portion f
 	costWidth := min(118, max(85, d.ContentWidth*.156))
 	widgets.Row(c, 74).Gap(9).Children(func() {
 		widgets.Flex(widgets.Action(c, key, open)).Height(62).Gap(15).PopoverMenu(menu).Children(func() {
+			if kind == "Agent" {
+				widgets.Brand(c, g.ID, d.Clients.Icons[g.ID], 22)
+			} else if kind == "供应商" {
+				widgets.Brand(c, vendor, d.ProviderIcons[vendor], 22)
+			}
 			ui.Column(c).Grow(1.65).Basis(0).MinWidth(0).Gap(5).Children(func() {
 				widgets.Tip(c, widgets.Label(c, name, 15, widgets.Ink).FontWeight(650), name)
 				sub := widgets.Number(g.Calls) + " 次请求"

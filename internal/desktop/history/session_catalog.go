@@ -300,6 +300,9 @@ func (d *Browser) bookEntry(c *ui.Context, book *Conversations, e widgets.Item, 
 			if active {
 				ui.Box(c).Absolute().Left(0).Width(3).Height(21).Radius(2).Background(widgets.Ink)
 			}
+			if s.Agent != "" && d.ContentWidth >= 760 && d.BookSelection == nil {
+				widgets.Brand(c, s.Agent, d.Clients.Icons[s.Agent], 18)
+			}
 			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 				if other {
 					widgets.Tip(c, widgets.Label(c, widgets.ContextAgentName(widgets.Fallback(s.App, s.Agent))+"  ·  "+widgets.SessionLast(s.Last), 12, widgets.Body), s.Cwd)

@@ -11,6 +11,7 @@ import (
 
 type Snapshot struct {
 	ReadAt      time.Time
+	ProviderIcons map[string]string
 	Cards       []provider.SubscriptionQuota
 	Display     QuotaPresentation
 	Settings    settings.Settings
@@ -28,7 +29,8 @@ func Load(ctx context.Context, previous []provider.SubscriptionQuota, ask bool, 
 		provider.ReadAllCards(ctx)
 	}
 	now := time.Now()
-	cards := withEstimates(provider.CachedCards(now), now)
+	providers := provider.All()
+	cards := withEstimates(provider.CachedCards(now), providers, now)
 	if ask && one == nil && ctx.Err() == nil {
 		attachActions(cards, provider.SubscriptionUsage(provider.KeptOnly(ctx)))
 	}
@@ -46,8 +48,16 @@ func Load(ctx context.Context, previous []provider.SubscriptionQuota, ask bool, 
 	}
 	result := &Snapshot{
 		ReadAt: now, Cards: cards, Display: PrepareQuotaCards(cards),
+		ProviderIcons: make(map[string]string, len(providers)),
 		Settings: settings.Load(), OffCheckins: provider.OffCheckins(),
 		Automatic: make(map[string]bool), TimedOut: timedOut,
+	}
+	// Most API providers have no allowance card. Preserve their icon IDs
+	// for the request list without retaining credentials on the UI thread.
+	for _, p := range providers {
+		if !p.Forgot && !p.Hidden && p.Icon != "" {
+			result.ProviderIcons[p.ID] = p.Icon
+		}
 	}
 	for _, q := range cards {
 		if q.Checkins {

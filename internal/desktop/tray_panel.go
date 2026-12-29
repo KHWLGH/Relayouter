@@ -339,7 +339,8 @@ func (d *desktop) trayQuotas(c *ui.Context) {
 	start := d.trayPage * 3
 	for _, q := range cards[start:min(len(cards), start+3)] {
 		value, share, tip := d.trayReading(q)
-		widgets.Tip(c, widgets.Action(c, "托盘额度 "+allowance.CardID(q), d.fromTray(func() { d.OpenCard(q) })).FillWidth().Height(32).Gap(10), tip).Children(func() {
+		widgets.Tip(c, widgets.Action(c, "托盘额度 "+allowance.CardID(q), d.fromTray(func() { d.OpenCard(q) })).FillWidth().Height(32).Gap(7), tip).Children(func() {
+			d.QuotaBrand(c, q, 17)
 			widgets.Flex(widgets.Label(c, d.CardName(q), 13, widgets.Body))
 			if share >= 0 {
 				ui.Column(c).Width(75).Children(func() { widgets.Meter(c, share/100, 5) })
