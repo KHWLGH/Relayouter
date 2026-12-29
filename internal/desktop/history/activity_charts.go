@@ -505,12 +505,16 @@ func (d *Browser) topSessionDetail(c *ui.Context, key string, summary sessions.S
 	ui.Column(c.Key("会话排行详情 "+key)).FillWidth().Padding(14, 20).Background(widgets.Soft).Children(func() {
 		core.ShowData(d.Host.Reload, c, &d.activityTop, func(c *ui.Context, s *sessionstats.LocalConversation) {
 			widgets.Row(c, 54).Gap(10).Children(func() {
-				widgets.Button(c, "阅读会话", true, func() { d.OpenActivityConversation(s) })
+				if !d.DisabledPages.Sessions {
+					widgets.Button(c, "阅读会话", true, func() { d.OpenActivityConversation(s) })
+				}
 				widgets.Button(c, "上下文", false, func() { d.Host.OpenSessionContext(s) })
 				widgets.Button(c, "查看请求", false, func() { d.sessionRequests(s) })
 				ui.Spacer(c)
 				d.resumeButton(c, s.Session, false)
-				widgets.MoreMenu(c, "排行会话操作", func(m *ui.Menu) { d.conversationMenu(m, s.Session, s.Labels) })
+				if !d.DisabledPages.Sessions {
+					widgets.MoreMenu(c, "排行会话操作", func(m *ui.Menu) { d.conversationMenu(m, s.Session, s.Labels) })
+				}
 			})
 			d.sessionUsageDetails(c, s, summary.Active, &d.ActivityWork)
 		})

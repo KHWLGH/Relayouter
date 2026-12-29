@@ -253,6 +253,35 @@ func TestAgentQuickSwitchAndResources(t *testing.T) {
 	}
 }
 
+func TestAgentDisabledPages(t *testing.T) {
+	widgets.LoadDesign()
+	d := Manager{Runtime: &core.Runtime{}, Host: new(agentPageHost)}
+	a := AgentInfo{ID: "fixture", Name: "Fixture", Connected: true}
+	for _, width := range []float32{466, 626} {
+		d.ContentWidth = width
+		tt := ui.NewTester(func(c *ui.Context) {
+			c.SetTheme(widgets.WindowTheme)
+			ui.Column(c).Fill().Children(func() { d.agentHeader(c, &AgentCatalog{}, a) })
+		}, int(d.DetailWidth()), 130)
+		for _, off := range []core.DisabledPages{{Sessions: true}, {Library: true}, {Sessions: true, Library: true}, {}} {
+			d.SetDisabledPages(off)
+			tt.Frame()
+			check := func(label string, visible bool) {
+				t.Helper()
+				if _, ok := tt.Find(label); ok != visible {
+					t.Fatalf("%q visibility at width %v with %+v: got %v", label, width, off, ok)
+				}
+			}
+			check("查看会话", !off.Sessions)
+			for _, label := range []string{"技能", "MCP 服务", "指令集"} {
+				check(label, !off.Library)
+			}
+			check("网关", true)
+			check("请求路由", true)
+		}
+	}
+}
+
 func TestAgentRouteEvidence(t *testing.T) {
 	f := widgets.Item{ID: "model", Note: "magpie/group/fast"}
 	a := AgentInfo{ID: "codex", Fields: []widgets.Item{f}, Options: map[string][]agent.Option{"model": {{Value: f.Note, Ref: "group/fast", Label: "快速组"}}}}

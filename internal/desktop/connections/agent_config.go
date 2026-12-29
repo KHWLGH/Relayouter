@@ -2,6 +2,10 @@ package connections
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,7 +24,16 @@ func (a AgentInfo) checkedConnection() (*agent.Agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	if live.Wired() != a.Connected {
+	if _, err := a.checkedValues(live); err != nil {
+		return nil, err
+	}
+	return live, nil
+}
+
+// A model's meaning can depend on any displayed field, including login,
+// provider and scope. Rebuild the choices from the same values we checked.
+func (a AgentInfo) checkedValues(live *agent.Agent) (map[string]string, error) {
+	if live.ID != a.ID || live.Wired() != a.Connected {
 		return nil, core.ErrChanged
 	}
 	values := live.Values()
@@ -29,7 +42,7 @@ func (a AgentInfo) checkedConnection() (*agent.Agent, error) {
 			return nil, core.ErrChanged
 		}
 	}
-	return live, nil
+	return values, nil
 }
 
 func (d *Manager) agentConfig(c *ui.Context, a AgentInfo) {
@@ -82,7 +95,17 @@ func (d *Manager) wireAgent(a AgentInfo) {
 		if err != nil {
 			return nil, err
 		}
-		return &core.Sheet{Title: title, Submit: "断开接入", Body: preview.view, Apply: func(ctx context.Context) (string, error) {
+		if preview.unavailable {
+			return d.unavailableRestore(title, a, preview), ctx.Err()
+		}
+		sheet := &core.Sheet{Title: title, Submit: "断开接入"}
+		sheet.Body = func(c *ui.Context) {
+			if sheet.Issue != "" {
+				widgets.Button(c, "重新预览", false, func() { d.wireAgent(a) })
+			}
+			preview.view(c)
+		}
+		sheet.Apply = func(ctx context.Context) (string, error) {
 			current, err := a.checkedConnection()
 			if err != nil {
 				return "", err
@@ -90,29 +113,66 @@ func (d *Manager) wireAgent(a AgentInfo) {
 			if err := ctx.Err(); err != nil {
 				return "", err
 			}
-			return "", preview.disconnect(current)
-		}}, ctx.Err()
+			err = preview.disconnect(current)
+			if errors.Is(err, core.ErrChanged) {
+				return "", errors.New("断开内容已变化，请重新预览后再确认")
+			}
+			return "", err
+		}
+		return sheet, ctx.Err()
 	})
 }
 
-type agentRestore struct {
-	name, path, revision string
-	files                []widgets.Item
-	related              []string
-	settings             int
-	unavailable          bool
+// Some installations (including WSL) cannot run a file preview. Retrying
+// is the primary action. Leaving without a preview needs its own confirmation.
+func (d *Manager) unavailableRestore(title string, a AgentInfo, preview *agentRestore) *core.Sheet {
+	leave := func() error {
+		live, err := a.checkedConnection()
+		if err != nil {
+			return err
+		}
+		if !preview.sameAgent(live) || !slices.Equal(relatedAgents(live), preview.related) {
+			return core.ErrChanged
+		}
+		return live.Leave()
+	}
+	return &core.Sheet{Title: title, Submit: "重新预览", SubmitLocal: func() { d.wireAgent(a) }, Body: func(c *ui.Context) {
+		preview.view(c)
+		widgets.Button(c, "无预览断开…", false, func() {
+			d.Host.Confirm("无预览断开 · "+a.Name, "无法核对文件差异。确认按 Magpie 的接入记录恢复配置并断开接入？", "确认无预览断开", leave)
+		}).MarginTop(12)
+	}}
 }
 
-func relatedAgents(a *agent.Agent) []string {
-	var names []string
+type agentRestore struct {
+	id, name, path, revision string
+	files, related           []widgets.Item
+	settings                 int
+	unavailable              bool
+	readDiff                 func(*agent.Agent) ([]agent.FileChange, error)
+}
+
+func relatedAgents(a *agent.Agent) []widgets.Item {
+	var related []widgets.Item
 	for _, linked := range agent.Along(a, agent.RanBy(agent.All())) {
-		names = append(names, linked.Name)
+		related = append(related, widgets.Item{ID: linked.ID, Name: linked.Name})
 	}
-	return names
+	return related
 }
 
 func readAgentRestore(a *agent.Agent) (*agentRestore, error) {
-	p := &agentRestore{name: a.Name, path: a.Path, related: relatedAgents(a)}
+	return newAgentRestore(a, func(live *agent.Agent) ([]agent.FileChange, error) {
+		// RunHelper dispatches Magpie's DryRunArg before the window lock.
+		exe, err := os.Executable()
+		if err != nil {
+			return nil, err
+		}
+		return agent.DisconnectPreview(live, exe)
+	})
+}
+
+func newAgentRestore(a *agent.Agent, readDiff func(*agent.Agent) ([]agent.FileChange, error)) (*agentRestore, error) {
+	p := &agentRestore{id: a.ID, name: a.Name, path: a.Path, related: relatedAgents(a)}
 	var files []agent.FileChange
 	if a.Native != nil {
 		plan, err := a.Native.Disconnect()
@@ -121,11 +181,9 @@ func readAgentRestore(a *agent.Agent) (*agentRestore, error) {
 		}
 		files, p.revision, p.settings = plan.Preview(), plan.Revision(a.ID), len(plan.Settings)
 	} else {
-		// RunHelper dispatches Magpie's DryRunArg before the window lock.
-		exe, err := os.Executable()
-		if err == nil {
-			files, err = agent.DisconnectPreview(a, exe)
-		}
+		p.readDiff = readDiff
+		var err error
+		files, p.revision, err = p.filePreview(a)
 		p.unavailable = err != nil
 	}
 	for _, f := range files {
@@ -134,18 +192,60 @@ func readAgentRestore(a *agent.Agent) (*agentRestore, error) {
 	return p, nil
 }
 
+func (p *agentRestore) filePreview(live *agent.Agent) ([]agent.FileChange, string, error) {
+	files, err := p.readDiff(live)
+	if err != nil {
+		return nil, "", err
+	}
+	hash := sha256.New()
+	if err := json.NewEncoder(hash).Encode(files); err != nil {
+		return nil, "", err
+	}
+	// DisconnectPreview masks some lines and lists removals by path only.
+	// Its paths are display names for files directly beside live.Path.
+	for _, file := range files {
+		path := filepath.Join(filepath.Dir(live.Path), filepath.Base(file.Path))
+		if file.Created {
+			if _, err := os.Lstat(path); !os.IsNotExist(err) {
+				return nil, "", core.ErrChanged
+			}
+			continue
+		}
+		before, err := os.ReadFile(path)
+		if err != nil {
+			return nil, "", err
+		}
+		sum := sha256.Sum256(before)
+		hash.Write(sum[:])
+	}
+	return files, hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+func (p *agentRestore) sameAgent(live *agent.Agent) bool {
+	return live.ID == p.id && live.Path == p.path && (live.Native == nil) == (p.readDiff != nil)
+}
+
+// Recheck linked installations after the potentially slow dry run.
+func (p *agentRestore) matches(live *agent.Agent, revision string) bool {
+	return revision == p.revision && slices.Equal(relatedAgents(live), p.related)
+}
+
 func (p *agentRestore) disconnect(live *agent.Agent) error {
-	if (live.Native != nil) != (p.revision != "") || !slices.Equal(relatedAgents(live), p.related) {
+	if p.unavailable || !p.sameAgent(live) {
 		return core.ErrChanged
 	}
 	if live.Native == nil {
+		_, revision, err := p.filePreview(live)
+		if err != nil || !p.matches(live, revision) {
+			return core.ErrChanged
+		}
 		return live.Leave()
 	}
 	// Leave builds its own plan. Validate exactly that plan at execution
 	// time, keeping Magpie's normal Rewired and Left callbacks.
 	checked, native := *live, *live.Native
 	native.Execute = func(plan *agent.DisconnectPlan) error {
-		if plan.Revision(live.ID) != p.revision {
+		if !p.matches(live, plan.Revision(live.ID)) {
 			return core.ErrChanged
 		}
 		if err := plan.CheckFiles(); err != nil {
@@ -192,7 +292,11 @@ func restoreSummary(file agent.FileChange) string {
 func (p *agentRestore) view(c *ui.Context) {
 	widgets.Paragraph(c, "确认后将断开 "+p.name+" 的网关接入，按 Magpie 的记录恢复接入前的配置。")
 	if len(p.related) != 0 {
-		widgets.Paragraph(c, "同时断开 "+strings.Join(p.related, "、"))
+		var names []string
+		for _, linked := range p.related {
+			names = append(names, linked.Name+"（"+linked.ID+"）")
+		}
+		widgets.Paragraph(c, "同时断开 "+strings.Join(names, "、"))
 	}
 	if p.unavailable {
 		widgets.Paragraph(c, "此配置无法生成文件差异预览。")

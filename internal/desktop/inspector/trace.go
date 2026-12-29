@@ -263,7 +263,7 @@ func (d *Inspector) traceActions(c *ui.Context, r *TraceRow) {
 		widgets.Button(c, "关联请求", true, func() { d.Host.Requests(stats.Query{Period: usage.All, Route: r.ID}) })
 		widgets.Button(c, "上下文", false, func() { d.OpenRequestContext(stats.Request{Route: r.ID, At: r.At, Model: r.Model}) })
 		compact := d.DetailWidth() < 412 || r.quotaProvider != "" && d.DetailWidth() < 465
-		if r.groupID != "" {
+		if r.groupID != "" && !d.DisabledPages.Groups {
 			group := func() { d.Host.OpenRouteGroup(r.groupID) }
 			if compact {
 				widgets.Quick(c, "路由组", "路由组", group)

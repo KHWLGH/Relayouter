@@ -1,11 +1,40 @@
 package core
 
 import (
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
+
+// Only optional Magpie features own pages that can disappear. The Library
+// plugin contributes both the resource collection and Artifacts.
+type DisabledPages struct {
+	Sessions, Library, Groups bool
+}
+
+func (p DisabledPages) Hides(section, sub string) bool {
+	switch section {
+	case "Sessions":
+		return p.Sessions
+	case "Library", "Artifacts":
+		return p.Library
+	case "03-Providers":
+		return p.Groups && sub == "路由组"
+	}
+	return false
+}
+
+func (d *Runtime) SetDisabledPages(p DisabledPages) {
+	if d.DisabledPages == p {
+		return
+	}
+	d.DisabledPages = p
+	hidden := func(loc Location) bool { return p.Hides(loc.Section, loc.Sub) }
+	d.Previous = slices.DeleteFunc(d.Previous, hidden)
+	d.Next = slices.DeleteFunc(d.Next, hidden)
+}
 
 // Only route metadata is kept in navigation history. A prompt body is
 // requested separately, on opening one of its parts.

@@ -91,9 +91,11 @@ func (d *Inspector) contextHeading(c *ui.Context, f core.ContextTarget, title st
 					widgets.Label(c, "缓存诊断", 14, widgets.Ink)
 				})
 			}
-			widgets.Action(c, "会话记录", func() { d.Host.OpenConversation(f.Hash) }).Height(34).PaddingX(5).Children(func() {
-				widgets.Label(c, "阅读会话", 14, widgets.Ink)
-			})
+			if !d.DisabledPages.Sessions {
+				widgets.Action(c, "会话记录", func() { d.Host.OpenConversation(f.Hash) }).Height(34).PaddingX(5).Children(func() {
+					widgets.Label(c, "阅读会话", 14, widgets.Ink)
+				})
+			}
 			widgets.Action(c, "全部请求", func() { d.Host.Requests(stats.Query{Period: usage.All, Session: f.Hash}) }).Height(34).PaddingX(5).Gap(5).Children(func() {
 				widgets.Label(c, "全部请求", 14, widgets.Ink)
 				widgets.Icon(c, "next", 15, widgets.Body)
@@ -472,7 +474,7 @@ func (d *Inspector) contextSessions(c *ui.Context, list *contextResults, width f
 				if m.Item("缓存诊断").Chosen() {
 					d.OpenSessionCache(d.Host.SessionHashesFor(s.Agent, s.Key), title)
 				}
-				if m.Item("阅读会话").Chosen() {
+				if !d.DisabledPages.Sessions && m.Item("阅读会话").Chosen() {
 					read()
 				}
 				if m.Item("查看请求").Chosen() {
@@ -528,9 +530,11 @@ func (d *Inspector) contextSessions(c *ui.Context, list *contextResults, width f
 					})
 				})
 			})
-			widgets.Tip(c, widgets.Action(c, "阅读会话 "+id, read).Size(34, 36), "阅读会话").Children(func() {
-				widgets.Icon(c, "Sessions", 17, widgets.Body)
-			})
+			if !d.DisabledPages.Sessions {
+				widgets.Tip(c, widgets.Action(c, "阅读会话 "+id, read).Size(34, 36), "阅读会话").Children(func() {
+					widgets.Icon(c, "Sessions", 17, widgets.Body)
+				})
+			}
 			widgets.Tip(c, widgets.Action(c, "会话全部窗口 "+id, openWindow).Size(34, 36), "打开完整上下文时间线").Children(func() {
 				widgets.Icon(c, "up", 17, widgets.Body)
 			})

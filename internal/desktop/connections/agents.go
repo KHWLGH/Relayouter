@@ -67,11 +67,13 @@ func (d *Manager) agentHeader(c *ui.Context, catalog *AgentCatalog, a AgentInfo)
 			}
 			identityAction(c, width < 493, "model", "模型列表", func() { d.editAgentModels(a) }).Disabled(busy)
 			identityAction(c, width < 410 && a.Connected, "03-Providers", wire, func() { d.wireAgent(a) }).Disabled(busy)
-			open := func() { d.Host.OpenAgentHistory(a.ID) }
-			if width < 330 {
-				widgets.Quick(c, "Sessions", "查看会话", open)
-			} else {
-				widgets.IconButton(c, "Sessions", "查看会话", true, open)
+			if !d.DisabledPages.Sessions {
+				open := func() { d.Host.OpenAgentHistory(a.ID) }
+				if width < 330 {
+					widgets.Quick(c, "Sessions", "查看会话", open)
+				} else {
+					widgets.IconButton(c, "Sessions", "查看会话", true, open)
+				}
 			}
 		})
 	})
@@ -85,10 +87,12 @@ func (d *Manager) agentHeader(c *ui.Context, catalog *AgentCatalog, a AgentInfo)
 				widgets.Label(c, name, 13, widgets.Ink)
 			})
 		}
-		for _, kind := range []string{"技能", "MCP 服务", "指令集"} {
-			link(kind, kind, func() { d.Host.OpenAgentResources(a.ID, kind) })
+		if !d.DisabledPages.Library {
+			for _, kind := range []string{"技能", "MCP 服务", "指令集"} {
+				link(kind, kind, func() { d.Host.OpenAgentResources(a.ID, kind) })
+			}
+			ui.Box(c).Width(1).Height(14).Background(widgets.Line)
 		}
-		ui.Box(c).Width(1).Height(14).Background(widgets.Line)
 		link("Gateway", "网关", func() { d.Host.Visit("Gateway", "") })
 		link("请求路由", "请求路由", func() { d.Host.Visit("02-Requests", "请求路由") })
 	})

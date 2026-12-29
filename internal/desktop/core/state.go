@@ -38,6 +38,7 @@ type Runtime struct {
 	ReadError     string
 	RefreshError  string
 	Section       string
+	DisabledPages DisabledPages
 	Tab           string
 	Night         bool
 	Foreground    bool

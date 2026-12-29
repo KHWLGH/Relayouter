@@ -143,14 +143,17 @@ func (d *Manager) agentModelBrand(c *ui.Context, o *agent.Option, size float32) 
 	widgets.Icon(c, "model", size, widgets.Body)
 }
 
-// Keep the shared searchable picker and its keyboard and accessibility
-// labels. The selected model needs a brand image in place of a glyph.
+// A catalog replacement must retire the open popup, including its cached
+// options and keyboard cursor, even when the field name and value match.
+type agentPickerKey struct {
+	name    string
+	catalog *AgentCatalog
+}
+
 func (d *Manager) agentSelect(c *ui.Context, name, current string, options []widgets.NamedValue, o *agent.Option, choose func(string)) ui.Element {
-	if o == nil || o.Ref == "" && o.Direct == "" && o.Icon == "" && o.GroupIcon == "" {
-		return widgets.SelectValue(c, name, current, options, choose)
-	}
+	key := agentPickerKey{name, d.Agents.Data}
 	title := widgets.Fallback(widgets.NameOf(options, current), "默认")
-	b := widgets.Tip(c, ui.ButtonBase(c.Key(name)).Label(name).Cursor(ui.CursorPointer).Height(30).PaddingX(7).Gap(5).Radius(6), name+"   ·   "+title)
+	b := widgets.Tip(c, ui.ButtonBase(c.Key(key)).Label(name).Cursor(ui.CursorPointer).Height(30).PaddingX(7).Gap(5).Radius(6), name+"   ·   "+title)
 	p := ui.Local(b, "picker", func() widgets.UsagePicker { return widgets.UsagePicker{} })
 	b.OnClick(func() {
 		if p.Open {
@@ -168,11 +171,20 @@ func (d *Manager) agentSelect(c *ui.Context, name, current string, options []wid
 		b.Background(widgets.Shade)
 	}
 	b.Children(func() {
-		d.agentModelBrand(c, o, 18)
+		hasBrand := o != nil && (o.Ref != "" || o.Direct != "" || o.Icon != "" || o.GroupIcon != "")
+		if hasBrand || strings.Contains(name, "模型") {
+			d.agentModelBrand(c, o, 18)
+		} else {
+			widgets.Icon(c, "switch", 15, widgets.Body)
+		}
 		widgets.Flex(widgets.Label(c, title, 13, widgets.Ink))
 	})
 	if p.Open {
-		p.Popup(c, b, name, current, false, true, choose)
+		p.Popup(c, b, name, current, false, true, func(value string) {
+			if d.Agents.Data == key.catalog && !d.Agents.Busy && !d.Saving {
+				choose(value)
+			}
+		})
 	}
 	return b
 }

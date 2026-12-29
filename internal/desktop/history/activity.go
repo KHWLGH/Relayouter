@@ -225,12 +225,16 @@ func (d *Browser) activityFilters(c *ui.Context, x *sessionstats.SessionActivity
 	}
 	searchAndView := func() {
 		search := widgets.Flex(widgets.SearchField(c, "搜索会话用量", &d.ActivitySearch, "搜索会话")).Grow(1.8).Label("搜索会话用量")
-		widgets.Tip(c, search, "搜索标题、目录、标签、模型或 ID   Ctrl + F\n只有一条结果时按 Enter 阅读").OnChange(func() {
+		tip := "搜索标题、目录、标签、模型或 ID   Ctrl + F"
+		if !d.DisabledPages.Sessions {
+			tip += "\n只有一条结果时按 Enter 阅读"
+		}
+		widgets.Tip(c, search, tip).OnChange(func() {
 			d.CloseRecentDetail()
 			d.ActivityListMode = true
 			d.SessionRows.ScrollTo(0, ui.Start)
 		}).OnSubmit(func() {
-			if rows := d.filteredSessions(x); len(rows) == 1 && strings.TrimSpace(d.ActivitySearch) != "" && !d.Activity.Busy {
+			if rows := d.filteredSessions(x); !d.DisabledPages.Sessions && len(rows) == 1 && strings.TrimSpace(d.ActivitySearch) != "" && !d.Activity.Busy {
 				d.OpenActivityConversation(rows[0])
 				return
 			}
@@ -535,6 +539,9 @@ func (d *Browser) recentHead(c *ui.Context, count int, agent string) {
 		if d.ActivityListMode && d.ActivitySearch == "" && len(d.Activity.Data.AgentHours) > 0 {
 			widgets.Segment(c, "切换活跃时段", "活跃时段", d.showActivityHours, func() { d.showActivityHours = !d.showActivityHours })
 		}
+		if d.DisabledPages.Sessions {
+			return
+		}
 		widgets.Button(c, "全部会话", false, func() {
 			d.RequestedSession = ""
 			d.ResetBookNavigation()
@@ -567,8 +574,13 @@ func (d *Browser) sessionRow(c *ui.Context, s *sessionstats.LocalConversation) {
 	key := s.Key()
 	expanded := d.RecentKey == key
 	open := func() { d.OpenActivityConversation(s) }
+	action, hint := "阅读 ", "点击阅读会话"
+	if d.DisabledPages.Sessions {
+		open = func() { d.Host.OpenSessionContext(s) }
+		action, hint = "查看上下文 ", "点击查看上下文"
+	}
 	menu := func(m *ui.Menu) {
-		if m.Item("阅读会话").Chosen() {
+		if !d.DisabledPages.Sessions && m.Item("阅读会话").Chosen() {
 			open()
 		}
 		if m.Item("查看请求").Chosen() {
@@ -577,17 +589,19 @@ func (d *Browser) sessionRow(c *ui.Context, s *sessionstats.LocalConversation) {
 		if m.Item("上下文").Chosen() {
 			d.Host.OpenSessionContext(s)
 		}
-		m.Separator()
-		d.conversationMenu(m, s.Session, s.Labels)
+		if !d.DisabledPages.Sessions {
+			m.Separator()
+			d.conversationMenu(m, s.Session, s.Labels)
+		}
 	}
 	widgets.Row(c, 60).Gap(5).Children(func() {
-		widgets.Flex(widgets.Action(c, "阅读 "+id, open)).Height(56).Gap(7).PopoverMenu(menu).Children(func() {
+		widgets.Flex(widgets.Action(c, action+id, open)).Height(56).Gap(7).PopoverMenu(menu).Children(func() {
 			widgets.Flex(ui.Column(c)).Gap(6).Children(func() {
 				title := widgets.SessionName(s.Session)
 				if s.Gateway && s.Title == "" && s.Nickname == "" {
 					title = "未记录提示词的网关会话"
 				}
-				widgets.Tip(c, widgets.Label(c, title, 14, widgets.Ink).FontWeight(640), title+"\n点击阅读会话")
+				widgets.Tip(c, widgets.Label(c, title, 14, widgets.Ink).FontWeight(640), title+"\n"+hint)
 				widgets.Tip(c, widgets.Label(c, strings.Join(sub, " · "), 13, widgets.Body), strings.Join(sub, " · ")+"\n"+s.Cwd)
 			})
 		})
@@ -627,7 +641,9 @@ func (d *Browser) sessionRow(c *ui.Context, s *sessionstats.LocalConversation) {
 	if expanded {
 		ui.Column(c.Key("活动用量 "+id)).FillWidth().Background(widgets.Soft).Padding(12, 20).Children(func() {
 			widgets.Row(c, 46).Gap(9).Children(func() {
-				widgets.Button(c, "阅读会话", true, open)
+				if !d.DisabledPages.Sessions {
+					widgets.Button(c, "阅读会话", true, open)
+				}
 				widgets.Tip(c, widgets.Button(c, "复制会话 ID", false, func() { d.CopyText(s.ID) }), s.ID)
 				ui.Spacer(c)
 				d.resumeButton(c, s.Session, false)

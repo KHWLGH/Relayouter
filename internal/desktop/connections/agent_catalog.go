@@ -157,7 +157,7 @@ func quickField(key string, options []agent.Option) bool {
 		"opus", "sonnet", "haiku", "fable", "opus_effort", "sonnet_effort", "haiku_effort", "fable_effort", "memories":
 		return true
 	}
-	return slices.ContainsFunc(options, func(o agent.Option) bool { return o.Ref != "" })
+	return slices.ContainsFunc(options, func(o agent.Option) bool { return o.Ref != "" || o.Direct != "" || o.Via })
 }
 
 func (a AgentInfo) QuickField(id string) (widgets.Item, bool) {
@@ -202,21 +202,36 @@ func (a AgentInfo) liveAgent() (*agent.Agent, error) {
 
 func saveAgentChoice(updated *agent.Agent, a AgentInfo, f widgets.Item, value string) error {
 	field := updated.Field(f.ID)
-	if field == nil || field.CLI || field.Wire || updated.ID != a.ID || updated.Wired() != a.Connected {
+	if field == nil || field.CLI || field.Wire || field.Key != f.ID {
 		return core.ErrChanged
 	}
-	cur := updated.Values()
-	// A model pick can rewrite its dependent effort, and vice versa.
-	// Reject a picker that predates another change to this Agent's models.
-	for _, dependency := range a.Fields {
-		if len(a.Options[dependency.ID]) > 0 && cur[dependency.ID] != dependency.Note {
+	cur, err := a.checkedValues(updated)
+	if err != nil {
+		return err
+	}
+	if cur[f.ID] != f.Note {
+		return core.ErrChanged
+	}
+	// Value is local to the Agent. The same spelling can start referring
+	// to another catalog model or switch between direct and gateway use.
+	old := a.selectedOption(widgets.Item{ID: f.ID, Note: value})
+	if old == nil {
+		if len(a.Options[f.ID]) != 0 {
 			return core.ErrChanged
 		}
+		// Plain settings have no model metadata in the catalog.
+		old = &agent.Option{}
 	}
-	if cur[f.ID] != f.Note || !slices.ContainsFunc(agentPicks(updated, *field, cur), func(o agent.Option) bool { return o.Value == value }) {
-		return core.ErrChanged
+	for _, option := range agentPicks(updated, *field, cur) {
+		if option.Value != value {
+			continue
+		}
+		if option.Ref != old.Ref || option.Direct != old.Direct || option.Via != old.Via {
+			return core.ErrChanged
+		}
+		return updated.Pick(f.ID, value)
 	}
-	return updated.Pick(f.ID, value)
+	return core.ErrChanged
 }
 
 // Share the upstream ordering with the Agents page. Keep the other IDs,
