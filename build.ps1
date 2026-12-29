@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Check', 'Build', 'Smoke', 'Release')]
+    [ValidateSet('Check', 'Build', 'Background', 'Smoke', 'NativeTray', 'Release')]
     [string]$Task = 'Release'
 )
 
@@ -29,13 +29,25 @@ try {
         Invoke-Go test -trimpath -tags nogui -count=1 ./...
     }
 
-    if ($Task -ne 'Check') {
+    if ($Task -in 'Background', 'Smoke') {
+        Invoke-Go test -trimpath -tags nogui -count=1 -run '^Test(BannerMotion|Tray.*|SwitchInTray|RefreshDuringSelection|Command.*)$' ./internal/desktop ./internal/desktop/tray
+    }
+
+    if ($Task -eq 'Background') {
+        Invoke-Go test -trimpath -tags 'nogui,smoke' -count=1 -v -run '^TestBackgroundUI$' ./internal/backend
+    }
+
+    if ($Task -in 'Build', 'Smoke', 'NativeTray', 'Release') {
         Invoke-Go build -trimpath -tags nogui -ldflags '-s -w -H=windowsgui' -o dist/Relayouter.exe .
     }
 
     if ($Task -in 'Smoke', 'Release') {
         Invoke-Go test -trimpath -tags 'nogui,smoke' -count=1 ./internal/indexworker ./internal/backend
         Invoke-Go test -trimpath -tags 'nogui,smoke' -count=1 -run '^TestLiveGatewayPort$' ./internal/desktop/connections
+    }
+
+    if ($Task -eq 'NativeTray') {
+        Invoke-Go test -trimpath -tags 'nogui,smoke' -count=1 -run '^TestPackagedDesktop$' ./internal/backend -args -native-tray
     }
 } finally {
     Pop-Location

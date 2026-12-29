@@ -2,6 +2,7 @@
 package backend
 
 import (
+	"os"
 	"runtime/debug"
 
 	"github.com/yetone/magpie/internal/agent"
@@ -50,6 +51,11 @@ func RunHelper(args []string) bool {
 }
 
 func Initialize() {
+	// On Windows Magpie cannot distinguish app-servers by CODEX_HOME.
+	// An isolated gateway must never ask the desktop app to restart.
+	if os.Getenv("RELAYOUTER_NO_CODEX_RESTART") == "1" {
+		provider.CodexAppRoute = nil
+	}
 	build := version()
 	gateway.Version, catalog.Build, plugin.MagpieVersion = build, build, build
 	gateway.Window = true

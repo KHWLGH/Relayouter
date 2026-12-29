@@ -46,10 +46,12 @@ Windows 原生桌面客户端。MyGo 负责窗口与绘制，Magpie 提供网关
 
 | 命令 | 用途 |
 | --- | --- |
-| `.\build.ps1` | 完整检查、构建 `dist\Relayouter.exe`，并运行打包客户端的冒烟测试 |
+| `.\build.ps1` | 完整检查、构建 `dist\Relayouter.exe`，并在后台验证打包客户端 |
 | `.\build.ps1 -Task Check` | 检查格式、依赖、静态分析并运行测试 |
 | `.\build.ps1 -Task Build` | 直接构建，适合本地迭代 |
-| `.\build.ps1 -Task Smoke` | 在临时目录验证独立启动、托盘切换模型、端口恢复与迁移、限流转交、预算拦截、路由与用量记录、索引更新和错误恢复 |
+| `.\build.ps1 -Task Background` | 在内存中验证托盘、雨滴和快捷键，再通过 MyGo 自动化插件在隐藏的主窗口和托盘面板中切换模型 |
+| `.\build.ps1 -Task Smoke` | 后台验证界面、独立启动、端口恢复与迁移、限流转交、预算拦截、路由与用量记录、索引更新和错误恢复 |
+| `.\build.ps1 -Task NativeTray` | 前台专项测试，会显示真实窗口、托盘面板和 Windows 右键菜单 |
 | `go run -tags nogui .` | 在控制台启动原生客户端 |
 
 `nogui` 控制 Magpie 的原版 GUI。运行 `go test -trimpath -tags nogui ./...` 可以覆盖所有包，单独运行界面集成测试可指定 `./internal/desktop`。
@@ -87,7 +89,11 @@ Windows 原生桌面客户端。MyGo 负责窗口与绘制，Magpie 提供网关
 
 模块路径位于 `github.com/yetone/magpie` 下，以满足 Go 对上游 `internal` 包的导入限制。升级 Magpie 时，用 `TestUsageHandler` 和 `TestSessionDeltaRecovery` 检查管理接口、标签及增量读取，用 `TestSnapshotMatchesMagpie` 对照统计口径。
 
-打包测试 `TestPackagedDesktop` 从正常窗口和仅托盘两种状态启动程序，通过左键快速面板和右键「切换模型」写入临时 Codex 配置。本机模拟上游返回 200、400 和 429，测试按路由编号核对进行中的请求、最终响应、计费密钥和缓存用量，并检查更改 Token 预算后实际到达上游的请求数。
+桌面测试使用临时用户目录和本机回环地址，并设置 `RELAYOUTER_NO_CODEX_RESTART=1`，关闭内置网关对 Codex 桌面应用的自动重启。Windows 上 Magpie 无法通过进程环境区分不同的 `CODEX_HOME`。日常运行时也可设置此变量，待当前任务完成后自行重启 Codex 以加载新配置。
+
+`TestBackgroundUI` 临时构建带 `e2e` 标签的客户端，通过 `MYGO_AUTOMATION` 指定的本地套接字向隐藏窗口发送输入。在供应商页选择 Codex 后，用 Ctrl+K 打开「切换模型」，再从托盘选择另一个模型。测试检查两个窗口的可见性与焦点、回读临时配置，并在退出后检查端口释放。设置 `RELAYOUTER_PREVIEWS` 可保存 `background-codex.png` 和 `background-tray.png`。正式程序只使用 `nogui` 标签，自动化插件仅随 `e2e` 编译。
+
+打包测试 `TestPackagedDesktop` 默认从仅托盘状态启动正式程序。本机模拟上游返回 200、400 和 429，测试按路由编号核对进行中的请求、最终响应、计费密钥和缓存用量，并检查更改 Token 预算后实际到达上游的请求数。显式选择 `NativeTray` 时，会另行验证正常窗口、隐藏启动、重复启动唤回、左键快速面板和右键「切换模型」。
 
 ## 专项验证
 

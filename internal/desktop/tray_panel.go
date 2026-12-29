@@ -23,6 +23,9 @@ const (
 	trayHeight = 488
 )
 
+// Only the e2e build sets this. MyGo can drive the flyout while it is hidden.
+var backgroundAutomation bool
+
 func (d *desktop) showTrayPanel() {
 	d.openPanel(false)
 }
@@ -64,7 +67,9 @@ func (d *desktop) openPanel(models bool) {
 		}
 	})
 	d.readTrayAgents()
-	panel.Show()
+	if !backgroundAutomation {
+		panel.Show()
+	}
 	d.readTrayToday()
 	d.FetchTrayCards()
 	d.scheduleTrayRefresh()

@@ -27,6 +27,10 @@ import (
 // profile. A failed move must leave both pointing at the original address.
 func TestLiveGatewayPort(t *testing.T) {
 	root := testenv.IsolateAccounts(t)
+	// This test starts Magpie directly, outside the desktop's startup path.
+	route := provider.CodexAppRoute
+	provider.CodexAppRoute = nil
+	t.Cleanup(func() { provider.CodexAppRoute = route })
 	t.Setenv("HOME", root)
 	t.Setenv("XDG_RUNTIME_DIR", root)
 	t.Setenv("MAGPIE_ADDR", "")

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"hash/fnv"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 	"unsafe"
@@ -45,21 +47,75 @@ func waitFor(t *testing.T, timeout time.Duration, label string, check func() boo
 	t.Fatal(label)
 }
 
+var nativeTray = flag.Bool("native-tray", false, "show the main window and exercise the Windows tray menu")
+
+func desktopProfile(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	t.Chdir(root)
+	// Keep MyGo's per-instance Unix socket short even under a long TEMP.
+	// Both processes resolve this directory inside the disposable profile.
+	t.Setenv("XDG_RUNTIME_DIR", ".")
+	for _, name := range []string{"USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "TEMP", "TMP", "CODEX_HOME", "CLAUDE_CONFIG_DIR"} {
+		t.Setenv(name, root)
+	}
+	t.Setenv("PATH", filepath.Join(os.Getenv("SystemRoot"), "System32"))
+	t.Setenv("MAGPIE_NO_KEYCHAIN", "1")
+	t.Setenv("RELAYOUTER_NO_CODEX_RESTART", "1")
+	t.Setenv("MYGO_AUTOMATION", "")
+	if appdir.Config() != filepath.Join(root, "magpie") || settings.Dir() != appdir.Config() {
+		t.Fatal("expected a disposable desktop profile")
+	}
+	if err := os.WriteFile(filepath.Join(root, "config.toml"), []byte("model = \"before\"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func launchDesktop(t *testing.T, ctx context.Context, exe string, hidden bool) *exec.Cmd {
+	t.Helper()
+	cmd := exec.CommandContext(ctx, exe)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: hidden}
+	var log bytes.Buffer
+	cmd.Stderr = &log
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if cmd.ProcessState == nil {
+			cmd.Process.Kill()
+			cmd.Wait()
+		}
+		if t.Failed() {
+			t.Log(log.String())
+		}
+	})
+	return cmd
+}
+
+func gatewayAlive(addr string, pid int) bool {
+	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: time.Second}
+	res, err := client.Get("http://" + addr + "/")
+	if err != nil {
+		return false
+	}
+	defer res.Body.Close()
+	var status struct {
+		Name, Version string
+		PID           int
+		Window        bool
+	}
+	return json.NewDecoder(res.Body).Decode(&status) == nil && status.Name == "magpie" &&
+		status.PID == pid && status.Window && status.Version != "" && status.Version != "dev"
+}
+
 func TestPackagedDesktop(t *testing.T) {
 	exe, err := filepath.Abs("../../dist/Relayouter.exe")
 	if err != nil {
 		t.Fatal(err)
 	}
-	root := t.TempDir()
-	for _, name := range []string{"USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR", "TEMP", "TMP", "CODEX_HOME", "CLAUDE_CONFIG_DIR"} {
-		t.Setenv(name, root)
-	}
-	t.Setenv("PATH", filepath.Join(os.Getenv("SystemRoot"), "System32"))
-	t.Setenv("MAGPIE_NO_KEYCHAIN", "1")
+	root := desktopProfile(t)
 	codex := filepath.Join(root, "config.toml")
-	if err := os.WriteFile(codex, []byte("model = \"before\"\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
 	// Occupy the address until the desktop has checked the owner both
 	// before and after its failed bind. The same process must recover.
 	var probes atomic.Int32
@@ -74,48 +130,25 @@ func TestPackagedDesktop(t *testing.T) {
 	t.Setenv("MAGPIE_ADDR", addr)
 	initial := settings.Defaults()
 	initial.AgentOrder = []string{"codex"}
-	initial.OnTop, initial.Theme, initial.Contrast = true, "dark", settings.ContrastMore
+	initial.OpenInTray, initial.OnTop = !*nativeTray, *nativeTray
+	initial.Theme, initial.Contrast = "dark", settings.ContrastMore
+	if initial.OpenInTray {
+		// WM_CLOSE can shut down the isolated process without opening a menu.
+		dir := filepath.Join(root, "Relayouter")
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "window.json"), []byte(`{"QuitOnClose":true}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := settings.Save(initial); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
 	defer cancel()
-	start := func() *exec.Cmd {
-		t.Helper()
-		cmd := exec.CommandContext(ctx, exe)
-		cmd.Dir = root
-		var log bytes.Buffer
-		cmd.Stderr = &log
-		if err := cmd.Start(); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if cmd.ProcessState == nil {
-				cmd.Process.Kill()
-				cmd.Wait()
-			}
-			if t.Failed() {
-				t.Log(log.String())
-			}
-		})
-		return cmd
-	}
-	cmd := start()
-	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: time.Second}
-	alive := func() bool {
-		res, err := client.Get("http://" + addr + "/")
-		if err != nil {
-			return false
-		}
-		defer res.Body.Close()
-		var status struct {
-			Name, Version string
-			PID           int
-			Window        bool
-		}
-		return json.NewDecoder(res.Body).Decode(&status) == nil && status.Name == "magpie" &&
-			status.PID == cmd.Process.Pid && status.Window && status.Version != "" && status.Version != "dev"
-	}
+	cmd := launchDesktop(t, ctx, exe, initial.OpenInTray)
+	alive := func() bool { return gatewayAlive(addr, cmd.Process.Pid) }
 	waitFor(t, 25*time.Second, "gateway did not identify the occupied address", func() bool { return probes.Load() >= 2 })
 	occupied.Close()
 	waitFor(t, 30*time.Second, "no embedded Magpie listener after releasing the port", alive)
@@ -148,16 +181,30 @@ func TestPackagedDesktop(t *testing.T) {
 	})
 	waitUntil(t, "desktop window missing", func() bool {
 		windows.EnumWindows(enum, nil)
-		return app != 0 && win != 0 && windows.IsWindowVisible(win)
+		return app != 0 && win != 0 && (initial.OpenInTray || windows.IsWindowVisible(win))
 	})
 	user32 := windows.NewLazySystemDLL("user32.dll")
+	post := user32.NewProc("PostMessageW")
+	if initial.OpenInTray {
+		if windows.IsWindowVisible(win) {
+			t.Fatal("background startup revealed the window")
+		}
+		checkForwarding(t, root, addr, cmd.Process.Pid)
+		if windows.IsWindowVisible(win) || !alive() {
+			t.Fatal("background forwarding changed the window or listener")
+		}
+		post.Call(uintptr(win), 0x10, 0, 0) // WM_CLOSE
+		if err := cmd.Wait(); err != nil || alive() {
+			t.Fatalf("hidden exit did not release the listener: %v", err)
+		}
+		return
+	}
 	style := user32.NewProc("GetWindowLongW")
 	pinned := func() bool {
 		exStyle, _, _ := style.Call(uintptr(win), ^uintptr(19)) // GWL_EXSTYLE
 		return exStyle&0x00000008 != 0                          // WS_EX_TOPMOST
 	}
 	waitUntil(t, "saved pin was not applied on startup", pinned)
-	post := user32.NewProc("PostMessageW")
 	hide := func() {
 		post.Call(uintptr(win), 0x10, 0, 0) // WM_CLOSE
 		waitUntil(t, "close did not hide the window", func() bool { return !windows.IsWindowVisible(win) })
@@ -246,7 +293,7 @@ func TestPackagedDesktop(t *testing.T) {
 		t.Fatal(err)
 	}
 	win, app, panel, popup = 0, 0, 0, 0
-	cmd = start()
+	cmd = launchDesktop(t, ctx, exe, false)
 	waitUntil(t, "no gateway on hidden startup", alive)
 	waitUntil(t, "hidden startup did not create the tray host", func() bool {
 		windows.EnumWindows(enum, nil)

@@ -56,7 +56,7 @@ func Run() {
 		_ = d.Win.SetIcon(assets.Icon)
 		d.installTray()
 		d.loadTrayPreferences(prefs)
-		if opts.Hidden && d.tray == nil {
+		if opts.Hidden && d.tray == nil && !backgroundAutomation {
 			d.Win.Show()
 		}
 		d.Win.OnMaximize(d.Win.Invalidate)
