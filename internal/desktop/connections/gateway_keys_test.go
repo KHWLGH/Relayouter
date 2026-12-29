@@ -1,0 +1,272 @@
+package connections
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/testenv"
+)
+
+type gatewayKeyHost struct {
+	credentialHost
+}
+
+func (h *gatewayKeyHost) Toggle(c *ui.Context, title string, on bool, apply func() error) {
+	widgets.SwitchRow(c, title, on, false, func(bool) { h.sheet = core.Confirmation(title, "", "确定", apply) })
+}
+
+func (h *gatewayKeyHost) Confirm(title, explanation, verb string, apply func() error) {
+	h.sheet = core.Confirmation(title, explanation, verb, apply)
+}
+
+func gatewayKeyRow(t *testing.T, id string) Caller {
+	t.Helper()
+	keys, err := access.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range keys {
+		if k.ID == id && k.Secret == "" {
+			return Caller{Key: k}
+		}
+	}
+	t.Fatal("missing redacted key row")
+	return Caller{}
+}
+
+func TestGatewayKeyFormAndRotation(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
+	h := &gatewayKeyHost{}
+	d := &Manager{Runtime: &core.Runtime{Ctx: t.Context(), Section: "Gateway", Sub: "网关密钥"}, Host: h}
+	d.CreateKey()
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(widgets.WindowTheme)
+		ui.Column(c).FillWidth().Children(func() { h.sheet.Body(c) })
+	}, 458, 510)
+	click := func(name string) {
+		t.Helper()
+		if err := tt.Click(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save := func() Caller {
+		t.Helper()
+		s := h.sheet
+		value, err := s.Apply(t.Context())
+		if err != nil || value != "" {
+			t.Fatal("gateway dialog returned credentials or failed", err)
+		}
+		s.Dismiss()
+		s.Success(value)
+		tt.Frame()
+		if d.keyMenu.Selected == "" || d.keyMenu.Search != "" || tt.HasText("synthetic-") || !tt.HasText("复制完整密钥") {
+			t.Fatal("saved key was not selected by ID and kept masked")
+		}
+		return gatewayKeyRow(t, d.keyMenu.Selected)
+	}
+	const first, second = "synthetic-first-0000", "synthetic-second-0000"
+	click("输入应用名称")
+	tt.Type("Device")
+	click("输入已有密钥")
+	tt.Type(first)
+	click("密钥组 新建密钥组")
+	click("输入密钥组名称")
+	tt.Type("Desk")
+	if tt.HasText(first) {
+		t.Fatal("import input exposed secret")
+	}
+	k := save()
+	if k.Group != "Desk" || k.Masked != access.Masked(first) {
+		t.Fatal("import failed to create the requested group")
+	}
+	d.CreateKey()
+	tt.Frame()
+	click("输入应用名称")
+	tt.Type("Device")
+	click("输入已有密钥")
+	tt.Type(second)
+	click("密钥类型 只读")
+	if tt.HasText("密钥组") {
+		t.Fatal("offered a group for a read-only key")
+	}
+	other := save()
+	if other.ID == k.ID || other.Masked != k.Masked || !other.ReadOnly || other.Group != "" {
+		t.Fatal("identical names and masks selected the wrong key")
+	}
+	d.gatewayKeyForm(&k)
+	tt.Frame()
+	click("输入已有密钥")
+	tt.Type(second)
+	if got, err := h.sheet.Apply(t.Context()); err == nil || got != "" || strings.Contains(err.Error(), second) {
+		t.Fatal("duplicate rotation accepted or value leaked")
+	}
+	click("输入已有密钥")
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("synthetic-rotated-0001")
+	rotated := save()
+	if rotated.Group != k.Group || rotated.ID != k.ID || rotated.Masked == k.Masked {
+		t.Fatal("rotation did not preserve key identity and settings")
+	}
+	if got, err := k.update("copy-key", access.Change{}); !errors.Is(err, core.ErrChanged) || got != "" {
+		t.Fatal("stale row copied a rotated key")
+	}
+	if _, ok := access.Authenticate(first); ok {
+		t.Fatal("old credential still worked")
+	}
+}
+
+func TestGatewayKeyConflict(t *testing.T) {
+	credentialFixture(t, "http://127.0.0.1:1")
+	e := gatewayKeyDraft{name: "Example", kind: gatewayNormal, secret: "synthetic-first-0000"}
+	for _, secret := range []string{"synthetic-first-0000", "synthetic-second-0000"} {
+		e.secret = secret
+		if _, err := e.save(t.Context(), nil); err == nil || strings.Contains(err.Error(), secret) || e.allowUpstream || e.conflict != secret {
+			t.Fatal("the upstream-key confirmation was missing, exposed a value or applied to a different key")
+		}
+		e.allowUpstream = true
+	}
+	keys, err := access.List()
+	if err != nil || len(keys) != 0 {
+		t.Fatal("an upstream value was saved before confirmation")
+	}
+	if k, err := e.save(t.Context(), nil); err != nil || k.ID == "" || e.secret != "" || e.conflict != "" {
+		t.Fatal("explicit confirmation failed or retained the input", err)
+	}
+}
+
+func TestGatewayKeySharedSettings(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
+	a := gatewayKeyDraft{name: "Alpha", kind: gatewayNormal, group: gatewayGroup{choice: newGatewayGroup, name: " Staff "}}
+	k, err := a.save(t.Context(), nil)
+	if err != nil || k.Group != "Staff" {
+		t.Fatal("could not make key group", err)
+	}
+	update := func(action string, in access.Change) {
+		t.Helper()
+		if _, err := k.update(action, in); err != nil {
+			t.Fatal(err)
+		}
+		k = gatewayKeyRow(t, k.ID)
+	}
+	noQueue := true
+	update("concurrency-key", access.Change{MaxConcurrency: 4, NoQueue: &noQueue})
+	update("efforts-key", access.Change{EffortMin: "minimal", EffortMax: "ultra"})
+	update("routing-key", access.Change{Routing: "example/strategy"})
+	update("tier-key", access.Change{ServiceTier: "priority"})
+	update("usage-key", access.Change{Usage: true})
+	update("admin-key", access.Change{Admin: access.AdminLocal})
+	update("library-key", access.Change{Library: access.AdminAny})
+	update("memory-key", access.Change{Memory: true})
+	b := gatewayKeyDraft{name: "Beta", kind: gatewayNormal, group: gatewayGroup{choice: "Staff"}}
+	other, err := b.save(t.Context(), nil)
+	if err != nil || other.Admin != "" || other.Library != "" || other.Memory || other.Usage || other.Group != k.Group || other.MaxConcurrency != 4 || !other.NoQueue {
+		t.Fatal("join lost shared rules or inherited private grants", err)
+	}
+	h := &gatewayKeyHost{}
+	d := &Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}
+	d.editKeyNumber(k, "sessions-key", "同时活跃的会话数", k.MaxSessions, access.MaxKeySessions, "")
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(widgets.WindowTheme)
+		ui.Column(c).FillWidth().Children(func() { h.sheet.Body(c) })
+	}, 458, 480)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	click("输入同时活跃的会话数")
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("1001")
+	if _, err := h.sheet.Apply(t.Context()); err == nil {
+		t.Fatal("session limit above maximum accepted")
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("7")
+	if _, err := h.sheet.Apply(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.update("group-key", access.Change{}); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("stale group edit accepted")
+	}
+	k = gatewayKeyRow(t, k.ID)
+	d.editGatewayEffort(k)
+	tt.Frame()
+	if !tt.HasText("minimal") || !tt.HasText("ultra") {
+		t.Fatal("existing endpoints were not restored")
+	}
+	click("minimal")
+	click("选择最低强度 high")
+	click("ultra")
+	click("选择最高强度 low")
+	if _, err := h.sheet.Apply(t.Context()); err == nil {
+		t.Fatal("inverted range accepted")
+	}
+	click("low")
+	click("选择最高强度 xhigh")
+	if _, err := h.sheet.Apply(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	k, other = gatewayKeyRow(t, k.ID), gatewayKeyRow(t, other.ID)
+	if other.MaxSessions != 7 || other.EffortMin != "high" || other.EffortMax != "xhigh" || other.MaxConcurrency != 4 ||
+		!other.NoQueue || other.Routing != "example/strategy" || other.ServiceTier != "priority" || !k.Usage || !k.Memory || k.Admin != access.AdminLocal || k.Library != access.AdminAny {
+		t.Fatal("group edits changed unrelated or per-key settings")
+	}
+	update("group-key", access.Change{})
+	update("access-key", access.Change{ReadOnly: true})
+	if !k.ReadOnly || k.canManage() || k.Memory || k.Admin != "" || k.Library != "" || k.Usage || k.MaxSessions != 7 || k.Routing != "example/strategy" {
+		t.Fatal("read-only transition left privileged grants or lost saved rules")
+	}
+	update("access-key", access.Change{})
+	update("sessions-key", access.Change{MaxSessions: 0})
+	if gatewayKeyRow(t, other.ID).MaxSessions != 7 {
+		t.Fatal("leaving the group did not stop propagation")
+	}
+	if _, err := (gatewayGroup{choice: "Missing"}).resolve(nil); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("joining a vanished group would silently grant default access")
+	}
+}
+
+func TestGatewayKeyTypes(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
+	h := &gatewayKeyHost{}
+	d := &Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context(), Section: "Gateway", Sub: "网关密钥"}}
+	k := Caller{}
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(widgets.WindowTheme)
+		ui.Column(c).Fill().Children(func() { d.keyDetail(c, k) })
+	}, 296, 2100)
+	for _, tc := range []struct {
+		key          access.Key
+		has, missing []string
+	}{
+		{access.Key{}, []string{"密钥组", "会话并发", "推理强度", "管理 API", "资料库 API", "查看本机全部请求与用量", "允许签发临时密钥"}, nil},
+		{access.Key{ReadOnly: true}, []string{"查看订阅额度", "额度账号范围"}, []string{"管理 API", "会话并发", "MCP 工具", "查看本机全部请求与用量", "允许签发临时密钥", "密钥组"}},
+		{access.Key{Browser: true, ReadOnly: true}, []string{"仅浏览器扩展连接", "轮换密钥"}, []string{"管理 API", "查看订阅额度", "模型范围", "MCP 工具", "密钥组", "添加限额"}},
+		{access.Key{LAN: true}, []string{"默认共享密钥", "会话并发"}, []string{"管理 API", "允许远程读写", "同时列出图像", "密钥组"}},
+		{access.Key{Expires: time.Now().Add(time.Hour)}, []string{"有效期", "路由策略"}, []string{"资料库 API", "允许签发临时密钥", "密钥组"}},
+	} {
+		k.Key = tc.key
+		k.ID, k.Name, k.Masked = "demo", "Demo", "…1234"
+		tt.Frame()
+		for _, label := range tc.has {
+			if !tt.HasText(label) {
+				t.Errorf("missing %s", label)
+			}
+		}
+		for _, label := range tc.missing {
+			if tt.HasText(label) {
+				t.Errorf("offered incompatible setting %s", label)
+			}
+		}
+	}
+}

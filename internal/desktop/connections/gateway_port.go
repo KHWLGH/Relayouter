@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/gateway"
@@ -57,6 +58,49 @@ func savePort(was, next int, lan bool) error {
 	})
 }
 
+type gatewayListener interface {
+	Addr() string
+	Relisten() error
+}
+
+// The tray can stop and restart the gateway while a sheet is open. A
+// replacement in the same process can own the same port and PID.
+func (d *Manager) gatewayEditorCurrent(run *core.LocalGateway) bool {
+	current := false
+	check := func() { current = d.Running == run && !d.GatewayBusy }
+	if d.Win == nil {
+		check()
+	} else {
+		mygo.RunOnMain(check)
+	}
+	return current
+}
+
+// The saved address is always the loopback client address. A shared
+// dual-stack listener can report either wildcard, including on Windows.
+func gatewayBoundAt(addr, saved string, shared bool) bool {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || net.JoinHostPort("127.0.0.1", port) != saved {
+		return false
+	}
+	if shared {
+		return net.ParseIP(host).IsUnspecified()
+	}
+	return host == "127.0.0.1"
+}
+
+// A stopped Server can still return the address of its old socket. Check
+// the process answering on loopback again after the editor has been open.
+func checkGatewayOwner(server gatewayListener, saved string, shared bool) error {
+	if server == nil || !gatewayBoundAt(server.Addr(), saved, shared) {
+		return core.ErrChanged
+	}
+	if served := gateway.ServedAt("http://" + saved); !served.Running || served.Pid != os.Getpid() {
+		return errors.New("当前监听端口已不由此窗口管理，请刷新网关状态")
+	}
+	return nil
+}
+
 // The original GUI's port endpoint owns its own server. Move this window's
 // listener instead, using the same Magpie settings and agent rewriter.
 func movePort(ctx context.Context, run *core.LocalGateway, expected string, next int) (portChange, error) {
@@ -84,17 +128,21 @@ func movePort(ctx context.Context, run *core.LocalGateway, expected string, next
 		if gateway.Running() {
 			return result, errors.New("当前由其他 Magpie 进程提供网关，请在该进程中更改端口")
 		}
-	} else {
-		_, p, err := net.SplitHostPort(run.Server.Addr())
-		if err != nil || p != gateway.Port() {
-			return result, core.ErrChanged
-		}
+	} else if run.Server == nil || !gatewayBoundAt(run.Server.Addr(), expected, current.LAN) {
+		return result, core.ErrChanged
 	}
 	if _, err := freePort(next, current.LAN); err != nil {
 		return result, err
 	}
 	// Capture only agents still wired to this address before changing it.
 	on := agent.OnGateway()
+	if run != nil {
+		if err := checkGatewayOwner(run.Server, expected, current.LAN); err != nil {
+			return result, err
+		}
+	} else if gateway.ServedAt("http://" + expected).Running {
+		return result, core.ErrChanged
+	}
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
@@ -105,16 +153,17 @@ func movePort(ctx context.Context, run *core.LocalGateway, expected string, next
 		// Relisten binds the new port before letting the old one go. Undo
 		// just our settings change if another listener won the race.
 		err := run.Server.Relisten()
-		if err == nil {
-			_, active, _ := net.SplitHostPort(run.Server.Addr())
-			if active != strconv.Itoa(next) {
-				err = errors.New("网关未切换到新端口")
-			}
+		nextAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(next))
+		if err == nil && !gatewayBoundAt(run.Server.Addr(), nextAddr, current.LAN) {
+			err = errors.New("网关未切换到新监听地址")
 		}
 		if err != nil {
 			back := savePort(next, current.Port, current.LAN)
 			if back == nil {
 				back = run.Server.Relisten()
+			}
+			if back == nil && !gatewayBoundAt(run.Server.Addr(), expected, current.LAN) {
+				back = errors.New("网关未恢复原监听地址")
 			}
 			if back != nil {
 				return result, fmt.Errorf("切换端口失败，恢复时遇到错误 %w", back)
@@ -141,7 +190,9 @@ func (d *Manager) editGatewayPort(g *GatewayView) {
 	start := run == nil && d.GatewayFailure != ""
 	current := g.Address
 	d.Host.Prepare("更改网关端口", func(ctx context.Context) (*core.Sheet, error) {
-		suggestion, _ := freePort(0, settings.Shared().LAN)
+		// Opening the editor is read-only. Probe a suggestion on loopback
+		// and check the requested scope when the user confirms.
+		suggestion, _ := freePort(0, false)
 		return d.gatewayPortSheet(run, start, current, suggestion), ctx.Err()
 	})
 }
@@ -164,6 +215,9 @@ func (d *Manager) gatewayPortSheet(run *core.LocalGateway, start bool, current s
 		})
 		widgets.Paragraph(c, "会同步更新已接入网关的 Agent 配置。手动填写过地址的客户端需要改用新端口。")
 	}, Apply: func(ctx context.Context) (string, error) {
+		if !d.gatewayEditorCurrent(run) {
+			return "", core.ErrChanged
+		}
 		port, err := portNumber(value)
 		if err != nil {
 			return "", err
