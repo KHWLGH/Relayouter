@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
@@ -18,6 +19,12 @@ import (
 var affinities = []widgets.NamedValue{
 	{Value: "", Name: "默认"}, {Value: provider.AffinitySession, Name: "同一会话"}, {Value: provider.AffinityTurn, Name: "同一轮次"},
 	{Value: provider.AffinityStrict, Name: "严格保持"}, {Value: provider.AffinityOff, Name: "关闭"},
+}
+
+var groupRedactions = []widgets.NamedValue{
+	{Value: provider.RedactFollow, Name: "跟随供应商"},
+	{Value: provider.RedactOn, Name: "强制脱敏"},
+	{Value: provider.RedactOff, Name: "跳过脱敏"},
 }
 
 func (d *Manager) OpenRouteGroup(id string) {
@@ -96,6 +103,7 @@ func (d *Manager) groupView(c *ui.Context, cat *ProviderCatalog) {
 				widgets.KeyValue(c, "分配策略", widgets.RouteLabel(g.Routing))
 				widgets.KeyValue(c, "会话亲和性", widgets.NameOf(affinities, g.Affinity))
 			}
+			widgets.KeyValue(c, "请求脱敏", widgets.NameOf(groupRedactions, widgets.Fallback(g.Redact, provider.RedactFollow)))
 			if g.Note != "" {
 				widgets.Paragraph(c, g.Note)
 			}
@@ -251,6 +259,11 @@ func saveGroup(original, proposed provider.Group, stored bool) (string, error) {
 	if stored != (i >= 0) || stored && !reflect.DeepEqual(fresh[i], original) {
 		return "", core.ErrChanged
 	}
+	// CheckGroup normalizes Follow to its stored value (""). At the save
+	// boundary that same empty string means to keep the previous override.
+	if proposed.Redact == provider.RedactFollow {
+		clean.Redact = provider.RedactFollow
+	}
 	_, err = agent.SaveGroupPinnedSince(clean)
 	return clean.ID, err
 }
@@ -260,6 +273,21 @@ func (d *Manager) EditGroup(id string) {
 	if cat == nil {
 		return
 	}
+	// Headless previews have no window to deliver a prepared sheet to.
+	if id == "" && d.Runtime != nil && d.Win != nil {
+		d.Host.Prepare("新建路由组", func(ctx context.Context) (*core.Sheet, error) {
+			cfg, err := settings.RefChecked()
+			if err != nil {
+				return nil, err
+			}
+			return d.groupSheet(cat, id, cfg.RedactNewGroups), ctx.Err()
+		})
+		return
+	}
+	d.Host.PromptSheet(d.groupSheet(cat, id, false))
+}
+
+func (d *Manager) groupSheet(cat *ProviderCatalog, id string, redactNew bool) *core.Sheet {
 	original, stored := cat.Stored[id]
 	g := original
 	title := "新建路由组"
@@ -269,6 +297,9 @@ func (d *Manager) EditGroup(id string) {
 			g = cat.Groups[id]
 			g.Auto = false
 		}
+		g.Redact = widgets.Fallback(g.Redact, provider.RedactFollow)
+	} else if redactNew {
+		g.Redact = provider.RedactOn
 	}
 	members := strings.Join(g.Members, "\n")
 	data, _ := json.MarshalIndent(g.Rules, "", "  ")
@@ -277,15 +308,14 @@ func (d *Manager) EditGroup(id string) {
 		rules = ""
 	}
 	showRules := false
-	d.Host.PromptSheet(&core.Sheet{Title: title, Body: func(c *ui.Context) {
+	const labelWidth = 64
+	return &core.Sheet{Title: title, Body: func(c *ui.Context) {
 		ui.Row(c).FillWidth().Gap(12).Children(func() {
-			widgets.Flex(ui.Column(c)).Children(func() { widgets.Input(c, "名称", "路由组名称", &g.Name) })
+			widgets.Flex(ui.Column(c)).Children(func() { widgets.Input(c, "名称", "路由组名称", &g.Name).Height(34) })
 			widgets.Flex(ui.Column(c)).Children(func() {
-				if id == "" {
-					widgets.Input(c, "路由组 ID", "留空时根据名称生成", &g.ID)
-				} else {
-					widgets.Label(c, "路由组 ID", 14, widgets.Body).MarginTop(14).MarginBottom(8)
-					widgets.Tip(c, widgets.Label(c, id, 15, widgets.Ink), id)
+				field := widgets.Input(c, "路由组 ID", "留空时根据名称生成", &g.ID).Height(34)
+				if id != "" {
+					widgets.Tip(c, field.ReadOnly(true).TextColor(widgets.Body), id)
 				}
 			})
 		})
@@ -293,15 +323,28 @@ func (d *Manager) EditGroup(id string) {
 			widgets.Flex(ui.Column(c)).Children(func() { widgets.NamedChoice(c, "路由策略", &g.Routing, widgets.Routes) })
 			widgets.Flex(ui.Column(c)).Children(func() { widgets.NamedChoice(c, "会话亲和性", &g.Affinity, affinities) })
 		})
-		widgets.Label(c, "添加成员", 14, widgets.Body).MarginTop(14).MarginBottom(7)
-		memberPicker(c, cat, id, widgets.SplitList(members), func(ref string) {
-			members = strings.Join(append(widgets.SplitList(members), ref), "\n")
-		}).FillWidth()
-		widgets.Area(c, "有序成员   /   每行一个模型或路由组 ID", &members, 106)
+		widgets.Row(c, 34).MarginTop(10).Gap(12).Children(func() {
+			widgets.Tip(c, widgets.Label(c, "请求脱敏", 14, widgets.Body), "强制脱敏按全局启用的规则处理，跳过脱敏会原样发送请求。")
+			ui.Spacer(c)
+			current := widgets.Fallback(g.Redact, provider.RedactFollow)
+			widgets.ChoiceBar(c, "请求脱敏", current, groupRedactions, false, func(value string) {
+				g.Redact = value
+			}).Description(widgets.NameOf(groupRedactions, current))
+		})
+		widgets.Row(c, 30).MarginTop(10).Gap(12).Children(func() {
+			widgets.Label(c, "添加成员", 14, widgets.Body).Width(labelWidth)
+			widgets.Flex(memberPicker(c, cat, id, widgets.SplitList(members), func(ref string) {
+				members = strings.Join(append(widgets.SplitList(members), ref), "\n")
+			}))
+		})
+		widgets.Area(c, "有序成员   /   每行一个模型或路由组 ID", &members, 86)
 		if g.Routing == provider.Manual {
 			widgets.Choice(c, "指定成员", &g.Pick, widgets.SplitList(members))
 		}
-		widgets.Input(c, "备注", "选填", &g.Note)
+		widgets.Row(c, 34).MarginTop(12).Gap(12).Children(func() {
+			widgets.Label(c, "备注", 14, widgets.Body).Width(labelWidth)
+			widgets.Flex(providerInput(c, "备注", "选填", &g.Note))
+		})
 		widgets.Checked(c, fmt.Sprintf("编辑条件规则   ·   %d 条", len(g.Rules)), &showRules)
 		if showRules {
 			widgets.Area(c, "Magpie 路由规则   /   JSON 数组", &rules, 168)
@@ -326,5 +369,5 @@ func (d *Manager) EditGroup(id string) {
 			proposed.Pick = ""
 		}
 		return saveGroup(original, proposed, stored)
-	}, Success: func(id string) { d.GroupMenu = core.Collection{Selected: id}; d.Tell("已保存路由组") }})
+	}, Success: func(id string) { d.GroupMenu = core.Collection{Selected: id}; d.Tell("已保存路由组") }}
 }
