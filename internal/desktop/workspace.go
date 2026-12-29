@@ -23,6 +23,10 @@ func (d *desktop) InvalidateRelated() {
 	d.KeyChoices.Stale = true
 	d.Rankings = nil
 	d.InvalidateQuota()
+	if len(d.TrayPrefs.Picks) > 0 || d.trayPanel != nil {
+		d.QuotaChanged()
+		d.FetchTrayCards()
+	}
 }
 
 func (d *desktop) Reload() {
@@ -235,9 +239,8 @@ func (d *desktop) writeChange(message string, apply func() error, done func(bool
 }
 
 func (d *desktop) Toggle(c *ui.Context, title string, on bool, apply func() error) {
-	widgets.Row(c, 46).PaddingX(6).Children(func() {
-		widgets.Flex(widgets.Label(c, title, 14, widgets.Ink))
-		ui.Switch(c.Key(title), &on).Label(title).Disabled(d.Saving || d.Gate.Busy && d.Section == "Gateway" || d.Settings.Busy && d.Section == "Advanced").OnChange(func() { d.Change("已更新"+title, apply) })
+	busy := d.Saving || d.Gate.Busy && d.Section == "Gateway" || d.Settings.Busy && d.Section == "Advanced"
+	widgets.SwitchRow(c, title, on, busy, func(bool) {
+		d.Change("已更新"+title, apply)
 	})
-	widgets.Rule(c)
 }

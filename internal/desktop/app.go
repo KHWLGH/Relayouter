@@ -55,6 +55,7 @@ func Run() {
 		d.Win = mygo.NewWindow(opts)
 		_ = d.Win.SetIcon(assets.Icon)
 		d.installTray()
+		d.loadTrayPreferences(prefs)
 		if opts.Hidden && d.tray == nil {
 			d.Win.Show()
 		}
@@ -77,6 +78,9 @@ func Run() {
 		d.Win.OnClosed(func() {
 			stopAppearance()
 			cancel()
+			if d.trayTimer != nil {
+				d.trayTimer.Stop()
+			}
 			if d.trayPanel != nil {
 				d.trayPanel.Close()
 			}
@@ -89,6 +93,7 @@ func Run() {
 		d.Win.OnFocus(func() {
 			if s := settings.RefWhole(); s != nil {
 				d.loadAppearance(s)
+				d.loadTrayPreferences(s)
 			}
 			d.resumeMonitor()
 		})
@@ -184,7 +189,11 @@ func (d *desktop) ApplyUnits(u *widgets.DisplayUnits) {
 		updated := *u
 		updated.Rate = fx.Soon()
 		if updated.Rate.At.After(u.Rate.At) && widgets.UsageUnits.CompareAndSwap(u, &updated) {
-			d.Win.Invalidate()
+			d.Win.Update(func() {
+				if d.trayPanel != nil {
+					d.trayPanel.Invalidate()
+				}
+			})
 		}
 	}()
 }

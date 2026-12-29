@@ -64,6 +64,7 @@ func (d *Dashboard) setQuotaUsed(used bool) {
 	d.Options.QuotaUsed = used
 	d.Options.QuotaBasisChosen = true
 	d.Host.SavePreferences()
+	d.Host.QuotaChanged()
 }
 
 func (d *Dashboard) AnyQuotaOpen() bool {
@@ -316,6 +317,7 @@ func (d *Dashboard) quotaMask(c *ui.Context) {
 	widgets.Action(c, mask, func() {
 		d.Options.RevealAccounts = !d.Options.RevealAccounts
 		d.Host.SavePreferences()
+		d.Host.QuotaChanged()
 	}).Size(32, 34).Tooltip(mask).Children(func() { widgets.Icon(c, glyph, 18, widgets.Body) })
 }
 
@@ -355,6 +357,9 @@ func (d *Dashboard) QuotaToolbar(c *ui.Context) {
 			}
 			if m.Item("额度设置").Chosen() {
 				d.Host.OpenSettings("用量与通知")
+			}
+			if m.Item("托盘设置").Chosen() {
+				d.Host.OpenSettings("托盘")
 			}
 		})
 	})
@@ -430,6 +435,11 @@ func (d *Dashboard) cardMenu(q provider.SubscriptionQuota) func(*ui.Menu) {
 		}
 		if m.Item("额度明细与估算").Chosen() {
 			d.quotaDetails(q)
+		}
+		if q.From == "" && !slices.Contains(d.TrayPrefs.Hidden, q.Provider) {
+			if m.Item("固定到托盘").Checked(d.pinIndex(q) >= 0).Disabled(d.Saving).Chosen() {
+				d.togglePin(q)
+			}
 		}
 		if canReset(q) && m.Item("使用重置卡…").Disabled(d.resetBlocked(q)).Chosen() {
 			d.ConfirmReset(q)

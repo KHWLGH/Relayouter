@@ -86,6 +86,18 @@ func SearchField(c *ui.Context, key string, value *string, hint string) ui.Eleme
 	return ui.TextInput(c.Key(key), value).Height(30).FontSize(13).FillWidth().Background(Soft).Border(1, Line).Radius(6).Placeholder(hint)
 }
 
+func SwitchRow(c *ui.Context, title string, current, busy bool, change func(bool)) {
+	toggle := func() { change(!current) }
+	Row(c, 46).PaddingX(6).Children(func() {
+		Flex(Action(c, title, toggle)).Disabled(busy).Height(34).Justify(ui.Start).Children(func() {
+			Flex(Label(c, title, 14, Ink))
+		})
+		on := current
+		ui.Switch(c.Key("开关 "+title), &on).Label("开关 " + title).Disabled(busy).OnChange(toggle)
+	})
+	Rule(c)
+}
+
 func Matches(query string, values ...string) bool {
 	q := strings.ToLower(strings.TrimSpace(query))
 	if q == "" {

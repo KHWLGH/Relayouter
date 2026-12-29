@@ -59,6 +59,8 @@ func (d *desktop) matchingCommands() []command {
 			d.Requests(q)
 		}},
 		{"复制网关地址", "OpenAI", "copy", func() { d.CopyText(gateway.URL() + "/v1") }},
+		{"托盘设置", "固定账号与额度窗口", "tray", func() { d.OpenSettings("托盘") }},
+		{"主题与字体", "外观", "sun", func() { d.OpenSettings("通用") }},
 		{"新建网关密钥", "网关", "网关密钥", func() { d.Visit("Gateway", "网关密钥"); d.CreateKey() }},
 		{"登录订阅", "供应商", "额度", func() { d.Visit("03-Providers", ""); d.ChooseLogin() }},
 		{"添加供应商", "API Key", "plus", func() { d.Visit("03-Providers", ""); d.AddProvider() }},

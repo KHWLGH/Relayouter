@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/allowance"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
@@ -300,12 +301,51 @@ func TestWindowZoomAndNavigation(t *testing.T) {
 	}
 }
 
+func TestTraySettingsAndPaging(t *testing.T) {
+	widgets.LoadDesign()
+	d := fixture()
+	d.OpenSettings("托盘")
+	tt := ui.NewTester(d.view, minWidth, minHeight)
+	clickOn(t, tt, "关闭窗口后驻留托盘")
+	if !d.quitOnClose {
+		t.Fatal("tray settings did not change close behavior")
+	}
+	clickOn(t, tt, "开关 关闭窗口后驻留托盘")
+	if d.quitOnClose {
+		t.Fatal("switch did not restore close behavior")
+	}
+	clickOn(t, tt, "通用")
+	clickOn(t, tt, "选择界面字体")
+	if !tt.HasText("查找界面字体") {
+		t.Fatal("font picker unavailable at minimum size")
+	}
+	for _, q := range d.Quotas {
+		d.TrayPrefs.Picks = append(d.TrayPrefs.Picks, provider.QuotaCardID(q))
+	}
+	d.trayToday.Data = d.Page
+	d.TrayPrefs.HideCost = true
+	d.TrayPrefs.Windows = map[string][]string{d.Quotas[0].Provider: {"7d"}}
+	tt = ui.NewTester(d.trayView, trayWidth, trayHeight)
+	if tt.HasText("预估费用") || !tt.HasText("54.0%") || tt.HasText(d.CardName(d.Quotas[3])) {
+		t.Fatal("tray did not respect hidden cost or selected window")
+	}
+	clickOn(t, tt, "下一页额度")
+	if !tt.HasText(d.CardName(d.Quotas[3])) || tt.HasText(d.CardName(d.Quotas[1])) {
+		t.Fatal("tray page did not follow pin order")
+	}
+	d.TrayPrefs.Picks = d.TrayPrefs.Picks[:1]
+	tt.Frame()
+	if d.trayPage != 0 || !tt.HasText(d.CardName(d.Quotas[0])) || tt.HasText(d.CardName(d.Quotas[1])) {
+		t.Fatal("removing pins did not return to the first page")
+	}
+}
+
 func TestTrayPanel(t *testing.T) {
 	widgets.LoadDesign()
 	d := fixture()
 	d.Tab, d.QuotaQuery, d.ShowHiddenCards = "额度", "not found", true
 	d.Options.HiddenCards = []string{allowance.CardID(d.Quotas[0])}
-	d.trayHidden = []string{d.Quotas[2].Provider}
+	d.TrayPrefs.Hidden = []string{d.Quotas[2].Provider}
 	d.Query = stats.Query{Period: usage.All, Search: "old filter"}
 	d.trayToday.Data = &stats.Page{Sum: stats.Metrics{Calls: 15, Input: 100, Output: 23, Tokens: 456}}
 	d.trayToday.Data.Through = &stats.Page{Sum: stats.Metrics{Calls: 8, Errors: 3, Input: 45, Output: 15, Tokens: 248}}

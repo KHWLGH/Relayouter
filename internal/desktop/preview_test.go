@@ -184,7 +184,7 @@ func fixtureAnalysis(d *desktop, now time.Time) {
 			origin := when.Add(-duration * 3 / 5)
 			end := origin.Add(duration)
 			value := float64([]int{31, 67, 16, 24}[i] + j*15)
-			q.Windows = append(q.Windows, provider.QuotaWindow{Name: window, Used: value, StartsAt: &origin, ResetsAt: &end, Period: int64(duration.Seconds())})
+			q.Windows = append(q.Windows, provider.QuotaWindow{Name: window, Used: value, StartsAt: &origin, ResetsAt: &end, Span: duration, Period: int64(duration.Seconds())})
 			line := provider.QuotaLine{Name: window}
 			for k := 1; k >= 0; k-- {
 				start := origin.Add(-time.Duration(k) * duration)
@@ -340,7 +340,7 @@ func TestPreview(t *testing.T) {
 	render := func(name string, w, h int) {
 		t.Log(name)
 		view := d.view
-		if name == "tray" {
+		if name == "tray" || name == "tray-pinned" {
 			view = d.trayView
 		}
 		img := ui.Render(view, w, h, 1)
@@ -355,6 +355,18 @@ func TestPreview(t *testing.T) {
 	}
 	d.trayToday.Data = d.Page
 	render("tray", trayWidth, trayHeight)
+	d.TrayPrefs.Picks = []string{provider.QuotaCardID(d.Quotas[1]), provider.QuotaCardID(d.Quotas[0]), provider.QuotaCardID(d.Quotas[3]), provider.QuotaCardID(d.Quotas[2])}
+	d.TrayPrefs.Windows = map[string][]string{d.Quotas[0].Provider: {"7d"}}
+	d.TrayPrefs.Pace = true
+	render("tray-pinned", trayWidth, trayHeight)
+	for _, n := range []string{"0", "37", "100"} {
+		if err := os.WriteFile(filepath.Join(folder, "tray-number-"+n+".png"), trayNumberIcon(n), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	conf := settings.Defaults()
+	conf.TrayPace = d.TrayPrefs.Pace
+	d.Settings.Data.Fields = preferences.SettingsFields(conf)
 	for _, item := range []struct{ name, section, sub string }{
 		{"usage", "01-Usage", ""}, {"requests", "02-Requests", ""}, {"agents", "Agents", ""}, {"providers", "03-Providers", ""}, {"groups", "03-Providers", "路由组"}, {"gateway", "Gateway", ""}, {"keys", "Gateway", "网关密钥"}, {"library", "Library", ""}, {"sessions", "Sessions", ""}, {"works", "Artifacts", ""}, {"trace", "02-Requests", "请求路由"}, {"masks", "02-Requests", "脱敏记录"}, {"preferences", "Advanced", "Magpie 设置"},
 	} {
@@ -381,6 +393,16 @@ func TestPreview(t *testing.T) {
 		}
 		render(item.name+"-small", minWidth, minHeight)
 	}
+	d.OpenSettings("托盘")
+	render("tray-settings-small", minWidth, minHeight)
+	render("tray-settings", defaultWidth, defaultHeight)
+	render("tray-settings-wide", 1280, 720)
+	conf.Theme, conf.Contrast = "dark", settings.ContrastMore
+	d.Settings.Data.Fields = preferences.SettingsFields(conf)
+	d.OpenSettings("通用")
+	widgets.ApplyAppearance(true, true, "", "")
+	render("preferences-night", defaultWidth, defaultHeight)
+	widgets.Theme(false)
 	d.Section, d.Sub = "Advanced", "本机偏好"
 	render("local", defaultWidth, defaultHeight)
 	render("local-small", minWidth, minHeight)

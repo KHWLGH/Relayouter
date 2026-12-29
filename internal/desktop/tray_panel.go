@@ -24,7 +24,10 @@ func (d *desktop) showTrayPanel() {
 	if d.quitting || d.tray == nil || d.trayPanel != nil {
 		return
 	}
-	d.trayHidden = settings.Ref().PanelUsageHidden
+	s := settings.Ref()
+	d.loadAppearance(s)
+	d.loadTrayPreferences(s)
+	d.trayPage = 0
 	d.trayCopiedUntil = time.Time{}
 	panel := mygo.NewFlyout(mygo.FlyoutOptions{
 		Tray: d.tray, Placement: mygo.PlacementTopEnd, Gap: 6,
@@ -38,14 +41,14 @@ func (d *desktop) showTrayPanel() {
 		if d.trayPanel == panel {
 			d.trayPanel = nil
 			core.DiscardData(&d.trayToday)
+			d.scheduleTrayRefresh()
 		}
 	})
 	panel.Show()
 	d.readTrayToday()
-	if time.Since(d.QuotaReadAt) >= 30*time.Second {
-		d.FetchQuota(false, nil)
-		panel.Invalidate()
-	}
+	d.FetchTrayCards()
+	d.scheduleTrayRefresh()
+	panel.Invalidate()
 	// Check once on opening. A hidden main window has no polling timer.
 	if !d.Refreshing {
 		observed, last := d.observed, d.lastScan
@@ -104,6 +107,7 @@ func (d *desktop) trayView(c *ui.Context) {
 			} else {
 				widgets.Quick(c, "refresh", "刷新用量和额度  Ctrl+R", refresh)
 			}
+			widgets.Quick(c, "Advanced", "托盘设置", d.fromTray(func() { d.OpenSettings("托盘") }))
 			widgets.IconButton(c, "up", "主窗口", true, d.fromTray(nil))
 		})
 		widgets.Rule(c)
@@ -166,11 +170,15 @@ func (d *desktop) trayUsage(c *ui.Context) {
 	widgets.Action(c, "今日请求列表", d.fromTray(func() {
 		d.Requests(requests)
 	})).FillWidth().Height(60).PaddingBottom(8).Gap(10).Children(func() {
-		for _, item := range []struct{ title, value string }{
+		type metric struct{ title, value string }
+		metrics := []metric{
 			{"请求", widgets.Number(m.Calls)},
 			{"Token", widgets.ShortNum(d.CountTokens(m.Tokens, m.Input, m.Output))},
-			{"预估费用", widgets.EstimatedCost(m.Cost, m.Unpriced > 0, "")},
-		} {
+		}
+		if !d.TrayPrefs.HideCost {
+			metrics = append(metrics, metric{"预估费用", widgets.TrayCost(m.Cost, m.Unpriced > 0)})
+		}
+		for _, item := range metrics {
 			widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
 				widgets.Label(c, item.value, 19, widgets.Ink).FontWeight(650).LetterSpacing(-.5).Tooltip(item.value)
 				widgets.Label(c, item.title, 12, widgets.Body)
@@ -180,20 +188,33 @@ func (d *desktop) trayUsage(c *ui.Context) {
 }
 
 func (d *desktop) trayQuotas(c *ui.Context) {
-	cards := d.TrayCards(d.trayHidden)
+	all := d.TrayCards(d.TrayPrefs.Hidden)
+	cards := allowance.PickTrayCards(all, d.TrayPrefs.Picks)
+	if len(cards) == 0 {
+		cards = all[:min(len(all), 3)]
+	}
 	title := "剩余额度"
 	if d.Options.QuotaUsed {
 		title = "已用额度"
 	}
-	widgets.Action(c, "全部额度", d.fromTray(func() {
-		d.QuotaQuery = ""
-		d.SelectTab("额度")
-	})).FillWidth().Height(39).Gap(7).Children(func() {
+	pages := max(1, (len(cards)+2)/3)
+	d.trayPage = min(d.trayPage, pages-1)
+	widgets.Row(c, 39).Gap(5).Children(func() {
 		widgets.Icon(c, "额度", 16, widgets.Ink)
 		widgets.Heading(c, title)
+		if pages > 1 {
+			widgets.Quick(c, "prev", "上一页额度", func() { d.trayPage-- }).Disabled(d.trayPage == 0)
+			widgets.Label(c, widgets.Number(d.trayPage+1)+" / "+widgets.Number(pages), 12, widgets.Body)
+			widgets.Quick(c, "next", "下一页额度", func() { d.trayPage++ }).Disabled(d.trayPage+1 >= pages)
+		}
 		ui.Spacer(c)
-		widgets.Label(c, "全部 "+widgets.Number(len(cards)), 13, widgets.Body)
-		widgets.Icon(c, "next", 14, widgets.Body)
+		widgets.Action(c, "全部额度", d.fromTray(func() {
+			d.QuotaQuery = ""
+			d.SelectTab("额度")
+		})).Height(32).Gap(7).Children(func() {
+			widgets.Label(c, "全部 "+widgets.Number(len(all)), 13, widgets.Body)
+			widgets.Icon(c, "next", 14, widgets.Body)
+		})
 	})
 	if len(cards) == 0 {
 		widgets.Row(c, 40).Children(func() {
@@ -209,8 +230,9 @@ func (d *desktop) trayQuotas(c *ui.Context) {
 			}))
 		})
 	}
-	for _, q := range cards[:min(len(cards), 3)] {
-		value, share, tip := d.QuotaReading(q)
+	start := d.trayPage * 3
+	for _, q := range cards[start:min(len(cards), start+3)] {
+		value, share, tip := d.trayReading(q)
 		widgets.Action(c, "托盘额度 "+allowance.CardID(q), d.fromTray(func() { d.OpenCard(q) })).FillWidth().Height(32).Gap(10).Tooltip(tip).Children(func() {
 			widgets.Flex(widgets.Label(c, d.CardName(q), 13, widgets.Body))
 			if share >= 0 {

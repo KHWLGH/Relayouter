@@ -17,9 +17,9 @@ import (
 // records and CSV amounts retain their own units. Background readers may
 // format a label while the window adopts updated preferences.
 type DisplayUnits struct {
-	Chinese, totalCNY, ByProvider bool
-	Yuan                          map[string]bool
-	Rate                          fx.Rate
+	Chinese, totalCNY, trayCNY, ByProvider bool
+	Yuan                                   map[string]bool
+	Rate                                   fx.Rate
 }
 
 var UsageUnits atomic.Pointer[DisplayUnits]
@@ -29,7 +29,8 @@ func ReadUnits(s *settings.Settings) *DisplayUnits {
 	if u.ByProvider {
 		u.Yuan = provider.YuanPricedSet()
 	}
-	if u.totalCNY || len(u.Yuan) > 0 {
+	u.trayCNY = s.TrayCostIn() == "cny"
+	if u.totalCNY || u.trayCNY || len(u.Yuan) > 0 {
 		u.Rate = fx.Soon()
 	}
 	return u
@@ -52,6 +53,10 @@ func (u *DisplayUnits) convert(usd float64, vendor string) (string, float64) {
 func Money(usd float64, vendor string, decimals int) string {
 	units := UsageUnits.Load()
 	sign, value := units.convert(usd, vendor)
+	return formatMoney(units, sign, value, decimals)
+}
+
+func formatMoney(units *DisplayUnits, sign string, value float64, decimals int) string {
 	if decimals < 0 {
 		decimals = 2
 		if value >= 10000 || value >= 1000 && (units == nil || !units.Chinese) {
@@ -75,10 +80,22 @@ func RankedVendor(provider string, key stats.RankPick) string {
 }
 
 func EstimatedCost(cost float64, unpriced bool, vendor string) string {
+	return estimate(cost, unpriced, Money(cost, vendor, -1))
+}
+
+func TrayCost(cost float64, unpriced bool) string {
+	u := UsageUnits.Load()
+	sign, value := "$", cost
+	if u != nil && u.trayCNY && u.Rate.CNYPerUSD > 0 {
+		sign, value = "¥", cost*u.Rate.CNYPerUSD
+	}
+	return estimate(cost, unpriced, formatMoney(u, sign, value, -1))
+}
+
+func estimate(cost float64, unpriced bool, value string) string {
 	if unpriced && cost == 0 {
 		return "—"
 	}
-	value := Money(cost, vendor, -1)
 	if unpriced {
 		value += "+"
 	}

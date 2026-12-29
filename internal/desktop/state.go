@@ -37,7 +37,10 @@ type desktop struct {
 	tray                                 *mygo.Tray
 	trayPanel                            *mygo.Window
 	trayToday                            core.Dataset[stats.Page]
-	trayHidden                           []string
+	trayTimer                            *time.Timer
+	trayNumber                           string
+	trayTip                              string
+	trayPage                             int
 	trayCopiedUntil                      time.Time
 	quitting, quitOnClose, manualGateway bool
 	gatewayDone                          chan struct{}

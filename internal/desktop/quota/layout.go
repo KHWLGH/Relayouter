@@ -48,6 +48,7 @@ func (d *Dashboard) InheritLayout(set *settings.Settings) {
 func (d *Dashboard) SaveLayout() {
 	d.Options.LayoutChosen = true
 	d.Host.SavePreferences()
+	d.Host.QuotaChanged()
 }
 
 // Magpie keeps the plan and balance as separate hidden entries. Hiding a

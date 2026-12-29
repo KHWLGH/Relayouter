@@ -85,3 +85,33 @@ func TestInlineSetting(t *testing.T) {
 		t.Fatal("tray preferences did not survive a general setting update", err)
 	}
 }
+
+func TestTrayChoicesRoundTrip(t *testing.T) {
+	testenv.IsolateMagpie(t)
+	initial := settings.Defaults()
+	initial.TrayUsage = "first|legacy"
+	initial.PanelUsageHidden = []string{"private"}
+	if err := settings.Save(initial); err != nil {
+		t.Fatal(err)
+	}
+	s := settings.Load()
+	if err := saveSetting("trayUsages", s.TrayUsages, json.RawMessage(`["second|account","first|legacy"]`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveSetting("trayWindows", s.TrayWindows, json.RawMessage(`{"second":["7d"]}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveSetting("trayNoCost", false, json.RawMessage("true")); err != nil {
+		t.Fatal(err)
+	}
+	s = settings.Load()
+	if !s.TrayNoCost || s.TrayUsage != "second|account" || !slices.Equal(s.TrayWindows["second"], []string{"7d"}) || !slices.Equal(s.PanelUsageHidden, initial.PanelUsageHidden) {
+		t.Fatal("tray preferences lost while editing another option")
+	}
+	if err := saveSetting("trayUsages", s.TrayUsages, json.RawMessage("[]")); err != nil {
+		t.Fatal(err)
+	}
+	if s = settings.Load(); len(s.TrayUsages) != 0 || s.TrayUsage != "" {
+		t.Fatal("legacy alias brought back an unpinned account")
+	}
+}

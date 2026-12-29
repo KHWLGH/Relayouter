@@ -31,10 +31,14 @@ var fontOptions = sync.OnceValue(func() map[string][]widgets.NamedValue {
 })
 
 func SettingsFields(s settings.Settings) []Preference {
-	fields := []Preference{{Key: "openInTray", Category: "托盘", Title: "启动时仅显示托盘图标", Inline: s.OpenInTray}}
+	fields := []Preference{
+		{Key: "openInTray", Category: "托盘", Title: "启动时仅显示托盘图标", Inline: s.OpenInTray},
+		{Key: "closeToTray", Category: "托盘", Title: "关闭窗口后驻留托盘"},
+	}
 	var original []Preference
 	for _, key := range settingsapi.Keys {
-		if key == "trayUsage" { // compatibility alias for the first entry in trayUsages
+		switch key {
+		case "trayUsage", "trayUsages", "trayWindows": // managed by the account rows
 			continue
 		}
 		raw, ok := settingsapi.Value(s, key)
@@ -71,6 +75,23 @@ func (d *Editor) SettingsSearch(c *ui.Context) {
 	}
 }
 
+// A successful display edit changes one control. Keep the loaded plugin,
+// session and permission lists, and the scroll position of the editor.
+func (d *Editor) UpdateDisplayField(s *settings.Settings, key string) {
+	for i := range d.Settings.Data.Fields {
+		field := &d.Settings.Data.Fields[i]
+		if field.Key != key {
+			continue
+		}
+		if key == "openInTray" {
+			field.Inline = s.OpenInTray
+		} else {
+			field.Inline, _ = settingsapi.Value(*s, key)
+		}
+		return
+	}
+}
+
 func (d *Editor) SelectedTheme() string {
 	if d.LegacyNight && d.ThemeMode == "system" {
 		return "dark"
@@ -97,7 +118,7 @@ func (d *Editor) fontRow(c *ui.Context, field Preference, face *fonts.Face) {
 		widgets.Flex(widgets.Label(c, preview, 13, widgets.Body)).Font(family)
 		widgets.SelectValue(c, field.Title, current, fontOptions()[field.Key], func(value string) {
 			d.chooseSetting(field, value)
-		}).Width(208).Disabled(d.Saving || d.Settings.Busy)
+		}).Label("选择" + field.Title).Width(208).Disabled(d.Saving || d.Settings.Busy)
 	})
 	widgets.Rule(c)
 }
@@ -122,13 +143,24 @@ func (d *Editor) chooseSetting(f Preference, value string) {
 	apply := func() error { return saveSetting(f.Key, f.Inline, settingValue(f, value)) }
 	message := "已更新" + f.Title
 	switch f.Key {
-	case "theme", "contrast", "uiFont", "codeFont":
+	case "theme", "contrast", "uiFont", "codeFont", "currency", "totalCurrency", "chineseUnits",
+		"openInTray", "tray", "trayNoNumber", "trayNoCost", "trayPace", "trayUsageEvery", "trayCurrency":
 		d.Host.ChangeDisplay(f.Key, message, apply)
 	case "dayStart":
 		d.Host.ChangeAfter(message, apply, d.Host.InvalidateUsage)
 	default:
 		d.Host.ChangeAfter(message, apply, nil)
 	}
+}
+
+func (d *Editor) SaveTray(key string, old, value any) {
+	d.Host.ChangeDisplay(key, "已更新托盘额度", func() error {
+		data, err := json.Marshal(value)
+		if err != nil {
+			return err
+		}
+		return saveSetting(key, old, data)
+	})
 }
 
 func settingOptions(key string) []widgets.NamedValue {
@@ -146,8 +178,6 @@ func settingOptions(key string) []widgets.NamedValue {
 			label = map[string]string{"system": "跟随系统", "en": "English", "zh": "简体中文", "zh-TW": "繁體中文", "ja": "日本語", "de": "Deutsch", "ko": "한국어"}[value]
 		case "tray":
 			label = map[string]string{"panel": "快速面板", "window": "主窗口"}[value]
-		case "trayUsageEvery":
-			label = value + " 分钟"
 		case "currency", "totalCurrency", "trayCurrency":
 			label = map[string]string{"usd": "美元", "cny": "人民币", settings.CurrencyByProvider: "跟随供应商"}[value]
 		case "dayStart":

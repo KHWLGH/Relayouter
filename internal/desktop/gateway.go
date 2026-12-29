@@ -38,6 +38,9 @@ func (d *desktop) boot() {
 				d.runGateway(allowed && !d.manualGateway)
 			}
 			d.Refreshing = false
+			if len(d.TrayPrefs.Picks) > 0 {
+				d.FetchTrayCards()
+			}
 			force := d.refreshPending
 			d.refreshPending = false
 			d.startRefresh(force)

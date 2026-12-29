@@ -57,12 +57,29 @@ func (d *desktop) applyAppearance() {
 
 // Display choices do not invalidate accounts, session readers or query caches.
 func (d *desktop) ChangeDisplay(key, message string, apply func() error) {
-	d.writeChange(message, apply, func(ok bool) {
+	var units *widgets.DisplayUnits
+	d.writeChange(message, func() error {
+		err := apply()
+		switch key {
+		case "currency", "totalCurrency", "chineseUnits", "trayCurrency":
+			units = widgets.ReadUnits(settings.Ref())
+		}
+		return err
+	}, func(ok bool) {
 		if ok && key == "theme" && d.LegacyNight {
 			d.LegacyNight = false
 			d.SavePreferences()
 		}
-		d.loadAppearance(settings.Ref())
+		if units != nil {
+			d.ApplyUnits(units)
+		}
+		s := settings.Ref()
+		d.loadAppearance(s)
+		d.loadTrayPreferences(s)
+		if ok && !d.Settings.Busy && d.Settings.Data != nil {
+			d.UpdateDisplayField(s, key)
+			return
+		}
 		d.Settings.Stale = true
 		if d.Section == "Advanced" && d.Sub != "本机偏好" {
 			d.FetchSection(true)

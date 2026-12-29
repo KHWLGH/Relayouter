@@ -111,12 +111,15 @@ func (d *Dashboard) FetchQuota(ask bool, one *provider.SubscriptionQuota) {
 			if epoch != d.epoch {
 				if d.Section == "01-Usage" && (d.Tab == "额度" || d.Tab == "概览") || d.Section == "02-Requests" && d.Sub == "" {
 					d.ReadQuota(true)
+				} else if len(d.TrayPrefs.Picks) > 0 {
+					d.FetchQuota(false, nil)
 				}
 				return
 			}
 			d.Host.ApplyUnits(units)
 			d.Clients = clients
 			d.applyQuota(snapshot)
+			d.Host.QuotaChanged()
 			if ask {
 				d.finishRefresh(one, snapshot.TimedOut)
 			}

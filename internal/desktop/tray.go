@@ -92,10 +92,7 @@ func (d *desktop) updateTray() {
 	if d.tray == nil {
 		return
 	}
-	if d.trayPanel != nil {
-		d.trayPanel.Invalidate()
-	}
-	d.tray.SetToolTip("Relayouter  ·  " + d.gatewayStatus())
+	d.QuotaChanged()
 	items := []*mygo.MenuItem{trayAction("打开 Relayouter", d.revealWindow), trayAction("快速面板", d.showTrayPanel)}
 	if d.Win.IsVisible() && !d.Win.IsMinimized() {
 		items = append(items, trayAction("隐藏到托盘", d.Win.Hide))
@@ -115,6 +112,7 @@ func (d *desktop) updateTray() {
 		}
 	}
 	items = append(items, mygo.Separator(),
+		trayAction("托盘设置", d.fromTray(func() { d.OpenSettings("托盘") })),
 		trayAction("本机偏好", d.fromTray(func() { d.Visit("Advanced", "本机偏好") })),
 		trayAction("退出 Relayouter", mygo.App.Quit))
 	d.tray.SetMenu(mygo.NewMenu(items))

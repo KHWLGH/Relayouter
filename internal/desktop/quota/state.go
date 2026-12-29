@@ -22,6 +22,8 @@ type Host interface {
 	OpenProvider(id string)
 	Requests(q stats.Query)
 	SavePreferences()
+	SaveTray(key string, old, value any)
+	QuotaChanged()
 	SelectTab(tab string)
 	Visit(section, sub string)
 }
@@ -30,6 +32,7 @@ type Dashboard struct {
 	*core.Runtime
 	Host        Host
 	QuotaScroll ui.ScrollState
+	TrayPrefs   TrayPreferences
 	Quotas      []provider.SubscriptionQuota
 	quotaRefresh
 	AccountAPI                     magpieapi.Client

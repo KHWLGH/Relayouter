@@ -122,6 +122,9 @@ func (d *Editor) OpenSettings(group string) {
 func (d *Editor) FindSetting(group, query string) {
 	d.settingsGroup = group
 	d.settingsFilter = query
+	if group == "托盘" {
+		d.Host.FetchTrayCards()
+	}
 	d.Host.Visit("Advanced", "Magpie 设置")
 }
 
@@ -172,6 +175,9 @@ func (d *Editor) magpieSettings(c *ui.Context, v *Configuration) {
 			}
 			widgets.TabControl(c, tab, name, tab == group && d.settingsFilter == "", func() {
 				d.settingsGroup, d.settingsFilter = tab, ""
+				if tab == "托盘" {
+					d.Host.FetchTrayCards()
+				}
 			})
 		}
 	})
@@ -199,10 +205,14 @@ func (d *Editor) magpieSettings(c *ui.Context, v *Configuration) {
 				fields = append(fields, field)
 			}
 		}
-		d.fieldRows(c, fields)
+		tray := group == "托盘" && d.settingsFilter == ""
+		d.fieldRows(c, fields, tray)
+		if tray {
+			d.Host.TraySettings(c)
+		}
 		if len(original) > 0 {
 			widgets.SectionLabel(c, "Magpie 客户端专用设置")
-			d.fieldRows(c, original)
+			d.fieldRows(c, original, false)
 		}
 		if len(fields)+len(original) == 0 {
 			widgets.Empty(c, "暂无匹配的设置")
@@ -210,13 +220,13 @@ func (d *Editor) magpieSettings(c *ui.Context, v *Configuration) {
 	})
 }
 
-func (d *Editor) fieldRows(c *ui.Context, fields []Preference) {
+func (d *Editor) fieldRows(c *ui.Context, fields []Preference, tray bool) {
 	columns := 1
-	if d.ContentWidth >= 960 {
+	if d.ContentWidth >= 960 || tray && d.ContentWidth >= 530 {
 		columns = 2
 	}
 	for i := 0; i < len(fields); i += columns {
-		widgets.Row(c, 47).Gap(30).Children(func() {
+		widgets.Row(c, 47).Gap(20).Children(func() {
 			for col := 0; col < columns; col++ {
 				widgets.Flex(ui.Column(c)).Children(func() {
 					if i+col < len(fields) {
@@ -229,6 +239,10 @@ func (d *Editor) fieldRows(c *ui.Context, fields []Preference) {
 }
 
 func (d *Editor) settingRow(c *ui.Context, field Preference) {
+	if field.Key == "closeToTray" {
+		d.Host.TrayCloseControl(c)
+		return
+	}
 	if face, ok := field.Inline.(*fonts.Face); ok {
 		d.fontRow(c.Key(field.Key), field, face)
 		return
@@ -271,18 +285,13 @@ func saveSetting(key string, old any, value json.RawMessage) error {
 		return err
 	}
 	_, _, err = settingsapi.Apply(data, false)
-	if err == nil && (key == "currency" || key == "totalCurrency" || key == "chineseUnits") {
-		all := settings.Load()
-		widgets.UsageUnits.Store(widgets.ReadUnits(&all))
-	}
 	return err
 }
 
 func (d *Editor) inlineSetting(c *ui.Context, f Preference) {
 	if enabled, ok := f.Inline.(bool); ok {
-		d.Host.Toggle(c, f.Title, enabled, func() error {
-			value, _ := json.Marshal(!enabled)
-			return saveSetting(f.Key, enabled, value)
+		widgets.SwitchRow(c, f.Title, enabled, d.Saving || d.Settings.Busy, func(next bool) {
+			d.chooseSetting(f, fmt.Sprint(next))
 		})
 		return
 	}
