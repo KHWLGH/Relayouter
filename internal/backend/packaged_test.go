@@ -78,24 +78,29 @@ func TestPackagedDesktop(t *testing.T) {
 	if err := settings.Save(initial); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 85*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, exe)
-	cmd.Dir = root
-	var log bytes.Buffer
-	cmd.Stderr = &log
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
+	start := func() *exec.Cmd {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, exe)
+		cmd.Dir = root
+		var log bytes.Buffer
+		cmd.Stderr = &log
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if cmd.ProcessState == nil {
+				cmd.Process.Kill()
+				cmd.Wait()
+			}
+			if t.Failed() {
+				t.Log(log.String())
+			}
+		})
+		return cmd
 	}
-	defer func() {
-		if cmd.ProcessState == nil {
-			cmd.Process.Kill()
-			cmd.Wait()
-		}
-		if t.Failed() {
-			t.Log(log.String())
-		}
-	}()
+	cmd := start()
 	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: time.Second}
 	alive := func() bool {
 		res, err := client.Get("http://" + addr + "/")
@@ -168,11 +173,12 @@ func TestPackagedDesktop(t *testing.T) {
 	hash.Write([]byte("Relayouter"))
 	id := hash.Sum32() | 1<<31
 	post.Call(uintptr(app), 0x8003, uintptr(id), 0x202)
-	waitUntil(t, "tray click did not open the quick panel", func() bool {
+	panelVisible := func() bool {
 		windows.EnumWindows(enum, nil)
 		return panel != 0 && windows.IsWindowVisible(panel)
-	})
-	checkTraySwitch(t, panel, codex)
+	}
+	waitUntil(t, "tray click did not open the quick panel", panelVisible)
+	checkTraySwitch(t, panel, codex, "localtest/demo", false)
 	if windows.IsWindowVisible(win) {
 		t.Fatal("quick panel also restored the main window")
 	}
@@ -198,33 +204,71 @@ func TestPackagedDesktop(t *testing.T) {
 	if !alive() {
 		t.Fatal("second launch replaced the gateway")
 	}
-	// Select the final item of this process's tray menu, without injecting
-	// input into the user's active application.
-	post.Call(uintptr(app), 0x8003, uintptr(id), 0x205)
-	waitUntil(t, "menu missing", func() bool {
+	// Target only the popup owned by the isolated executable. MyGo uses
+	// owner-drawn items on Windows 11, so select by position.
+	choose := func(index int) {
+		t.Helper()
+		popup = 0
+		post.Call(uintptr(app), 0x8003, uintptr(id), 0x205)
+		waitUntil(t, "menu missing", func() bool {
+			windows.EnumWindows(enum, nil)
+			return popup != 0 && windows.IsWindowVisible(popup)
+		})
+		send := user32.NewProc("SendMessageW")
+		menu, _, _ := send.Call(uintptr(popup), 0x1e1, 0, 0) // MN_GETHMENU
+		count, _, _ := user32.NewProc("GetMenuItemCount").Call(menu)
+		if count < 3 || count > 32 {
+			t.Fatal("invalid tray menu")
+		}
+		if index < 0 {
+			index = int(count) - 1
+		}
+		send.Call(uintptr(popup), 0x1E5, uintptr(index), 0) // MN_SELECTITEM
+		post.Call(uintptr(popup), 0x100, 0x0D, 0x1C0001)
+		post.Call(uintptr(popup), 0x102, 0x0D, 0x1C0001)
+		waitUntil(t, "menu ignored enter", func() bool { return !windows.IsWindowVisible(popup) })
+	}
+	quit := func() {
+		t.Helper()
+		choose(-1)
+		if err := cmd.Wait(); err != nil || alive() {
+			t.Fatalf("tray exit did not release the listener: %v", err)
+		}
+	}
+	quit()
+
+	// Start directly in the tray, still with left click set to "window".
+	// The right-click shortcut must open the directory independently.
+	if err := settings.Edit(func(s *settings.Settings) error {
+		s.OpenInTray = true
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	win, app, panel, popup = 0, 0, 0, 0
+	cmd = start()
+	waitUntil(t, "no gateway on hidden startup", alive)
+	waitUntil(t, "hidden startup did not create the tray host", func() bool {
 		windows.EnumWindows(enum, nil)
-		return popup != 0 && windows.IsWindowVisible(popup)
+		return app != 0 && win != 0
 	})
-	send := user32.NewProc("SendMessageW")
-	menu, _, _ := send.Call(uintptr(popup), 0x1e1, 0, 0) // MN_GETHMENU
-	count, _, _ := user32.NewProc("GetMenuItemCount").Call(menu)
-	if count < 1 || count > 32 {
-		t.Fatal("invalid tray menu")
+	if windows.IsWindowVisible(win) {
+		t.Fatal("OpenInTray showed the main window")
 	}
-	send.Call(uintptr(popup), 0x1E5, count-1, 0) // MN_SELECTITEM
-	post.Call(uintptr(popup), 0x100, 0x0D, 0x1C0001)
-	post.Call(uintptr(popup), 0x102, 0x0D, 0x1C0001)
-	waitUntil(t, "menu ignored enter", func() bool {
-		return !windows.IsWindowVisible(win)
-	})
-	if err := cmd.Wait(); err != nil || alive() {
-		t.Fatalf("tray exit did not release the listener: %v", err)
+	choose(2) // 切换模型
+	waitUntil(t, "model directory did not open", panelVisible)
+	checkTraySwitch(t, panel, codex, "localtest/other", true)
+	if windows.IsWindowVisible(win) || !alive() {
+		t.Fatal("switching from tray changed the window or listener")
 	}
+	post.Call(uintptr(app), 0x8003, uintptr(id), 0x202)
+	waitUntil(t, "could not restore after hidden startup", func() bool { return windows.IsWindowVisible(win) })
+	quit()
 }
 
 // Exercise the packaged native panel, targeting only its own MyGo surface.
 // The first row is the isolated Codex above, the model comes from checkForwarding.
-func checkTraySwitch(t *testing.T, panel windows.HWND, path string) {
+func checkTraySwitch(t *testing.T, panel windows.HWND, path, model string, directory bool) {
 	t.Helper()
 	user := windows.NewLazySystemDLL("user32.dll")
 	class, err := windows.UTF16PtrFromString("MyGoSurface")
@@ -245,30 +289,40 @@ func checkTraySwitch(t *testing.T, panel windows.HWND, path string) {
 		}
 		return int(box[2]), int(box[3] * 358 / box[2])
 	}
-	// FitContent grows when Agent rows replace the loading message.
+	send := user.NewProc("PostMessageW")
+	submit := func(query string) {
+		for _, r := range query {
+			send.Call(surface, 0x102, uintptr(r), 1)
+		}
+		send.Call(surface, 0x100, 0x0D, 0x1C0001)
+		send.Call(surface, 0x101, 0x0D, 0xC01C0001)
+	}
+	// FitContent resizes when Agent rows replace the loading message.
 	waitUntil(t, "no Agent rows in tray", func() bool {
 		_, h := size()
+		if directory {
+			return h >= 165 && h < 340
+		}
 		return h >= 365 && h < 480
 	})
 	width, before := size()
-	point := uintptr((101*width/358)<<16 | (95 * width / 358))
-	send := user.NewProc("PostMessageW")
-	send.Call(surface, 0x200, 0, point)
-	send.Call(surface, 0x201, 1, point)
-	send.Call(surface, 0x202, 0, point)
+	if directory {
+		submit("codex")
+	} else {
+		point := uintptr((101*width/358)<<16 | (95 * width / 358))
+		send.Call(surface, 0x200, 0, point)
+		send.Call(surface, 0x201, 1, point)
+		send.Call(surface, 0x202, 0, point)
+	}
 	waitUntil(t, "model picker missing", func() bool {
 		_, h := size()
 		return h != before && h > 150
 	})
 	// Submit in the same burst as the search text, before the next frame.
-	for _, r := range "localtest/demo" {
-		send.Call(surface, 0x102, uintptr(r), 1)
-	}
-	send.Call(surface, 0x100, 0x0D, 0x1C0001)
-	send.Call(surface, 0x101, 0x0D, 0xC01C0001)
+	submit(model)
 	waitUntil(t, "tray selection did not reach isolated Codex", func() bool {
 		data, err := os.ReadFile(path)
-		return err == nil && bytes.Contains(data, []byte(`model = "localtest/demo"`))
+		return err == nil && bytes.Contains(data, []byte(fmt.Sprintf("model = %q", model)))
 	})
 }
 

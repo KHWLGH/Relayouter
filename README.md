@@ -85,7 +85,9 @@ Windows 原生桌面客户端。MyGo 负责窗口与绘制，Magpie 提供网关
 | [preferences](internal/desktop/preferences) | 设置、权限、插件和备份 |
 | [tray](internal/desktop/tray) | 托盘中的 Agent、模型与推理强度选择器，复用接入页的模型目录 |
 
-模块路径位于 `github.com/yetone/magpie` 下，以满足 Go 对上游 `internal` 包的导入限制。升级 Magpie 时，用 `TestUsageHandler` 和 `TestSessionDeltaRecovery` 检查管理接口、标签及增量读取，用 `TestSnapshotMatchesMagpie` 对照统计口径。打包测试 `TestPackagedDesktop` 用本机模拟上游返回 200、400 和 429，按路由编号核对进行中的请求、最终响应、计费密钥和缓存用量。
+模块路径位于 `github.com/yetone/magpie` 下，以满足 Go 对上游 `internal` 包的导入限制。升级 Magpie 时，用 `TestUsageHandler` 和 `TestSessionDeltaRecovery` 检查管理接口、标签及增量读取，用 `TestSnapshotMatchesMagpie` 对照统计口径。
+
+打包测试 `TestPackagedDesktop` 从正常窗口和仅托盘两种状态启动程序，通过左键快速面板和右键「切换模型」写入临时 Codex 配置。本机模拟上游返回 200、400 和 429，测试按路由编号核对进行中的请求、最终响应、计费密钥和缓存用量，并检查更改 Token 预算后实际到达上游的请求数。
 
 ## 专项验证
 
