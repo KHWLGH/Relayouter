@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -54,18 +53,15 @@ func (p *backupPage) previewSync(s syncStatus) {
 // PreviewWith would reuse saved credentials for empty fields. A temporary
 // preview is only for an unconfigured machine and never saves a setup.
 func temporaryPlan(ctx context.Context, cfg davsync.Config) (davsync.Plan, error) {
-	u, err := url.Parse(cfg.URL)
-	if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return davsync.Plan{}, errors.New("请输入 WebDAV 目录地址，账号和密码请单独填写")
+	cfg.URL, cfg.User = strings.TrimSpace(cfg.URL), strings.TrimSpace(cfg.User)
+	if err := checkWebDAVAddress(cfg.URL); err != nil {
+		return davsync.Plan{}, err
 	}
-	if cfg.Passphrase == "" || cfg.User != "" && cfg.Password == "" {
-		return davsync.Plan{}, errors.New("请填写同步口令和对应的服务密码")
+	if err := checkWebDAVCredentials(cfg); err != nil {
+		return davsync.Plan{}, err
 	}
-	if cfg.Password == cfg.Passphrase {
-		return davsync.Plan{}, errors.New("同步口令必须与服务密码分开设置")
-	}
-	if _, ok := davsync.Load(); ok {
-		return davsync.Plan{}, core.ErrChanged
+	if _, err := (syncStatus{}).webDAVConfig(); err != nil {
+		return davsync.Plan{}, err
 	}
 	plan, err := davsync.PreviewWith(ctx, cfg)
 	return plan, syncFailure(err)
@@ -82,7 +78,6 @@ func (p *backupPage) temporarySyncPreview() {
 		widgets.Input(c, "同步口令", "用于解密服务器备份", &cfg.Passphrase).Password()
 		widgets.Checked(c, "比较 Agent 配置", &cfg.Agents)
 	}, Apply: func(ctx context.Context) (string, error) {
-		cfg.URL = strings.TrimSpace(cfg.URL)
 		var err error
 		plan, err = temporaryPlan(ctx, cfg)
 		return "", err
@@ -94,7 +89,7 @@ func (p *backupPage) temporarySyncPreview() {
 }
 
 func (p *backupPage) syncPlanSheet(s syncStatus, plan davsync.Plan) *core.Sheet {
-	var conflicts, changed, accept, expired bool
+	var conflicts, changed, accept, upload, expired bool
 	for _, part := range plan.Parts {
 		conflicts = conflicts || part.Replaces
 		changed = changed || part.Do == "in" || part.Do == "up"
@@ -107,10 +102,11 @@ func (p *backupPage) syncPlanSheet(s syncStatus, plan davsync.Plan) *core.Sheet 
 			return
 		}
 		if temporary {
-			widgets.Paragraph(c, "临时 WebDAV 预览，仅比较配置差异。")
+			widgets.Paragraph(c, "临时 WebDAV 预览，仅比较配置差异。偏好设置不含本机设置。")
 		} else {
 			widgets.KeyValue(c, s.mode, s.server)
 			widgets.Paragraph(c, "同步范围　"+strings.Join(s.scope, "、"))
+			s.describeSettings(c)
 		}
 		if plan.Empty {
 			widgets.Paragraph(c, "服务器尚无备份，首次同步将上传本机配置。")
@@ -139,6 +135,9 @@ func (p *backupPage) syncPlanSheet(s syncStatus, plan davsync.Plan) *core.Sheet 
 		if len(s.extras) > 0 {
 			widgets.Paragraph(c, "执行时还会按本机设置同步"+strings.Join(s.extras, "、")+"。这些内容未逐项预览。")
 		}
+		if plan.Empty && !temporary {
+			widgets.Checked(c, "确认首次上传本机配置", &upload)
+		}
 		if conflicts && !temporary {
 			widgets.Paragraph(c, "Magpie 会尝试在同步目录保存被替换的副本。")
 			widgets.Checked(c, "确认按上列方向替换冲突项", &accept)
@@ -152,11 +151,14 @@ func (p *backupPage) syncPlanSheet(s syncStatus, plan davsync.Plan) *core.Sheet 
 		if expired {
 			return "", syncFailure(davsync.ErrPlanChanged)
 		}
-		if conflicts && !accept {
-			return "", errors.New("请先核对并确认冲突项的替换方向")
-		}
 		if err := s.checkTarget(); err != nil {
 			return "", syncFailure(err)
+		}
+		if plan.Empty && !upload {
+			return "", errors.New("请先确认首次上传本机配置")
+		}
+		if conflicts && !accept {
+			return "", errors.New("请先核对并确认冲突项的替换方向")
 		}
 		if err := davsync.SyncPreviewed(ctx, plan.Token); err != nil {
 			expired = errors.Is(err, davsync.ErrPlanChanged)

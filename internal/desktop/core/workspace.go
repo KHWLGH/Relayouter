@@ -126,17 +126,31 @@ func (d *Runtime) Split(c *ui.Context, menu *Collection, title string, items []w
 
 func (d *Runtime) SplitFiltered(c *ui.Context, menu *Collection, title string, filter func(string) []widgets.Item, selectRow func(string), detail func(string)) {
 	d.splitPane(c, menu, title, d.collectionWidth(), func() []widgets.Item {
-		field := widgets.SearchField(c, "搜索"+title, &menu.Search, "搜索"+title).Label("搜索" + title)
-		if menu.FocusSearch {
-			menu.FocusSearch = false
-			field.Focus()
-		}
+		menu.searchInput(c, title, "搜索"+title)
 		filtered := filter(menu.Search)
 		if menu.Search != "" && len(filtered) == 0 {
 			widgets.Empty(c, "暂无匹配的"+title)
 		}
 		return filtered
 	}, selectRow, detail)
+}
+
+func (m *Collection) searchInput(c *ui.Context, title, hint string) ui.Element {
+	field := widgets.SearchField(c, "搜索"+title, &m.Search, hint).Label("搜索" + title)
+	if m.FocusSearch {
+		m.FocusSearch = false
+		field.Focus()
+	}
+	return field
+}
+
+// SplitPaged leaves filtering to the data source. The field stays mounted
+// while a new page loads, including when the previous query matched nothing.
+func (d *Runtime) SplitPaged(c *ui.Context, menu *Collection, title, hint string, items []widgets.Item, search func(), detail func(string)) {
+	d.splitPane(c, menu, title, d.collectionWidth(), func() []widgets.Item {
+		menu.searchInput(c, title, hint).OnChange(search)
+		return items
+	}, nil, detail)
 }
 
 func (d *Runtime) splitPane(c *ui.Context, menu *Collection, title string, width float32, filters func() []widgets.Item, selectRow func(string), detail func(string)) {

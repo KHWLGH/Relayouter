@@ -69,19 +69,31 @@ func (c Client) PluginPages(ctx context.Context) ([]PluginPage, error) {
 var wrapperHTML string
 var wrapper = template.Must(template.New("plugin").Parse(wrapperHTML))
 
+// Only the wrapper reports load state. A timeout can recover when a slow
+// document answers. A script or policy failure ends this document instead.
+type PluginLoad struct {
+	Ready   bool
+	Timeout string
+	Failure string
+}
+
 type PluginFrame struct {
 	OpenURL       func(string) error
 	OpenPlugin    func(string) error
 	Busy          func(bool)
+	LoadChanged   func()
 	client        Client
 	page          PluginPage
 	folder        string
 	nonce         string
+	hosted        bool
 	serviceOrigin string
 	context       map[string]any
 
 	mu                    sync.Mutex
 	dark, visible, closed bool
+	document              uint64
+	load                  PluginLoad
 	action                map[string]any
 	lastOpen              time.Time
 	previousPanel         <-chan struct{}
@@ -122,8 +134,12 @@ func (c Client) Frame(ctx context.Context, old PluginPage, dark bool, subject ma
 				return nil, errors.New("插件菜单已发生变化，请刷新后重试")
 			}
 		}
-		if c.Handler == nil && p.Slot == "" {
-			f.serviceOrigin = pageServiceOrigin(p.Spec)
+		if c.Handler == nil {
+			window, only := plugin.Window(plugin.Target(p.Spec))
+			f.hosted = window != nil && !only
+			if f.hosted && p.Slot == "" && window.Page != nil && window.Page.Service != nil {
+				f.serviceOrigin = pageServiceOrigin(p.Spec, window.Page.Service)
+			}
 		}
 		return f, nil
 	}
@@ -151,16 +167,12 @@ func (p PluginPage) menuAction(action map[string]any) map[string]any {
 // The native Magpie handler leaves service empty. A hosted page navigates
 // its own sandbox to the loopback port assigned by Magpie. A page-only
 // package has no service, even if it put a port in its manifest.
-func pageServiceOrigin(spec string) string {
-	w, only := plugin.Window(plugin.Target(spec))
-	if only || w == nil || w.Page == nil || w.Page.Service == nil {
-		return ""
-	}
+func pageServiceOrigin(spec string, service *plugin.ServiceSpec) string {
 	list := plugin.Load()
 	for _, e := range list.Plugins {
 		if e.Spec == spec && !e.Off {
 			options := plugin.MovedServices(list)[spec].Apply(e.Options)
-			port := w.Page.Service.ServicePort(options)
+			port := service.ServicePort(options)
 			if port > 0 && strconv.Itoa(port) != gateway.Port() {
 				return "http://127.0.0.1:" + strconv.Itoa(port)
 			}
@@ -171,8 +183,33 @@ func pageServiceOrigin(spec string) string {
 
 func (f *PluginFrame) Page() PluginPage { return f.page }
 
+// The launcher's hello precedes its location.replace. Some services use
+// bare postMessage calls and never load Magpie's bridge. Observe their
+// own document, without exposing the wrapper nonce or granting origin access.
+func (f *PluginFrame) ServicePreload() string {
+	if f.serviceOrigin == "" {
+		return ""
+	}
+	return `if (window !== top && parent === top && location.origin === new URL(` + strconv.Quote(f.serviceOrigin) + `).origin) {
+		addEventListener("DOMContentLoaded", () => {
+			const status = performance.getEntriesByType("navigation")[0]?.responseStatus || 0
+			parent.postMessage({relayouterService: status}, "*")
+		}, {once:true})
+	}`
+}
+
+func (f *PluginFrame) LoadState() PluginLoad {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.load
+}
+
 func (f *PluginFrame) Reusable(next *PluginFrame) bool {
-	return f.serviceOrigin == next.serviceOrigin && reflect.DeepEqual(f.page, next.page) && reflect.DeepEqual(f.context, next.context)
+	f.mu.Lock()
+	ready := !f.closed && f.load.Ready
+	f.mu.Unlock()
+	return ready && f.hosted == next.hosted && f.serviceOrigin == next.serviceOrigin &&
+		reflect.DeepEqual(f.page, next.page) && reflect.DeepEqual(f.context, next.context)
 }
 
 // A newly prepared action belongs to one opening, including a return
@@ -279,6 +316,83 @@ func (f *PluginFrame) handler() http.Handler {
 	return localHandler()
 }
 
+// LastHostLoad reads the host's last report for this exact package. Asking
+// Plugins here would start a host just to diagnose its last startup.
+func (f *PluginFrame) LastHostLoad() plugin.Loaded {
+	if !f.hosted {
+		return plugin.Loaded{}
+	}
+	loaded, ok := plugin.LastLoaded()
+	if !ok {
+		return plugin.Loaded{}
+	}
+	for _, p := range loaded {
+		if p.Spec == f.page.Spec {
+			return p
+		}
+	}
+	return plugin.Loaded{}
+}
+
+func (f *PluginFrame) beginDocument() uint64 {
+	f.mu.Lock()
+	f.document++
+	id := f.document
+	f.load = PluginLoad{}
+	f.mu.Unlock()
+	if id > 1 && f.LoadChanged != nil {
+		f.LoadChanged()
+	}
+	return id
+}
+
+// The outer document alone holds the nonce. Keep these reports out of the
+// plugin RPC vocabulary, and reject late reports from a browser reload.
+func (f *PluginFrame) reportLoad(w http.ResponseWriter, r *http.Request) {
+	var report struct {
+		Document       uint64
+		State, Message string
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&report); err != nil {
+		http.Error(w, "无效的页面状态", http.StatusBadRequest)
+		return
+	}
+	var load PluginLoad
+	switch report.State {
+	case "ready":
+		load.Ready = true
+	case "timeout":
+		load.Timeout = "插件页面未响应，请检查插件文件"
+		if f.serviceOrigin != "" {
+			load.Timeout = "未收到本机服务的页面响应，请检查插件服务和端口"
+		}
+	case "failed":
+		load.Failure = strings.TrimSpace(report.Message)
+		if load.Failure == "" {
+			load.Failure = "插件页面加载失败"
+		}
+	default:
+		http.Error(w, "无效的页面状态", http.StatusBadRequest)
+		return
+	}
+	f.mu.Lock()
+	if f.closed || report.Document == 0 || report.Document != f.document {
+		f.mu.Unlock()
+		http.Error(w, "插件页面已关闭", http.StatusGone)
+		return
+	}
+	changed := f.load != load && f.load.Failure == "" && !(f.load.Ready && load.Timeout != "")
+	if changed {
+		f.load = load
+	}
+	f.mu.Unlock()
+	if changed && f.LoadChanged != nil {
+		f.LoadChanged()
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = io.WriteString(w, "{}")
+}
+
 // ServeHTTP runs inside MyGo's private protocol. Expose just this frame's
 // assets and bridge calls. The iframe has an opaque origin. Only its
 // parent holds the nonce, and the plugin spec always comes from Go.
@@ -314,6 +428,7 @@ func (f *PluginFrame) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		err := wrapper.Execute(&doc, map[string]any{
 			"Nonce": f.nonce, "Src": src, "Dark": dark, "Visible": visible,
 			"Panel": f.page.Slot != "", "Context": f.context, "Action": f.TakeAction(), "Service": f.page.Service,
+			"Document": f.beginDocument(), "LocalService": f.serviceOrigin != "",
 		})
 		if err != nil {
 			http.Error(w, "无法生成插件页面", http.StatusInternalServerError)
@@ -328,6 +443,8 @@ func (f *PluginFrame) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.handler().ServeHTTP(w, r)
 	case r.Method == "POST" && r.Header.Get("X-Relayouter-Frame") == f.nonce && (origin == "" || origin == "http://"+host):
 		switch r.URL.Path {
+		case "/load":
+			f.reportLoad(w, r)
 		case "/bridge":
 			f.bridge(w, r)
 		case "/image":

@@ -32,7 +32,7 @@ func TestSyncTemporaryPreview(t *testing.T) {
 	defer server.Close()
 	p.status.Data = &backupStatus{auto: backup.AutoStatus(), sync: localSyncStatus()}
 	tt := ui.NewTester(p.rows, 366, 560)
-	if err := tt.Click("同步预览"); err != nil || host.sheet == nil || gets.Load() != 0 {
+	if err := tt.Click("临时预览"); err != nil || host.sheet == nil || gets.Load() != 0 {
 		t.Fatal("opening the form should stay local", err)
 	}
 	cfg := davsync.Config{URL: server.URL + "/dav", User: "fixture-user", Password: "fixture-password", Passphrase: "fixture-pass"}
@@ -216,6 +216,10 @@ func TestSyncUndoChangedLocally(t *testing.T) {
 	report, err := form.Apply(t.Context())
 	if err != nil || report != "偏好设置" || settings.Load().Theme != "light" {
 		t.Fatal("confirmed local undo failed", err)
+	}
+	form.Success(report)
+	if host.applied != 1 || !host.invalidated {
+		t.Fatal("undo did not apply restored settings")
 	}
 	if _, err := form.Apply(t.Context()); err == nil {
 		t.Fatal("stale undo still actionable")

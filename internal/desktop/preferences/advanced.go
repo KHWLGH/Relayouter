@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -15,7 +16,6 @@ import (
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/pluginrt"
 	"github.com/yetone/magpie/internal/provider"
-	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/settingsapi"
@@ -25,15 +25,18 @@ import (
 
 type Configuration struct {
 	Fields        []Preference
+	localOnly     bool
 	permissions   []permission
 	future        bool
 	plugins       []extension
 	pluginIssue   string
 	address       string
-	lan           bool
+	nameFormat    string
 	allowed       []string
+	allowEnv      bool
 	ruleCount     int
-	enabled       bool
+	allowCount    int
+	actionCount   int
 	providerIssue string
 }
 
@@ -47,12 +50,17 @@ type extension struct {
 	parts                       []pluginrt.Part
 	settings, opens             string
 	pageTitle, issue            string
+	searchTitles, moved         []string
+	advisory, lastError         string
+	flagged                     bool
 	enabled, builtin, essential bool
 	inUse                       bool
 }
 
 type Preference struct {
 	Key, Category, Title, Value string
+	local                       bool
+	aliases                     string
 	// Only simple inline choices are kept, never proxy addresses or telemetry secrets.
 	Inline  any
 	pair    [2]bool
@@ -64,7 +72,9 @@ func ReadSettings(ctx context.Context) (*Configuration, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := &Configuration{address: gateway.Addr(), lan: s.LAN, allowed: s.AllowIPs, ruleCount: len(s.RedactRules), enabled: !s.MaskingOff}
+	v := &Configuration{address: gateway.Addr(), nameFormat: provider.SuffixMode(), ruleCount: len(s.RedactRules),
+		allowCount: len(s.RedactAllow), actionCount: len(s.RedactActions)}
+	v.allowed, v.allowEnv = gateway.AllowIPs()
 	v.Fields = SettingsFields(s)
 	fontOptions()
 	if s.SessionReads != nil {
@@ -74,31 +84,40 @@ func ReadSettings(ctx context.Context) (*Configuration, error) {
 		v.permissions = append(v.permissions, permission{id, s.SessionReads.Reads(id)})
 	}
 	v.providerIssue = core.ErrorText(provider.FileError())
-	f, _, err := pluginrt.Load()
-	if err != nil {
-		v.pluginIssue = core.ErrorText(err)
-	} else {
+	_, _, builtinErr := pluginrt.Load()
+	_, installedErr := plugin.LoadChecked()
+	v.pluginIssue = core.ErrorText(errors.Join(builtinErr, installedErr))
+	return v, ctx.Err()
+}
+
+func (d *Editor) LoadPlugins() {
+	core.LoadData(d.Runtime, &d.Plugins, true, readPlugins)
+}
+
+// Keep the two plugin lists usable independently, even when settings.json
+// cannot be loaded. Resolve manifests and usage locks only in the catalog.
+func readPlugins(ctx context.Context) (*Configuration, error) {
+	v := &Configuration{}
+	f, _, builtinErr := pluginrt.Load()
+	if builtinErr == nil {
 		manifests := pluginrt.Registered()
-		composed := pluginrt.Compose(manifests, f)
-		for _, m := range manifests {
-			for _, state := range composed {
-				if state.ID == m.ID {
-					v.plugins = append(v.plugins, extension{
-						name: widgets.Fallback(m.Name, m.ID), id: m.ID, enabled: state.Enabled,
-						builtin: true, essential: m.Essential, inUse: state.InUse > 0 && !state.Optional,
-						parts: m.Parts, settings: m.SetAt, opens: m.Opens,
-					})
-					break
-				}
-			}
+		for i, state := range pluginrt.Compose(manifests, f) {
+			m := manifests[i]
+			v.plugins = append(v.plugins, extension{
+				name: widgets.Fallback(m.Name, m.ID), id: m.ID, enabled: state.Enabled,
+				builtin: true, essential: m.Essential, inUse: state.InUse > 0 && !state.Optional,
+				parts: m.Parts, settings: m.SetAt, opens: m.Opens,
+			})
 		}
 	}
-	installed, err := plugin.LoadNow()
-	if err != nil {
-		v.pluginIssue = core.ErrorText(err)
-	}
+	installed, installedErr := plugin.LoadChecked()
+	v.pluginIssue = core.ErrorText(errors.Join(builtinErr, installedErr))
+	snapshot := cachedPluginRuntime()
 	for _, p := range installed.Plugins {
-		v.plugins = append(v.plugins, installedExtension(p))
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		v.plugins = append(v.plugins, snapshot.installedExtension(p))
 	}
 	return v, ctx.Err()
 }
@@ -129,122 +148,14 @@ func preferenceValue(key string, v any) string {
 	return string(data)
 }
 
-func (d *Editor) OpenSettings(group string) {
-	d.FindSetting(group, "")
-}
-
-func (d *Editor) FindSetting(group, query string) {
-	d.settingsGroup = group
-	d.settingsFilter = query
-	if group == "托盘" {
-		d.Host.FetchTrayCards()
+func (d *Editor) settingRow(c *ui.Context, field Preference, width float32) {
+	if field.Key == "accountDiscovery" && settings.AccountDiscoveryOffIn(&settings.Settings{}) {
+		widgets.KeyValue(c, field.Title, "由 MAGPIE_NO_ACCOUNTS 关闭")
+		widgets.Rule(c)
+		return
 	}
-	d.Host.Visit("Advanced", "Magpie 设置")
-}
-
-func (d *Editor) SettingView(c *ui.Context, v *Configuration) {
-	switch d.Sub {
-	case "会话权限":
-		widgets.ScrollPage(c, d.Sub, func() { d.permissions(c, v) })
-	case "插件":
-		widgets.ScrollPage(c, d.Sub, func() { d.plugins(c, v) })
-	case "脱敏":
-		widgets.ScrollPage(c, d.Sub, func() { d.maskTester(c, v) })
-	case "备份":
-		widgets.ScrollPage(c, d.Sub, func() { d.backups(c) })
-	case "诊断":
-		widgets.ScrollPage(c, d.Sub, func() {
-			widgets.SectionLabel(c, "运行诊断")
-			widgets.KeyValue(c, "Magpie 配置", "读取正常")
-			widgets.KeyValue(c, "供应商配置", widgets.Fallback(v.providerIssue, "读取正常"))
-			widgets.KeyValue(c, "插件配置", widgets.Fallback(v.pluginIssue, "读取正常"))
-			widgets.KeyValue(c, "网关地址", v.address)
-			state := "就绪"
-			if d.Refreshing {
-				state = "正在同步"
-			} else if d.RefreshError != "" {
-				state = d.RefreshError
-			} else if d.ReadError != "" {
-				state = d.ReadError
-			}
-			widgets.KeyValue(c, "用量索引", state)
-			if d.Page != nil {
-				widgets.KeyValue(c, "最近同步", d.Page.Updated.Local().Format("2006-01-02 15:04:05"))
-			}
-			widgets.LinkRow(c, "检查网关", "查看运行进程和接入状态", func() { d.Host.Visit("Gateway", "") })
-			widgets.LinkRow(c, "重新同步", "重新读取本机账本", d.Host.Refresh)
-		})
-	default:
-		d.magpieSettings(c, v)
-	}
-}
-
-func (d *Editor) magpieSettings(c *ui.Context, v *Configuration) {
-	group := widgets.Fallback(d.settingsGroup, "通用")
-	widgets.Row(c, 46).Gap(5).Children(func() {
-		for _, tab := range settingsGroups {
-			name := tab
-			if d.ContentWidth < 600 {
-				name = widgets.Fallback(shortGroups[tab], tab)
-			}
-			widgets.TabControl(c, tab, name, tab == group && d.settingsFilter == "", func() {
-				d.settingsGroup, d.settingsFilter = tab, ""
-				if tab == "托盘" {
-					d.Host.FetchTrayCards()
-				}
-			})
-		}
-	})
-	widgets.Rule(c)
-	widgets.ScrollPage(c, group+d.settingsFilter, func() {
-		dedicated := d.specialSettings(c, v, group)
-		var fields, original []Preference
-		for _, field := range v.Fields {
-			if d.settingsFilter == "" && field.Category != group || !widgets.Matches(d.settingsFilter, field.Key, field.Title, field.Category) {
-				continue
-			}
-			if field.Category == "Magpie" {
-				original = append(original, field)
-			} else {
-				fields = append(fields, field)
-			}
-		}
-		tray := group == "托盘" && d.settingsFilter == ""
-		d.fieldRows(c, fields, tray)
-		if tray {
-			d.Host.TraySettings(c)
-		}
-		if len(original) > 0 {
-			widgets.SectionLabel(c, "Magpie 客户端专用设置")
-			d.fieldRows(c, original, false)
-		}
-		if len(fields)+len(original) == 0 && !dedicated {
-			widgets.Empty(c, "暂无匹配的设置")
-		}
-	})
-}
-
-func (d *Editor) fieldRows(c *ui.Context, fields []Preference, tray bool) {
-	columns := 1
-	if d.ContentWidth >= 960 || tray && d.ContentWidth >= 530 {
-		columns = 2
-	}
-	for i := 0; i < len(fields); i += columns {
-		widgets.Row(c, 47).Gap(20).Children(func() {
-			for col := 0; col < columns; col++ {
-				widgets.Flex(ui.Column(c)).Children(func() {
-					if i+col < len(fields) {
-						d.settingRow(c, fields[i+col])
-					}
-				})
-			}
-		})
-	}
-}
-
-func (d *Editor) settingRow(c *ui.Context, field Preference) {
-	if field.Key == "closeToTray" {
-		d.Host.TrayCloseControl(c)
+	if field.local {
+		d.Host.LocalSetting(c, field)
 		return
 	}
 	if face, ok := field.Inline.(*fonts.Face); ok {
@@ -256,7 +167,7 @@ func (d *Editor) settingRow(c *ui.Context, field Preference) {
 		return
 	}
 	if field.Inline != nil {
-		d.inlineSetting(c.Key(field.Key), field)
+		d.inlineSetting(c.Key(field.Key), field, width)
 		return
 	}
 	widgets.Action(c, "设置 "+field.Key, func() { d.editPreference(field) }).FillWidth().Height(46).PaddingX(6).Gap(16).Children(func() {
@@ -274,13 +185,15 @@ func saveSetting(key string, old any, value json.RawMessage) error {
 	// Magpie's general settings merge preserves these machine-local
 	// fields. Change just the requested value under the file lock.
 	switch key {
-	case "openInTray", "quotaReads", "claudeReads", "quotaEvery", "sessionTerminal":
+	case "openInTray", "quotaReads", "claudeReads", "quotaEvery", "sessionTerminal", "panelUsageHidden":
 		return settings.Edit(func(s *settings.Settings) error {
 			current, ok := settingsapi.Value(*s, key)
 			if !ok || !reflect.DeepEqual(current, old) {
 				return core.ErrChanged
 			}
 			switch key {
+			case "panelUsageHidden":
+				return json.Unmarshal(value, &s.PanelUsageHidden)
 			case "openInTray":
 				return json.Unmarshal(value, &s.OpenInTray)
 			case "sessionTerminal":
@@ -298,7 +211,20 @@ func saveSetting(key string, old any, value json.RawMessage) error {
 	if err != nil {
 		return err
 	}
+	if key == "modelNameFormat" {
+		if provider.SuffixMode() != old {
+			return core.ErrChanged
+		}
+		var mode string
+		if err := json.Unmarshal(value, &mode); err != nil {
+			return err
+		}
+		return provider.SetSuffixMode(mode)
+	}
 	was, ok := settingsapi.Value(latest, key)
+	if key == "whatsNew" {
+		was = latest.WhatsNewWhen()
+	}
 	if !ok || !reflect.DeepEqual(was, old) {
 		return core.ErrChanged
 	}
@@ -310,7 +236,7 @@ func saveSetting(key string, old any, value json.RawMessage) error {
 	return err
 }
 
-func (d *Editor) inlineSetting(c *ui.Context, f Preference) {
+func (d *Editor) inlineSetting(c *ui.Context, f Preference, width float32) {
 	if enabled, ok := f.Inline.(bool); ok {
 		widgets.SwitchRow(c, f.Title, enabled, d.Saving || d.Settings.Busy, func(next bool) {
 			d.chooseSetting(f, fmt.Sprint(next))
@@ -337,10 +263,11 @@ func (d *Editor) inlineSetting(c *ui.Context, f Preference) {
 			current = "dark"
 		}
 		busy := d.Saving || d.Settings.Busy
-		if widgets.FitsChoices(c, options, 278) {
+		labelWidth, _ := c.MeasureText(0, ui.Span{Text: f.Title, Size: 14, Font: c.Theme().Font})
+		if widgets.FitsChoices(c, options, min(300, width-labelWidth-26)) {
 			widgets.ChoiceBar(c, f.Title, current, options, busy, choose)
 		} else {
-			widgets.SelectValue(c, f.Title, current, options, choose).Width(192).Disabled(busy)
+			widgets.SelectValue(c, f.Title, current, options, choose).Width(min(208, max(112, width-labelWidth-26))).Disabled(busy)
 		}
 	})
 	widgets.Rule(c)
@@ -350,6 +277,10 @@ func (d *Editor) editPreference(field Preference) {
 	key := field.Key
 	if key == "fallback" {
 		d.Host.EditGlobalFallbacks()
+		return
+	}
+	if key == settings.ClockCodexWarm || key == settings.ClockClaudeWarm {
+		d.editWarmupTimes(field)
 		return
 	}
 	d.Host.Prepare(field.Title, func(context.Context) (*core.Sheet, error) {
@@ -413,7 +344,8 @@ func (d *Editor) editPreference(field Preference) {
 				}
 				value, _ = json.Marshal(input)
 			case []string:
-				var lines []string
+				// Settings merge treats null as "keep the previous list".
+				lines := make([]string, 0)
 				for _, v := range strings.Split(text, "\n") {
 					if strings.TrimSpace(v) != "" {
 						lines = append(lines, strings.TrimSpace(v))
@@ -443,15 +375,13 @@ func (d *Editor) editAllowed(old []string) {
 		if err != nil {
 			return "", err
 		}
-		current, err := settings.LoadChecked()
-		if err != nil {
-			return "", err
-		}
-		if !slices.Equal(current.AllowIPs, old) {
-			return "", core.ErrChanged
-		}
-		current.AllowIPs = allowed
-		return "", settings.Save(current)
+		return "", settings.Edit(func(current *settings.Settings) error {
+			if !slices.Equal(current.AllowIPs, old) || strings.TrimSpace(os.Getenv(gateway.AllowIPsEnv)) != "" {
+				return core.ErrChanged
+			}
+			current.AllowIPs = allowed
+			return nil
+		})
 	}})
 }
 
@@ -491,81 +421,6 @@ func (d *Editor) permissions(c *ui.Context, v *Configuration) {
 	for _, p := range v.permissions {
 		toggle(p, false)
 	}
-}
-
-func (d *Editor) EditRules() {
-	d.Host.Prepare("自定义规则", func(context.Context) (*core.Sheet, error) {
-		s, err := settings.LoadChecked()
-		if err != nil {
-			return nil, err
-		}
-		data, _ := json.MarshalIndent(s.RedactRules, "", "  ")
-		text := string(data)
-		if len(s.RedactRules) == 0 {
-			text = "[]"
-		}
-		return &core.Sheet{Title: "自定义脱敏规则", Body: func(c *ui.Context) {
-			widgets.Paragraph(c, "每条规则包含 kind、prefix 或 regex。保存时由 Magpie 校验规则。")
-			widgets.Area(c, "规则   /   JSON 数组", &text, 355)
-		}, Apply: func(context.Context) (string, error) {
-			var list []redact.Rule
-			dec := json.NewDecoder(strings.NewReader(text))
-			dec.DisallowUnknownFields()
-			if !json.Valid([]byte(text)) || dec.Decode(&list) != nil {
-				return "", fmt.Errorf("请检查 JSON 数组与字段")
-			}
-			checked, err := redact.CheckRules(list)
-			if err != nil {
-				return "", err
-			}
-			latest, err := settings.LoadChecked()
-			if err != nil {
-				return "", err
-			}
-			if !reflect.DeepEqual(latest.RedactRules, s.RedactRules) {
-				return "", core.ErrChanged
-			}
-			latest.RedactRules = checked
-			return "", settings.Save(latest)
-		}}, nil
-	})
-}
-
-func (d *Editor) maskTester(c *ui.Context, v *Configuration) {
-	widgets.TitleRow(c, "测试脱敏", "网关脱敏"+widgets.EnabledText(v.enabled)+"   /   使用本机文本规则", func() {
-		widgets.Button(c, "自定义规则", false, d.EditRules)
-		widgets.Button(c, "脱敏设置", false, func() { d.OpenSettings("隐私与安全") })
-	})
-	widgets.Rule(c)
-	widgets.Area(c, "待检查文本", &d.sample, 175)
-	widgets.Row(c, 69).Gap(10).Children(func() {
-		widgets.Button(c, "预览结果", true, func() {
-			sample := d.sample
-			d.previewBusy = true
-			go func() {
-				s, err := settings.LoadChecked()
-				var text string
-				if err == nil {
-					text = redact.Preview(sample, redact.Options{Secrets: s.Redact, Personal: s.RedactPersonal, Words: s.RedactWords,
-						WordsWhole: s.RedactWordsWhole, WordsAnyCase: s.RedactWordsAnyCase, Rules: s.RedactRules, Kinds: s.RedactKinds,
-						Shape: s.RedactShape, Actions: s.RedactActions, Allow: s.RedactAllow})
-				}
-				d.Win.Update(func() {
-					d.previewBusy = false
-					if err != nil {
-						d.Tell(core.ErrorText(err))
-						return
-					}
-					if d.sample == sample {
-						d.masked = text
-					}
-				})
-			}()
-		}).Disabled(d.previewBusy || d.sample == "")
-		widgets.Button(c, "清空", false, func() { d.sample = ""; d.masked = "" })
-	})
-	widgets.SectionLabel(c, "预览")
-	widgets.Paragraph(c, d.masked)
 }
 
 func (d *Editor) InvalidateSettings() { d.Settings.Stale = true }

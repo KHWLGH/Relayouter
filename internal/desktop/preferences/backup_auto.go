@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/backup"
+	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
@@ -34,7 +35,7 @@ func backupKind(b backup.AutoBackup) string {
 	if b.Reason == backup.ReasonRestore {
 		return "恢复前副本"
 	}
-	return "本机备份"
+	return "本机快照"
 }
 
 func backupSize(size int64) string {
@@ -66,13 +67,20 @@ func (p *backupPage) autoRows(c *ui.Context, v backup.AutoView) {
 		widgets.Paragraph(c, v.Error)
 	}
 	size := len(v.Backups)
-	widgets.Row(c, 39).Gap(8).Children(func() {
-		widgets.Label(c, "最近备份", 14, widgets.Ink).FontWeight(650)
-		count := fmt.Sprintf("%d 份", size)
-		if v.Unread > 0 {
-			count += fmt.Sprintf("  ·  %d 份暂时无法读取", v.Unread)
+	if v.Unread > 0 {
+		widgets.Paragraph(c, fmt.Sprintf("%d 份快照暂时无法读取，请检查目录中的文件。", v.Unread))
+	}
+	if size == 0 {
+		if v.Unread == 0 && v.Error == "" {
+			widgets.Row(c, 40).Children(func() {
+				widgets.Label(c, "暂无快照。创建后可在这里预览和恢复。", 13, widgets.Body)
+			})
 		}
-		widgets.Flex(widgets.Label(c, count, 13, widgets.Body))
+		return
+	}
+	widgets.Row(c, 39).Gap(8).Children(func() {
+		widgets.Label(c, "快照记录", 14, widgets.Ink).FontWeight(650)
+		widgets.Flex(widgets.Label(c, fmt.Sprintf("共 %d 份", size), 13, widgets.Body))
 		if size > 3 {
 			title := "查看全部"
 			if p.expanded {
@@ -86,18 +94,19 @@ func (p *backupPage) autoRows(c *ui.Context, v backup.AutoView) {
 		size = min(size, 3)
 	}
 	stamp := "01-02 15:04:05"
-	if p.ContentWidth >= 480 {
+	if p.width >= 480 {
 		stamp = "2006-01-02 15:04:05"
 	}
 	for _, b := range v.Backups[:size] {
-		widgets.Action(c, "预览 "+b.Name, func() { p.previewAuto(v.Dir, b) }).FillWidth().Height(36).Gap(10).PaddingX(6).Children(func() {
-			widgets.Label(c, b.Made.Local().Format(stamp), 13, widgets.Ink)
+		widgets.Action(c, "预览 "+b.Name, func() { p.previewAuto(v.Dir, b) }).FillWidth().Height(36).Gap(7).PaddingX(4).Children(func() {
+			widgets.Tip(c, widgets.Label(c, b.Made.Local().Format(stamp), 13, widgets.Ink), b.Name)
 			widgets.Flex(widgets.Label(c, backupKind(b), 13, widgets.Ink))
-			if p.ContentWidth >= 440 {
-				widgets.Label(c, fmt.Sprintf("%d 个供应商", b.Providers), 13, widgets.Body)
+			if p.width >= 440 {
+				widgets.Label(c, fmt.Sprintf("%d 个供应商", b.Providers), 13, widgets.Body).Width(86).TextAlign(ui.End)
 			}
-			widgets.Label(c, backupSize(b.Size), 13, widgets.Body)
-			widgets.Icon(c, "next", 15, widgets.Body)
+			widgets.Label(c, backupSize(b.Size), 13, widgets.Body).Width(70).TextAlign(ui.End)
+			widgets.Label(c, "预览与恢复", 13, widgets.Ink).MarginLeft(5)
+			widgets.Icon(c, "next", 14, widgets.Body)
 		})
 		widgets.Rule(c)
 	}
@@ -115,7 +124,7 @@ func (p *backupPage) openFolder(dir string) {
 }
 
 func (p *backupPage) backupNow() {
-	p.Host.ChangeAfter("已创建本机备份", func() error {
+	p.Host.ChangeAfter("已创建本机快照", func() error {
 		if _, err := backup.AutoNow("Relayouter"); err != nil {
 			return errors.New("备份失败，请检查本机配置和目录权限")
 		}
@@ -163,7 +172,7 @@ func autoFormFrom(cfg backup.AutoConfig) autoForm {
 	}
 }
 
-func (f autoForm) save(old autoForm, clearLogin bool) error {
+func (f autoForm) save(old autoForm, clearLogin bool, pass, repeat string) error {
 	cfg, err := loadAutoConfig()
 	if err != nil {
 		return err
@@ -173,8 +182,16 @@ func (f autoForm) save(old autoForm, clearLogin bool) error {
 	}
 	cfg.Off, cfg.Hours, cfg.Keep, cfg.Dir = !f.on, f.hours, f.keep, f.dir
 	cfg.NoSkills, cfg.NoMCP = !f.skills, !f.mcp
+	cfg.SignIns = f.signIns
 	if clearLogin {
 		cfg.SignIns, cfg.Passphrase = false, ""
+	} else if f.signIns && !old.signIns && settings.AccountDiscoveryOff() {
+		return errors.New("本机已关闭订阅账户发现，无法备份登录状态")
+	} else if f.signIns && !old.hasPassphrase {
+		if pass == "" || pass != repeat {
+			return errors.New("请为登录状态输入两次相同的快照口令")
+		}
+		cfg.Passphrase = pass
 	}
 	if err := backup.SaveAuto(cfg); err != nil {
 		return errors.New("无法保存自动备份设置，请检查配置和目录权限")
@@ -191,6 +208,8 @@ func (p *backupPage) editAutoBackup() {
 		old := autoFormFrom(cfg)
 		form := old
 		var clearLogin bool
+		var pass, repeat string
+		accountsOff := settings.AccountDiscoveryOff()
 		defaultDir := backup.AutoDefaultDir()
 		keeps := slices.Clone(backup.AutoKeeps)
 		if old.keep != 0 && !slices.Contains(keeps, old.keep) {
@@ -200,7 +219,7 @@ func (p *backupPage) editAutoBackup() {
 			widgets.SwitchRow(c, "自动备份", form.on, false, func(next bool) { form.on = next })
 			backupChoices(c, "备份间隔", &form.hours, backup.DefaultHours, backup.AutoHours, backupInterval)
 			backupChoices(c, "每类保留", &form.keep, backup.DefaultKeep, keeps, func(n int) string { return strconv.Itoa(n) + " 份" })
-			widgets.Paragraph(c, "定时检查时，配置有变化才创建备份。本机备份和恢复前副本分别保留。")
+			widgets.Paragraph(c, "定时检查到配置变化才创建快照。本机快照和恢复前副本分别保留。")
 			widgets.Rule(c)
 			dir := widgets.Fallback(form.dir, defaultDir)
 			widgets.Row(c, 46).Gap(8).Children(func() {
@@ -219,13 +238,36 @@ func (p *backupPage) editAutoBackup() {
 			widgets.Rule(c)
 			widgets.Label(c, "随资源库备份", 14, widgets.Ink).MarginTop(12)
 			backupLibraryChecks(c, &form.skills, &form.mcp)
-			widgets.Paragraph(c, "恢复时，未勾选的类别沿用本机内容。密钥和登录状态可通过「创建加密备份」导出。")
-			if old.signIns || old.hasPassphrase {
-				widgets.Paragraph(c, "默认保留登录状态备份设置和已有口令。移除口令后，旧备份中的登录状态可能无法恢复。")
+			widgets.Paragraph(c, "未勾选的类别在恢复时沿用本机内容。快照不含密钥，迁移密钥请用「导出加密备份」。")
+			widgets.Rule(c)
+			if !clearLogin {
+				widgets.Checked(c, "备份登录状态", &form.signIns).Disabled(accountsOff && !old.signIns)
+				if accountsOff {
+					if settings.AccountDiscoveryOffIn(&settings.Settings{}) {
+						widgets.Paragraph(c, "MAGPIE_NO_ACCOUNTS 已关闭订阅账户发现，登录状态备份不可用。")
+					} else {
+						widgets.Paragraph(c, "备份登录状态需在「设置 → 隐私与安全」开启「发现订阅账号」。")
+					}
+				}
+				if form.signIns {
+					widgets.Paragraph(c, "快照只加密可复制的登录状态。口令保存在本机配置中，用于自动备份和恢复。")
+					if !old.hasPassphrase {
+						widgets.Input(c, "快照口令", "输入登录状态的加密口令", &pass).Password()
+						widgets.Input(c, "确认快照口令", "再次输入口令", &repeat).Password()
+					}
+				}
+			}
+			if old.hasPassphrase {
+				widgets.Paragraph(c, "已保存快照口令。移除后，旧快照中的登录状态可能无法恢复。")
 				widgets.Checked(c, "停用登录状态备份并移除旧口令", &clearLogin)
 			}
-		}, Apply: func(context.Context) (string, error) {
-			return "", form.save(old, clearLogin)
+		}, Dismiss: func() {
+			pass, repeat = "", ""
+		}, Apply: func(ctx context.Context) (string, error) {
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
+			return "", form.save(old, clearLogin, pass, repeat)
 		}, Success: func(string) {
 			p.refresh()
 			p.Tell("已保存备份设置")

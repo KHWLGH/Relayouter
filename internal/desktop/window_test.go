@@ -3,6 +3,7 @@ package desktop
 import (
 	"bytes"
 	"context"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -421,6 +422,65 @@ func TestAgentResourceNavigation(t *testing.T) {
 	}
 }
 
+func TestPluginWindowLayout(t *testing.T) {
+	widgets.LoadDesign()
+	for _, layout := range []struct {
+		width, height, zoom int
+		dpi                 float32
+		sidebar             bool
+	}{
+		{560, 420, 100, 1, false},
+		{660, 600, 80, 1.5, false},
+		{840, 630, 150, 2, false},
+		{698, 420, 100, 1, true},
+		{1047, 630, 150, 1.5, true},
+	} {
+		d := fixture()
+		d.expandRail, d.zoomPercent = layout.sidebar, layout.zoom
+		d.Plugins.Busy = true
+		tt := ui.NewTester(d.view, layout.width, layout.height)
+		tt.SetScale(layout.dpi)
+		tt.Frame()
+		clickOn(t, tt, "插件")
+		if !tt.HasText("正在读取插件") {
+			t.Fatal("missing plugin loading state", layout)
+		}
+		row := func(labels ...string) ui.Rect {
+			t.Helper()
+			var prev ui.Rect
+			for _, name := range labels {
+				r, ok := tt.Find(name)
+				if !ok || r.W < 20 || r.H < 16 || r.X < prev.X+prev.W-1 ||
+					r.X+r.W > float32(layout.width)+1 || r.Y < 0 || r.Y+r.H > float32(layout.height)+1 ||
+					prev.W > 0 && math.Abs(float64(r.Y+r.H/2-prev.Y-prev.H/2)) > 1 {
+					t.Fatalf("%+v: misplaced %q %v after %v", layout, name, r, prev)
+				}
+				prev = r
+			}
+			return prev
+		}
+		header := row("筛选插件 全部插件", "筛选插件 已安装", "筛选插件 页面与面板", "筛选插件 内置", "筛选插件 已停用", "刷新当前页面")
+		toolbar := row("搜索插件", "安装插件", "插件市场")
+		if toolbar.Y < header.Y+header.H {
+			t.Fatal("plugin filters overlap actions", layout)
+		}
+		d.Plugins.Busy = false
+		clickOn(t, tt, "筛选插件 页面与面板")
+		if !tt.HasText("暂无可打开的插件页面或面板") {
+			t.Fatal("wrong scope after loading", layout)
+		}
+		tt.Key(ui.Cmd, ui.KeyF)
+		tt.Type("notes")
+		if !tt.Focused("搜索插件") || !tt.HasText("没有匹配的插件") || toolbar != row("搜索插件", "安装插件", "插件市场") {
+			t.Fatal("search changed plugin toolbar", layout)
+		}
+		tt.Key(0, ui.KeyEscape)
+		if !tt.HasText("暂无可打开的插件页面或面板") {
+			t.Fatal("plugin filter lost on Escape", layout)
+		}
+	}
+}
+
 func TestPluginPanelNavigation(t *testing.T) {
 	widgets.LoadDesign()
 	for _, width := range []int{minWidth, defaultWidth, 868, 1160} {
@@ -543,7 +603,7 @@ func TestCodexRestartPreference(t *testing.T) {
 	t.Setenv("RELAYOUTER_NO_CODEX_RESTART", "")
 	d := fixture()
 	d.loadPreferences()
-	d.Section, d.Sub = "Advanced", "本机偏好"
+	d.OpenSettings("网络与共享")
 	tt := ui.NewTester(d.view, defaultWidth, defaultHeight)
 	const title = "允许内置网关重启 Codex 后台服务"
 	if d.allowCodexRestart {

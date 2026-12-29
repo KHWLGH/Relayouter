@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -55,7 +56,7 @@ func (d *Browser) BookActions(c *ui.Context) {
 	case len(d.MoveUndo) > 0:
 		widgets.Button(c, "撤销迁移", false, d.UndoCodexMove).Disabled(d.Saving)
 	default:
-		widgets.Tip(c, widgets.Action(c, "网关记录", d.gatewayRecording).Height(32).PaddingX(7), "设置网关会话正文的本机记录").Children(func() {
+		widgets.Tip(c, widgets.Action(c, "网关记录", d.GatewayRecording).Height(32).PaddingX(7), "设置网关会话正文的本机记录").Children(func() {
 			widgets.Label(c, "网关记录", 14, widgets.Body)
 		})
 	}
@@ -448,9 +449,12 @@ func (d *Browser) AskPurge(rows []sessions.Trashed) {
 	}})
 }
 
-func (d *Browser) gatewayRecording() {
+func (d *Browser) GatewayRecording() {
 	d.Host.Prepare("网关会话记录", func(ctx context.Context) (*core.Sheet, error) {
-		cfg := settings.Load()
+		cfg, err := settings.LoadChecked()
+		if err != nil {
+			return nil, err
+		}
 		available := sessions.HasGatewayConversations()
 		keep, limit := "长期保留", "不限"
 		if span, ok := cfg.GatewayKeep(); ok {
@@ -462,16 +466,20 @@ func (d *Browser) gatewayRecording() {
 		on := cfg.GatewayConversations
 		return &core.Sheet{Title: "网关会话记录", Submit: widgets.SwitchText(on) + "记录", Transient: true, Body: func(c *ui.Context) {
 			widgets.KeyValue(c, "在本机记录", widgets.EnabledText(on))
-			widgets.KeyValue(c, "保留时间", keep)
-			widgets.KeyValue(c, "空间上限", limit)
-			widgets.Rule(c)
+			widgets.LinkRow(c, "保留策略", keep+" · "+limit, func() {
+				d.editGatewayRetention(cfg.GatewayKeepDays, cfg.GatewayKeepMB)
+			})
 			ui.Box(c).Height(16)
 			widgets.Paragraph(c, "开启后，网关会在本机保存经它转发的对话正文，可能包含敏感信息。停用后，已记录的正文按保留期限清理。")
 			if available {
 				widgets.Button(c, "停用并清除记录…", false, d.clearGatewayRecording)
 			}
 		}, Apply: func(ctx context.Context) (string, error) {
-			if settings.Load().GatewayConversations != on {
+			latest, err := settings.LoadChecked()
+			if err != nil {
+				return "", err
+			}
+			if latest.GatewayConversations != on {
 				return "", core.ErrChanged
 			}
 			return "", magpieapi.Local.Call(ctx, "sessions/recording", nil, map[string]bool{"on": !on}, nil)
@@ -480,6 +488,39 @@ func (d *Browser) gatewayRecording() {
 			d.Tell("本机网关会话记录" + widgets.EnabledText(!on))
 		}}, ctx.Err()
 	})
+}
+
+func retentionLimit(raw string, maximum int, name string) (int, error) {
+	value, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || value < -1 || value > maximum {
+		return 0, fmt.Errorf("%s应为 -1 到 %d 的整数", name, maximum)
+	}
+	return value, nil
+}
+
+func (d *Browser) editGatewayRetention(days, mb int) {
+	duration, size := strconv.Itoa(days), strconv.Itoa(mb)
+	d.Host.PromptSheet(&core.Sheet{Title: "网关会话保留策略", Submit: "保存策略", Body: func(c *ui.Context) {
+		widgets.Paragraph(c, fmt.Sprintf("填 0 使用默认值（%d 天、%d MiB），填 -1 取消对应限制。缩短期限或降低上限后，网关会清理超出范围的旧记录。", settings.GatewayKeepDaysDefault, settings.GatewayKeepMBDefault))
+		widgets.Input(c, "保留天数", "", &duration).Label("网关会话保留天数")
+		widgets.Input(c, "空间上限（MiB）", "", &size).Label("网关会话空间上限")
+	}, Apply: func(context.Context) (string, error) {
+		nextDays, err := retentionLimit(duration, settings.GatewayKeepDaysMost, "保留天数")
+		if err != nil {
+			return "", err
+		}
+		nextSize, err := retentionLimit(size, settings.GatewayKeepMBMost, "空间上限")
+		if err != nil {
+			return "", err
+		}
+		return "", settings.Edit(func(s *settings.Settings) error {
+			if s.GatewayKeepDays != days || s.GatewayKeepMB != mb {
+				return core.ErrChanged
+			}
+			s.GatewayKeepDays, s.GatewayKeepMB = nextDays, nextSize
+			return nil
+		})
+	}, Success: func(string) { d.GatewayRecording() }})
 }
 
 func (d *Browser) clearGatewayRecording() {

@@ -130,13 +130,18 @@ func (d *Dashboard) TrayCards(hiddenProviders []string) []provider.SubscriptionQ
 	return d.visibleCards(false, "", hiddenProviders)
 }
 
+func (d *Dashboard) matchesQuota(q provider.SubscriptionQuota, query string) bool {
+	return widgets.Matches(query, d.CardName(q), q.Provider, q.Plan, q.From) ||
+		d.Options.RevealAccounts && widgets.Matches(query, q.User, q.Seat)
+}
+
 func (d *Dashboard) visibleCards(showHidden bool, query string, hiddenProviders []string) []provider.SubscriptionQuota {
 	cards := d.orderedCards(showHidden)
 	vis := settings.Settings{UsageWindowsHidden: d.Options.HiddenWindows}
 	now := time.Now()
 	out := cards[:0]
 	for _, q := range cards {
-		if slices.Contains(hiddenProviders, q.Provider) || query != "" && !widgets.Matches(query, d.CardName(q), q.Provider, q.Plan, q.From, q.Alias, q.User, q.Seat) {
+		if slices.Contains(hiddenProviders, q.Provider) {
 			continue
 		}
 		var key string
@@ -160,6 +165,9 @@ func (d *Dashboard) visibleCards(showHidden bool, query string, hiddenProviders 
 		q.Windows = allowance.VisibleWindows(q, now)
 		if q.Balance != "" && len(q.Windows) > 0 && provider.BalanceRepeated(q) {
 			q.Balance, q.BalanceSplit, q.BalanceTrend = "", nil, nil
+		}
+		if query != "" && !d.matchesQuota(q, query) {
+			continue
 		}
 		out = append(out, q)
 	}
@@ -283,8 +291,14 @@ func (d *Dashboard) quotaGroups(cards []provider.SubscriptionQuota) [][]provider
 	return slices.DeleteFunc(groups, func(group []provider.SubscriptionQuota) bool { return len(group) == 0 })
 }
 
+func (d *Dashboard) OpenAllQuotas() {
+	d.ShowHiddenCards = false
+	d.OpenProviderQuota("")
+}
+
 func (d *Dashboard) OpenProviderQuota(id string) {
 	d.QuotaQuery = id
+	d.FocusQuotaSearch = false
 	d.QuotaScroll.Y = 0
 	d.QuotaJump = ""
 	d.Host.SelectTab("额度")

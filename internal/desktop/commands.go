@@ -58,8 +58,9 @@ var morePages = []entry{
 	{"01-Usage", "额度", "Quota", "额度"}, {"01-Usage", "上下文", "Context", "上下文"},
 	{"01-Usage", "会话分析", "会话用量 · Sessions", "会话"},
 	{"02-Requests", "请求记录", "用量 · Requests", ""},
-	{"Advanced", "测试脱敏", "Privacy", "脱敏"}, {"Advanced", "本机偏好", "Appearance", "本机偏好"},
-	{"Advanced", "会话权限", "Permissions", "会话权限"}, {"Advanced", "备份与恢复", "Backup", "备份"},
+	{"02-Requests", "脱敏规则", "请求脱敏 · 敏感词与例外", "脱敏规则"},
+	{"02-Requests", "测试脱敏", "网关 · 本机测试", "测试脱敏"}, {"Advanced", "本机偏好", "通用设置", "本机偏好"},
+	{"Advanced", "会话权限", "Permissions", "会话权限"}, {"Advanced", "备份与恢复", "自动备份与同步 · Backup", "备份"},
 	{"Advanced", "运行诊断", "Diagnostics", "诊断"},
 	{"Library", "MCP 服务", "MCP", "MCP 服务"}, {"Library", "技能", "Skills", "技能"},
 	{"Library", "记忆", "Memory", "记忆"}, {"Library", "项目", "Projects", "项目"},
@@ -114,11 +115,10 @@ func (d *desktop) matchingCommands() []command {
 			d.Visit("Advanced", "插件")
 			d.OpenPluginMarket()
 		}},
-		{title: "自动备份与同步", note: "本机状态、同步预览与恢复", icon: "Advanced", run: func() { d.Visit("Advanced", "备份") }},
 		{title: "请求归档", note: "隐私与安全", icon: "Advanced", run: func() { d.FindSetting("隐私与安全", "请求归档") }},
 		{title: "显示请求正文", note: "隐私与安全", icon: "Advanced", run: func() { d.FindSetting("隐私与安全", "显示请求正文") }},
-		{title: "界面缩放", note: "本机偏好", icon: "Advanced", run: func() { d.Visit("Advanced", "本机偏好") }},
-		{title: "登录系统时启动 Relayouter", note: "开机自启 · 本机偏好", icon: "Advanced", run: func() { d.Visit("Advanced", "本机偏好") }},
+		{title: "界面缩放", note: "通用设置", icon: "Advanced", run: func() { d.FindSetting("通用", "界面缩放") }},
+		{title: "登录系统时启动 Relayouter", note: "开机自启 · 通用设置", icon: "Advanced", run: func() { d.FindSetting("通用", "登录系统时启动") }},
 		{title: "退出 Relayouter", note: "Ctrl Q", icon: "collapse", run: func() { d.Win.Update(mygo.App.Quit) }},
 		{title: "恢复默认窗口", note: "660 × 600", icon: "collapse", run: d.resetWindow},
 		{title: "放大界面", note: "Ctrl +", icon: "up", run: func() { d.stepZoom(1) }},
@@ -148,8 +148,12 @@ func (d *desktop) matchingCommands() []command {
 	if term != "" {
 		if key.plugins != nil {
 			for _, page := range *key.plugins {
-				if page.Slot != "provider" && widgets.Matches(term, page.Label(), page.Title, page.Key) {
-					results = append(results, command{title: page.Label(), note: "插件页面", icon: "插件", run: func() { d.OpenPlugin(page, nil, nil) }})
+				if widgets.Matches(term, page.Label(), page.Title, page.Key) {
+					note := "插件页面"
+					if page.Slot == "provider" {
+						note = "插件面板 · 选择供应商"
+					}
+					results = append(results, command{title: page.Label(), note: note, icon: "插件", run: func() { d.OpenPlugin(page, nil, nil) }})
 				}
 			}
 		}

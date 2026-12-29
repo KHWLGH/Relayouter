@@ -29,25 +29,56 @@ var builtinViews = map[string]struct{ title, section, sub string }{
 	"groups":    {"路由组", "03-Providers", "路由组"},
 }
 
-var builtinLabels = map[string]string{
-	"budget": "网关密钥限额", "gateway": "网关管理", "groups": "模型路由组", "library": "资源库与作品",
-	"middleware": "网关脚本扩展", "otel": "可观测性", "redact": "请求脱敏", "rotation": "路由策略",
-	"routing": "路由追踪", "search": "联网搜索", "sessions": "会话管理", "tools": "插件工具",
-	"usage": "用量与额度", "warmups": "预热与签到",
+var builtinPlugins = map[string]struct{ title, icon, description string }{
+	"budget":     {"网关密钥限额", "网关密钥", "按密钥限制用量或费用"},
+	"gateway":    {"网关管理", "Gateway", "查看网关状态、密钥和接入方式"},
+	"groups":     {"模型路由组", "路由组", "组合多个模型，失败时自动切换"},
+	"library":    {"资源库与作品", "Library", "管理指令、技能、MCP 服务和作品"},
+	"middleware": {"网关脚本扩展", "命令", "运行处理请求与响应的 JavaScript 插件"},
+	"otel":       {"可观测性", "test", "向 OpenTelemetry 发送追踪和指标"},
+	"redact":     {"请求脱敏", "脱敏记录", "按脱敏规则替换请求中的敏感信息"},
+	"rotation":   {"路由策略", "switch", "按优先级、成本或速度选择账户"},
+	"routing":    {"路由追踪", "请求路由", "查看每次请求的选路和响应"},
+	"search":     {"联网搜索", "search", "为模型接入外部搜索服务"},
+	"sessions":   {"会话管理", "Sessions", "检索、恢复和导出历史会话"},
+	"tools":      {"插件工具", "MCP 服务", "通过 MCP 向 Agent 提供插件工具"},
+	"usage":      {"用量与额度", "01-Usage", "查看剩余额度、费用和请求明细"},
+	"warmups":    {"预热与签到", "clock", "定时开启用量窗口或领取签到额度"},
 }
 
 var panelSlots = map[string]string{
 	"usage": "用量面板", "agents": "Agent 面板", "settings": "设置面板", "provider": "供应商面板",
 }
 
+var panelIcons = map[string]string{
+	"usage": "01-Usage", "agents": "Agents", "settings": "Advanced", "provider": "03-Providers",
+}
+
 func installedExtension(entry plugin.Entry) extension {
+	return cachedPluginRuntime().installedExtension(entry)
+}
+
+func (snapshot pluginRuntimeSnapshot) installedExtension(entry plugin.Entry) extension {
 	name := widgets.Fallback(plugin.InstalledName(entry.Spec), plugin.PackageName(entry.Spec))
 	p := extension{name: widgets.Fallback(name, plugin.Name(entry.Spec)), id: entry.Spec, enabled: !entry.Off}
+	p.moved = provider.MovedOnto(entry.Spec)
+	p.advisory, p.flagged = pluginAdvisory(entry, snapshot.flagged)
+	if p.enabled {
+		p.lastError = snapshot.lastErrors[entry.Spec]
+	}
 	dir := plugin.Target(entry.Spec)
 	win, _ := plugin.Window(dir)
-	if win != nil && win.Page != nil {
-		p.pageTitle = widgets.Fallback(win.Page.Titles["zh"], widgets.Fallback(win.Page.Title, p.name))
-		return p
+	// Disabled plugins have no live routes. Keep searchable titles from
+	// the validated manifest, including the untranslated names.
+	if win != nil {
+		for _, panel := range win.Panels {
+			p.indexTitles(panel.Title, panel.Titles, panelSlots[panel.Slot])
+		}
+		if page := win.Page; page != nil {
+			p.indexTitles(page.Title, page.Titles, builtinViews[page.Replaces].title)
+			p.pageTitle = widgets.Fallback(page.Titles["zh"], widgets.Fallback(page.Title, p.name))
+			return p
+		}
 	}
 	// A declared page with a missing entry is absent from the runtime list.
 	// A provider or middleware plugin can legitimately have no UI at all.
@@ -68,20 +99,60 @@ func installedExtension(entry plugin.Entry) extension {
 	return p
 }
 
+func (p *extension) indexTitles(title string, localized map[string]string, destination string) {
+	p.searchTitles = append(p.searchTitles, title, destination)
+	for _, value := range localized {
+		p.searchTitles = append(p.searchTitles, value)
+	}
+}
+
 func (d *Editor) uninstallPlugin(p extension, title string) {
-	s := core.Confirmation("卸载插件", "卸载「"+title+"」及其提供的扩展功能，保留登录记录。", "卸载", func() error {
-		_, err := p.entry()
-		if err == nil {
-			err = provider.RemovePlugin(d.Ctx, p.id)
-		}
-		// Magpie may have removed the plugin before a provider migration
-		// failed. A failed sheet stays open and gets no automatic refresh.
-		if err != nil {
-			d.refreshPluginState()
-		}
+	explanation := "卸载「" + title + "」及其提供的扩展功能，保留登录记录。"
+	if len(p.moved) > 0 {
+		explanation += "重新安装并启用前，以下订阅将不可用：" + strings.Join(p.moved, "、") + "。"
+	}
+	d.confirmPluginStop(p, "卸载", explanation, provider.RemovePlugin)
+}
+
+// An empty approval is also checked on the direct switch path. A subscription
+// moved after the list was read must never be stopped without confirmation.
+func (p extension) verifyStop(approved []string) error {
+	if _, err := p.entry(); err != nil {
 		return err
-	})
-	s.Success = func(string) { d.pluginChanged(p.id) }
+	}
+	if !slices.Equal(provider.MovedOnto(p.id), approved) {
+		return core.ErrChanged
+	}
+	return nil
+}
+
+func (d *Editor) confirmPluginStop(p extension, verb, explanation string, stop func(context.Context, string) error) {
+	s := &core.Sheet{Title: verb + "插件", Submit: verb, Body: func(c *ui.Context) {
+		widgets.Paragraph(c, explanation)
+	}}
+	s.Apply = func(ctx context.Context) (string, error) {
+		if err := p.verifyStop(p.moved); err != nil {
+			d.refreshPluginState()
+			return "", err
+		}
+		if err := stop(ctx, p.id); err != nil {
+			// Removal commits before migration and model picks are saved.
+			// Revoke the old pages instead of offering to remove it again.
+			list, readErr := plugin.LoadChecked()
+			if readErr == nil && !slices.ContainsFunc(list.Plugins, func(e plugin.Entry) bool { return e.Spec == p.id }) {
+				return "插件已移除，后续处理失败：" + core.ErrorText(err), nil
+			}
+			d.refreshPluginState()
+			return "", err
+		}
+		return "", nil
+	}
+	s.Success = func(warning string) {
+		d.pluginChanged(p.id)
+		if warning != "" {
+			d.Tell(warning)
+		}
+	}
 	d.Host.PromptSheet(s)
 }
 
@@ -90,7 +161,7 @@ func (d *Editor) refreshPluginState() {
 		d.Win.Update(func() {
 			if d.Ctx.Err() == nil {
 				d.LoadPluginPages(true)
-				core.LoadData(d.Runtime, &d.Settings, true, ReadSettings)
+				d.LoadPlugins()
 			}
 		})
 	}
@@ -99,6 +170,7 @@ func (d *Editor) refreshPluginState() {
 // Revoke old origins immediately, including keepAlive pages. Refresh the
 // catalog here too when a linked install completes outside Plugins.
 func (d *Editor) pluginChanged(spec string) {
+	core.DiscardData(&d.Plugins)
 	for _, v := range d.pluginViews {
 		if v.frame.Page().Spec == spec {
 			d.releasePlugin(v)
@@ -115,7 +187,11 @@ func (d *Editor) pluginChanged(spec string) {
 
 func (p extension) toggle(ctx context.Context) error {
 	if !p.builtin {
-		if _, err := p.entry(); err != nil {
+		if p.enabled {
+			if err := p.verifyStop(nil); err != nil {
+				return err
+			}
+		} else if _, err := p.entry(); err != nil {
 			return err
 		}
 		return provider.SetPluginOff(ctx, p.id, p.enabled)
@@ -127,19 +203,114 @@ func (p extension) toggle(ctx context.Context) error {
 	return magpieapi.Local.Call(ctx, "plugins/builtin", nil, map[string]any{"id": p.id, "on": !p.enabled}, nil)
 }
 
+func (d *Editor) PluginTabs(c *ui.Context) {
+	for _, tab := range []string{"", "已安装", "页面与面板", "内置", "已停用"} {
+		name := widgets.Fallback(tab, "全部插件")
+		widgets.TabControl(c, "筛选插件 "+name, name, d.pluginScope == tab, func() {
+			d.pluginScope = tab
+		})
+	}
+}
+
 func (d *Editor) plugins(c *ui.Context, v *Configuration) {
-	widgets.Row(c, 52).Gap(8).Children(func() {
-		widgets.Flex(widgets.SearchField(c, "搜索插件", &d.pluginFilter, "搜索插件或页面"))
-		widgets.Button(c, "插件市场", false, d.OpenPluginMarket).Disabled(d.Saving)
-		widgets.IconButton(c, "plus", "安装插件", true, d.installPlugin).Disabled(d.Saving)
+	if c.Shortcut(0, ui.KeyEscape) {
+		d.pluginFilter = ""
+	}
+	widgets.Row(c, 56).Gap(8).Children(func() {
+		pluginSearch(c, "搜索插件", &d.pluginFilter, "搜索插件、页面或面板", nil)
+		widgets.IconButton(c, "plus", "安装插件", false, d.installPlugin).Height(32).Shrink(0).Disabled(d.Saving)
+		widgets.IconButton(c, "Artifacts", "插件市场", true, d.OpenPluginMarket).Height(32).Shrink(0).Disabled(d.Saving)
 	})
-	if v.pluginIssue != "" {
-		widgets.Paragraph(c, v.pluginIssue)
+	query := strings.TrimSpace(d.pluginFilter)
+	widgets.ScrollPage(c, "插件列表 "+d.pluginScope+"/"+query, func() {
+		if v.pluginIssue != "" {
+			widgets.Paragraph(c, v.pluginIssue)
+		}
+		if d.PluginPages.Issue != "" {
+			widgets.LinkRow(c, "重新读取插件页面", d.PluginPages.Issue, func() { d.LoadPluginPages(true) })
+		}
+		d.pluginList(c, v, query)
+	})
+}
+
+func pluginSearch(c *ui.Context, label string, query *string, hint string, changed func()) ui.Element {
+	var field ui.Element
+	widgets.Flex(ui.Row(c)).Height(32).Children(func() {
+		field = widgets.SearchField(c, label, query, hint).Label(label).Height(32).PaddingLeft(32)
+		if c.Shortcut(ui.Cmd, ui.KeyF) {
+			field.Focus()
+		}
+		ui.Icon(c, widgets.SearchIcon).Absolute().Left(9).Top(8).Size(16, 16).TextColor(widgets.Body).IgnoreInput(true)
+		if changed != nil {
+			field.OnChange(changed)
+		}
+		if *query != "" {
+			field.PaddingRight(32)
+			widgets.Quick(c, "close", "清空"+label, func() {
+				*query = ""
+				if changed != nil {
+					changed()
+				}
+				field.Focus()
+			}).Absolute().Right(2).Top(2)
+		}
+	})
+	return field
+}
+
+type pluginListing struct {
+	extension
+	page   magpieapi.PluginPage
+	panels []magpieapi.PluginPage
+}
+
+func (p extension) destinations() []string {
+	var keys []string
+	if _, ok := builtinViews[p.opens]; ok {
+		keys = append(keys, p.opens)
 	}
-	if d.PluginPages.Issue != "" {
-		widgets.LinkRow(c, "重新读取插件页面", d.PluginPages.Issue, func() { d.LoadPluginPages(true) })
+	for _, part := range p.parts {
+		if _, ok := builtinViews[part.Key]; ok && part.Slot == "nav.page" && !slices.Contains(keys, part.Key) {
+			keys = append(keys, part.Key)
+		}
 	}
-	shown := 0
+	return keys
+}
+
+func (p pluginListing) matches(query string) bool {
+	if query == "" || widgets.Matches(query, p.name, plugin.WithoutUser(p.id), p.pageTitle) {
+		return true
+	}
+	if p.builtin {
+		meta := builtinPlugins[p.id]
+		return widgets.Matches(query, meta.title, meta.description) || slices.ContainsFunc(p.destinations(), func(key string) bool {
+			return widgets.Matches(query, builtinViews[key].title, key)
+		})
+	}
+	if widgets.Matches(query, p.searchTitles...) || widgets.Matches(query, p.moved...) ||
+		widgets.Matches(query, p.page.Label(), p.page.Title, p.page.Key, builtinViews[p.page.Replaces].title) {
+		return true
+	}
+	return slices.ContainsFunc(p.panels, func(panel magpieapi.PluginPage) bool {
+		return widgets.Matches(query, panel.Label(), panel.Title, panel.Key, panelSlots[panel.Slot])
+	})
+}
+
+func (p pluginListing) visibleIn(scope string) bool {
+	switch scope {
+	case "已安装":
+		return !p.builtin
+	case "页面与面板":
+		return p.page.Key != "" || len(p.panels) != 0
+	case "内置":
+		return p.builtin
+	case "已停用":
+		return !p.enabled
+	}
+	return true
+}
+
+func (d *Editor) pluginList(c *ui.Context, v *Configuration, query string) {
 	pages := make(map[string]magpieapi.PluginPage)
 	panels := make(map[string][]magpieapi.PluginPage)
 	if d.PluginPages.Data != nil {
@@ -151,122 +322,251 @@ func (d *Editor) plugins(c *ui.Context, v *Configuration) {
 			}
 		}
 	}
-	for _, builtin := range []bool{false, true} {
-		header := "已安装的扩展"
-		if builtin {
-			header = "内置功能"
-		}
-		for _, p := range v.plugins {
-			if p.builtin != builtin {
-				continue
-			}
-			page := pages[p.id]
-			if !widgets.Matches(d.pluginFilter, p.name, p.id, builtinLabels[p.id], p.pageTitle, page.Label(), page.Title, page.Key) &&
-				!slices.ContainsFunc(panels[p.id], func(panel magpieapi.PluginPage) bool {
-					return widgets.Matches(d.pluginFilter, panel.Label(), panel.Title, panel.Key)
-				}) {
-				continue
-			}
-			if header != "" {
-				widgets.SectionLabel(c, header)
-				header = ""
-			}
-			shown++
-			d.pluginRow(c, p, page)
-			if p.enabled {
-				for _, panel := range panels[p.id] {
-					d.pluginPanelRow(c, panel)
-				}
-			}
-		}
-	}
-	if shown == 0 && !d.PluginPages.Busy {
-		widgets.Empty(c, "没有匹配的插件")
-	}
-}
 
-func (d *Editor) pluginPanelRow(c *ui.Context, panel magpieapi.PluginPage) {
-	widgets.Row(c.Key(panel.Key), 42).PaddingLeft(16).Gap(8).Children(func() {
-		widgets.Icon(c, "插件", 15, widgets.Body)
-		widgets.Tip(c, widgets.Flex(widgets.Label(c, panel.Label(), 14, widgets.Ink)), panel.Title)
-		if panel.Slot == "provider" {
-			widgets.Button(c, "选择供应商", false, func() { d.Host.Visit("03-Providers", "") })
+	var installed, builtin, essential []pluginListing
+	for _, p := range v.plugins {
+		item := pluginListing{extension: p}
+		// A package may have the same name as an internal component.
+		if !p.builtin && p.enabled {
+			item.page, item.panels = pages[p.id], panels[p.id]
+		}
+		if !item.visibleIn(d.pluginScope) || !item.matches(query) {
+			continue
+		}
+		switch {
+		case !p.builtin:
+			installed = append(installed, item)
+		case p.essential:
+			essential = append(essential, item)
+		default:
+			builtin = append(builtin, item)
+		}
+	}
+	if len(installed)+len(builtin)+len(essential) == 0 {
+		switch {
+		case d.Plugins.Busy || d.PluginPages.Busy:
+			widgets.Empty(c, "正在读取插件…")
+		case v.pluginIssue != "" || d.PluginPages.Issue != "":
 			return
+		case query != "":
+			pluginEmpty(c, "没有匹配的插件", "清空搜索", func() { d.pluginFilter = "" })
+		case d.pluginScope == "页面与面板":
+			pluginEmpty(c, "暂无可打开的插件页面或面板", "查看已安装插件", func() { d.pluginScope = "已安装" })
+		case d.pluginScope == "已停用":
+			pluginEmpty(c, "当前没有已停用的插件", "查看全部插件", func() { d.pluginScope = "" })
+		case d.pluginScope == "内置":
+			pluginEmpty(c, "暂无内置功能", "重新读取", d.LoadPlugins)
+		default:
+			pluginEmpty(c, "尚未安装插件", "浏览插件市场", d.OpenPluginMarket)
 		}
-		slot := panelSlots[panel.Slot]
-		widgets.Label(c, slot, 12, widgets.Body)
-		widgets.IconButton(c, "next", "打开", false, func() { d.OpenPlugin(panel, nil, nil) }).Label("打开插件 " + panel.Label())
-	})
-	widgets.Rule(c)
+		return
+	}
+	if len(installed) == 0 && query == "" && d.pluginScope == "" && v.pluginIssue == "" && d.PluginPages.Issue == "" {
+		widgets.Row(c, 38).PaddingX(10).Gap(9).Children(func() {
+			widgets.Icon(c, "插件", 17, widgets.Body)
+			widgets.Label(c, "尚未安装第三方插件", 13, widgets.Body)
+		})
+	}
+	width := d.ContentWidth
+	if width == 0 {
+		width, _ = c.Size()
+	}
+	for _, group := range []struct {
+		title string
+		items []pluginListing
+	}{
+		{"已安装", installed}, {"内置功能", builtin}, {"核心组件", essential},
+	} {
+		if len(group.items) == 0 {
+			continue
+		}
+		if d.pluginScope != "已安装" && d.pluginScope != "页面与面板" {
+			widgets.Row(c, 32).PaddingX(10).Gap(8).Radius(6).Background(widgets.Soft).Children(func() {
+				widgets.Label(c, group.title, 13, widgets.Ink).FontWeight(650)
+				widgets.Label(c, widgets.Number(len(group.items)), 12, widgets.Body)
+				if group.items[0].essential {
+					widgets.Flex(ui.Box(c))
+					widgets.Label(c, "始终启用", 12, widgets.Body)
+				}
+			})
+		}
+		for i, item := range group.items {
+			if i > 0 {
+				widgets.Rule(c)
+			}
+			d.pluginRow(c, item, width < 460)
+		}
+	}
 }
 
-func (d *Editor) pluginRow(c *ui.Context, p extension, page magpieapi.PluginPage) {
-	busy := d.Saving || d.Settings.Busy
-	title, subtitle := p.name, p.issue
+func pluginEmpty(c *ui.Context, title, action string, run func()) {
+	ui.Column(c).FillWidth().PaddingY(20).Gap(10).AlignItems(ui.Center).Children(func() {
+		widgets.Icon(c, "插件", 28, widgets.Body)
+		widgets.Label(c, title, 14, widgets.Ink).FontWeight(600)
+		if run != nil {
+			widgets.Button(c, action, false, run)
+		}
+	})
+}
+
+func pluginMark(c *ui.Context, icon string) {
+	glyph := widgets.Icons[icon]
+	if icon == "search" {
+		glyph = widgets.SearchIcon
+	} else if glyph == nil {
+		glyph = widgets.Icons["插件"]
+	}
+	ui.Box(c).Size(34, 34).Shrink(0).Radius(8).Border(1, widgets.Line).Center().Children(func() {
+		ui.Icon(c, glyph).Size(19, 19).TextColor(widgets.Ink)
+	})
+}
+
+func (p pluginListing) presentation() (title, subtitle, icon string) {
 	if p.builtin {
-		title = widgets.Fallback(builtinLabels[p.id], p.name)
+		meta := builtinPlugins[p.id]
+		description := meta.description
 		if p.inUse && !p.essential {
-			subtitle = "使用中，请先停用关联功能"
+			description = "使用中，请先停用关联功能"
 		}
+		return widgets.Fallback(meta.title, p.name), description, meta.icon
+	}
+	title, subtitle, icon = widgets.Fallback(p.pageTitle, p.name), p.name, "插件"
+	if p.page.Key != "" {
+		title = p.page.Label()
+		icon = widgets.Fallback(builtinPlugins[p.page.Replaces].icon, "Artifacts")
+	} else if len(p.panels) != 0 {
+		icon = panelIcons[p.panels[0].Slot]
 	} else if p.pageTitle != "" {
-		title, subtitle = p.pageTitle, p.name
+		icon = "Artifacts"
 	}
-	if p.enabled && page.Key != "" {
-		title = page.Label()
-		if target := builtinViews[page.Replaces].title; target != "" {
-			subtitle = "替换" + target + " · " + p.name
+	switch {
+	case p.advisory != "":
+		subtitle = p.advisory
+	case p.issue != "":
+		subtitle = p.issue
+	case p.lastError != "":
+		subtitle = "上次" + p.lastError
+	case len(p.moved) > 0:
+		subtitle = "接管订阅 · " + strings.Join(p.moved, "、")
+	case subtitle == title:
+		spec := plugin.WithoutUser(p.id)
+		switch {
+		case len(p.panels) == 1:
+			subtitle = panelSlots[p.panels[0].Slot]
+		case plugin.IsPath(p.id):
+			subtitle = "本机目录"
+		case spec != title:
+			subtitle = spec
+		case plugin.IsGit(p.id):
+			subtitle = "Git 仓库"
+		default:
+			subtitle = "npm 包"
 		}
-		if v := d.pluginViews[page.URL]; v != nil && v.busy {
-			subtitle = "运行中 · " + p.name
-		}
 	}
-	if title == subtitle {
-		subtitle = ""
+	return title, subtitle, icon
+}
+
+func (d *Editor) pluginRow(c *ui.Context, p pluginListing, compact bool) {
+	title, subtitle, icon := p.presentation()
+	key := "插件 " + p.id
+	if p.builtin {
+		key = "内置 " + p.id
 	}
-	height := float32(46)
-	if subtitle != "" {
-		height = 56
-	}
-	widgets.Row(c.Key(p.id), height).Gap(8).Children(func() {
-		widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
-			widgets.Tip(c, widgets.Label(c, title, 14, widgets.Ink).FontWeight(600), title)
-			if subtitle != "" {
-				widgets.Tip(c, widgets.Label(c, subtitle, 12, widgets.Body), subtitle)
+	ui.Column(c.Key(key)).FillWidth().Shrink(0).Children(func() {
+		widgets.Row(c, 60).PaddingX(8).Gap(10).Children(func() {
+			pluginMark(c, icon)
+			widgets.Flex(ui.Column(c)).Gap(2).Children(func() {
+				widgets.Tip(c, widgets.Label(c, title, 14, widgets.Ink).FillWidth().FontWeight(650), title)
+				widgets.Row(c, 20).Gap(6).Children(func() {
+					if target, ok := builtinViews[p.page.Replaces]; ok && p.page.Key != "" {
+						widgets.Action(c, "打开原生"+target.title, func() {
+							d.Host.Visit(target.section, target.sub)
+						}).Height(20).Gap(2).Shrink(0).Children(func() {
+							widgets.Label(c, "原生"+target.title, 12, widgets.Ink)
+							widgets.Icon(c, "up", 12, widgets.Ink)
+						})
+						if compact {
+							return
+						}
+						ui.Box(c).Size(1, 11).Background(widgets.Line)
+					}
+					widgets.Tip(c, widgets.Flex(widgets.Label(c, subtitle, 12, widgets.Body)), subtitle)
+				})
+			})
+			d.pluginActions(c, p, title)
+			if !p.essential {
+				d.pluginToggle(c, p, title, compact)
 			}
 		})
+		for _, panel := range p.panels {
+			d.pluginPanelRow(c, panel, subtitle)
+		}
+	})
+}
+
+func pluginLink(c *ui.Context, label, text string, run func()) {
+	widgets.Action(c, label, run).Height(28).PaddingX(5).Gap(4).Shrink(0).Children(func() {
+		widgets.Label(c, text, 13, widgets.Ink)
+		widgets.Icon(c, "up", 14, widgets.Ink)
+	})
+}
+
+func (d *Editor) pluginActions(c *ui.Context, p pluginListing, title string) {
+	ui.Row(c).AlignItems(ui.Center).Gap(3).Shrink(0).Children(func() {
 		if !p.builtin {
-			if p.enabled && page.Key != "" {
-				if target, ok := builtinViews[page.Replaces]; ok {
-					widgets.Button(c, "原生页", false, func() { d.Host.Visit(target.section, target.sub) }).Label("打开原生" + target.title)
-				}
-				widgets.IconButton(c, "next", "打开", false, func() { d.OpenPlugin(page, nil, nil) }).Label("打开插件 " + page.Label())
+			if p.page.Key != "" {
+				pluginLink(c, "打开插件 "+p.page.Label(), "打开", func() { d.OpenPlugin(p.page, nil, nil) })
 			}
-			widgets.Quick(c, "details", "插件详情 "+title, func() { d.pluginInfo(p) }).Disabled(busy)
-			widgets.Quick(c, "trash", "卸载 "+title, func() { d.uninstallPlugin(p, title) }).Disabled(busy)
-		}
-		if p.builtin && p.enabled {
-			if v, ok := builtinViews[p.opens]; ok {
-				widgets.Button(c, v.title, false, func() { d.Host.Visit(v.section, v.sub) }).Label("打开" + v.title)
-			}
-			for _, part := range p.parts {
-				if v, ok := builtinViews[part.Key]; ok && part.Slot == "nav.page" {
-					widgets.Button(c, v.title, false, func() { d.Host.Visit(v.section, v.sub) }).Label("打开" + v.title)
-				}
-			}
-			tab, _, _ := strings.Cut(p.settings, " ")
-			if tab == "otel" {
-				field := SettingLabels[tab]
-				widgets.Quick(c, "Advanced", "设置 "+title, func() { d.FindSetting(field.Category, field.Title) })
-			} else if category := map[string]string{"privacy": "隐私与安全", "models": "模型与路由", "network": "网络与共享"}[tab]; category != "" {
-				widgets.Quick(c, "Advanced", "设置 "+title, func() { d.OpenSettings(category) })
-			}
-		}
-		if p.essential {
-			widgets.Label(c, "核心组件", 12, widgets.Body)
+			busy := d.Saving || d.Plugins.Busy
+			widgets.Action(c, "插件详情 "+title, func() { d.pluginInfo(p.extension) }).
+				Height(28).PaddingX(6).Disabled(busy).Children(func() {
+				widgets.Label(c, "详情", 13, widgets.Ink)
+			})
+			widgets.Quick(c, "trash", "卸载 "+title, func() { d.uninstallPlugin(p.extension, title) }).Disabled(busy)
 			return
 		}
-		on := p.enabled
-		widgets.Switch(c.Key("开关"), &on).Label("启用 " + title).Disabled(busy || p.inUse).OnChange(func() {
+		if !p.enabled {
+			return
+		}
+		for _, key := range p.destinations() {
+			target := builtinViews[key]
+			pluginLink(c, "打开"+target.title, target.title, func() { d.Host.Visit(target.section, target.sub) })
+		}
+		tab, _, _ := strings.Cut(p.settings, " ")
+		if p.id == "redact" {
+			pluginLink(c, "设置 "+title, "设置", func() { d.Host.Visit("02-Requests", "脱敏规则") })
+		} else if tab == "otel" {
+			field := SettingLabels[tab]
+			pluginLink(c, "设置 "+title, "设置", func() { d.FindSetting(field.Category, field.Title) })
+		} else if category := map[string]string{"privacy": "隐私与安全", "models": "模型与路由", "network": "网络与共享"}[tab]; category != "" {
+			pluginLink(c, "设置 "+title, "设置", func() { d.OpenSettings(category) })
+		}
+	})
+}
+
+func (d *Editor) pluginToggle(c *ui.Context, p pluginListing, title string, compact bool) {
+	status := widgets.EnabledText(p.enabled)
+	if p.advisory != "" {
+		status = "有风险"
+	} else if v := d.pluginViews[p.page.URL]; p.page.Key != "" && v != nil && v.busy {
+		status = "运行中"
+	}
+	on := p.enabled
+	ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(10).Children(func() {
+		ui.Box(c).Size(1, 18).Background(widgets.Line)
+		if !compact {
+			widgets.Label(c, status, 12, widgets.Body).Width(38).TextAlign(ui.End)
+		}
+		locked := d.Saving || d.Plugins.Busy || p.inUse || p.flagged && !p.enabled
+		toggle := widgets.Switch(c.Key("开关"), &on).Label("启用 " + title).Disabled(locked)
+		widgets.Tip(c, toggle, title+" · "+status).OnChange(func() {
+			if p.enabled && len(p.moved) > 0 {
+				explanation := "停用「" + title + "」将同时停用以下订阅：" + strings.Join(p.moved, "、") + "。登录记录会保留，重新启用插件后可继续使用。"
+				d.confirmPluginStop(p.extension, "停用", explanation, func(ctx context.Context, spec string) error {
+					return provider.SetPluginOff(ctx, spec, true)
+				})
+				return
+			}
 			d.Host.ChangeAfter("已更新 "+title, func() error { return p.toggle(d.Ctx) }, func() {
 				if !p.builtin {
 					d.pluginChanged(p.id)
@@ -274,5 +574,81 @@ func (d *Editor) pluginRow(c *ui.Context, p extension, page magpieapi.PluginPage
 			})
 		})
 	})
-	widgets.Rule(c)
+}
+
+var panelBranch = widgets.Symbol("M6 3v8a4 4 0 0 0 4 4h10")
+
+func (d *Editor) pluginPanelRow(c *ui.Context, panel magpieapi.PluginPage, subtitle string) {
+	label, action := "打开插件 "+panel.Label(), "打开"
+	open := func() { d.OpenPlugin(panel, nil, nil) }
+	if panel.Slot == "provider" {
+		label, action = "选择供应商 "+panel.Label(), "选择供应商"
+	}
+	widgets.Action(c, "面板 "+panel.Key, open).Label(label).FillWidth().Height(32).MarginBottom(5).
+		PaddingLeft(22).PaddingRight(13).Gap(10).Children(func() {
+		ui.Icon(c, panelBranch).Size(20, 20).TextColor(widgets.Dim).Shrink(0)
+		widgets.Tip(c, widgets.Flex(widgets.Label(c, panel.Label(), 13, widgets.Ink)), panel.Label())
+		if slot := panelSlots[panel.Slot]; slot != "" && slot != panel.Label() && slot != subtitle && panel.Slot != "provider" {
+			widgets.Label(c, slot, 12, widgets.Body).Shrink(0)
+		}
+		ui.Row(c).AlignItems(ui.Center).Gap(4).Shrink(0).Children(func() {
+			widgets.Label(c, action, 13, widgets.Ink)
+			widgets.Icon(c, "up", 14, widgets.Ink)
+		})
+	})
+}
+
+// A provider panel needs the same subject as an invocation from the provider
+// editor. Only keep its public selection fields while the picker is open.
+func (d *Editor) choosePanelProvider(panel magpieapi.PluginPage) {
+	d.Host.Prepare("选择供应商", func(ctx context.Context) (*core.Sheet, error) {
+		if err := provider.FileError(); err != nil {
+			return nil, err
+		}
+		type option struct{ id, name, icon string }
+		var options []option
+		for _, p := range provider.All() {
+			if !p.Hidden && !p.Forgot && panel.SupportsProvider(p.ID) {
+				options = append(options, option{p.ID, p.Shown(), p.Icon})
+			}
+		}
+		var filter string
+		return &core.Sheet{Title: "选择供应商", FullBody: func(c *ui.Context) {
+			widgets.Row(c, 40).Children(func() {
+				widgets.Tip(c, widgets.Flex(widgets.Label(c, panel.Label(), 14, widgets.Body)), panel.Label())
+			})
+			if len(options) == 0 {
+				pluginEmpty(c, "暂无适用的供应商", "管理供应商", func() {
+					d.Host.PromptSheet(nil)
+					d.Host.Visit("03-Providers", "")
+				})
+				return
+			}
+			widgets.Row(c, 42).Children(func() {
+				pluginSearch(c, "搜索适用的供应商", &filter, "搜索供应商名称或 ID", nil)
+			})
+			var matches []option
+			for _, o := range options {
+				if widgets.Matches(filter, o.id, o.name) {
+					matches = append(matches, o)
+				}
+			}
+			if len(matches) == 0 {
+				widgets.Empty(c, "没有匹配的供应商")
+				return
+			}
+			widgets.List(c.Key(filter), nil, len(matches), func(i int) {
+				o := matches[i]
+				widgets.Action(c, "打开供应商面板 "+o.id, func() {
+					d.OpenPlugin(panel, map[string]any{"id": o.id, "name": o.name}, nil)
+				}).FillWidth().Height(48).PaddingX(8).Gap(10).Children(func() {
+					widgets.Brand(c, o.id, o.icon, 24)
+					widgets.Tip(c, widgets.Flex(widgets.Label(c, o.name, 14, widgets.Ink)), o.name)
+					widgets.Tip(c, widgets.Label(c, o.id, 13, widgets.Body).MaxWidth(148), o.id)
+					widgets.Icon(c, "up", 15, widgets.Body)
+				})
+				widgets.Rule(c)
+			})
+		}}, ctx.Err()
+	})
 }

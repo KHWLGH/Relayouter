@@ -50,11 +50,7 @@ func backupParts(b backup.Bundle, parts *backup.Parts) []backupPart {
 		add("供应商与路由组", fmt.Sprintf("%d 个供应商 · %d 个组", len(b.Providers), len(b.Groups)), &parts.Providers)
 	}
 	if b.Settings != nil || b.GatewayKeys != nil {
-		label := "本机专属设置除外"
-		if b.GatewayKeys != nil {
-			label = fmt.Sprintf("%d 个网关密钥", len(*b.GatewayKeys))
-		}
-		add("偏好设置", label, &parts.Settings)
+		add("偏好设置", "不含本机设置", &parts.Settings)
 	}
 	if len(b.Profiles) > 0 {
 		add("配置方案", fmt.Sprintf("%d 份", len(b.Profiles)), &parts.Profiles)
@@ -101,7 +97,7 @@ func (d *Editor) backupImportSheet(name string, bundle backup.Bundle) *core.Shee
 	hasKeys := settingsKeys || backupHasKeys(bundle, bundle.ProvidersKeys) || backupHasKeys(bundle, bundle.LibraryKeys)
 	plugins := bundle.NewPlugins()
 	install := make([]bool, len(plugins))
-	return &core.Sheet{Title: "选择要恢复的内容", Submit: "确认恢复", Body: func(c *ui.Context) {
+	return &core.Sheet{Title: "加密备份预览", Submit: "确认恢复所选内容", Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "文件", name)
 		widgets.KeyValue(c, "创建时间", bundle.Created.Local().Format(time.DateTime))
 		if hasKeys {
@@ -113,8 +109,11 @@ func (d *Editor) backupImportSheet(name string, bundle backup.Bundle) *core.Shee
 				ui.Checkbox(c.Key(row.name), row.selected, row.name)
 				widgets.Flex(widgets.Label(c, row.description, 13, widgets.Body)).TextAlign(ui.End)
 			})
-			if row.selected == &parts.Settings && parts.Settings && settingsKeys && bundle.GatewayKeys != nil {
-				widgets.Checked(c, "保留本机独有的网关密钥和账户组", &parts.KeepKeysHere)
+			if row.selected == &parts.Settings && settingsKeys && bundle.GatewayKeys != nil {
+				widgets.KeyValue(c, "网关密钥", fmt.Sprintf("%d 个 · 随偏好设置恢复", len(*bundle.GatewayKeys)))
+				if parts.Settings {
+					widgets.Checked(c, "保留本机独有的网关密钥和账户组", &parts.KeepKeysHere)
+				}
 			}
 			if row.selected == &parts.Library && parts.Library {
 				backupLibraryChecks(c, skills, mcp)
@@ -168,7 +167,7 @@ func readAutoFile(dir string, selected backup.AutoBackup) ([]byte, error) {
 }
 
 func (p *backupPage) previewAuto(dir string, selected backup.AutoBackup) {
-	p.Host.Prepare("本机备份预览", func(ctx context.Context) (*core.Sheet, error) {
+	p.Host.Prepare("本机快照预览", func(ctx context.Context) (*core.Sheet, error) {
 		data, err := readAutoFile(dir, selected)
 		if err != nil {
 			return nil, err
@@ -184,7 +183,7 @@ func (p *backupPage) previewAuto(dir string, selected backup.AutoBackup) {
 		available := backup.Bundle{Plugins: file.Bundle.Plugins}
 		plugins := available.NewPlugins()
 		var approve bool
-		return &core.Sheet{Title: "本机备份预览", Submit: "恢复此备份", Body: func(c *ui.Context) {
+		return &core.Sheet{Title: "本机快照预览", Submit: "恢复此快照", Body: func(c *ui.Context) {
 			widgets.KeyValue(c, backupKind(selected), selected.Made.Local().Format(time.DateTime))
 			widgets.KeyValue(c, "文件", selected.Name)
 			widgets.KeyValue(c, "大小", backupSize(selected.Size))
@@ -196,7 +195,7 @@ func (p *backupPage) previewAuto(dir string, selected backup.AutoBackup) {
 				widgets.Paragraph(c, "包含加密登录状态。当前口令无法解锁时将跳过该项。")
 			}
 			widgets.Rule(c)
-			widgets.Paragraph(c, "将恢复此版本的全部配置。系统会先保存本机配置，可从「最近备份」中的恢复前副本回退。")
+			widgets.Paragraph(c, "将恢复快照中的全部配置。系统会先创建恢复前副本，可从「快照记录」回退。")
 			if len(plugins) > 0 {
 				widgets.SectionLabel(c, "需安装的插件")
 				for _, name := range plugins {
@@ -210,7 +209,7 @@ func (p *backupPage) previewAuto(dir string, selected backup.AutoBackup) {
 			}
 			current, err := readAutoFile(dir, selected)
 			if err != nil || sha256.Sum256(current) != digest {
-				return "", errors.New("备份已变动，请刷新后重新预览")
+				return "", errors.New("快照已变动，请刷新后重新预览")
 			}
 			if !slices.Equal(plugins, available.NewPlugins()) {
 				return "", errors.New("待安装插件已变动，请重新预览")
@@ -220,7 +219,7 @@ func (p *backupPage) previewAuto(dir string, selected backup.AutoBackup) {
 			}
 			r, before, err := backup.AutoRestore(selected.Name, "Relayouter")
 			if err != nil && before.Name == "" {
-				return "", errors.New("无法校验备份或保存恢复前副本，请检查配置和目录权限")
+				return "", errors.New("无法校验快照或保存恢复前副本，请检查配置和目录权限")
 			}
 			return restoreReport(r, err, before.Name), nil
 		}, Success: func(report string) {
@@ -273,6 +272,8 @@ func restoreReport(r backup.Result, err error, before string) string {
 // Restores, syncs and their undo operations may install or remove page
 // plugins while the user stays in Settings.
 func (d *Editor) refreshRestoredData() {
+	d.Host.ApplyRestoredSettings()
+	core.DiscardData(&d.Plugins)
 	d.LoadPluginPages(true)
 	d.Host.InvalidateUsage()
 }

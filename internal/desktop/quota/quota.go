@@ -14,13 +14,24 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
-func (d *Dashboard) cardAccount(q provider.SubscriptionQuota) string {
-	name := widgets.Fallback(q.Alias, widgets.Fallback(q.User, q.Seat))
-	if !d.Options.RevealAccounts && name != "" && !q.Named {
+func (d *Dashboard) accountParts(q provider.SubscriptionQuota) (name, shared string) {
+	name = widgets.Fallback(q.Alias, widgets.Fallback(q.User, q.Seat))
+	if !d.Options.RevealAccounts && name != "" && (!q.Named || q.Alias == "") {
 		name = widgets.OpaqueName(allowance.CardID(q))
 	}
 	if n := d.QuotaDisplay.Shared[allowance.CardID(q)]; n > 1 && q.Balance != "" {
-		name += fmt.Sprintf(" · %d 个密钥共享", n)
+		shared = fmt.Sprintf("%d 个密钥共享", n)
+	}
+	return name, shared
+}
+
+func (d *Dashboard) cardAccount(q provider.SubscriptionQuota) string {
+	name, shared := d.accountParts(q)
+	if name == "" {
+		return shared
+	}
+	if shared != "" {
+		return name + " · " + shared
 	}
 	return name
 }
@@ -33,8 +44,10 @@ func (d *Dashboard) AccountName(id string) string {
 }
 
 func (d *Dashboard) CardName(q provider.SubscriptionQuota) string {
-	title := widgets.Fallback(q.Name, q.Provider)
-	name := d.cardAccount(q)
+	return accountTitle(widgets.Fallback(q.Name, q.Provider), d.cardAccount(q))
+}
+
+func accountTitle(title, name string) string {
 	if name != "" && name != title {
 		title += " / " + name
 	}
@@ -162,7 +175,11 @@ func (d *Dashboard) QuotaStrip(c *ui.Context, width float32) float32 {
 	if d.Options.ExpandQuota {
 		height = 66
 	}
-	widgets.Row(c, height).Gap(15).Children(func() {
+	gap := float32(15)
+	if width < 720 {
+		gap = 8
+	}
+	widgets.Row(c, height).Gap(gap).Children(func() {
 		widgets.Action(c, "概览账号额度", func() {
 			d.Options.ExpandQuota = !d.Options.ExpandQuota
 			d.loadQuotaHistory(false)
@@ -219,14 +236,11 @@ func (d *Dashboard) QuotaStrip(c *ui.Context, width float32) float32 {
 				d.quotaBasis(c)
 			}
 			ui.Row(c).AlignItems(ui.Center).Children(func() { d.QuotaActions(c) })
-		} else {
-			widgets.Tip(c, widgets.Action(c, "全部额度", func() { d.Host.SelectTab("额度") }).Height(34).Gap(6).PaddingX(5), "全部额度").Children(func() {
-				if width >= 740 {
-					widgets.Label(c, "全部额度", 14, widgets.Body)
-				}
-				widgets.Icon(c, "next", 16, widgets.Body)
-			})
 		}
+		widgets.Action(c, "全部额度", d.OpenAllQuotas).Height(34).Gap(4).PaddingX(4).Children(func() {
+			widgets.Label(c, "全部额度", 13, widgets.Body)
+			widgets.Icon(c, "next", 16, widgets.Body)
+		})
 	})
 	if twoRows {
 		widgets.Row(c, 47).Gap(14).PaddingBottom(13).Children(func() {
@@ -294,7 +308,7 @@ func (d *Dashboard) quotaPreview(c *ui.Context, q provider.SubscriptionQuota, na
 	b := widgets.Flex(widgets.Action(c, "额度 "+allowance.CardID(q), func() { d.OpenCard(q) })).Height(36).Gap(6).PopoverMenu(d.cardMenu(q))
 	widgets.Tip(c, b, tip).Children(func() {
 		d.QuotaBrand(c, q, 17)
-		widgets.Flex(widgets.Label(c, name, 14, widgets.Body))
+		widgets.Flex(widgets.Label(c, name, 14, widgets.Body)).TruncateMiddle()
 		if showMeter && share >= 0 {
 			ui.Column(c).Width(44).Children(func() { widgets.Meter(c, share/100, 4) })
 		}
@@ -318,15 +332,22 @@ func (d *Dashboard) quotaBasis(c *ui.Context) {
 	})
 }
 
+func (d *Dashboard) SetAccountVisibility(reveal bool) {
+	if d.Options.RevealAccounts == reveal {
+		return
+	}
+	d.Options.RevealAccounts = reveal
+	d.Host.SavePreferences()
+	d.Host.QuotaChanged()
+}
+
 func (d *Dashboard) AccountVisibility(c *ui.Context) {
 	mask, glyph := "显示账号", "reveal"
 	if d.Options.RevealAccounts {
 		mask, glyph = "隐藏账号", "mask"
 	}
 	widgets.Tip(c, widgets.Action(c, mask, func() {
-		d.Options.RevealAccounts = !d.Options.RevealAccounts
-		d.Host.SavePreferences()
-		d.Host.QuotaChanged()
+		d.SetAccountVisibility(!d.Options.RevealAccounts)
 	}).Size(32, 34), mask).Children(func() { widgets.Icon(c, glyph, 18, widgets.Body) })
 }
 
@@ -350,10 +371,10 @@ func (d *Dashboard) QuotaToolbar(c *ui.Context) {
 		d.quotaRangeMenu(c)
 		d.AccountVisibility(c)
 		widgets.MoreMenu(c, "额度选项", func(m *ui.Menu) {
-			if m.Item("显示已隐藏的卡片").Checked(d.ShowHiddenCards).Chosen() {
-				d.ShowHiddenCards = !d.ShowHiddenCards
+			if m.Item("临时显示已隐藏的项目").Checked(d.ShowHiddenCards).Chosen() {
+				d.toggleHiddenQuotas()
 			}
-			if m.Item("显示所有卡片和窗口").Disabled(len(d.Options.HiddenCards)+len(d.Options.HiddenWindows) == 0).Chosen() {
+			if m.Item("全部取消隐藏").Disabled(len(d.Options.HiddenCards)+len(d.Options.HiddenWindows) == 0).Chosen() {
 				d.RestoreQuotaLayout()
 			}
 			if m.Item("恢复供应商顺序").Chosen() {
@@ -374,9 +395,16 @@ func (d *Dashboard) QuotaToolbar(c *ui.Context) {
 	})
 }
 
+func (d *Dashboard) toggleHiddenQuotas() {
+	d.ShowHiddenCards = !d.ShowHiddenCards
+	d.QuotaJump = ""
+	d.QuotaScroll.Y = 0
+}
+
 func (d *Dashboard) RestoreQuotaLayout() {
 	d.Options.HiddenCards, d.Options.HiddenWindows = nil, nil
 	d.ShowHiddenCards = false
+	d.QuotaJump = ""
 	d.QuotaScroll.Y = 0
 	d.SaveLayout()
 }
@@ -402,9 +430,10 @@ func (d *Dashboard) Quota(c *ui.Context, width float32) {
 	case len(cards) == 0 && d.QuotaLoading:
 		widgets.Empty(c, "正在读取账号额度…")
 	case len(cards) == 0 && d.QuotaQuery == "" && len(d.Quotas) > 0 && len(d.Options.HiddenCards) > 0:
-		widgets.Row(c, 80).Gap(18).Children(func() {
-			widgets.Flex(widgets.Label(c, "所有账号额度均已隐藏", 15, widgets.Body))
-			widgets.Button(c, "恢复全部额度", false, d.RestoreQuotaLayout)
+		widgets.Row(c, 58).Children(func() {
+			widgets.Label(c, "所有账号额度均已隐藏", 15, widgets.Body)
+			ui.Spacer(c)
+			widgets.Button(c, "临时显示已隐藏的项目", false, d.toggleHiddenQuotas)
 		})
 	case len(d.Quotas)+len(paid) == 0 && !hasBudgets && d.QuotaQuery == "":
 		widgets.Empty(c, "暂无已保存的账号额度")
@@ -423,13 +452,13 @@ func (d *Dashboard) Quota(c *ui.Context, width float32) {
 		widgets.Empty(c, "没有找到匹配的账号或套餐")
 	}
 	d.spendRows(c, paid)
-	if n := len(d.Options.HiddenCards) + len(d.Options.HiddenWindows); n > 0 {
+	if n := len(d.Options.HiddenCards) + len(d.Options.HiddenWindows); n > 0 && (len(cards) > 0 || d.QuotaQuery != "" || d.ShowHiddenCards) {
 		name := fmt.Sprintf("显示已隐藏的 %d 项", n)
 		if d.ShowHiddenCards {
 			name = "收起已隐藏的项目"
 		}
 		widgets.Row(c, 62).Gap(18).Children(func() {
-			widgets.Button(c, name, false, func() { d.ShowHiddenCards = !d.ShowHiddenCards; d.QuotaScroll.Y = 0 })
+			widgets.Tip(c, widgets.Button(c, name, false, d.toggleHiddenQuotas), "仅切换本次显示，保留已保存的隐藏设置")
 			if d.ShowHiddenCards {
 				widgets.Button(c, "全部取消隐藏", false, d.RestoreQuotaLayout)
 			}
@@ -499,8 +528,7 @@ func (d *Dashboard) cardMenu(q provider.SubscriptionQuota) func(*ui.Menu) {
 		}
 		if len(d.Options.HiddenCards)+len(d.Options.HiddenWindows) > 0 && m.Item("查看已隐藏的项目").Chosen() {
 			d.ShowHiddenCards = true
-			d.QuotaQuery = ""
-			d.Host.SelectTab("额度")
+			d.OpenProviderQuota("")
 		}
 		d.cardWindows(m, q)
 	}
@@ -752,6 +780,13 @@ func (d *Dashboard) quotaRefreshButton(c *ui.Context, q provider.SubscriptionQuo
 	widgets.Tip(c, widgets.Action(c, "刷新额度 "+key, func() { d.FetchQuota(true, &q) }).Disabled(status != "").Size(32, 32), tip).Children(func() { widgets.Icon(c, "refresh", 16, color) })
 }
 
+func quotaReadAt(q provider.SubscriptionQuota) *time.Time {
+	if q.AsOf != nil && !q.AsOf.IsZero() {
+		return q.AsOf
+	}
+	return q.ReadAt
+}
+
 // A nil layout is a table detail, whose readings are already in columns.
 func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, layout *cardLayout) {
 	expandedRow := layout == nil
@@ -841,15 +876,12 @@ func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, layou
 			widgets.Label(c, note, 13, widgets.Body).MarginY(9)
 		}
 	}
-	at := q.ReadAt
-	if q.AsOf != nil {
-		at = q.AsOf
-	}
 	last := "本机读数"
-	if at != nil {
-		last = at.Local().Format("01/02 15:04") + " 更新"
+	if at := quotaReadAt(q); at != nil && !at.IsZero() {
+		stamp := at.In(widgets.DisplayZone()).Format("01/02 15:04")
+		last = stamp + " 更新"
 		if q.AsOf != nil || q.ReadError != "" {
-			last = "截至 " + at.Local().Format("01/02 15:04")
+			last = "截至 " + stamp
 		}
 	}
 	if status := d.RefreshStatus(&q); status != "" {
@@ -918,7 +950,7 @@ func resetText(w provider.QuotaWindow, now time.Time) string {
 	if remaining > 48*time.Hour {
 		eta = fmt.Sprintf("%d 天 %d 小时", int(remaining.Hours())/24, int(remaining.Hours())%24)
 	}
-	return eta + "后重置 · " + w.ResetsAt.Local().Format("01/02 15:04")
+	return eta + "后重置 · " + w.ResetsAt.In(widgets.DisplayZone()).Format("01/02 15:04")
 }
 
 // A window's elapsed time is independent of the provider's own marker.
@@ -982,14 +1014,17 @@ func (d *Dashboard) windowMeter(c *ui.Context, key string, w provider.QuotaWindo
 
 func (d *Dashboard) quotaTicks(c *ui.Context, share float64, marker *float64, elapsed float64, height float32) {
 	ui.Box(c).FillWidth().Height(height).Draw(func(p *ui.Painter, r ui.Rect) {
-		step := r.W / 50
-		for i := 0; i < 50; i++ {
+		// Keep the ten major marks and a pixel of space between narrow ticks.
+		perTenth := min(5, max(1, int(r.W*p.Scale()/26)))
+		ticks := 10 * perTenth
+		step := r.W / float32(ticks)
+		for i := 0; i < ticks; i++ {
 			color := widgets.Line
-			if float64(i*2+1) <= share {
+			if (float64(i)+.5)*100 <= share*float64(ticks) {
 				color = widgets.Ink
 			}
 			h := r.H * .8
-			if i%5 == 0 {
+			if i%perTenth == 0 {
 				h = r.H
 			}
 			p.Fill(ui.Rect{X: r.X + float32(i)*step, Y: r.Y, W: step * .61, H: h}, color, 0)

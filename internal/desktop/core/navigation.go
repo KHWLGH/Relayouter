@@ -48,8 +48,17 @@ type ContextTarget struct {
 
 func (f ContextTarget) Active() bool { return f.Route > 0 || f.Key != "" || f.Hash != "" }
 
+// MaskTarget identifies a single record opened from a notification or trace.
+// A regular visit to the log has neither identifier.
+type MaskTarget struct {
+	Key, Route int64
+}
+
 type Location struct {
 	Section, Tab, Sub string
+	SettingsGroup     string
+	SettingsFilter    string
+	MaskTarget        MaskTarget
 	ResourceAgent     string
 	ResourceQuery     string
 	ResourceProject   string

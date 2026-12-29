@@ -19,6 +19,7 @@ type pluginProbeHost struct {
 	Host
 	sheet        *core.Sheet
 	section, sub string
+	location     core.Location
 }
 
 func (h *pluginProbeHost) Prepare(_ string, read func(context.Context) (*core.Sheet, error)) {
@@ -48,6 +49,10 @@ func (h *pluginProbeHost) ChangeAfter(_ string, apply func() error, after func()
 
 func (h *pluginProbeHost) Visit(section, sub string) {
 	h.section, h.sub = section, sub
+}
+
+func (h *pluginProbeHost) Navigate(to core.Location) {
+	h.location = to
 }
 
 func TestPluginLinkConfirmation(t *testing.T) {

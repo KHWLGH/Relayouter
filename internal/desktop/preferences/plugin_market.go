@@ -17,11 +17,13 @@ import (
 type pluginMarket struct {
 	editor                *Editor
 	search                func(context.Context, string) ([]plugin.Hit, error)
+	afterClose            func(func())
 	tab, query, kind      string
 	catalog, github, hits core.Dataset[marketResults]
 	installed             core.Dataset[map[string]bool]
 	checks                core.Dataset[plugin.VersionChecks]
 	list                  ui.ListState
+	updates               ui.ScrollState
 	detail                *marketDetail
 }
 
@@ -30,6 +32,7 @@ type marketItem struct {
 	summary, keywords, owner  string
 	npm                       plugin.NPM
 	malware                   *plugin.Malware
+	market                    *pluginMarket // set only on the detail's install action
 }
 
 type marketResults struct {
@@ -47,6 +50,11 @@ var marketKinds = []widgets.NamedValue{
 	{Value: "privacy", Name: "隐私"},
 	{Value: "hooks", Name: "Hooks"},
 	{Value: "unknown", Name: "其他"},
+}
+
+var marketIcons = map[string]string{
+	"page": "Artifacts", "provider": "03-Providers", "middleware": "命令",
+	"agent": "Agents", "tools": "MCP 服务", "privacy": "脱敏记录", "hooks": "Hooks",
 }
 
 func marketKind(kind string) string {
@@ -163,13 +171,32 @@ func (m *pluginMarket) load(refresh bool) {
 	})
 }
 
+// Closing a sheet revokes its reads. A confirmation can hold on to the
+// completed results and return to them without another network request.
+func stopMarketRead[T any](data *core.Dataset[T]) {
+	if data.Stop != nil {
+		data.Stop()
+		data.Stop = nil
+	}
+	if data.Busy {
+		data.Busy = false
+		if data.Data == nil {
+			data.Issue = "读取已中断，请重试"
+		}
+	}
+}
+
 func (m *pluginMarket) dismiss() {
-	core.DiscardData(&m.catalog)
-	core.DiscardData(&m.github)
-	core.DiscardData(&m.hits)
-	core.DiscardData(&m.installed)
-	core.DiscardData(&m.checks)
-	m.closeDetail()
+	stopMarketRead(&m.catalog)
+	stopMarketRead(&m.github)
+	stopMarketRead(&m.hits)
+	stopMarketRead(&m.installed)
+	stopMarketRead(&m.checks)
+	if detail := m.detail; detail != nil {
+		stopMarketRead(&detail.info)
+		stopMarketRead(&detail.readme)
+		stopMarketRead(&detail.metadata)
+	}
 }
 
 // A command can open the market before Settings has ever been visited.
@@ -195,10 +222,47 @@ func (d *Editor) OpenPluginMarket() {
 	if d.Saving {
 		return
 	}
-	m := &pluginMarket{editor: d, tab: "发现", search: plugin.Search}
-	d.Host.PromptSheet(&core.Sheet{
-		Title: "插件市场", Width: 568, FullBody: m.body, Dismiss: m.dismiss,
-		Opened: func() { m.load(false) },
+	m := &pluginMarket{editor: d, tab: "发现", search: plugin.Search, afterClose: d.Win.Update}
+	s := m.sheet()
+	s.Opened = func() { m.load(false) }
+	d.Host.PromptSheet(s)
+}
+
+func (m *pluginMarket) sheet() *core.Sheet {
+	return &core.Sheet{Title: "插件市场", Width: 568, FullBody: m.body, Dismiss: m.dismiss}
+}
+
+// PromptSheet dismisses the outgoing form before installing its successor.
+// A successful submission also dismisses first, then runs Success in the
+// same UI update. Return only when the form really closed without a commit.
+func (m *pluginMarket) returnOnCancel(s *core.Sheet) {
+	d := m.editor
+	host, ok := d.Host.(interface{ Showing(*core.Sheet) bool })
+	if !ok || m.afterClose == nil {
+		return
+	}
+	section, sub := d.Section, d.Sub
+	success := s.Success
+	committed := false
+	s.Success = func(result string) {
+		committed = true
+		success(result)
+	}
+	s.Dismiss = func() {
+		if s.Working || committed {
+			return
+		}
+		m.afterClose(func() {
+			if !committed && d.Ctx.Err() == nil && d.Section == section && d.Sub == sub && host.Showing(nil) {
+				d.Host.PromptSheet(m.sheet())
+			}
+		})
+	}
+}
+
+func marketScroll(c *ui.Context, key string, scroll *ui.ScrollState, body func()) {
+	widgets.Scroll(c.Key(key)).TrackScroll(scroll).Children(func() {
+		ui.Column(c).FillWidth().PaddingBottom(28).Shrink(0).Children(body)
 	})
 }
 
@@ -207,7 +271,7 @@ func (m *pluginMarket) body(c *ui.Context) {
 		m.detailBody(c)
 		return
 	}
-	widgets.Row(c, 46).Gap(10).Children(func() {
+	widgets.Row(c, 44).Gap(10).Children(func() {
 		for _, tab := range []string{"发现", "GitHub", "检查更新"} {
 			widgets.TabButton(c, tab, m.tab == tab, func() {
 				if m.tab != tab {
@@ -229,16 +293,13 @@ func (m *pluginMarket) body(c *ui.Context) {
 		return
 	}
 	widgets.Row(c, 40).Gap(8).Children(func() {
-		widgets.Flex(widgets.SearchField(c, "搜索插件市场", &m.query, "筛选名称、包名或说明")).Label("搜索插件市场").
-			OnChange(func() {
-				core.DiscardData(&m.hits)
-				m.list.ScrollTo(0, ui.Start)
-			}).OnSubmit(m.searchNPM)
-		widgets.Button(c, "搜索 npm", true, m.searchNPM).Disabled(m.hits.Busy || utf8.RuneCountInString(strings.TrimSpace(m.query)) < 2)
+		pluginSearch(c, "搜索插件市场", &m.query, "筛选名称、包名或说明", m.queryChanged).OnSubmit(m.searchNPM)
+		widgets.Button(c, "搜索 npm", true, m.searchNPM).Height(32).Shrink(0).
+			Disabled(m.hits.Busy || utf8.RuneCountInString(strings.TrimSpace(m.query)) < 2)
 	})
 	items := m.filtered()
 	widgets.Row(c, 36).Gap(8).Children(func() {
-		ui.ButtonBase(c.Key("插件类别")).Label("插件类别").Cursor(ui.CursorPointer).Height(28).Gap(5).
+		ui.ButtonBase(c.Key("插件类别")).Label("插件类别").Cursor(ui.CursorPointer).Height(28).Gap(5).PaddingX(4).
 			PopoverMenuButton(func(menu *ui.Menu) {
 				for _, kind := range marketKinds {
 					if menu.Item(kind.Name).ID(kind.Name).Chosen() {
@@ -247,9 +308,9 @@ func (m *pluginMarket) body(c *ui.Context) {
 					}
 				}
 			}).Children(func() {
-			widgets.Label(c, widgets.NameOf(marketKinds, m.kind)+" ▾", 13, widgets.Ink)
+			widgets.Label(c, widgets.NameOf(marketKinds, m.kind), 13, widgets.Ink)
+			ui.Icon(c, widgets.DownIcon).Size(14, 14).TextColor(widgets.Body)
 		})
-		widgets.Flex(ui.Box(c))
 		status := widgets.Number(len(items)) + " 个插件"
 		switch {
 		case m.hits.Busy:
@@ -261,7 +322,7 @@ func (m *pluginMarket) body(c *ui.Context) {
 		case m.query != "" && utf8.RuneCountInString(strings.TrimSpace(m.query)) < 2:
 			status = "搜索 npm 至少需要两个字符"
 		}
-		widgets.Label(c, status, 12, widgets.Body)
+		widgets.Flex(widgets.Label(c, status, 12, widgets.Body)).TextAlign(ui.End)
 	})
 	widgets.Rule(c)
 	source := m.source()
@@ -281,12 +342,24 @@ func (m *pluginMarket) body(c *ui.Context) {
 		})
 	}
 	if len(items) == 0 && !source.Busy && !m.hits.Busy && issue == "" && m.hits.Issue == "" {
-		widgets.Empty(c, "没有匹配的插件")
+		if m.query != "" || m.kind != "" {
+			pluginEmpty(c, "没有匹配的插件", "清除筛选", func() {
+				m.kind, m.query = "", ""
+				m.queryChanged()
+			})
+		} else {
+			pluginEmpty(c, "暂无可用插件", "", nil)
+		}
 		return
 	}
-	ui.List(c.Key("市场结果"), &m.list, len(items), func(i int) {
+	widgets.List(c.Key("市场结果"), &m.list, len(items), func(i int) {
 		m.row(c, *items[i])
-	}).Grow(1).Basis(0).FillWidth().MinHeight(0)
+	})
+}
+
+func (m *pluginMarket) queryChanged() {
+	core.DiscardData(&m.hits)
+	m.list.ScrollTo(0, ui.Start)
 }
 
 // A catalog result keeps its name and category when npm returns the
@@ -349,21 +422,23 @@ func (m *pluginMarket) row(c *ui.Context, p marketItem) {
 	} else if p.blocked() != "" {
 		status = "不可安装"
 	}
-	widgets.Action(c, "市场详情 "+p.spec, func() { m.openDetail(p) }).FillWidth().Height(68).PaddingX(4).Gap(10).Children(func() {
+	title := widgets.Fallback(p.title, p.spec)
+	widgets.Action(c, "市场详情 "+p.spec, func() { m.openDetail(p) }).FillWidth().Height(76).PaddingX(6).Gap(11).Children(func() {
+		pluginMark(c, marketIcons[p.kind])
 		widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
-			widgets.Row(c, 18).Gap(8).Children(func() {
-				widgets.Tip(c, widgets.Flex(widgets.Label(c, p.title, 14, widgets.Ink)).FontWeight(650), p.title)
-				widgets.Label(c, status, 12, widgets.Body).MaxWidth(96)
-			})
-			meta := p.source + " · " + widgets.NameOf(marketKinds, p.kind)
-			if p.title != p.spec {
+			widgets.Tip(c, widgets.Label(c, title, 14, widgets.Ink).FillWidth().FontWeight(650), title)
+			if summary := widgets.Fallback(p.summary, p.npm.Description); summary != "" {
+				widgets.Tip(c, widgets.Label(c, summary, 13, widgets.Body).FillWidth(), summary)
+			}
+			meta := widgets.NameOf(marketKinds, p.kind) + " · " + p.source
+			if title != p.spec {
 				meta += " · " + p.spec
 			}
-			widgets.Tip(c, widgets.Label(c, meta, 12, widgets.Body), meta)
-			if summary := widgets.Fallback(p.summary, p.npm.Description); summary != "" {
-				widgets.Tip(c, widgets.Label(c, summary, 12, widgets.Body), summary)
-			}
+			widgets.Tip(c, widgets.Label(c, meta, 12, widgets.Body).FillWidth(), meta)
 		})
+		if status != "" {
+			widgets.Tip(c, widgets.Label(c, status, 12, widgets.Body).MaxWidth(92).Shrink(0), status)
+		}
 		widgets.Icon(c, "next", 16, widgets.Body)
 	})
 	widgets.Rule(c)

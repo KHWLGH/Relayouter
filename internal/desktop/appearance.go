@@ -12,6 +12,23 @@ type appearance struct {
 	onTop                  bool
 }
 
+// A restore can change the theme, display units, reminders and pinned
+// accounts in one operation while the settings window stays focused.
+func (d *desktop) ApplyRestoredSettings() {
+	d.InvalidateSettings()
+	s, err := settings.RefChecked()
+	if err != nil {
+		d.Tell("无法重新读取恢复后的配置")
+		return
+	}
+	d.loadAppearance(s)
+	d.loadTrayPreferences(s)
+	d.ApplyUnits(widgets.ReadUnits(s))
+	if d.trayPanel != nil {
+		d.trayPanel.Invalidate()
+	}
+}
+
 func (d *desktop) loadAppearance(s *settings.Settings) {
 	if d.monitors != nil {
 		d.monitors.SettingsChanged(s)
@@ -85,7 +102,7 @@ func (d *desktop) ChangeDisplay(key, message string, apply func() error) {
 			return
 		}
 		d.Settings.Stale = true
-		if d.Section == "Advanced" && d.Sub != "本机偏好" {
+		if d.Section == "Advanced" || d.maskingPage() {
 			d.FetchSection(true)
 		}
 	})

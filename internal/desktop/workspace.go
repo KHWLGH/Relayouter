@@ -16,6 +16,7 @@ func (d *desktop) InvalidateRelated() {
 	d.Agents.Stale = true
 	d.Providers.Stale = true
 	d.Gate.Stale = true
+	d.Masks.Stale = true
 	d.Shelf.Stale = true
 	d.Books.Stale = true
 	d.Works.Stale = true
@@ -26,6 +27,19 @@ func (d *desktop) InvalidateRelated() {
 	if len(d.TrayPrefs.Picks) > 0 || d.trayPanel != nil {
 		d.QuotaChanged()
 		d.FetchTrayCards()
+	}
+}
+
+// Account discovery changes the set of subscriptions. Do not show a
+// previously loaded account while the next catalog is being read.
+func (d *desktop) AccountDiscoveryChanged() {
+	core.DiscardData(&d.Providers)
+	core.DiscardData(&d.Agents)
+	core.DiscardData(&d.Gate)
+	core.DiscardData(&d.KeyChoices)
+	d.HideKeyValues()
+	if d.trayPanel != nil {
+		d.trayPanel.Invalidate()
 	}
 }
 
@@ -76,8 +90,13 @@ func (d *desktop) FetchSection(force bool) {
 			d.LoadRequestPlot()
 		case "请求路由":
 			d.LoadTrace(force)
-		case "脱敏记录":
-			d.LoadMasks(force)
+		case "脱敏记录", "脱敏规则", "测试脱敏":
+			if d.Sub == "脱敏记录" {
+				d.LoadMasks(force)
+			} else if d.Sub == "脱敏规则" {
+				d.LoadMaskReaders()
+			}
+			core.LoadData(d.Runtime, &d.Settings, force, preferences.ReadSettings)
 		}
 	case "Agents":
 		core.LoadData(d.Runtime, &d.Agents, force, connections.ReadAgents)
@@ -101,13 +120,14 @@ func (d *desktop) FetchSection(force bool) {
 		core.LoadData(d.Runtime, &d.Works, force, resources.ReadWorks)
 	case "Advanced":
 		if d.Sub == "插件" {
+			// Re-read both lists together when returning from another page.
+			// Other Magpie clients can install or disable plugins meanwhile.
 			d.LoadPluginPages(true)
+			d.LoadPlugins()
+			return
 		}
-		if d.Sub == "本机偏好" {
-			d.refreshLoginItem()
-		} else {
-			core.LoadData(d.Runtime, &d.Settings, force, preferences.ReadSettings)
-		}
+		d.refreshLoginItem()
+		core.LoadData(d.Runtime, &d.Settings, force, preferences.ReadSettings)
 	case "01-Usage":
 		d.LoadAnalysis(force)
 	}
@@ -139,9 +159,8 @@ func (d *desktop) workspaceActions(c *ui.Context) {
 				if !d.DisabledPages.Groups {
 					widgets.Button(c, "路由组", false, func() { d.Visit("03-Providers", "路由组") })
 				}
-			} else {
-				widgets.Button(c, "脱敏规则", false, d.EditRules)
-				widgets.Button(c, "测试脱敏", true, func() { d.Visit("Advanced", "脱敏") })
+			} else if d.maskingPage() {
+				d.MaskingSwitch(c)
 			}
 		case "Agents":
 			d.PluginActions(c, "agents", "", "")
@@ -168,16 +187,9 @@ func (d *desktop) workspaceActions(c *ui.Context) {
 		case "Artifacts":
 			d.ArtifactActions(c)
 		case "Advanced":
-			if d.Sub == "Magpie 设置" || d.Sub == "" {
+			if d.Sub != "插件" {
 				d.PluginActions(c, "settings", "", "")
 				d.SettingsSearch(c)
-			}
-			if d.Sub != "插件" {
-				for _, v := range []widgets.NamedValue{{Value: "Magpie 设置", Name: "设置"}, {Value: "本机偏好", Name: "本机偏好"}, {Value: "备份", Name: "备份恢复"}, {Value: "诊断", Name: "诊断"}} {
-					if d.Sub != v.Value {
-						widgets.Button(c, v.Name, false, func() { d.Visit("Advanced", v.Value) })
-					}
-				}
 			}
 		}
 		widgets.Tip(c, widgets.Action(c, "刷新当前页面", d.Reload).Size(38, 38), "刷新   F5").Children(func() { widgets.Icon(c, "refresh", 18, widgets.Body) })
@@ -190,7 +202,7 @@ func (d *desktop) workView(c *ui.Context) {
 		if d.Sub == "请求路由" {
 			core.ShowData(d.Reload, c, &d.Trace, d.TracePage)
 		} else {
-			core.ShowData(d.Reload, c, &d.Masks, d.MaskPage)
+			d.maskWorkspace(c)
 		}
 	case "Agents":
 		core.ShowData(d.Reload, c, &d.Agents, d.AgentView)
@@ -211,12 +223,47 @@ func (d *desktop) workView(c *ui.Context) {
 	case "Artifacts":
 		core.ShowData(d.Reload, c, &d.Works, d.Artifacts)
 	case "Advanced":
-		if d.Sub == "本机偏好" {
-			widgets.ScrollPage(c, "preferences", func() { d.preferencePage(c) })
-		} else {
-			core.ShowData(d.Reload, c, &d.Settings, d.SettingView)
+		if d.Sub == "插件" {
+			d.SettingView(c, d.Plugins.Data)
+			return
 		}
+		if d.prefError != "" {
+			widgets.Paragraph(c, d.prefError)
+		}
+		if issue := d.Settings.Issue; issue != "" {
+			widgets.Tip(c, widgets.Action(c, "重试读取设置", d.Reload).FillWidth().Height(38).PaddingX(8).Background(widgets.Shade), issue).Children(func() {
+				widgets.Flex(widgets.Label(c, issue, 13, widgets.Body))
+				widgets.Label(c, "重试", 13, widgets.Ink)
+			})
+		} else if d.Settings.Data == nil && d.Settings.Busy {
+			widgets.Row(c, 32).Children(func() { widgets.Label(c, "正在读取本机数据…", 13, widgets.Body) })
+		}
+		d.SettingView(c, d.Settings.Data)
 	}
+}
+
+func (d *desktop) maskWorkspace(c *ui.Context) {
+	widgets.Row(c, 44).Gap(6).Children(func() {
+		for _, tab := range []struct{ sub, name string }{
+			{"脱敏记录", "记录"}, {"脱敏规则", "规则与设置"}, {"测试脱敏", "本机测试"},
+		} {
+			widgets.Segment(c, "查看"+tab.sub, tab.name, tab.sub == d.Sub, func() {
+				if tab.sub != d.Sub {
+					d.Visit("02-Requests", tab.sub)
+				}
+			})
+		}
+		ui.Spacer(c)
+		if d.Sub == "脱敏记录" && d.Masks.Data != nil {
+			d.MaskSummary(c, d.Masks.Data.Summary)
+		}
+	})
+	widgets.Rule(c)
+	if d.Sub == "脱敏记录" {
+		core.ShowData(d.Reload, c, &d.Masks, d.MaskPage)
+		return
+	}
+	core.ShowData(d.Reload, c, &d.Settings, d.MaskSettings)
 }
 
 // Direct controls issue one write at a time. A fresh read after the

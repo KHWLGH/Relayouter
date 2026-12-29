@@ -20,7 +20,61 @@ type quotaGroup struct {
 	balance  string
 }
 
-const accountColumn = 1.12
+const quotaActionsWidth = 66
+
+// Every row uses the same columns, including groups with only a balance.
+// In a narrow mixed table the timestamp sits under the amount.
+type quotaTableLayout struct {
+	windows                     []string
+	account, gap                float32
+	balance, stackTime, compact bool
+}
+
+func tableLayout(cards []provider.SubscriptionQuota, width float32) quotaTableLayout {
+	limit := 2
+	if width >= 1060 {
+		limit = 4
+	} else if width >= 858 {
+		limit = 3
+	}
+	l := quotaTableLayout{
+		windows: allowance.QuotaColumns(cards, limit),
+		account: min(300, max(172, width*.33)),
+		gap:     10,
+	}
+	if width >= 700 {
+		l.gap = 16
+	}
+	columns := len(l.windows)
+	cellWidth := func(n int) float32 {
+		return (width-l.account-quotaActionsWidth-l.gap)/float32(n) - l.gap
+	}
+	l.balance = columns == 0 || slices.ContainsFunc(cards, func(q provider.SubscriptionQuota) bool { return q.Balance != "" })
+	if l.balance {
+		l.stackTime = columns > 0 && cellWidth(columns+2) < 108
+		columns += 2
+		if l.stackTime {
+			columns--
+		}
+	}
+	l.compact = cellWidth(columns) < 144
+	return l
+}
+
+func (l quotaTableLayout) balanceCells(c *ui.Context, amount, timestamp func()) {
+	if !l.balance {
+		return
+	}
+	widgets.Flex(ui.Column(c)).Gap(2).Children(func() {
+		amount()
+		if l.stackTime {
+			timestamp()
+		}
+	})
+	if !l.stackTime {
+		widgets.Flex(ui.Column(c)).Children(timestamp)
+	}
+}
 
 func (d *Dashboard) quotaGroupOpen(q provider.SubscriptionQuota, initial bool) bool {
 	if open, ok := d.Options.TableOpen[allowance.QuotaGroupID(q)]; ok {
@@ -136,8 +190,12 @@ func (d *Dashboard) QuotaRows(cards []provider.SubscriptionQuota, columns []stri
 	return groups
 }
 
+func quotaDescendingFirst(name string) bool {
+	return name != "订阅" && name != "账号"
+}
+
 func (d *Dashboard) SortQuota(name string) {
-	firstDesc := name != "订阅" && name != "账号"
+	firstDesc := quotaDescendingFirst(name)
 	switch {
 	case d.QuotaSort != name:
 		d.QuotaSort, d.quotaDesc = name, firstDesc
@@ -156,60 +214,69 @@ func (d *Dashboard) ToggleTableCard(key string) {
 }
 
 func (d *Dashboard) quotaTable(c *ui.Context, cards []provider.SubscriptionQuota, width float32) {
-	limit := 2
-	if width >= 1060 {
-		limit = 4
-	} else if width >= 858 {
-		limit = 3
-	}
-	columns := allowance.QuotaColumns(cards, limit)
-	now := time.Now()
-	groups := d.QuotaRows(cards, columns, now)
+	layout := tableLayout(cards, width)
+	now := time.Now().In(widgets.DisplayZone())
+	groups := d.QuotaRows(cards, layout.windows, now)
 	head := func(name string) {
-		caption := name
+		key := "按" + name + "排序"
+		tip := key
+		arrow := ""
 		if name == d.QuotaSort {
+			arrow = "↑"
 			if d.quotaDesc {
-				caption += " ↓"
+				arrow = "↓"
+			}
+			if d.quotaDesc == quotaDescendingFirst(name) {
+				tip += " · 点击反向排序"
 			} else {
-				caption += " ↑"
+				tip += " · 点击恢复默认顺序"
 			}
 		}
-		widgets.Flex(widgets.Action(c, "按"+name+"排序", func() { d.SortQuota(name) })).Height(34).Justify(ui.Start).Children(func() { widgets.Tip(c, widgets.Label(c, caption, 14, widgets.Body), caption) })
+		button := widgets.Flex(widgets.Action(c, key, func() { d.SortQuota(name) }))
+		widgets.Tip(c, button.Height(34).Justify(ui.Start).Gap(4), tip).Children(func() {
+			label := widgets.Label(c, name, 14, widgets.Body).MinWidth(0).Shrink(1)
+			if arrow != "" {
+				label.TextColor(widgets.Ink).FontWeight(650)
+				widgets.Label(c, arrow, 14, widgets.Ink).Shrink(0)
+			}
+		})
 	}
 	widgets.Rule(c)
-	widgets.Row(c, 36).Gap(18).Children(func() {
-		widgets.Flex(ui.Row(c)).Grow(accountColumn).Gap(10).AlignItems(ui.Center).Children(func() {
+	height := float32(36)
+	if layout.stackTime {
+		height = 46
+	}
+	widgets.Row(c, height).Gap(layout.gap).Children(func() {
+		ui.Row(c).Width(layout.account).Gap(10).AlignItems(ui.Center).Children(func() {
 			head("订阅")
 			ui.Box(c).Size(1, 14).Background(widgets.Line)
 			head("账号")
 		})
-		for _, name := range columns {
+		for _, name := range layout.windows {
 			head(name)
 		}
-		if len(columns) == 0 {
-			widgets.Flex(widgets.Label(c, "余额", 14, widgets.Body))
-			widgets.Flex(widgets.Label(c, "上次读取", 14, widgets.Body))
-		}
-		ui.Box(c).Width(66)
+		layout.balanceCells(c, func() {
+			widgets.Label(c, "余额", 14, widgets.Body)
+		}, func() {
+			widgets.Label(c, "上次读取", 13, widgets.Body)
+		})
+		widgets.Label(c, "操作", 13, widgets.Body).Width(quotaActionsWidth).TextAlign(ui.Center)
 	})
 	for _, g := range groups {
 		several := len(g.Accounts) > 1
-		if several {
-			if !d.tableGroup(c, g, len(cards) <= 6 || d.QuotaQuery != "") {
-				continue
-			}
+		if several && !d.tableGroup(c, g, layout, len(cards) <= 6 || d.QuotaQuery != "") {
+			continue
 		}
 		for _, item := range g.Accounts {
-			d.tableAccount(c, item, columns, several, now)
+			d.tableAccount(c, item, layout, several, now)
 		}
 	}
 	widgets.Rule(c)
 }
 
-func (d *Dashboard) tableGroup(c *ui.Context, g quotaGroup, initial bool) bool {
+func (d *Dashboard) tableGroup(c *ui.Context, g quotaGroup, layout quotaTableLayout, initial bool) bool {
 	id := allowance.QuotaGroupID(g.Quota)
 	open := d.quotaGroupOpen(g.Quota, initial)
-	balanceOnly := len(g.Cells) == 0 || g.balance != "" && !slices.ContainsFunc(g.Accounts, func(row allowance.QuotaRow) bool { return len(row.Quota.Windows) > 0 })
 	widgets.Rule(c)
 	widgets.Action(c, "额度分组 "+id, func() {
 		if d.Options.TableOpen == nil {
@@ -217,76 +284,102 @@ func (d *Dashboard) tableGroup(c *ui.Context, g quotaGroup, initial bool) bool {
 		}
 		d.Options.TableOpen[id] = !open
 		d.Host.SavePreferences()
-	}).FillWidth().Height(59).Gap(18).Children(func() {
-		widgets.Flex(ui.Row(c)).Grow(accountColumn).Gap(8).AlignItems(ui.Center).Children(func() {
+	}).FillWidth().MinHeight(59).PaddingY(6).Gap(layout.gap).Children(func() {
+		ui.Row(c).Width(layout.account).Gap(6).AlignItems(ui.Center).Children(func() {
 			if open {
-				ui.Icon(c, widgets.DownIcon).Size(15, 15).TextColor(widgets.Body)
+				ui.Icon(c, widgets.DownIcon).Size(14, 14).TextColor(widgets.Body)
 			} else {
-				widgets.Icon(c, "next", 15, widgets.Body)
+				widgets.Icon(c, "next", 14, widgets.Body)
 			}
 			d.QuotaBrand(c, g.Quota, 20)
 			name := widgets.Fallback(g.Quota.Name, g.Quota.Provider)
 			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
-				widgets.Tip(c, widgets.Label(c, name, 14, widgets.Ink).FontWeight(650), name)
+				widgets.Tip(c, widgets.Label(c, name, 14, widgets.Ink).FontWeight(650).TruncateMiddle(), name)
 				note := fmt.Sprintf("%d 个账号", len(g.Accounts))
 				if g.Quota.From != "" {
 					note += " · " + g.Quota.From
 				}
 				widgets.Tip(c, widgets.Label(c, note, 13, widgets.Body), note)
-				if g.balance != "" && !balanceOnly {
-					widgets.Tip(c, widgets.Label(c, "合计 "+g.balance, 14, widgets.Ink), "共享余额按账号计一次")
-				}
 			})
 		})
-		if balanceOnly {
-			title := widgets.Display(g.balance)
-			if len(g.Cells) != 0 {
-				title = "合计  " + title
-			}
-			widgets.Tip(c, widgets.Flex(widgets.Label(c, title, 16, widgets.Ink)).FontWeight(650), "账号余额合计，共享余额按账号计一次")
-			if len(g.Cells) != 1 {
-				widgets.Flex(ui.Box(c)).Grow(float32(max(1, len(g.Cells)-1)))
-			}
-			g.Cells = nil
-		}
 		for _, cell := range g.Cells {
-			widgets.Flex(ui.Column(c)).Gap(6).Children(func() {
-				widgets.Row(c, 20).Gap(6).Children(func() {
-					text := "—"
-					if cell.Samples > 0 {
-						text = fmt.Sprintf("%.0f%%", cell.Share)
-					}
-					widgets.Tip(c, widgets.Label(c, text, 15, widgets.Ink), fmt.Sprintf("%d 个启用账号的有效读数均值", cell.Samples))
-					if cell.Unread > 0 {
-						ui.Spacer(c)
-						widgets.Tip(c, widgets.Label(c, fmt.Sprintf("%d 个待读取", cell.Unread), 13, widgets.Body), "缺少有效额度的账号不计入均值")
-					}
-				})
+			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 				if cell.Samples > 0 {
+					text := fmt.Sprintf("%.0f%%", cell.Share)
+					widgets.Tip(c, widgets.Label(c, text, 15, widgets.Ink), fmt.Sprintf("%d 个启用账号的有效读数均值", cell.Samples))
 					d.quotaTicks(c, cell.Share, nil, -1, 17)
+				} else if cell.Unread == 0 {
+					widgets.Label(c, "—", 14, widgets.Body)
+				}
+				if cell.Unread > 0 {
+					widgets.Tip(c, widgets.Label(c, fmt.Sprintf("%d 个待读取", cell.Unread), 13, widgets.Body), "缺少有效额度的账号不计入均值")
 				}
 			})
 		}
-		ui.Box(c).Width(66)
+		layout.balanceCells(c, func() {
+			if g.balance == "" {
+				widgets.Label(c, "—", 14, widgets.Body)
+				return
+			}
+			widgets.Tip(c, widgets.Label(c, g.balance, 15, widgets.Ink).FontWeight(650), "合计 "+g.balance+"，共享余额按账号计一次")
+			widgets.Label(c, "合计", 12, widgets.Body)
+		}, func() {})
+		ui.Box(c).Width(quotaActionsWidth)
 	})
 	return open
 }
 
-func (d *Dashboard) tableAccount(c *ui.Context, item allowance.QuotaRow, columns []string, grouped bool, now time.Time) {
+func (d *Dashboard) tableIdentity(c *ui.Context, q provider.SubscriptionQuota, grouped bool) {
+	account, shared := d.accountParts(q)
+	name, source := widgets.Fallback(q.Name, q.Provider), q.From
+	if grouped {
+		name, source = widgets.Fallback(account, name), ""
+	}
+	if account == name {
+		account = ""
+	}
+	status := d.RefreshStatus(&q)
+	if status == "" {
+		switch {
+		case d.AwaitingReset(q):
+			status = "重置次数待核实"
+		case q.Error != "":
+			status = "读取失败"
+		case q.ReadError != "":
+			status = "沿用上次读数"
+		case q.ReadDeferred && !q.ReadWhenAsked:
+			status = "缓存读数"
+		}
+	}
+	if q.Off {
+		status = strings.TrimSpace("已暂停 " + status)
+	}
+	widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
+		widgets.Tip(c, widgets.Label(c, name, 14, widgets.Ink).FontWeight(650).TruncateMiddle(), d.CardName(q))
+		ui.Row(c).FillWidth().Wrap().GapX(8).GapY(2).Children(func() {
+			for _, part := range []string{account, q.Plan, shared, source, status} {
+				if part != "" {
+					widgets.Tip(c, widgets.Label(c, part, 13, widgets.Body).MaxWidthPercent(100).TruncateMiddle(), part)
+				}
+			}
+		})
+	})
+}
+
+func (d *Dashboard) tableAccount(c *ui.Context, item allowance.QuotaRow, layout quotaTableLayout, grouped bool, now time.Time) {
 	q := item.Quota
 	key := allowance.CardID(q)
 	open := d.TableExpanded[key] != d.TableAll
-	bare := len(columns) == 0 || q.Balance != "" && len(q.Windows) == 0
 	widgets.Rule(c)
-	wrap := ui.Row(c.Key("额度行 " + key)).FillWidth().AlignItems(ui.Center).Gap(18).PaddingY(8).MinHeight(64).PopoverMenu(d.cardMenu(q))
+	wrap := ui.Row(c.Key("额度行 " + key)).FillWidth().AlignItems(ui.Center).Gap(layout.gap).PaddingY(7).MinHeight(64).PopoverMenu(d.cardMenu(q))
 	d.jumpToCard(wrap, q)
 	wrap.Children(func() {
-		widgets.Flex(widgets.Action(c, "额度详情 "+key, func() {
+		widgets.Action(c, "额度详情 "+key, func() {
 			d.ToggleTableCard(key)
 			if !open {
 				d.QuotaJump = key
 			}
-		})).Grow(accountColumn).MinHeight(46).Gap(8).Children(func() {
+		}).Width(layout.account).MinHeight(46).Gap(6).Children(func() {
 			if open {
 				ui.Icon(c, widgets.DownIcon).Size(14, 14).TextColor(widgets.Body)
 			} else {
@@ -295,80 +388,43 @@ func (d *Dashboard) tableAccount(c *ui.Context, item allowance.QuotaRow, columns
 			if !grouped {
 				d.QuotaBrand(c, q, 20)
 			}
-			widgets.Flex(ui.Column(c)).Gap(5).Children(func() {
-				name := widgets.Fallback(q.Name, q.Provider)
-				if grouped {
-					name = widgets.Fallback(item.Account, name)
-				}
-				widgets.Tip(c, widgets.Label(c, name, 14, widgets.Ink).FontWeight(650), d.CardName(q))
-				sub := q.Plan
-				if !grouped && item.Account != "" && item.Account != name {
-					sub = strings.TrimSpace(item.Account + "   " + sub)
-				}
-				if !grouped && q.From != "" {
-					sub = strings.TrimSpace(q.From + "   " + sub)
-				}
-				if sub != "" {
-					widgets.Tip(c, widgets.Label(c, sub, 13, widgets.Body), sub)
-				}
-				status := ""
-				if !bare {
-					status = q.Balance
-				}
-				refresh := d.RefreshStatus(&q)
-				switch {
-				case refresh != "":
-					status = refresh
-				case d.AwaitingReset(q):
-					status = "重置次数待核实"
-				case q.Error != "":
-					status = "读取失败"
-				case q.ReadError != "":
-					status = "沿用上次读数"
-				case q.ReadDeferred && !q.ReadWhenAsked:
-					status = strings.TrimSpace(status + "  缓存读数")
-				}
-				if q.Off {
-					status = strings.TrimSpace("已暂停 " + status)
-				}
-				if status != "" {
-					widgets.Tip(c, widgets.Label(c, status, 13, widgets.Body), status)
-				}
-			})
+			d.tableIdentity(c, q, grouped)
 		})
-		if bare {
-			value := widgets.Display(q.Balance)
-			widgets.Tip(c, widgets.Flex(widgets.Action(c, "余额明细 "+key, func() { d.quotaDetails(q) })).Height(36).Justify(ui.Start), "查看余额明细").Children(func() {
-				if len(columns) > 0 {
-					widgets.Label(c, "余额", 13, widgets.Body).MarginRight(10)
-				}
-				widgets.Tip(c, widgets.Label(c, value, 16, widgets.Ink).FontWeight(630), value)
-			})
-			updated := "—"
-			if q.AsOf != nil {
-				updated = widgets.SessionLast(*q.AsOf)
-			} else if q.ReadAt != nil {
-				updated = widgets.SessionLast(*q.ReadAt)
-			}
-			if len(columns) != 1 {
-				if len(columns) > 0 && updated != "—" {
-					updated += " 读取"
-				}
-				widgets.Flex(widgets.Label(c, updated, 14, widgets.Body)).Grow(float32(max(1, len(columns)-1)))
-			}
-			item.Cells = nil
-		}
 		for j, cell := range item.Cells {
 			widgets.Flex(ui.Column(c)).Gap(12).Children(func() {
 				if len(cell.Windows) == 0 {
 					widgets.Label(c, "—", 14, widgets.Body)
 				}
 				for _, v := range cell.Windows {
-					d.quotaTableWindow(c, q, v, len(cell.Windows) > 1 || v.Pool != "" || columns[j] == "其他", now)
+					named := len(cell.Windows) > 1 || v.Pool != "" || layout.windows[j] == "其他"
+					d.quotaTableWindow(c, q, v, named, layout.compact, now)
 				}
 			})
 		}
-		ui.Row(c).Width(66).AlignItems(ui.Center).Children(func() {
+		// The paired key has its own reading time and details, independent
+		// of the plan's windows and any historical cycle selected below.
+		reading := q
+		if b, ok := d.QuotaDisplay.Balance[key]; ok && q.Balance != "" {
+			reading = b
+		}
+		layout.balanceCells(c, func() {
+			if q.Balance == "" {
+				widgets.Label(c, "—", 14, widgets.Body)
+				return
+			}
+			details := widgets.Action(c, "余额明细 "+key, func() { d.quotaDetails(reading) })
+			widgets.Tip(c, details.FillWidth().Height(26).Justify(ui.Start), "查看余额明细 · "+q.Balance).Children(func() {
+				widgets.Label(c, q.Balance, 15, widgets.Ink).FontWeight(630).MaxWidthPercent(100)
+			})
+		}, func() {
+			at := quotaReadAt(reading)
+			if at == nil || at.IsZero() {
+				widgets.Label(c, "—", 13, widgets.Body)
+				return
+			}
+			widgets.Tip(c, widgets.Label(c, widgets.SessionLast(*at), 13, widgets.Body), at.In(widgets.DisplayZone()).Format("2006/01/02 15:04:05"))
+		})
+		ui.Row(c).Width(quotaActionsWidth).AlignItems(ui.Center).Children(func() {
 			d.quotaRefreshButton(c, q)
 			widgets.MoreMenu(c, "此账号的操作 "+key, d.cardMenu(q))
 		})
@@ -380,7 +436,7 @@ func (d *Dashboard) tableAccount(c *ui.Context, item allowance.QuotaRow, columns
 
 // Percentages switch the basis for the whole page. The meter opens
 // this window's curve and the account opens all per-account actions.
-func (d *Dashboard) quotaTableWindow(c *ui.Context, q provider.SubscriptionQuota, w provider.QuotaWindow, named bool, now time.Time) {
+func (d *Dashboard) quotaTableWindow(c *ui.Context, q provider.SubscriptionQuota, w provider.QuotaWindow, named, compact bool, now time.Time) {
 	key, name := allowance.CardID(q), w.LineName()
 	value, share := allowance.WindowReading(w, d.Options.QuotaUsed, now)
 	elapsed := WindowElapsed(w, now)
@@ -412,27 +468,34 @@ func (d *Dashboard) quotaTableWindow(c *ui.Context, q provider.SubscriptionQuota
 		}
 		d.QuotaJump = key
 	}).Children(func() {
+		reset := ""
+		if w.ResetsAt != nil && w.ResetsAt.After(now) {
+			reset = quotaResetClock(*w.ResetsAt, now)
+		}
+		compact = compact || share < 0
+		if named && compact {
+			widgets.Tip(c, widgets.Label(c, widgets.Fallback(w.Pool, w.Name), 13, widgets.Body), name)
+		}
 		widgets.Row(c, 22).Gap(6).Children(func() {
-			if named {
-				widgets.Tip(c, widgets.Flex(widgets.Label(c, widgets.Fallback(w.Pool, w.Name), 13, widgets.Body)), name)
-			} else if w.ResetsAt != nil && w.ResetsAt.After(now) {
-				widgets.Flex(widgets.Label(c, quotaResetClock(*w.ResetsAt, now), 13, widgets.Body))
-			} else {
-				ui.Spacer(c)
-			}
 			if share >= 0 {
 				d.quotaPercentage(c, key, w, value, elapsed)
 			} else {
-				widgets.Tip(c, widgets.Label(c, value, 16, widgets.Ink).FontWeight(600).MaxWidthPercent(75), value)
+				widgets.Tip(c, widgets.Label(c, value, 13, widgets.Ink).FontWeight(600).MaxWidthPercent(100), value)
+			}
+			if !compact && named {
+				widgets.Tip(c, widgets.Flex(widgets.Label(c, widgets.Fallback(w.Pool, w.Name), 13, widgets.Body)).TextAlign(ui.End), name)
+			} else if !compact && reset != "" {
+				widgets.Flex(widgets.Label(c, reset, 13, widgets.Body)).TextAlign(ui.End)
 			}
 		})
 		if share >= 0 || w.Marker != nil {
 			d.quotaTicks(c, share, w.Marker, elapsed, 14)
 		}
+		if reset != "" && (compact || named) {
+			widgets.Label(c, reset, 12, widgets.Body)
+		}
 		if w.Limit > 0 && share >= 0 {
 			widgets.Label(c, w.Count(!d.Options.QuotaUsed), 13, widgets.Body)
-		} else if named && w.ResetsAt != nil && w.ResetsAt.After(now) {
-			widgets.Label(c, w.ResetsAt.Local().Format("01/02 15:04")+" 重置", 12, widgets.Body)
 		}
 	})
 }

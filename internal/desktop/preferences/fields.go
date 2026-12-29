@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/fonts"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/masking"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/settingsapi"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
@@ -31,18 +32,31 @@ var fontOptions = sync.OnceValue(func() map[string][]widgets.NamedValue {
 	return map[string][]widgets.NamedValue{"uiFont": uiFonts, "codeFont": codeFonts}
 })
 
-func SettingsFields(s settings.Settings) []Preference {
-	fields := []Preference{
-		{Key: "openInTray", Category: "托盘", Title: "启动时仅显示托盘图标", Inline: s.OpenInTray},
-		{Key: "closeToTray", Category: "托盘", Title: "关闭窗口后驻留托盘"},
-		{Key: "quotaReads", Category: "用量与通知", Title: "额度读取", Inline: s.QuotaReads},
-		{Key: "claudeReads", Category: "用量与通知", Title: "Claude 额度读取", Inline: s.ClaudeReads},
-		{Key: "quotaEvery", Category: "用量与通知", Title: "后台查询间隔（分钟）", Inline: s.QuotaEvery},
+func localFields() []Preference {
+	return []Preference{
+		{Key: "windowZoom", Category: "通用", Title: "界面缩放", local: true, aliases: "窗口大小 放大 缩小 恢复默认窗口 本机偏好"},
+		{Key: "startAtLogin", Category: "通用", Title: "登录系统时启动 Relayouter", local: true, aliases: "开机自启 登录启动 启动项 本机偏好"},
+		{Key: "closeToTray", Category: "托盘", Title: "关闭窗口后驻留托盘", local: true, aliases: "退出 隐藏窗口"},
+		{Key: "autoGateway", Category: "网络与共享", Title: "启动时自动运行内置网关", local: true, aliases: "自动运行网关"},
+		{Key: "allowCodexRestart", Category: "网络与共享", Title: "允许内置网关重启 Codex 后台服务", local: true, aliases: "重启 Codex"},
+		{Key: "refreshEvery", Category: "用量与通知", Title: "自动检查本机用量", local: true, aliases: "刷新间隔 同步账本"},
 	}
+}
+
+func SettingsFields(s settings.Settings) []Preference {
+	fields := append(localFields(),
+		Preference{Key: "openInTray", Category: "托盘", Title: "启动时仅显示托盘图标", Inline: s.OpenInTray},
+		Preference{Key: "quotaReads", Category: "用量与通知", Title: "额度读取", Inline: s.QuotaReads},
+		Preference{Key: "claudeReads", Category: "用量与通知", Title: "Claude 额度读取", Inline: s.ClaudeReads},
+		Preference{Key: "quotaEvery", Category: "用量与通知", Title: "后台查询间隔（分钟）", Inline: s.QuotaEvery},
+		Preference{Key: "accountDiscovery", Category: "隐私与安全", Title: "发现订阅账号", Inline: !settings.AccountDiscoveryOffIn(&s),
+			aliases: "订阅账户发现 订阅账号发现 登录状态 备份登录状态 noAccountDiscovery MAGPIE_NO_ACCOUNTS"},
+	)
 	var original []Preference
 	for _, key := range settingsapi.Keys {
 		switch key {
-		case "trayUsage", "trayUsages", "trayWindows", "hideRequestText", "keepAwakeDisplay":
+		case "trayUsage", "trayUsages", "trayWindows", "hideRequestText", "keepAwakeDisplay",
+			"codexWarmAt", "claudeWarmAt", "gatewayKeepDays", "gatewayKeepMB", "noWhatsNew":
 			continue
 		}
 		raw, ok := settingsapi.Value(s, key)
@@ -52,6 +66,24 @@ func SettingsFields(s settings.Settings) []Preference {
 		meta := SettingLabels[key]
 		f := Preference{Key: key, Category: meta.Category, Title: widgets.Fallback(meta.Title, key)}
 		switch key {
+		case "whatsNew":
+			raw = s.WhatsNewWhen()
+			f.aliases = "隐藏版本说明 noWhatsNew"
+		case settings.ClockCodexWarm, settings.ClockClaudeWarm:
+			f.aliases = "多次预热时间 定时预热"
+			f.Value = warmupLabel(raw.([]string))
+			fields = append(fields, f)
+			continue
+		case "maskingOff":
+			raw = masking.Wanted(s)
+			f.aliases = "关闭全部脱敏 脱敏开关"
+		case "redactImagesOff":
+			raw = !s.RedactImagesOff
+		case "redactKinds":
+			f.aliases = "脱敏类别"
+			f.Value = categoryCount(s.RedactKinds)
+			fields = append(fields, f)
+			continue
 		case "showRequestText":
 			f.pair = [2]bool{s.ShowRequestText, s.HideRequestText}
 			mode := gateway.InGatewayMode.Load()
@@ -89,15 +121,18 @@ func SettingsFields(s settings.Settings) []Preference {
 }
 
 func (d *Editor) SettingsSearch(c *ui.Context) {
-	width := min(float32(255), max(120, d.ContentWidth-382))
+	width := min(float32(300), d.ContentWidth*.43)
 	field := widgets.Tip(c, widgets.SearchField(c, "设置查找", &d.settingsFilter, "查找设置").Label("查找设置").Width(width), "查找设置   Ctrl F")
 	if c.Shortcut(ui.Cmd, ui.KeyF) {
 		field.Focus()
 	}
+	if d.settingsFilter != "" {
+		widgets.Quick(c, "close", "清除设置搜索", d.ClearSettingsSearch)
+	}
 }
 
-// A successful display edit changes one control. Keep the loaded plugin,
-// session and permission lists, and the scroll position of the editor.
+// A successful display edit changes one control. Keep the loaded session
+// and permission lists and the scroll position of the editor.
 func (d *Editor) UpdateDisplayField(s *settings.Settings, key string) {
 	for i := range d.Settings.Data.Fields {
 		field := &d.Settings.Data.Fields[i]
@@ -114,10 +149,6 @@ func (d *Editor) SelectedTheme() string {
 		return "dark"
 	}
 	return widgets.Fallback(d.ThemeMode, "system")
-}
-
-func (d *Editor) ThemeRow(c *ui.Context) {
-	d.inlineSetting(c, Preference{Key: "theme", Title: "主题", Inline: widgets.Fallback(d.ThemeMode, "system")})
 }
 
 func (d *Editor) fontRow(c *ui.Context, field Preference, face *fonts.Face) {
@@ -160,6 +191,20 @@ func (d *Editor) chooseSetting(f Preference, value string) {
 	apply := func() error { return saveSetting(f.Key, f.Inline, settingValue(f, value)) }
 	message := "已更新" + f.Title
 	switch f.Key {
+	case "accountDiscovery":
+		d.Host.ChangeAfter(message, func() error {
+			return setAccountDiscovery(f.Inline.(bool), value == "true")
+		}, d.Host.AccountDiscoveryChanged)
+	case "redactPersonal":
+		d.Host.ChangeAfter(message, apply, func() {
+			if value == "true" {
+				d.Host.SetAccountVisibility(false)
+			}
+		})
+	case "redactImagesOff":
+		d.Host.ChangeAfter(message, func() error {
+			return saveSetting(f.Key, !f.Inline.(bool), json.RawMessage(fmt.Sprint(value != "true")))
+		}, nil)
 	case "showRequestText", "keepAwake":
 		run := d.Running
 		d.Host.ChangeAfter(message, func() error {
@@ -229,6 +274,8 @@ func settingOptions(key string) []widgets.NamedValue {
 			label = map[string]string{"system": "跟随系统", "en": "English", "zh": "简体中文", "zh-TW": "繁體中文", "ja": "日本語", "de": "Deutsch", "ko": "한국어"}[value]
 		case "tray":
 			label = map[string]string{"panel": "快速面板", "window": "主窗口"}[value]
+		case "whatsNew":
+			label = map[string]string{settings.WhatsNewOff: "关闭", settings.WhatsNewBefore: "更新前", settings.WhatsNewAfter: "更新后"}[value]
 		case "currency", "totalCurrency", "trayCurrency":
 			label = map[string]string{"usd": "美元", "cny": "人民币", settings.CurrencyByProvider: "跟随供应商"}[value]
 		case "dayStart":

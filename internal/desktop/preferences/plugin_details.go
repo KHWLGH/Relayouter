@@ -16,9 +16,11 @@ import (
 // plugin.open shows package information above the caller. It cannot
 // choose a local path, change options or install anything by messaging.
 type pluginDetail struct {
-	name   string
-	info   core.Dataset[pluginInfo]
-	readme core.Dataset[plugin.Page]
+	name     string
+	info     core.Dataset[pluginInfo]
+	readme   core.Dataset[plugin.Page]
+	canCheck bool
+	runtime  core.Dataset[string]
 }
 
 type pluginInfo struct {
@@ -106,78 +108,129 @@ func (v *pluginView) closeDetail() {
 
 func (d *Editor) pluginDetailBody(c *ui.Context, v *pluginView) {
 	detail := v.detail
-	widgets.Row(c, 44).Gap(10).Children(func() {
-		widgets.Button(c, "返回插件", false, func() {
+	widgets.Row(c, 50).Gap(10).Children(func() {
+		widgets.IconButton(c, "prev", "返回插件", false, func() {
 			v.closeDetail()
 			v.update(!d.pluginHidden, d.Night, nil)
 		})
-		widgets.Heading(c, "插件详情")
+		widgets.Flex(widgets.Heading(c, "插件详情"))
+		if info := detail.info.Data; info != nil {
+			item := marketItem{spec: detail.name, source: "页面推荐",
+				npm: plugin.NPM{Version: info.version, Publisher: info.publisher}}
+			d.pluginDetailAction(c, info, item, false)
+		}
 	})
 	widgets.ScrollPage(c, "插件详情", func() {
-		widgets.Paragraph(c, detail.name)
 		core.ShowData(func() { d.showPluginDetail(v, detail.name) }, c, &detail.info, func(c *ui.Context, info *pluginInfo) {
-			info.render(c)
-			if p := info.installed; p != nil {
-				widgets.Button(c, "在插件管理中查看", false, func() { d.showInstalledPlugin(p) })
-			} else {
-				widgets.Paragraph(c, "此插件由当前页面推荐。请核对发布者和插件说明后再安装。")
-				widgets.Button(c, "安装插件…", true, func() {
-					d.confirmPluginInstall(marketItem{spec: detail.name, source: "页面推荐",
-						npm: plugin.NPM{Version: info.version, Publisher: info.publisher}})
-				}).Disabled(d.Saving)
+			title := detail.name
+			if info.installed != nil {
+				title = widgets.Fallback(info.installed.pageTitle, info.installed.name)
 			}
-			detail.readmeBody(c, d)
+			pluginIdentity(c, "插件", title, detail.name)
+			if info.installed == nil {
+				widgets.Paragraph(c, "此插件由当前页面推荐。请核对发布者和插件说明后再安装。")
+			}
+			info.render(c)
+			detail.actions(c, d, nil)
 		})
 	})
 }
 
+func (d *Editor) pluginDetailAction(c *ui.Context, info *pluginInfo, item marketItem, checking bool) {
+	if info == nil {
+		return
+	}
+	if info.installed != nil {
+		widgets.Button(c, "在插件管理中查看", false, func() { d.showInstalledPlugin(info.installed) })
+		return
+	}
+	widgets.IconButton(c, "plus", "安装插件…", true, func() {
+		d.confirmPluginInstall(item)
+	}).Disabled(d.Saving || checking)
+}
+
+func pluginIdentity(c *ui.Context, icon, title, spec string) {
+	ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(12).MarginBottom(12).Children(func() {
+		pluginMark(c, icon)
+		widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
+			ui.Text(c, widgets.Fallback(title, spec)).FillWidth().Font(c.Theme().Font).FontWeight(650).
+				FontSize(16).TextColor(widgets.Ink).Selectable()
+			if title != "" && title != spec {
+				ui.Text(c, spec).FillWidth().Font(c.Theme().Font).FontSize(13).TextColor(widgets.Body).Selectable()
+			}
+		})
+	})
+}
+
+// Let package paths, repository URLs and granted permissions wrap in details.
+func pluginFact(c *ui.Context, key, value string) {
+	ui.Row(c).FillWidth().PaddingY(6).AlignItems(ui.Start).Gap(12).Children(func() {
+		widgets.Label(c, key, 13, widgets.Body).Width(112).Shrink(0)
+		widgets.Flex(ui.Text(c, widgets.Display(value))).Font(c.Theme().Font).FontSize(13).TextColor(widgets.Ink).Selectable()
+	})
+}
+
 func (d *Editor) showInstalledPlugin(p *extension) {
-	d.pluginFilter = p.id
+	d.pluginScope = "已安装"
+	d.pluginFilter = plugin.WithoutUser(p.id)
 	d.Host.PromptSheet(nil)
 	d.Host.Visit("Advanced", "插件")
 }
 
 func (i *pluginInfo) render(c *ui.Context) {
-	if i.installed != nil {
-		widgets.KeyValue(c, "安装状态", widgets.EnabledText(i.installed.enabled))
-	}
-	if i.version != "" {
-		widgets.KeyValue(c, "版本", i.version)
-	}
-	if i.publisher != "" {
-		widgets.KeyValue(c, "发布者", i.publisher)
-	}
 	if i.description != "" {
 		widgets.Paragraph(c, i.description)
 	}
+	widgets.Rule(c)
+	if p := i.installed; p != nil {
+		pluginFact(c, "安装状态", widgets.EnabledText(p.enabled))
+		if p.advisory != "" {
+			pluginFact(c, "安全提示", p.advisory)
+		}
+		if p.issue != "" {
+			pluginFact(c, "插件清单", p.issue)
+		}
+		if len(p.moved) > 0 {
+			pluginFact(c, "接管订阅", strings.Join(p.moved, "、"))
+		}
+	}
+	if i.version != "" {
+		pluginFact(c, "版本", i.version)
+	}
+	if i.publisher != "" {
+		pluginFact(c, "发布者", i.publisher)
+	}
 	if w := i.window; w != nil {
+		widgets.Heading(c, "页面与权限").MarginTop(12).MarginBottom(5)
 		if p := w.Page; p != nil {
-			widgets.KeyValue(c, "页面", widgets.Fallback(p.Titles["zh"], widgets.Fallback(p.Title, i.installed.name)))
+			pluginFact(c, "页面", widgets.Fallback(p.Titles["zh"], widgets.Fallback(p.Title, i.installed.name)))
 			if target := builtinViews[p.Replaces].title; target != "" {
-				widgets.KeyValue(c, "声明替换", target)
+				pluginFact(c, "声明替换", target)
 			}
 			if p.KeepAlive {
-				widgets.KeyValue(c, "离开页面后", "保持运行")
+				pluginFact(c, "离开页面后", "保持运行")
 			}
 		}
 		for _, p := range w.Panels {
-			widgets.KeyValue(c, panelSlots[p.Slot], widgets.Fallback(p.Titles["zh"], widgets.Fallback(p.Title, i.installed.name)))
+			pluginFact(c, panelSlots[p.Slot], widgets.Fallback(p.Titles["zh"], widgets.Fallback(p.Title, i.installed.name)))
 		}
 		for _, a := range w.Actions {
 			menu := "供应商菜单"
 			if a.Menu == "agent" {
 				menu = "Agent 菜单"
 			}
-			widgets.KeyValue(c, menu, widgets.Fallback(a.Titles["zh"], widgets.Fallback(a.Title, i.installed.pageTitle)))
+			pluginFact(c, menu, widgets.Fallback(a.Titles["zh"], widgets.Fallback(a.Title, i.installed.pageTitle)))
 		}
-		widgets.KeyValue(c, "页面读取权限", widgets.Fallback(strings.Join(w.Reads, "、"), "无"))
+		pluginFact(c, "页面读取权限", widgets.Fallback(strings.Join(w.Reads, "、"), "无"))
 		if w.Hooks || i.hosted {
 			widgets.Paragraph(c, "此插件还会在页面沙箱外运行本机代码，可访问本机文件。")
 		}
 	}
 }
 
-func (detail *pluginDetail) readmeBody(c *ui.Context, d *Editor) {
+// Only the installed plugin sheet supplies an options editor. Links opened
+// by another plugin and market listings can request documentation only.
+func (detail *pluginDetail) actions(c *ui.Context, d *Editor, edit func()) {
 	load := func() {
 		name := detail.name
 		if p := detail.info.Data.installed; p != nil {
@@ -188,9 +241,16 @@ func (detail *pluginDetail) readmeBody(c *ui.Context, d *Editor) {
 			return &doc, err
 		})
 	}
-	if detail.readme.Data == nil && !detail.readme.Busy && detail.readme.Issue == "" {
-		widgets.Button(c, "查看插件说明", false, load).MarginTop(12)
-		return
+	canLoad := detail.readme.Data == nil && !detail.readme.Busy && detail.readme.Issue == ""
+	if canLoad || edit != nil {
+		widgets.Row(c, 42).Gap(8).Children(func() {
+			if edit != nil {
+				widgets.IconButton(c, "Advanced", "编辑插件选项", true, edit)
+			}
+			if canLoad {
+				widgets.IconButton(c, "Library", "查看插件说明", false, load)
+			}
+		})
 	}
 	if detail.readme.Busy {
 		widgets.Label(c, "正在读取插件说明…", 13, widgets.Body)
@@ -209,17 +269,30 @@ func (d *Editor) pluginInfo(p extension) {
 		}
 		detail := &pluginDetail{name: p.id}
 		detail.info.Data = info
-		return &core.Sheet{Title: p.name, Body: func(c *ui.Context) {
-			widgets.Paragraph(c, plugin.WithoutUser(p.id))
-			widgets.Button(c, "编辑插件选项", false, func() { d.editPluginOptions(*info.installed) }).MarginY(8)
-			info.render(c)
-			detail.readmeBody(c, d)
-		}, Dismiss: func() { core.DiscardData(&detail.readme) }}, nil
+		detail.canCheck = info.installed.enabled && info.installed.advisory == "" && !plugin.InMagpieOnly(plugin.Target(p.id))
+		return &core.Sheet{Title: "插件详情", Body: func(c *ui.Context) {
+			detail.installedBody(c, d)
+		}, Dismiss: func() {
+			if detail.runtime.Data != nil || detail.runtime.Issue != "" {
+				d.LoadPlugins()
+			}
+			core.DiscardData(&detail.runtime)
+			core.DiscardData(&detail.readme)
+		}}, nil
 	})
 }
 
+func (detail *pluginDetail) installedBody(c *ui.Context, d *Editor) {
+	info := detail.info.Data
+	p := info.installed
+	pluginIdentity(c, "插件", widgets.Fallback(p.pageTitle, p.name), plugin.WithoutUser(p.id))
+	detail.runtimeBody(c, d)
+	detail.actions(c, d, func() { d.editPluginOptions(*p) })
+	info.render(c)
+}
+
 func (p extension) entry() (plugin.Entry, error) {
-	l, err := plugin.LoadNow()
+	l, err := plugin.LoadChecked()
 	if err != nil {
 		return plugin.Entry{}, err
 	}

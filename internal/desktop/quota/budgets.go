@@ -70,6 +70,8 @@ func (cap SpendCap) query(now time.Time) stats.Query {
 }
 
 func (d *Dashboard) budgetRows(c *ui.Context) int {
+	// The request button spans both data columns and the first action.
+	const columnGap, actionSize = 16, 28
 	if d.Budgets.Issue != "" {
 		widgets.LinkRow(c, "重新读取预算", d.Budgets.Issue, func() { d.readBudgets(true) })
 	}
@@ -90,10 +92,10 @@ func (d *Dashboard) budgetRows(c *ui.Context) int {
 			continue
 		}
 		if count == 0 {
-			widgets.Row(c, 58).Children(func() {
-				widgets.Heading(c, "预算与密钥限额")
-				ui.Spacer(c)
-				widgets.Label(c, "已用 / 上限", 13, widgets.Body)
+			widgets.Row(c, 50).Gap(columnGap).Children(func() {
+				widgets.Flex(widgets.Heading(c, "预算与密钥限额"))
+				widgets.Flex(widgets.Label(c, "已用 / 上限", 13, widgets.Body))
+				widgets.Label(c, "操作", 13, widgets.Body).Width(quotaActionsWidth).TextAlign(ui.Center)
 			})
 		}
 		count++
@@ -107,18 +109,20 @@ func (d *Dashboard) budgetRows(c *ui.Context) int {
 		if cap.Held {
 			note += " · 已限制"
 		}
-		if cap.Reset != nil {
-			note += " · " + cap.Reset.Local().Format("01/02 15:04") + " 重置"
-		}
-		widgets.Row(c.Key(cap.ID), 70).Gap(9).Children(func() {
+		widgets.Row(c.Key(cap.ID), 70).Gap(quotaActionsWidth - 2*actionSize).Children(func() {
 			open := widgets.Action(c, "查看预算请求 "+cap.ID, func() { d.Host.Requests(cap.query(time.Now())) })
-			widgets.Flex(open).Height(70).Gap(20).Children(func() {
-				widgets.Flex(ui.Column(c)).Gap(5).Children(func() {
-					widgets.Tip(c, widgets.Label(c, name, 15, widgets.Ink).FontWeight(640), name)
-					widgets.Tip(c, widgets.Label(c, note, 13, widgets.Body), note)
+			widgets.Flex(open).Height(70).Gap(columnGap).Children(func() {
+				widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
+					widgets.Tip(c, widgets.Label(c, name, 15, widgets.Ink).FontWeight(640).TruncateMiddle(), name)
+					ui.Row(c).FillWidth().Wrap().GapX(8).GapY(2).Children(func() {
+						widgets.Label(c, note, 13, widgets.Body)
+						if cap.Reset != nil {
+							widgets.Label(c, cap.Reset.In(widgets.DisplayZone()).Format("01/02 15:04")+" 重置", 13, widgets.Body)
+						}
+					})
 				})
 				widgets.Flex(ui.Column(c)).Gap(8).Children(func() {
-					widgets.Row(c, 20).Children(func() {
+					widgets.Row(c, 20).Gap(6).Children(func() {
 						widgets.Tip(c, widgets.Flex(widgets.Label(c, value, 14, widgets.Ink)), value)
 						if ratio >= 0 {
 							widgets.Label(c, widgets.Pct(ratio), 14, widgets.Body)
@@ -128,7 +132,9 @@ func (d *Dashboard) budgetRows(c *ui.Context) int {
 						widgets.Meter(c, ratio, 5)
 					}
 				})
-				widgets.Icon(c, "next", 15, widgets.Body)
+				ui.Box(c).Size(actionSize, actionSize).Center().Children(func() {
+					widgets.Icon(c, "next", 15, widgets.Body)
+				})
 			})
 			_, key, _ := strings.Cut(cap.ID, "|key|")
 			edit := "编辑供应商预算"
@@ -137,7 +143,7 @@ func (d *Dashboard) budgetRows(c *ui.Context) int {
 			}
 			widgets.Quick(c, "edit", edit, func() {
 				d.Host.EditSpendLimit(cap.Provider, key, cap.Period, cap.IsTokens())
-			}).Disabled(d.Budgets.Busy || d.Saving)
+			}).Size(actionSize, actionSize).Disabled(d.Budgets.Busy || d.Saving)
 		})
 	}
 	return count

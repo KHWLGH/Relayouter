@@ -43,6 +43,72 @@ func (h *sessionTestHost) Prepare(_ string, read func(context.Context) (*core.Sh
 	h.sheet = form
 }
 
+func TestGatewayRetention(t *testing.T) {
+	isolatedHistory(t)
+	widgets.LoadDesign()
+	if err := settings.SetGatewayConversations(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.Edit(func(s *settings.Settings) error {
+		s.GatewayKeepDays, s.GatewayKeepMB = 14, 256
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	host := &sessionTestHost{t: t}
+	d := Browser{Host: host, Runtime: &core.Runtime{Ctx: t.Context()}}
+	d.GatewayRecording()
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Children(func() { host.sheet.Body(c) })
+	}, 465, 500)
+	if err := tt.Click("保留策略"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if host.sheet.Title != "网关会话保留策略" {
+		t.Fatal("failed to reach the policy editor from the recording settings")
+	}
+	enter := func(name, value string) {
+		t.Helper()
+		if err := tt.Click(name); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !tt.Focused(name) {
+			t.Fatal("could not focus", name)
+		}
+		tt.Key(ui.Cmd, ui.KeyA)
+		tt.Type(value)
+		tt.Frame()
+	}
+	for _, v := range []string{"-2", "1.5", fmt.Sprint(settings.GatewayKeepDaysMost + 1)} {
+		enter("网关会话保留天数", v)
+		if _, err := host.sheet.Apply(t.Context()); err == nil {
+			t.Fatal("invalid retention duration accepted", v)
+		}
+	}
+	enter("网关会话保留天数", "-1")
+	enter("网关会话空间上限", fmt.Sprint(settings.GatewayKeepMBMost+1))
+	if _, err := host.sheet.Apply(t.Context()); err == nil || settings.Load().GatewayKeepDays != 14 {
+		t.Fatal("invalid size partially changed the policy")
+	}
+	enter("网关会话空间上限", "0")
+	if _, err := host.sheet.Apply(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	s := settings.Load()
+	if !s.GatewayConversations || s.GatewayKeepDays != -1 || s.GatewayKeepMB != 0 {
+		t.Fatal("saving a policy changed recording or lost the unlimited/default choices")
+	}
+	if _, err := host.sheet.Apply(t.Context()); err != core.ErrChanged {
+		t.Fatal("stale recording policy accepted", err)
+	}
+	host.sheet.Success("")
+	if host.sheet.Title != "网关会话记录" {
+		t.Fatal("saving did not return to the recording settings")
+	}
+}
+
 func isolatedHistory(t *testing.T) string {
 	t.Helper()
 	root := testenv.IsolateAccounts(t)

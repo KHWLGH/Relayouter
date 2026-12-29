@@ -12,20 +12,21 @@
 </style>
 <body>
 <iframe title="插件页面" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
-<output><span>正在打开插件…</span><button hidden>重新加载</button><button hidden>继续查看</button></output>
+<output><span>正在打开插件…</span><button hidden>继续查看</button></output>
 <script nonce="{{.Nonce}}">
   const frame = document.querySelector("iframe")
   const statusBox = document.querySelector("output")
-  const [retry, dismiss] = statusBox.querySelectorAll("button")
-  retry.onclick = () => location.reload()
+  const dismiss = statusBox.querySelector("button")
   dismiss.onclick = () => { statusBox.hidden = true }
   const entry = new URL({{.Src}}, location.href)
   const folder = new URL(".", entry)
   const panel = {{.Panel}}
   const context = {{.Context}} || {}
   const service = {{.Service}}
+  const localService = {{.LocalService}}
   let visible = {{.Visible}}
   let dark = {{.Dark}}
+  let greeted = false
   let ready = false
   let failed = false
   let busy = false
@@ -59,16 +60,39 @@
     if (state.action) actions.push(state.action)
     flushActions()
   })
-  const timeout = setTimeout(() => showError("插件未响应，请检查页面文件和本地服务。", true), 10000)
-  function showError(message, warning = false) {
-    failed = !warning
+  function reportLoad(state, message) {
+    return post("/load", "application/json", JSON.stringify({document:{{.Document}}, state, message}))
+  }
+  const timeout = setTimeout(() => {
+    if (ready || failed) return
+    // Leave the document interactive. An older service may have its own
+    // UI without a bridge, and a slow service can still finish loading.
+    if (!statusBox.classList.contains("warning")) statusBox.hidden = true
+    reportLoad("timeout").catch(() => {
+      if (!ready && !failed) showError("插件未响应，请检查页面文件和本机服务。", true)
+    })
+  }, 10000)
+  function loaded() {
+    if (ready || failed) return
+    ready = true
     clearTimeout(timeout)
+    if (!statusBox.classList.contains("warning")) statusBox.hidden = true
+    reportLoad("ready").catch(() => showError("无法向宿主报告页面状态，请重新加载。"))
+    flushActions()
+  }
+  function showError(message, warning = false) {
+    if (failed) return
+    if (!warning) {
+      failed = true
+      ready = false
+      clearTimeout(timeout)
+      setBusy(false)
+      reportLoad("failed", message).catch(() => {})
+    }
     statusBox.classList.toggle("warning", warning)
     statusBox.querySelector("span").textContent = message
-    retry.hidden = false
     dismiss.hidden = !warning
     statusBox.hidden = false
-    if (failed) setBusy(false)
   }
   addEventListener("securitypolicyviolation", event => {
     if (event.effectiveDirective === "frame-src") showError("插件尝试打开未授权的页面，请检查插件声明的服务地址。")
@@ -143,16 +167,23 @@
   let opened = -Infinity
   addEventListener("message", async event => {
     const msg = event.data
-    if (failed || event.source !== frame.contentWindow || event.origin !== "null" || msg?.magpie !== 1 || typeof msg.method !== "string") return
+    if (failed || event.source !== frame.contentWindow || event.origin !== "null") return
+    if (localService && Number.isInteger(msg?.relayouterService)) {
+      if (msg.relayouterService >= 400) showError("插件本机服务返回 HTTP " + msg.relayouterService)
+      else loaded()
+      return
+    }
+    if (msg?.magpie !== 1 || typeof msg.method !== "string") return
     const {id, method, params} = msg
     try {
       switch (method) {
         case "hello":
-          ready = true
-          clearTimeout(timeout)
-          statusBox.hidden = true
           send({id, result:{...theme(), panel, context, visible, service}})
-          flushActions()
+          // The launcher needs its options before it can redirect. Keep
+          // the deadline and the menu action for the destination document.
+          if (!localService || greeted) loaded()
+          else statusBox.hidden = true
+          greeted = true
           break
         case "theme":
           send({id, result:theme()})

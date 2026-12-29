@@ -24,6 +24,7 @@ type backupStatus struct {
 
 type backupPage struct {
 	*Editor
+	width    float32
 	source   *Configuration
 	status   core.Dataset[backupStatus]
 	expanded bool
@@ -44,9 +45,10 @@ func (p *backupPage) refresh() {
 	})
 }
 
-func (d *Editor) backups(c *ui.Context) {
+func (d *Editor) backups(c *ui.Context, width float32) {
 	panel := ui.Column(c.Key("备份与恢复")).FillWidth().Shrink(0)
 	p := ui.Local(panel, "备份", func() backupPage { return backupPage{Editor: d} })
+	p.width = width
 	panel.OnUnmount(func() { core.DiscardData(&p.status) })
 	if p.source != d.Settings.Data || !p.status.Busy && p.status.Data == nil && p.status.Issue == "" {
 		p.refresh()
@@ -56,8 +58,12 @@ func (d *Editor) backups(c *ui.Context) {
 
 func (p *backupPage) rows(c *ui.Context) {
 	widgets.Row(c, 52).Gap(8).Children(func() {
-		widgets.Flex(widgets.Heading(c, "备份与恢复"))
-		widgets.Quick(c, "refresh", "刷新本机状态", p.refresh).Disabled(p.status.Busy || p.Saving)
+		widgets.Heading(c, "本机快照")
+		scope := "不含密钥"
+		if p.status.Data != nil && p.status.Data.auto.SignIns {
+			scope += " · 登录状态加密"
+		}
+		widgets.Flex(widgets.Label(c, scope, 13, widgets.Body))
 		widgets.Button(c, "备份设置", false, p.editAutoBackup).Disabled(p.Saving)
 		widgets.Button(c, "立即备份", true, p.backupNow).Disabled(p.Saving || p.status.Busy)
 	})
@@ -65,8 +71,9 @@ func (p *backupPage) rows(c *ui.Context) {
 	core.ShowData(p.refresh, c, &p.status, func(c *ui.Context, v *backupStatus) {
 		p.autoRows(c, v.auto)
 	})
-	widgets.LinkRow(c, "创建加密备份", "导出配置及可选数据", p.exportBackup)
-	widgets.LinkRow(c, "从本机备份恢复", "预览并选择恢复内容", p.importBackup)
+	widgets.SectionLabel(c, "加密备份文件")
+	widgets.LinkRow(c, "导出加密备份", "选择内容并保存到文件", p.exportBackup)
+	widgets.LinkRow(c, "导入加密备份", "解密预览，按需恢复", p.importBackup)
 	if v := p.status.Data; v != nil {
 		p.syncRows(c, v.sync)
 	}
@@ -110,8 +117,8 @@ func (o backupOptions) collect() (backup.Bundle, error) {
 func (d *Editor) exportBackup() {
 	var password, repeat string
 	opt := backupOptions{library: true, skills: true, mcp: true, memory: true}
-	d.Host.PromptSheet(&core.Sheet{Title: "创建加密备份", Submit: "选择保存位置", Transient: true, Body: func(c *ui.Context) {
-		widgets.Paragraph(c, "包含供应商、路由组、偏好、方案和 Agent 配置。请自行保管备份口令。")
+	d.Host.PromptSheet(&core.Sheet{Title: "导出加密备份", Submit: "选择保存位置", Transient: true, Body: func(c *ui.Context) {
+		widgets.Paragraph(c, "导出供应商、路由组、偏好设置、配置方案和 Agent 配置。迁移的偏好不含本机设置。请妥善保管文件口令。")
 		widgets.Input(c, "备份口令", "输入备份口令", &password).Password()
 		widgets.Input(c, "再次输入", "确认口令", &repeat).Password()
 		widgets.Checked(c, "包含资源库", &opt.library)
@@ -121,7 +128,7 @@ func (d *Editor) exportBackup() {
 		widgets.Checked(c, "包含记忆", &opt.memory)
 		widgets.Checked(c, "包含 Agent 自有设置文件", &opt.agentFiles)
 		widgets.Checked(c, "包含用量历史", &opt.usage)
-		widgets.Checked(c, "包含密钥", &opt.keys)
+		widgets.Checked(c, "包含供应商、网关等密钥", &opt.keys)
 		widgets.Checked(c, "包含可复制的登录状态", &opt.signIns)
 	}, Dismiss: func() {
 		password, repeat = "", ""
@@ -158,7 +165,8 @@ func (d *Editor) exportBackup() {
 func (d *Editor) importBackup() {
 	var pass string
 	var preview *core.Sheet
-	d.Host.PromptSheet(&core.Sheet{Title: "从本机备份恢复", Submit: "选择备份并读取", Transient: true, Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Title: "导入加密备份", Submit: "选择文件并预览", Transient: true, Body: func(c *ui.Context) {
+		widgets.Paragraph(c, "读取加密文件后，可预览内容并勾选要恢复的项目。")
 		widgets.Input(c, "备份口令", "输入创建备份时的口令", &pass).Password()
 	}, Dismiss: func() {
 		pass = ""

@@ -1,12 +1,8 @@
 package desktop
 
 import (
-	"fmt"
-	"time"
-
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"github.com/yetone/magpie/relayouter/internal/backend"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
 
@@ -33,6 +29,10 @@ var gatewayTabs = []entry{
 	{"Gateway", "网关密钥", "API Keys", "网关密钥"},
 	{"02-Requests", "请求路由", "Routing", "请求路由"},
 	{"02-Requests", "脱敏记录", "Masking", "脱敏记录"},
+}
+
+func (d *desktop) maskingPage() bool {
+	return d.Section == "02-Requests" && (d.Sub == "脱敏记录" || d.Sub == "脱敏规则" || d.Sub == "测试脱敏")
 }
 
 var providerTabs = []entry{
@@ -249,6 +249,14 @@ func (d *desktop) header(c *ui.Context, width float32) {
 		d.usageHeader(c, width)
 		return
 	}
+	if section == "Advanced" && d.Sub == "插件" {
+		widgets.Row(c, 46).Gap(6).Children(func() {
+			d.PluginTabs(c)
+			ui.Spacer(c)
+			d.workspaceActions(c)
+		})
+		return
+	}
 	if section == "Gateway" || section == "03-Providers" {
 		tabs := gatewayTabs
 		if section == "03-Providers" {
@@ -264,7 +272,11 @@ func (d *desktop) header(c *ui.Context, width float32) {
 				if d.DisabledPages.Hides(tab.id, tab.sub) {
 					continue
 				}
-				widgets.TabButton(c, tab.name, d.Section == tab.id && d.Sub == tab.sub, func() { d.openEntry(tab) })
+				if tab.sub == "脱敏记录" {
+					widgets.TabControl(c, tab.name, "请求脱敏", d.maskingPage(), func() { d.openEntry(tab) })
+				} else {
+					widgets.TabButton(c, tab.name, d.Section == tab.id && d.Sub == tab.sub, func() { d.openEntry(tab) })
+				}
 			}
 			if !wrap {
 				ui.Spacer(c)
@@ -285,7 +297,7 @@ func (d *desktop) header(c *ui.Context, width float32) {
 				continue
 			}
 			title := item.name
-			if (d.Section == "Advanced" || d.Section == "Sessions") && d.Sub != "" && d.Sub != "Magpie 设置" {
+			if d.Section == "Sessions" && d.Sub != "" {
 				title = d.Sub
 			}
 			widgets.Label(c, title, widgets.Tokens.Type.Title, widgets.Ink).LetterSpacing(-.7).FontWeight(740)
@@ -296,14 +308,10 @@ func (d *desktop) header(c *ui.Context, width float32) {
 	})
 }
 
-func (d *desktop) TrayCloseControl(c *ui.Context) {
-	d.localToggle(c, "关闭窗口后驻留托盘", &d.quitOnClose)
-}
-
 // Read the OS setting on entry or focus so changes in Task Manager are
 // reflected here without querying the registry on every frame.
 func (d *desktop) refreshLoginItem() {
-	if d.Win != nil && d.Section == "Advanced" && d.Sub == "本机偏好" {
+	if d.Win != nil && d.Section == "Advanced" && d.Sub != "插件" {
 		d.openAtLogin = mygo.App.OpenAtLogin()
 	}
 }
@@ -313,77 +321,4 @@ func (d *desktop) localToggle(c *ui.Context, title string, off *bool) {
 		*off = !enabled
 		d.SavePreferences()
 	})
-}
-
-func (d *desktop) preferencePage(c *ui.Context) {
-	if d.prefError != "" {
-		widgets.Paragraph(c, d.prefError)
-	}
-	d.ThemeRow(c)
-	widgets.Row(c, 58).Gap(6).Children(func() {
-		widgets.Heading(c, "界面缩放")
-		ui.Spacer(c)
-		widgets.Tip(c, widgets.Button(c, "−", false, func() { d.stepZoom(-1) }).Disabled(d.zoomPercent == zoomSteps[0]), "缩小   Ctrl −")
-		widgets.Tip(c, ui.ButtonBase(c.Key("界面缩放")).Label("界面缩放").Size(73, 28).Border(1, widgets.Line).Radius(6).Cursor(ui.CursorPointer), "选择缩放比例   Ctrl + / − / 0").PopoverMenuButton(d.zoomMenu).Children(func() { widgets.Label(c, fmt.Sprintf("%d%%  ⌄", d.zoomPercent), 13, widgets.Ink) })
-		widgets.Tip(c, widgets.Button(c, "＋", false, func() { d.stepZoom(1) }).Disabled(d.zoomPercent == zoomSteps[len(zoomSteps)-1]), "放大   Ctrl +")
-		widgets.Button(c, "恢复默认窗口", false, d.resetWindow).MarginLeft(8)
-	})
-	widgets.Rule(c)
-	widgets.SwitchRow(c, "登录系统时启动 Relayouter", d.openAtLogin, false, func(enabled bool) {
-		err := mygo.App.SetOpenAtLogin(enabled)
-		d.refreshLoginItem()
-		if err != nil {
-			d.Tell("无法更新系统启动项 · " + err.Error())
-		} else if d.openAtLogin != enabled {
-			d.Tell("系统未应用启动项更改，请检查任务管理器中的启动应用")
-		}
-	})
-	d.TrayCloseControl(c)
-	d.localToggle(c, "启动时自动运行内置网关", &d.manualGateway)
-	locked := backend.CodexRestartLocked()
-	widgets.SwitchRow(c, "允许内置网关重启 Codex 后台服务", d.allowCodexRestart && !locked, locked, func(enabled bool) {
-		d.allowCodexRestart = enabled
-		d.SavePreferences()
-		if d.prefError != "" {
-			d.allowCodexRestart = false
-		}
-		backend.AllowCodexRestart(d.allowCodexRestart)
-	})
-	hint := "接入或断开后，可在当前任务完成时手动重启 Codex。"
-	if locked {
-		hint = "环境变量 RELAYOUTER_NO_CODEX_RESTART 已关闭自动重启。"
-	} else if d.allowCodexRestart {
-		hint = "接入或断开时，Magpie 可能重启本机其他配置目录的 Codex 后台服务。"
-	}
-	ui.Text(c, hint).FontSize(13).TextColor(widgets.Body).FillWidth().MarginTop(8).PaddingX(6)
-	widgets.Row(c, 58).Children(func() {
-		widgets.Heading(c, "自动检查本机用量")
-		ui.Spacer(c)
-		current := widgets.Fallback(d.Options.RefreshEvery, "5")
-		for _, v := range refreshChoices[:4] {
-			widgets.Segment(c, "间隔 "+v.Name, v.Name, current == v.Value, func() { d.setRefreshEvery(v.Value) })
-		}
-		title := "更多"
-		if d.RefreshInterval() >= time.Minute {
-			title = widgets.NameOf(refreshChoices, current)
-		}
-		widgets.PickValue(c, "自动刷新间隔", "clock", title, current, refreshChoices[4:], d.setRefreshEvery).Width(99).MarginLeft(6)
-	})
-	widgets.Rule(c)
-	widgets.Row(c, 58).Children(func() {
-		widgets.Heading(c, "本机用量索引")
-		ui.Spacer(c)
-		if d.Page != nil {
-			widgets.Label(c, fmt.Sprintf("上次同步    %s", d.Page.Updated.Local().Format(time.DateTime)), 14, widgets.Body).MarginRight(24)
-		}
-		widgets.Button(c, "重新同步", true, d.Refresh)
-	})
-	widgets.Rule(c)
-	if d.Page != nil {
-		widgets.Row(c, 66).Children(func() {
-			widgets.Label(c, "统计范围", 15, widgets.Body)
-			ui.Spacer(c)
-			widgets.Label(c, widgets.PeriodName(d.Query.Period)+"    /    "+widgets.Number(d.Page.Total)+" 条记录", 15, widgets.Ink)
-		})
-	}
 }

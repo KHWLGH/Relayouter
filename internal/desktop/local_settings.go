@@ -1,0 +1,72 @@
+package desktop
+
+import (
+	"fmt"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/relayouter/internal/backend"
+	"github.com/yetone/magpie/relayouter/internal/desktop/preferences"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+)
+
+// Machine preferences keep their original storage and side effects while
+// sharing the category rows and search results with Magpie settings.
+func (d *desktop) LocalSetting(c *ui.Context, field preferences.Preference) {
+	switch field.Key {
+	case "windowZoom":
+		widgets.Row(c, 46).PaddingX(6).Gap(6).Children(func() {
+			widgets.Flex(widgets.Label(c, field.Title, 14, widgets.Ink))
+			widgets.Tip(c, widgets.Button(c, "−", false, func() { d.stepZoom(-1) }).Disabled(d.zoomPercent == zoomSteps[0]), "缩小   Ctrl −")
+			widgets.Tip(c, ui.ButtonBase(c.Key(field.Title)).Label(field.Title).Size(73, 28).Border(1, widgets.Line).Radius(6).Cursor(ui.CursorPointer),
+				"选择缩放比例   Ctrl + / − / 0").PopoverMenuButton(d.zoomMenu).Children(func() {
+				widgets.Label(c, fmt.Sprintf("%d%%  ⌄", d.zoomPercent), 13, widgets.Ink)
+			})
+			widgets.Tip(c, widgets.Button(c, "＋", false, func() { d.stepZoom(1) }).Disabled(d.zoomPercent == zoomSteps[len(zoomSteps)-1]), "放大   Ctrl +")
+			widgets.Button(c, "恢复默认窗口", false, d.resetWindow).MarginLeft(6)
+		})
+		widgets.Rule(c)
+	case "startAtLogin":
+		widgets.SwitchRow(c, field.Title, d.openAtLogin, false, func(enabled bool) {
+			err := mygo.App.SetOpenAtLogin(enabled)
+			d.refreshLoginItem()
+			if err != nil {
+				d.Tell("无法更新系统启动项 · " + err.Error())
+			} else if d.openAtLogin != enabled {
+				d.Tell("系统未应用启动项更改，请检查任务管理器中的启动应用")
+			}
+		})
+	case "closeToTray":
+		d.localToggle(c, field.Title, &d.quitOnClose)
+	case "autoGateway":
+		d.localToggle(c, field.Title, &d.manualGateway)
+	case "allowCodexRestart":
+		d.codexRestartSetting(c, field.Title)
+	case "refreshEvery":
+		widgets.Row(c, 46).PaddingX(6).Children(func() {
+			widgets.Flex(widgets.Label(c, field.Title, 14, widgets.Ink))
+			current := widgets.Fallback(d.Options.RefreshEvery, "5")
+			widgets.SelectValue(c, "自动刷新间隔", current, refreshChoices, d.setRefreshEvery).Width(208)
+		})
+		widgets.Rule(c)
+	}
+}
+
+func (d *desktop) codexRestartSetting(c *ui.Context, title string) {
+	locked := backend.CodexRestartLocked()
+	widgets.SwitchRow(c, title, d.allowCodexRestart && !locked, locked, func(enabled bool) {
+		d.allowCodexRestart = enabled
+		d.SavePreferences()
+		if d.prefError != "" {
+			d.allowCodexRestart = false
+		}
+		backend.AllowCodexRestart(d.allowCodexRestart)
+	})
+	hint := "接入或断开后，可在当前任务完成时手动重启 Codex。"
+	if locked {
+		hint = "环境变量 RELAYOUTER_NO_CODEX_RESTART 已关闭自动重启。"
+	} else if d.allowCodexRestart {
+		hint = "接入或断开时，Magpie 可能重启本机其他配置目录的 Codex 后台服务。"
+	}
+	ui.Text(c, hint).FontSize(13).TextColor(widgets.Body).FillWidth().MarginY(8).PaddingX(6)
+}

@@ -1,0 +1,178 @@
+package desktop
+
+import (
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+)
+
+func TestSettingsNavigation(t *testing.T) {
+	widgets.LoadDesign()
+	for _, size := range [][2]int{{560, 420}, {660, 600}, {1280, 720}} {
+		d := fixture()
+		tt := ui.NewTester(d.view, size[0], size[1])
+		clickOn(t, tt, "设置")
+		for _, label := range []string{"本机偏好", "备份恢复", "诊断", "关闭窗口后驻留托盘", "自动检查本机用量"} {
+			if _, ok := tt.Find(label); ok {
+				t.Fatalf("unexpected control on General: %s", label)
+			}
+		}
+		header, _ := tt.Find("查找设置")
+		for _, name := range []string{"通用", "托盘", "用量与通知", "网络与共享", "模型与路由", "隐私与安全", "备份与恢复", "运行诊断", "Magpie"} {
+			row, ok := tt.Find(name)
+			if !ok || row.Y < header.Y+header.H || row.Y+row.H > float32(size[1])+1 || row.X+row.W > header.X {
+				t.Fatalf("%v category %q misplaced: %+v", size, name, row)
+			}
+		}
+		for _, title := range []string{"界面缩放", "登录系统时启动 Relayouter", "关闭窗口后驻留托盘", "自动检查本机用量", "允许内置网关重启 Codex 后台服务"} {
+			tt.Key(ui.Cmd, ui.KeyF)
+			tt.Type(title)
+			if r, ok := tt.Find(title); !ok || r.W < 10 || r.X+r.W > float32(size[0]) || tt.HasText("暂无匹配的设置") {
+				t.Fatalf("%v missing search result %q, %+v %v", size, title, r, tt.Texts())
+			}
+			tt.Key(0, ui.KeyEscape)
+			if _, query := d.SettingsSelection(); query != "" {
+				t.Fatalf("escape did not clear settings search: %q", query)
+			}
+		}
+		clickOn(t, tt, "托盘")
+		clickOn(t, tt, "备份与恢复")
+		if _, ok := tt.Find("备份设置"); !ok {
+			t.Fatal("backup category unavailable")
+		}
+		clickOn(t, tt, "运行诊断")
+		if !tt.HasText("同步状态") {
+			t.Fatal("diagnostics category unavailable")
+		}
+		d.Back(false)
+		if group, _ := d.SettingsSelection(); group != "备份与恢复" {
+			t.Fatal("back lost backup page", group)
+		}
+		d.Back(false)
+		if group, _ := d.SettingsSelection(); group != "托盘" {
+			t.Fatal("back lost tray settings", group)
+		}
+		d.FindSetting("隐私与安全", "请求正文")
+		d.Visit("Advanced", "会话权限")
+		d.Back(false)
+		if group, query := d.SettingsSelection(); group != "隐私与安全" || query != "请求正文" {
+			t.Fatalf("lost settings history: %q %q", group, query)
+		}
+		for sub, group := range map[string]string{"本机偏好": "通用", "备份": "备份与恢复", "诊断": "运行诊断"} {
+			d.Visit("Advanced", sub)
+			if selected, term := d.SettingsSelection(); selected != group || term != "" || d.Sub != "Magpie 设置" {
+				t.Fatalf("legacy link %q opened %s, %s", sub, selected, term)
+			}
+		}
+	}
+}
+
+func TestMaskTargetNavigation(t *testing.T) {
+	widgets.LoadDesign()
+	d := fixture()
+	d.Visit("02-Requests", "脱敏记录")
+	v := d.Masks.Data
+	d.OpenMaskedRecord(1)
+	if d.Masks.Data != nil || d.here().MaskTarget.Key != 1 {
+		t.Fatal("stale general list on a notification jump")
+	}
+	d.Masks.Data = v
+	tt := ui.NewTester(d.view, minWidth, minHeight)
+	if !tt.HasText("来自脱敏提醒") || !tt.HasText("处理明细") {
+		t.Fatal("notice did not open the detail page", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	if d.Sub != "脱敏记录" || d.MaskTarget != (core.MaskTarget{}) || d.Masks.Data != nil {
+		t.Fatal("escape failed to return to the list")
+	}
+	d.Back(true)
+	if d.MaskTarget.Key != 1 {
+		t.Fatal("lost record on forward navigation")
+	}
+	d.Navigate(core.Location{Section: "02-Requests", Sub: "脱敏记录", MaskTarget: core.MaskTarget{Key: 1, Route: 801}, Query: d.Base()})
+	d.Masks.Data = v
+	tt.Frame()
+	if !tt.HasText("请求路由 #801") {
+		t.Fatal("no trace context in linked record", tt.Texts())
+	}
+	clickOn(t, tt, "全部记录")
+	if d.MaskTarget != (core.MaskTarget{}) {
+		t.Fatal("link back to all records kept the single record target")
+	}
+}
+
+func TestSettingsReadFailure(t *testing.T) {
+	widgets.LoadDesign()
+	d := fixture()
+	d.Settings.Data, d.Settings.Issue = nil, "无法读取设置"
+	d.OpenSettings("通用")
+	tt := ui.NewTester(d.view, minWidth, minHeight)
+	for _, label := range []string{"界面缩放", "登录系统时启动 Relayouter", "重试读取设置"} {
+		if _, ok := tt.Find(label); !ok {
+			t.Fatal("missing local control", label)
+		}
+	}
+	if _, ok := tt.Find("主题"); ok {
+		t.Fatal("editable Magpie defaults shown for unreadable preferences")
+	}
+	clickOn(t, tt, "备份与恢复")
+	if _, ok := tt.Find("备份设置"); !ok {
+		t.Fatal("cannot reach backup controls")
+	}
+	clickOn(t, tt, "运行诊断")
+	if tt.HasText("读取正常") || !tt.HasText("配置检查") {
+		t.Fatal("inaccurate state for unreadable config", tt.Texts())
+	}
+	clickOn(t, tt, "插件")
+	for _, label := range []string{"搜索插件", "安装插件", "插件市场"} {
+		if _, ok := tt.Find(label); !ok {
+			t.Fatal("plugin page blocked by settings failure", label)
+		}
+	}
+}
+
+func TestMaskingNavigation(t *testing.T) {
+	widgets.LoadDesign()
+	d := fixture()
+	d.OpenSettings("隐私与安全")
+	tt := ui.NewTester(d.view, minWidth, minHeight)
+	for _, name := range []string{"密钥脱敏", "关闭全部脱敏", "测试脱敏", "自定义敏感词"} {
+		if _, ok := tt.Find(name); ok {
+			t.Fatal("duplicate privacy control", name)
+		}
+	}
+	clickOn(t, tt, "请求脱敏")
+	if !d.maskingPage() || d.Sub != "脱敏规则" || d.primarySection() != "Gateway" {
+		t.Fatal("settings link did not open gateway masking")
+	}
+	clickOn(t, tt, "查看测试脱敏")
+	if _, ok := tt.Find("待检查文本"); !ok {
+		t.Fatal("mask test view missing")
+	}
+	clickOn(t, tt, "查看脱敏记录")
+	if !tt.HasText("处理明细") {
+		t.Fatal("records not shown", tt.Texts())
+	}
+	d.Back(false)
+	if d.Sub != "测试脱敏" {
+		t.Fatal("back did not retain mask tab")
+	}
+	d.Visit("Advanced", "脱敏")
+	if !d.maskingPage() || d.Sub != "测试脱敏" {
+		t.Fatal("legacy mask shortcut")
+	}
+	for _, key := range []string{"脱敏提醒", "自定义敏感词", "脱敏类别", "redactShape", "maskingOff"} {
+		d.FindSetting("隐私与安全", key)
+		tt.Frame()
+		clickOn(t, tt, "请求脱敏")
+		if d.Sub != "脱敏规则" {
+			t.Fatal("wrong destination for", key)
+		}
+		d.Back(false)
+		if _, query := d.SettingsSelection(); query != key {
+			t.Fatal("mask return lost query", key)
+		}
+	}
+}

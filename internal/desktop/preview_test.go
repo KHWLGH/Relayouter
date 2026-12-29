@@ -540,9 +540,29 @@ func TestPreview(t *testing.T) {
 	widgets.ApplyAppearance(true, true, "", "")
 	render("preferences-night", defaultWidth, defaultHeight)
 	widgets.Theme(false)
-	d.Section, d.Sub = "Advanced", "本机偏好"
-	render("local", defaultWidth, defaultHeight)
-	render("local-small", minWidth, minHeight)
+	conf.Theme, conf.Contrast = "system", ""
+	d.Settings.Data.Fields = preferences.SettingsFields(conf)
+	for _, item := range []struct{ name, group string }{
+		{"network", "网络与共享"}, {"privacy", "隐私与安全"}, {"diagnostics", "运行诊断"},
+		{"settings-models", "模型与路由"}, {"backup", "备份与恢复"},
+	} {
+		d.OpenSettings(item.group)
+		render(item.name, defaultWidth, defaultHeight)
+		render(item.name+"-small", minWidth, minHeight)
+	}
+	d.FindSetting("通用", "窗口")
+	render("settings-search", defaultWidth, defaultHeight)
+	conf.Redact, conf.RedactPersonal = true, true
+	conf.RedactWords = []string{"Project Delta"}
+	d.Settings.Data.Fields = preferences.SettingsFields(conf)
+	d.Visit("02-Requests", "脱敏规则")
+	render("mask-rules", defaultWidth, defaultHeight)
+	render("mask-rules-small", minWidth, minHeight)
+	render("mask-rules-wide", 1130, 650)
+	renderNight("mask-rules-night")
+	d.Visit("02-Requests", "测试脱敏")
+	render("mask-test", defaultWidth, defaultHeight)
+	render("mask-test-small", minWidth, minHeight)
 	d.Section, d.Sub = "Sessions", ""
 	d.BookSelection = map[string]bool{"0": true, "1": true}
 	render("session-selected", defaultWidth, defaultHeight)

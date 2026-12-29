@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -123,8 +124,9 @@ type pluginView struct {
 	frame               *magpieapi.PluginFrame
 	id                  string
 	web                 *mygo.WebView
-	issue               string
+	issue, warning      string
 	dark, visible, busy bool
+	retiring            bool
 	opening, idle       *time.Timer
 	detail              *pluginDetail
 }
@@ -139,6 +141,10 @@ func (v *pluginView) key() string {
 }
 
 func (d *Editor) OpenPlugin(p magpieapi.PluginPage, subject, action map[string]any) {
+	if p.Slot == "provider" && subject == nil {
+		d.choosePanelProvider(p)
+		return
+	}
 	night := d.Night
 	d.Host.Prepare(p.Label(), func(ctx context.Context) (*core.Sheet, error) {
 		frame, err := magpieapi.Local.Frame(ctx, p, night, subject, action)
@@ -158,24 +164,57 @@ func (d *Editor) OpenPlugin(p magpieapi.PluginPage, subject, action map[string]a
 			}
 		}
 		s.FullBody = func(c *ui.Context) {
-			switch {
-			case v.issue != "":
-				widgets.Paragraph(c, "无法打开插件页面　"+v.issue)
-				widgets.Button(c, "重新加载", false, func() { d.OpenPlugin(p, subject, action) })
-			case v.detail != nil:
-				d.pluginDetailBody(c, v)
-			case v.web != nil:
-				v.update(!d.pluginHidden, d.Night, nil)
-				if v.opening != nil {
-					widgets.Row(c, 32).Children(func() {
-						widgets.Label(c, "正在打开插件页面…", 13, widgets.Body)
-					})
-				}
-				ui.WebView(c, v.web).Label("插件页面 " + s.Title).FillWidth().Grow(1).Basis(0).MinHeight(0)
-			}
+			d.pluginPageBody(c, v, subject)
 		}
 		return s, nil
 	})
+}
+
+func (d *Editor) pluginPageBody(c *ui.Context, v *pluginView, subject map[string]any) {
+	if v.detail != nil && v.issue == "" {
+		d.pluginDetailBody(c, v)
+		return
+	}
+	p := v.frame.Page()
+	if v.issue == "" && v.web != nil {
+		v.update(!d.pluginHidden, d.Night, nil)
+	}
+	status := p.Name
+	switch {
+	case v.issue != "":
+		status = "无法打开插件页面"
+	case v.warning != "":
+		status = v.warning
+	case v.opening != nil:
+		status = "正在打开插件页面…"
+	case v.busy:
+		status = "插件运行中"
+	}
+	// Keep the recovery action outside the WebView, including when the
+	// service has navigated to a blank document or its renderer is gone.
+	widgets.Row(c, 44).Gap(10).Children(func() {
+		if v.issue != "" {
+			widgets.Flex(widgets.Heading(c, status))
+		} else {
+			widgets.Tip(c, widgets.Flex(widgets.Label(c, status, 13, widgets.Body)), status)
+		}
+		widgets.IconButton(c, "refresh", "重新加载", false, func() {
+			// A healthy panel still gets its save interval. Its replacement
+			// waits for those writes instead of resuming the old document.
+			v.retiring = true
+			d.OpenPlugin(p, subject, nil)
+		}).Shrink(0).Disabled(d.Saving)
+	})
+	if v.issue != "" {
+		widgets.ScrollPage(c, "插件加载错误", func() {
+			widgets.Paragraph(c, v.issue)
+			if v.warning != "" {
+				widgets.Paragraph(c, v.warning)
+			}
+		})
+	} else if v.web != nil {
+		ui.WebView(c, v.web).Label("插件页面 " + p.Label()).FillWidth().Grow(1).Basis(0).MinHeight(0)
+	}
 }
 
 func (d *Editor) showPlugin(frame *magpieapi.PluginFrame) *pluginView {
@@ -186,14 +225,14 @@ func (d *Editor) showPlugin(frame *magpieapi.PluginFrame) *pluginView {
 		if from.Spec != p.Spec || from.Slot == "" || panel.idle == nil {
 			continue
 		}
-		if panel.frame.Reusable(frame) {
+		if !panel.retiring && panel.frame.Reusable(frame) {
 			previous = panel
 		} else {
 			frame.AfterPanel(panel.frame)
 		}
 	}
 	if v := previous; v != nil {
-		if v.issue == "" && v.web != nil && !v.web.IsDestroyed() && v.frame.Reusable(frame) {
+		if !v.retiring && v.issue == "" && v.web != nil && !v.web.IsDestroyed() && v.frame.Reusable(frame) {
 			d.pluginActive = v
 			v.stopIdle()
 			v.update(!d.pluginHidden, d.Night, frame.TakeAction())
@@ -230,54 +269,88 @@ func (d *Editor) showPlugin(frame *magpieapi.PluginFrame) *pluginView {
 			}
 		})
 	}
+	frame.LoadChanged = func() {
+		hostIssue := pluginLoadError(frame.LastHostLoad())
+		d.Win.Update(func() { d.pluginLoadChanged(v, hostIssue) })
+	}
 	opts := mygo.PageOptions{Untrusted: true, Session: mygo.NewEphemeralSession()}
+	if script := frame.ServicePreload(); script != "" {
+		opts.PreloadScript, opts.PreloadAllFrames = script, true
+	}
 	if p.KeepAlive || p.Slot != "" {
 		opts.BackgroundThrottling = mygo.ThrottlingOff
 	}
 	web, err := d.Win.NewWebView(mygo.WebViewOptions{Page: opts})
 	if err != nil {
-		v.issue = core.ErrorText(err)
+		d.failPlugin(v, "无法启动 WebView2　"+core.ErrorText(err))
 		return v
 	}
 	v.web = web
 	page := web.Page()
-	// WebView2 may still be starting its controller before the first
-	// protocol request. The wrapper's own timeout begins after that.
-	v.opening = time.AfterFunc(15*time.Second, func() {
-		d.Win.Update(func() {
-			if d.pluginViews[key] == v && v.opening != nil {
-				d.releasePlugin(v)
-				v.issue = "等待 WebView2 启动超时，请重新加载"
-			}
-		})
-	})
-	page.OnDidNavigate(func(string) {
-		if d.pluginViews[key] != v {
-			return
-		}
-		v.stopOpening()
-		if v.busy {
-			v.busy = false
-			d.schedulePluginRelease(v)
-		}
-		d.Win.Invalidate()
-	})
+	d.watchPluginLoad(v)
 	fail := func(message string) {
-		d.Win.Update(func() {
-			if d.pluginViews[key] == v {
-				d.releasePlugin(v)
-				v.issue = message
-			}
-		})
+		// Revoke the origin before the queued UI cleanup. A rapid reopen
+		// must not adopt a renderer that has already reported failure.
+		frame.Close()
+		d.Win.Update(func() { d.failPlugin(v, message) })
 	}
-	page.OnDidFailLoad(func(e *mygo.LoadError) { fail(core.ErrorText(e)) })
+	page.OnDidFailLoad(func(e *mygo.LoadError) {
+		fail("WebView2 加载失败（" + strconv.Itoa(e.Code) + "）" + core.ErrorText(errors.New(e.Description)))
+	})
 	page.OnRenderProcessGone(func(string) { fail("浏览器进程已退出") })
 	pluginFrames.Store(v.id, pluginBinding{page: page, frame: frame})
 	if err := page.LoadURL(pluginScheme + "://" + v.id + "/"); err != nil {
-		d.releasePlugin(v)
-		v.issue = core.ErrorText(err)
+		d.failPlugin(v, core.ErrorText(err))
 	}
 	return v
+}
+
+func (d *Editor) failPlugin(v *pluginView, message string) {
+	if d.pluginViews[v.key()] == v {
+		d.releasePlugin(v)
+		v.issue = message
+	}
+}
+
+// Top-level navigation only commits the wrapper. Keep a native deadline
+// until the sandbox answers, even if WebView2 never executes the wrapper.
+func (d *Editor) watchPluginLoad(v *pluginView) {
+	v.stopOpening()
+	var timer *time.Timer
+	timer = time.AfterFunc(15*time.Second, func() {
+		d.Win.Update(func() {
+			if v.opening == timer {
+				d.failPlugin(v, "等待 WebView2 加载插件页面超时，请重新加载")
+			}
+		})
+	})
+	v.opening = timer
+}
+
+func (d *Editor) pluginLoadChanged(v *pluginView, hostIssue string) {
+	if d.pluginViews[v.key()] != v {
+		return
+	}
+	load := v.frame.LoadState()
+	v.warning = load.Timeout
+	if hostIssue != "" {
+		v.warning = strings.TrimSpace(v.warning + "　上次宿主报告　" + hostIssue)
+	}
+	switch {
+	case load.Failure != "":
+		d.failPlugin(v, core.ErrorText(errors.New(load.Failure)))
+	case load.Ready || load.Timeout != "":
+		v.stopOpening()
+		if !load.Ready {
+			v.busy = false
+			if d.pluginActive != v {
+				d.releasePlugin(v)
+			}
+		}
+	default:
+		v.busy = false
+		d.watchPluginLoad(v)
+	}
 }
 
 func (v *pluginView) update(visible, dark bool, action map[string]any) {
@@ -304,12 +377,19 @@ func (d *Editor) leavePlugin(v *pluginView) {
 	d.pluginActive = nil
 	v.closeDetail()
 	panel := v.frame.Page().Slot != ""
-	// A panel still waiting for its predecessor has no document to save.
-	if v.issue != "" || panel && v.opening != nil {
+	// Neither a failed service nor a page still waiting for its launcher
+	// should be kept as a busy or keepAlive page on the next visit.
+	load := v.frame.LoadState()
+	incomplete := !load.Ready && (v.opening != nil || load.Timeout != "" || load.Failure != "")
+	if v.issue != "" || incomplete || v.retiring && !panel {
 		d.releasePlugin(v)
 		return
 	}
 	v.update(false, d.Night, nil)
+	if v.issue != "" {
+		d.releasePlugin(v)
+		return
+	}
 	if panel {
 		for _, other := range d.pluginViews {
 			if other.frame.Page().Slot == "" {
@@ -403,7 +483,7 @@ func (d *Editor) BusyPlugins(c *ui.Context) {
 		if p.Slot != "" || v == nil || !v.busy || v == d.pluginActive || v.visible || v.issue != "" {
 			continue
 		}
-		if v.web != nil && !v.web.IsDestroyed() && reflect.DeepEqual(p, v.frame.Page()) {
+		if v.web != nil && !v.web.IsDestroyed() && v.frame.LoadState().Ready && reflect.DeepEqual(p, v.frame.Page()) {
 			pages = append(pages, p)
 		}
 	}

@@ -85,7 +85,7 @@ func (m *pluginMarket) updatesBody(c *ui.Context) {
 		widgets.Flex(widgets.Label(c, widgets.Number(count)+" 个插件可更新", 14, widgets.Ink))
 		widgets.Label(c, checks.At.Local().Format("15:04")+" 检查", 12, widgets.Body)
 	})
-	widgets.ScrollPage(c, "插件版本", func() {
+	marketScroll(c, "插件版本", &m.updates, func() {
 		for _, updates := range []bool{true, false} {
 			for _, check := range checks.Plugins {
 				if (check.Status == "update") != updates {
@@ -95,15 +95,22 @@ func (m *pluginMarket) updatesBody(c *ui.Context) {
 				if plugin.IsPath(check.Spec) {
 					name = check.Spec
 				}
-				widgets.Row(c.Key(check.Spec), 54).Gap(10).Children(func() {
+				widgets.Row(c.Key(check.Spec), 60).PaddingX(6).Gap(11).Children(func() {
+					icon := "插件"
+					if updates {
+						icon = "refresh"
+					} else if plugin.IsPath(check.Spec) {
+						icon = "folder"
+					}
+					pluginMark(c, icon)
 					widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
-						widgets.Tip(c, widgets.Label(c, name, 14, widgets.Ink).FontWeight(600), name)
+						widgets.Tip(c, widgets.Label(c, name, 14, widgets.Ink).FillWidth().FontWeight(650), name)
 						status := pluginVersionStatus(check)
-						widgets.Tip(c, widgets.Label(c, status, 12, widgets.Body), status)
+						widgets.Tip(c, widgets.Label(c, status, 12, widgets.Body).FillWidth(), status)
 					})
 					if updates {
 						widgets.Button(c, "更新…", false, func() {
-							m.editor.confirmPluginUpgrade(check)
+							m.confirmPluginUpgrade(check)
 						}).Label("更新插件 " + name).Disabled(m.editor.Saving)
 					}
 				})
@@ -135,7 +142,8 @@ func upgradePlugin(ctx context.Context, check plugin.VersionCheck) error {
 	return plugin.Upgrade(ctx, check.Package)
 }
 
-func (d *Editor) confirmPluginUpgrade(check plugin.VersionCheck) {
+func (m *pluginMarket) confirmPluginUpgrade(check plugin.VersionCheck) {
+	d := m.editor
 	s := &core.Sheet{Title: "更新插件", Submit: "更新"}
 	var notice string
 	s.Body = func(c *ui.Context) {
@@ -163,5 +171,6 @@ func (d *Editor) confirmPluginUpgrade(check plugin.VersionCheck) {
 		d.pluginChanged(spec)
 		d.Tell(notice)
 	}
+	m.returnOnCancel(s)
 	d.Host.PromptSheet(s)
 }

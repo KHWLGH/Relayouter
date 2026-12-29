@@ -26,6 +26,8 @@ type syncStatus struct {
 	target                       [32]byte
 	server, mode, last, interval string
 	scope, extras, issues        []string
+	restoreScope                 []string
+	webDAV, signIns, providers   bool
 	notice                       *davsync.Notice
 	applied                      *davsync.Applied
 	undo                         bool
@@ -55,9 +57,9 @@ func localSyncStatus() syncStatus {
 	v := davsync.Status()
 	s := syncStatus{
 		target: syncTarget(cfg), server: cfg.Kind(), mode: "双向同步", last: "暂无成功记录", interval: "手动",
-		applied: v.Applied, undo: v.Undo,
+		applied: v.Applied, undo: v.Undo, webDAV: v.Kind == "webdav", signIns: v.SignIns, providers: v.Providers,
 	}
-	if v.Kind == "webdav" {
+	if s.webDAV {
 		if u, err := url.Parse(v.URL); err == nil && u.Host != "" {
 			s.server += " · " + u.Host
 		}
@@ -76,20 +78,28 @@ func localSyncStatus() syncStatus {
 		n.Saved = ""
 		s.notice = &n
 	}
+	// Restore handles the configuration parts and sign-ins. Memory and
+	// the other sync streams only travel during a sync.
 	for _, part := range cfg.Synced() {
-		s.scope = append(s.scope, syncPartName(part))
+		if part != "memory" {
+			s.restoreScope = append(s.restoreScope, syncPartName(part))
+		}
 	}
 	if v.Library && v.Skills {
-		s.scope = append(s.scope, "技能")
+		s.restoreScope = append(s.restoreScope, "技能")
 	}
 	if v.Library && v.MCP {
-		s.scope = append(s.scope, "MCP 服务")
+		s.restoreScope = append(s.restoreScope, "MCP 服务")
+	}
+	if v.SignIns {
+		s.restoreScope = append(s.restoreScope, "登录状态")
+	}
+	s.scope = slices.Clone(s.restoreScope)
+	if v.Memory {
+		s.scope = append(s.scope, "记忆")
 	}
 	if v.Keys {
 		s.scope = append(s.scope, "密钥")
-	}
-	if v.SignIns {
-		s.scope = append(s.scope, "登录状态")
 	}
 	if v.Usage {
 		s.extras = append(s.extras, "用量历史")
@@ -158,10 +168,11 @@ func syncPartNames(parts []string) string {
 
 func (p *backupPage) syncRows(c *ui.Context, s syncStatus) {
 	widgets.Row(c, 52).Gap(8).Children(func() {
-		widgets.Heading(c, "同步")
+		widgets.Heading(c, "远端同步")
 		if s.server == "" {
-			widgets.Flex(widgets.Label(c, "本机未配置 · 可临时预览 WebDAV", 13, widgets.Body))
-			widgets.Button(c, "同步预览", false, p.temporarySyncPreview).Disabled(p.Saving || p.status.Busy)
+			widgets.Flex(widgets.Label(c, "未配置", 13, widgets.Body))
+			widgets.Button(c, "临时预览", false, p.temporarySyncPreview).Disabled(p.Saving || p.status.Busy)
+			widgets.Button(c, "配置 WebDAV", false, func() { p.configureWebDAV(s) }).Disabled(p.Saving || p.status.Busy)
 			return
 		}
 		kind, _, _ := strings.Cut(s.server, " · ")
@@ -170,9 +181,16 @@ func (p *backupPage) syncRows(c *ui.Context, s syncStatus) {
 		widgets.Button(c, "同步预览", true, func() { p.previewSync(s) }).Disabled(p.Saving || p.status.Busy)
 	})
 	if s.server == "" {
+		widgets.Label(c, "临时预览只读。配置后可手动同步或从远端恢复。", 13, widgets.Body)
 		return
 	}
 	widgets.Rule(c)
+	if s.webDAV {
+		widgets.LinkRow(c, "WebDAV 设置", strings.TrimPrefix(s.server, "WebDAV · "), func() { p.configureWebDAV(s) })
+		if len(s.restoreScope) > 0 {
+			widgets.LinkRow(c, "从远端恢复", "用服务器配置覆盖本机", func() { p.restoreRemote(s) })
+		}
+	}
 	widgets.KeyValue(c, "最近成功", s.last)
 	if len(s.issues) > 0 {
 		widgets.KeyValue(c, "同步提示", s.issues[0])
@@ -180,7 +198,7 @@ func (p *backupPage) syncRows(c *ui.Context, s syncStatus) {
 	if s.notice != nil {
 		title := "同步替换记录"
 		if s.notice.Restored {
-			title = "服务器恢复记录"
+			title = "远端恢复记录"
 		}
 		widgets.LinkRow(c, title, s.notice.At.Local().Format(time.DateTime), func() { p.syncNotice(s) })
 	}
@@ -188,7 +206,7 @@ func (p *backupPage) syncRows(c *ui.Context, s syncStatus) {
 		widgets.LinkRow(c, "撤销上次同步", syncPartNames(s.applied.Parts), func() { p.undoSync(s) })
 	}
 	if s.undo {
-		widgets.LinkRow(c, "撤销服务器恢复", "恢复原有本机配置", func() { p.undoRestore(s) })
+		widgets.LinkRow(c, "撤销远端恢复", "恢复原有本机配置", func() { p.undoRestore(s) })
 	}
 }
 
@@ -200,11 +218,18 @@ func (p *backupPage) showSyncStatus(s syncStatus) {
 		widgets.KeyValue(c, "最近成功", s.last)
 		widgets.SectionLabel(c, "同步范围")
 		widgets.Paragraph(c, strings.Join(slices.Concat(s.scope, s.extras), "、"))
+		s.describeSettings(c)
 		for _, message := range s.issues {
 			widgets.Paragraph(c, message)
 		}
 		widgets.Button(c, "同步预览", true, func() { p.previewSync(s) })
 	}})
+}
+
+func (s syncStatus) describeSettings(c *ui.Context) {
+	if slices.Contains(s.scope, "偏好设置") {
+		widgets.Paragraph(c, "偏好设置不含本机设置。")
+	}
 }
 
 func (s syncStatus) checkHistory() error {
@@ -231,7 +256,7 @@ func (p *backupPage) syncNotice(s syncStatus) {
 			widgets.Paragraph(c, "本机版本替换服务器　"+syncPartNames(n.There))
 		}
 		if s.undo {
-			widgets.Paragraph(c, "清除记录会同时移除「撤销服务器恢复」入口。")
+			widgets.Paragraph(c, "清除记录会同时移除「撤销远端恢复」入口。")
 		}
 		widgets.Button(c, "打开副本目录", false, func() { p.openFolder(filepath.Join(settings.Dir(), "sync")) })
 	}, Apply: func(context.Context) (string, error) {
@@ -270,9 +295,70 @@ func (p *backupPage) undoSync(s syncStatus) {
 	}, Success: p.syncFinished})
 }
 
+// Restore always reads the current server file. A bidirectional preview
+// token cannot confirm a restore, which has its own direction and scope.
+func (p *backupPage) restoreRemote(s syncStatus) {
+	var confirm, allowPlugins bool
+	p.Host.PromptSheet(&core.Sheet{Title: "从远端恢复", Submit: "确认恢复到本机", Body: func(c *ui.Context) {
+		widgets.KeyValue(c, "服务器", s.server)
+		widgets.Paragraph(c, "确认时读取服务器最新版本，覆盖本机有差异的配置。这次操作只从服务器读取。")
+		widgets.SectionLabel(c, "恢复范围")
+		widgets.Paragraph(c, strings.Join(s.restoreScope, "、"))
+		s.describeSettings(c)
+		widgets.Paragraph(c, "远端文件中的密钥可能随配置写入本机。")
+		if s.providers {
+			widgets.Paragraph(c, "服务器上的供应商列表将替换本机同步列表，可能移除供应商。")
+			widgets.Checked(c, "允许安装远端配置中本机缺少的插件", &allowPlugins)
+		}
+		widgets.Paragraph(c, "替换配置前会在本机保存加密副本。可在「远端同步」中撤销最近一次配置恢复。")
+		if s.signIns {
+			widgets.Paragraph(c, "可复制的登录状态也会导入。撤销范围不含登录状态。")
+		}
+		widgets.Checked(c, "确认用远端最新版本覆盖本机配置", &confirm)
+	}, Apply: func(ctx context.Context) (string, error) {
+		if !confirm {
+			return "", errors.New("请先确认覆盖本机配置")
+		}
+		if s.providers && !allowPlugins {
+			return "", errors.New("恢复供应商前请确认允许安装缺少的插件")
+		}
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		if !s.webDAV || len(s.restoreScope) == 0 {
+			return "", core.ErrChanged
+		}
+		if err := s.checkHistory(); err != nil {
+			return "", err
+		}
+		parts, err := davsync.Restore(ctx)
+		if err != nil {
+			if len(parts) > 0 {
+				// A restore can stop midway through the configuration parts.
+				return "远端恢复中断，请检查本机配置和同步目录中的副本。", nil
+			}
+			return "", syncFailure(err)
+		}
+		report := "本机配置无需替换。"
+		if len(parts) > 0 {
+			report = "已从远端恢复" + syncPartNames(parts) + "。可在「远端同步」中撤销。"
+		}
+		if s.signIns {
+			report += "登录状态请在本机核对。"
+		}
+		return report, nil
+	}, Success: func(report string) {
+		p.refresh()
+		p.showRestoreReport(report)
+	}})
+}
+
 func (p *backupPage) undoRestore(s syncStatus) {
-	p.Host.PromptSheet(&core.Sheet{Title: "撤销服务器恢复", Submit: "撤销恢复", Body: func(c *ui.Context) {
+	p.Host.PromptSheet(&core.Sheet{Title: "撤销远端恢复", Submit: "撤销恢复", Body: func(c *ui.Context) {
 		widgets.Paragraph(c, "本机将回到从服务器恢复之前的版本，后续修改可能会被覆盖。下次双向同步时会将回退视为本机更改。")
+		if s.signIns {
+			widgets.Paragraph(c, "撤销范围不含登录状态。")
+		}
 	}, Apply: func(context.Context) (string, error) {
 		if err := s.checkHistory(); err != nil {
 			return "", err

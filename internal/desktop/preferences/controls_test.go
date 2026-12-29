@@ -159,4 +159,10 @@ func TestTrayChoicesRoundTrip(t *testing.T) {
 	if s = settings.Load(); len(s.TrayUsages) != 0 || s.TrayUsage != "" {
 		t.Fatal("legacy alias brought back an unpinned account")
 	}
+	if err := saveSetting("panelUsageHidden", s.PanelUsageHidden, json.RawMessage("[]")); err != nil || len(settings.Load().PanelUsageHidden) != 0 {
+		t.Fatal("hidden provider could not be restored", err)
+	}
+	if err := saveSetting("panelUsageHidden", s.PanelUsageHidden, json.RawMessage("[]")); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("accepted stale tray settings", err)
+	}
 }

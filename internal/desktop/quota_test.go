@@ -213,9 +213,14 @@ func TestQuotaCycleNavigation(t *testing.T) {
 	}
 	tt.Key(ui.Cmd, ui.KeyF)
 	tt.Type("user1@")
+	if len(d.VisibleCards()) != 0 {
+		t.Fatal("search exposed a hidden account")
+	}
+	clickOn(t, tt, "显示账号")
 	if cards := d.VisibleCards(); len(cards) != 1 || cards[0].Provider != d.Quotas[1].Provider {
 		t.Fatalf("account search %q", d.QuotaQuery)
 	}
+	tt.Key(ui.Cmd, ui.KeyF)
 	tt.Key(0, ui.KeyEscape)
 	if d.QuotaQuery != "" {
 		t.Fatal("search was not cleared")
@@ -398,7 +403,7 @@ func TestQuotaProviderFolds(t *testing.T) {
 	if d.AnyQuotaOpen() {
 		t.Fatal("partially expanded details did not collapse")
 	}
-	d.QuotaQuery = "second"
+	d.QuotaQuery = widgets.OpaqueName(allowance.CardID(second))
 	d.FoldAllQuotas()
 	if d.TableExpanded[allowance.CardID(q)] || !d.TableExpanded[allowance.CardID(second)] {
 		t.Fatal("folding a filtered list changed unrelated rows")

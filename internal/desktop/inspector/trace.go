@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -117,6 +118,7 @@ func (d *Inspector) contextTracePage(c *ui.Context, v *TraceView) {
 			widgets.Flex(widgets.Label(c, widgets.Fallback(r.Origin, "客户端")+"  →  "+widgets.Fallback(r.group, "Magpie")+"  →  "+widgets.Fallback(r.Provider, "上游"), 14, widgets.Ink))
 			widgets.Label(c, "首字 "+widgets.Seconds(r.Ttft)+"   ·   总耗时 "+widgets.Seconds(r.Millis), 13, widgets.Body)
 		})
+		d.traceMaskLink(c, r)
 		d.traceModel(c, r)
 		if r.reason != "" {
 			widgets.KeyValue(c, "失败原因", r.reason)
@@ -173,6 +175,7 @@ func (d *Inspector) TracePage(c *ui.Context, v *TraceView) {
 		}
 		widgets.ScrollPage(c, "trace-"+id, func() {
 			widgets.TitleRow(c, widgets.Display(r.Model), r.At.In(widgets.DisplayZone()).Format(time.DateTime)+"    /    #"+id, func() { widgets.Label(c, r.Status, 15, widgets.Ink).FontWeight(650) })
+			d.traceMaskLink(c, r)
 			d.traceModel(c, r)
 			widgets.Row(c, 84).Gap(8).Children(func() {
 				for i, title := range []string{widgets.Fallback(r.Origin, "客户端"), "Magpie", widgets.Fallback(r.Provider, "等待上游")} {
@@ -232,6 +235,26 @@ func (d *Inspector) TracePage(c *ui.Context, v *TraceView) {
 	})
 }
 
+func (d *Inspector) traceMaskLink(c *ui.Context, r *TraceRow) {
+	if !r.hasMask() {
+		return
+	}
+	// The key identifies the exact record. Keep the route for the heading
+	// and for older traces that only recorded counts.
+	target := core.MaskTarget{Key: r.maskKey, Route: max(0, r.ID)}
+	link := widgets.Action(c, "脱敏记录", func() { d.openMaskTarget(target) })
+	link.FillWidth().Shrink(0).Padding(7, 4).Gap(6).Disabled(target == (core.MaskTarget{})).Children(func() {
+		widgets.Icon(c, "脱敏记录", 16, widgets.Body)
+		widgets.Label(c, "脱敏记录", 13, widgets.Ink).Shrink(0)
+		widgets.Flex(ui.Row(c)).Wrap().Justify(ui.End).Gap(9).Children(func() {
+			for _, label := range r.mask.labels() {
+				widgets.Label(c, label, 13, widgets.Body).Shrink(0)
+			}
+		})
+		widgets.Icon(c, "next", 16, widgets.Body)
+	})
+}
+
 func (d *Inspector) traceModel(c *ui.Context, r *TraceRow) {
 	if r.target != "" {
 		widgets.Row(c, 50).Gap(8).Children(func() {
@@ -281,9 +304,6 @@ func (d *Inspector) traceActions(c *ui.Context, r *TraceRow) {
 		}
 		if r.quotaProvider != "" {
 			widgets.Tip(c, widgets.IconAction(c, "额度", "查看受限供应商额度", func() { d.Host.OpenProviderQuota(r.quotaProvider) }), "查看额度   ·   "+r.quotaProvider)
-		}
-		if r.masked > 0 {
-			widgets.Quick(c, "脱敏记录", "脱敏记录", func() { d.openMask(r.ID) })
 		}
 	})
 }
@@ -339,6 +359,15 @@ func (d *Inspector) traceToolbar(c *ui.Context, v *TraceView) {
 		t := v.totals
 		total := fmt.Sprintf("累计 %s 次请求    转交 %s 次    错误 %s 次", widgets.Number(t.Requests), widgets.Number(t.Rerouted), widgets.Number(t.Errors))
 		counts := []int{len(v.items), v.active, v.failed, v.rerouted}
+		more := traceFilters[len(counts):]
+		// Share the space with the secondary filter picker on narrow windows.
+		picking := slices.ContainsFunc(more, func(item widgets.NamedValue) bool {
+			return item.Value != "masked" && item.Value == d.RouteFilter
+		})
+		if !picking && (v.maskRoutes > 0 || d.RouteFilter == "masked") {
+			counts = append(counts, v.maskRoutes)
+			more = more[1:]
+		}
 		for i, n := range counts {
 			item := traceFilters[i]
 			if i == 0 {
@@ -352,9 +381,12 @@ func (d *Inspector) traceToolbar(c *ui.Context, v *TraceView) {
 			if i == 0 && d.Live {
 				widgets.Tip(c, tab, "网关启动后"+total)
 			}
+			if item.Value == "masked" {
+				tip := fmt.Sprintf("已载入 %s 条路由，其中 %s 条有脱敏记录", widgets.Number(len(v.items)), widgets.Number(n))
+				widgets.Tip(c, tab, strings.TrimSpace(tip+"\n"+strings.Join(v.maskTotals.labels(), "   ·   ")))
+			}
 		}
-		more := traceFilters[len(counts):]
-		if slices.ContainsFunc(more, func(v widgets.NamedValue) bool { return v.Value == d.RouteFilter }) {
+		if picking {
 			widgets.SelectValue(c, "路由状态", d.RouteFilter, traceFilters, choose).MinWidth(0).Width(106)
 		} else {
 			widgets.MoreMenu(c, "其他路由状态", func(m *ui.Menu) {

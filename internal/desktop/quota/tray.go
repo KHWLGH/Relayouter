@@ -1,6 +1,7 @@
 package quota
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/allowance"
+	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
 
@@ -108,13 +110,85 @@ func (d *Dashboard) trayWindowPicker(c *ui.Context, q provider.SubscriptionQuota
 	})
 }
 
-func (d *Dashboard) TraySettings(c *ui.Context) {
+func (d *Dashboard) trayProviders() *core.Sheet {
+	return &core.Sheet{Title: "托盘显示", Body: func(c *ui.Context) {
+		var ids []string
+		names := make(map[string]string)
+		shown := make(map[string]bool)
+		for _, q := range d.TrayCards(nil) {
+			if q.From != "" {
+				continue
+			}
+			if _, ok := names[q.Provider]; !ok {
+				ids = append(ids, q.Provider)
+				names[q.Provider] = widgets.Fallback(q.Name, q.Provider)
+			}
+			shown[allowance.TrayID(q, d.TrayPrefs.Picks)] = true
+		}
+		for _, id := range d.TrayPrefs.Hidden {
+			if _, ok := names[id]; !ok {
+				ids = append(ids, id)
+				names[id] = id
+			}
+		}
+		if len(ids) > 0 {
+			widgets.SectionLabel(c, "在快速面板显示")
+		}
+		for _, id := range ids {
+			hidden := d.TrayPrefs.Hidden
+			widgets.SwitchRow(c.Key(id), names[id], !slices.Contains(hidden, id), d.Saving, func(on bool) {
+				d.Host.SaveTray("panelUsageHidden", hidden, traySelection(hidden, id, !on))
+			})
+		}
+		if len(ids) > 0 {
+			widgets.SectionLabel(c, "跟随最近使用的账号")
+		}
+		picks := d.TrayPrefs.Picks
+		for _, id := range ids {
+			ref := id + "|*"
+			shown[ref] = true
+			on := slices.Contains(picks, ref)
+			widgets.SwitchRow(c.Key(ref), "跟随 "+names[id], on, d.Saving || !on && slices.Contains(d.TrayPrefs.Hidden, id), func(next bool) {
+				d.Host.SaveTray("trayUsages", picks, traySelection(picks, ref, next))
+			})
+		}
+		for i, ref := range picks {
+			if shown[ref] {
+				continue
+			}
+			id, _, _ := strings.Cut(ref, "|")
+			// A missing pin can include the raw login after the separator.
+			widgets.Row(c.Key(ref), 44).Gap(8).Children(func() {
+				widgets.Flex(widgets.Label(c, fmt.Sprintf("%s · 第 %d 项暂不可用", id, i+1), 13, widgets.Body))
+				widgets.Button(c, "取消固定", false, func() {
+					d.Host.SaveTray("trayUsages", picks, traySelection(picks, ref, false))
+				}).Disabled(d.Saving)
+			})
+		}
+	}}
+}
+
+func traySelection(current []string, id string, on bool) []string {
+	next := slices.Clone(current)
+	if on && !slices.Contains(next, id) {
+		return append(next, id)
+	}
+	if !on {
+		return slices.DeleteFunc(next, func(item string) bool { return item == id })
+	}
+	return next
+}
+
+func (d *Dashboard) TraySettings(c *ui.Context, width float32) {
 	cards := d.TrayCards(d.TrayPrefs.Hidden)
 	widgets.Row(c, 49).Gap(7).Children(func() {
 		widgets.Icon(c, "额度", 17, widgets.Ink)
 		widgets.Heading(c, "快速面板额度")
 		ui.Spacer(c)
-		widgets.IconButton(c, "up", "全部额度", false, func() { d.Host.SelectTab("额度") })
+		if len(cards)+len(d.TrayPrefs.Hidden)+len(d.TrayPrefs.Picks) > 0 {
+			widgets.Button(c, "托盘显示", false, func() { d.Host.PromptSheet(d.trayProviders()) })
+		}
+		widgets.IconButton(c, "up", "全部额度", false, d.OpenAllQuotas)
 	})
 	if len(cards) == 0 {
 		label := "暂无可固定的额度"
@@ -137,11 +211,13 @@ func (d *Dashboard) TraySettings(c *ui.Context) {
 			ordered = append(ordered, q)
 		}
 	}
-	if pinned == 0 {
+	if len(d.TrayPrefs.Picks) == 0 {
 		widgets.Label(c, "默认显示前三个账号，固定后只显示所选账号。", 13, widgets.Body).MarginBottom(6)
+	} else if pinned < len(d.TrayPrefs.Picks) {
+		widgets.Label(c, "可在「托盘显示」管理跟随账号和暂不可用的固定项。", 13, widgets.Body).MarginBottom(6)
 	}
 	columns := 1
-	if d.ContentWidth >= 990 {
+	if width >= 840 {
 		columns = 2
 	}
 	for i := 0; i < len(ordered); i += columns {
@@ -155,6 +231,17 @@ func (d *Dashboard) TraySettings(c *ui.Context) {
 			}
 		})
 	}
+}
+
+// Keep the account suffix at the end so middle truncation preserves it
+// even when several keys share a balance.
+func (d *Dashboard) TrayCardName(q provider.SubscriptionQuota) string {
+	title := widgets.Fallback(q.Name, q.Provider)
+	account, shared := d.accountParts(q)
+	if shared != "" {
+		title += " · " + shared
+	}
+	return accountTitle(title, account)
 }
 
 func (d *Dashboard) trayCardRow(c *ui.Context, q provider.SubscriptionQuota, index, pinned int) {
@@ -172,9 +259,9 @@ func (d *Dashboard) trayCardRow(c *ui.Context, q provider.SubscriptionQuota, ind
 			color = widgets.Reverse
 		}
 		pin.Children(func() { widgets.Icon(c, "pin", 15, color) })
-		name := d.CardName(q)
+		name := d.TrayCardName(q)
 		widgets.Tip(c, widgets.Flex(widgets.Action(c, "查看额度 "+key, func() { d.OpenCard(q) })).Height(32).Justify(ui.Start), name).Children(func() {
-			widgets.Flex(widgets.Label(c, name, 14, widgets.Ink))
+			widgets.Flex(widgets.Label(c, name, 14, widgets.Ink)).TruncateMiddle()
 		})
 		if index > 0 && index < pinned {
 			widgets.Quick(c, "up", "移到首位", func() { d.pinFirst(q) }).Disabled(d.Saving)

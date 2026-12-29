@@ -14,6 +14,7 @@ type marketDetail struct {
 	pluginDetail
 	item     marketItem
 	metadata core.Dataset[plugin.NPM]
+	scroll   ui.ScrollState
 }
 
 func (m *pluginMarket) closeDetail() {
@@ -73,18 +74,18 @@ func (p marketItem) facts(c *ui.Context) {
 	if plugin.NPMName(p.spec) && source != "npm" {
 		source += " · npm"
 	}
-	widgets.KeyValue(c, "来源", source)
+	pluginFact(c, "来源", source)
 	if p.owner != "" {
-		widgets.KeyValue(c, "仓库所有者", p.owner)
+		pluginFact(c, "仓库所有者", p.owner)
 	}
 	if p.npm.Publisher != "" {
-		widgets.KeyValue(c, "发布者", p.npm.Publisher)
+		pluginFact(c, "发布者", p.npm.Publisher)
 	}
 	if p.npm.Version != "" {
-		widgets.KeyValue(c, "市场版本", p.npm.Version)
+		pluginFact(c, "市场版本", p.npm.Version)
 	}
 	if p.npm.Needs != "" {
-		widgets.KeyValue(c, "所需 Magpie 版本", p.npm.Needs+" 或更新")
+		pluginFact(c, "所需 Magpie 版本", p.npm.Needs+" 或更新")
 	}
 	if p.npm.Risk {
 		widgets.Paragraph(c, "插件声明了账号风险。"+p.npm.RiskNote)
@@ -99,24 +100,16 @@ func (m *pluginMarket) detailBody(c *ui.Context) {
 	}
 	info := detail.info.Data
 	reason := p.blocked()
-	widgets.Row(c, 52).Gap(8).Children(func() {
+	widgets.Row(c, 50).Gap(8).Children(func() {
 		widgets.IconButton(c, "prev", "返回市场", false, m.closeDetail)
 		widgets.Flex(ui.Box(c))
-		switch {
-		case info == nil:
-		case info.installed != nil:
-			widgets.Button(c, "在插件管理中查看", false, func() { m.editor.showInstalledPlugin(info.installed) })
-		case reason == "":
-			widgets.Button(c, "安装插件…", true, func() {
-				m.editor.confirmPluginInstall(p)
-			}).Disabled(m.editor.Saving || detail.metadata.Busy)
+		if reason == "" || info != nil && info.installed != nil {
+			p.market = m
+			m.editor.pluginDetailAction(c, info, p, detail.metadata.Busy)
 		}
 	})
-	widgets.ScrollPage(c, "市场详情 "+p.spec, func() {
-		widgets.Heading(c, p.title).FillWidth().MarginY(8)
-		if p.spec != p.title {
-			widgets.Paragraph(c, p.spec)
-		}
+	marketScroll(c, "市场详情 "+p.spec, &detail.scroll, func() {
+		pluginIdentity(c, marketIcons[p.kind], p.title, p.spec)
 		if reason != "" {
 			widgets.Paragraph(c, reason)
 		}
@@ -126,25 +119,26 @@ func (m *pluginMarket) detailBody(c *ui.Context) {
 		if summary := widgets.Fallback(p.summary, p.npm.Description); summary != "" {
 			widgets.Paragraph(c, summary)
 		}
+		widgets.Rule(c)
+		pluginFact(c, "类别", widgets.NameOf(marketKinds, p.kind))
 		p.facts(c)
 		if detail.metadata.Busy {
 			widgets.Label(c, "正在读取 npm 版本…", 13, widgets.Body)
 		} else if detail.metadata.Issue != "" {
 			widgets.LinkRow(c, "重新查询版本", detail.metadata.Issue, func() { detail.loadMetadata(m.editor) })
 		}
-		widgets.KeyValue(c, "类别", widgets.NameOf(marketKinds, p.kind))
 		if p.npm.Repository != "" {
-			widgets.KeyValue(c, "仓库", plugin.WithoutUser(p.npm.Repository))
+			pluginFact(c, "仓库", plugin.WithoutUser(p.npm.Repository))
 		}
 		if p.npm.License != "" {
-			widgets.KeyValue(c, "许可证", p.npm.License)
+			pluginFact(c, "许可证", p.npm.License)
 		}
 		core.ShowData(func() { m.openDetail(detail.item) }, c, &detail.info, func(c *ui.Context, info *pluginInfo) {
 			if info.installed != nil {
-				widgets.SectionLabel(c, "本机插件")
+				widgets.Heading(c, "本机插件").MarginTop(12).MarginBottom(5)
 				info.render(c)
 			}
-			detail.readmeBody(c, m.editor)
+			detail.actions(c, m.editor, nil)
 		})
 	})
 }

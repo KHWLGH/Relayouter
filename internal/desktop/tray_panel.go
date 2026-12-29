@@ -314,11 +314,9 @@ func (d *desktop) trayQuotas(c *ui.Context) {
 			widgets.Quick(c, "next", "下一页额度", func() { d.trayPage++ }).Disabled(d.trayPage+1 >= pages)
 		}
 		ui.Spacer(c)
-		widgets.Action(c, "全部额度", d.fromTray(func() {
-			d.QuotaQuery = ""
-			d.SelectTab("额度")
-		})).Height(32).Gap(7).Children(func() {
-			widgets.Label(c, "全部 "+widgets.Number(len(all)), 13, widgets.Body)
+		widgets.Action(c, "全部额度", d.fromTray(d.OpenAllQuotas)).Height(32).Gap(5).Children(func() {
+			widgets.Label(c, "全部额度", 13, widgets.Body)
+			widgets.Label(c, widgets.Number(len(all)), 13, widgets.Body)
 			widgets.Icon(c, "next", 14, widgets.Body)
 		})
 	})
@@ -341,11 +339,19 @@ func (d *desktop) trayQuotas(c *ui.Context) {
 		value, share, tip := d.trayReading(q)
 		widgets.Tip(c, widgets.Action(c, "托盘额度 "+allowance.CardID(q), d.fromTray(func() { d.OpenCard(q) })).FillWidth().Height(32).Gap(7), tip).Children(func() {
 			d.QuotaBrand(c, q, 17)
-			widgets.Flex(widgets.Label(c, d.CardName(q), 13, widgets.Body))
-			if share >= 0 {
-				ui.Column(c).Width(75).Children(func() { widgets.Meter(c, share/100, 5) })
+			widgets.Flex(widgets.Label(c, d.TrayCardName(q), 13, widgets.Body)).TruncateMiddle()
+			if share < 0 {
+				widgets.Label(c, value, 14, widgets.Ink).FontWeight(600).MaxWidth(116)
+				return
 			}
-			widgets.Label(c, value, 14, widgets.Ink).FontWeight(600).MinWidth(56).MaxWidth(116).TextAlign(ui.End)
+			width := float32(76)
+			if d.TrayPrefs.Pace {
+				width = 116
+			}
+			ui.Column(c).Width(width).Shrink(0).Gap(3).Children(func() {
+				widgets.Label(c, value, 14, widgets.Ink).FontWeight(600).FillWidth().TextAlign(ui.End)
+				widgets.Meter(c, share/100, 4)
+			})
 		})
 	}
 	ui.Box(c).Height(6)

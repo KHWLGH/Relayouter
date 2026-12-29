@@ -246,7 +246,11 @@ func (f *pluginInstallForm) show(d *Editor) {
 			d.pluginChanged(change.previous.id)
 		}
 		d.pluginChanged(result)
+		d.pluginScope, d.pluginFilter = "已安装", ""
 		d.Tell(notice)
+	}
+	if f.item != nil && f.item.market != nil {
+		f.item.market.returnOnCancel(s)
 	}
 	d.Host.PromptSheet(s)
 }

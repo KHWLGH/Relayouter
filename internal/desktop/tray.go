@@ -122,7 +122,7 @@ func (d *desktop) updateTray() {
 	}
 	items = append(items, mygo.Separator(),
 		trayAction("托盘设置", d.fromTray(func() { d.OpenSettings("托盘") })),
-		trayAction("本机偏好", d.fromTray(func() { d.Visit("Advanced", "本机偏好") })),
+		trayAction("通用设置", d.fromTray(func() { d.OpenSettings("通用") })),
 		trayAction("退出 Relayouter", mygo.App.Quit))
 	d.tray.SetMenu(mygo.NewMenu(items))
 }

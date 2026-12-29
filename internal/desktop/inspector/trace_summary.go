@@ -26,7 +26,9 @@ type TraceRow struct {
 	served, counted                 string
 	swapped                         bool
 	tries                           []attempt
-	tokens, masked                  int
+	tokens                          int
+	maskKey                         int64
+	mask                            traceMaskCounts
 	Millis, Ttft                    int64
 	queued, retried, bytes          int64
 	active, failed, canceled        bool
@@ -47,6 +49,48 @@ type TraceView struct {
 	cut, Missing             bool
 	Prompt                   RequestPrompt
 	active, failed, rerouted int
+	maskRoutes               int
+	maskTotals               traceMaskCounts
+}
+
+// Replacements and warnings count places, while unread counts images.
+// A single route can contribute to all three.
+type traceMaskCounts struct {
+	replaced, warned, unread int
+}
+
+func (m traceMaskCounts) tag() string {
+	// The list has space for one outcome. Lead with anything left as sent.
+	switch {
+	case m.unread > 0:
+		return "图片未识别"
+	case m.warned > 0 && m.replaced == 0:
+		return "仅提醒"
+	case m.warned > 0:
+		return "含提醒"
+	case m.replaced > 0:
+		return "已替换"
+	default:
+		return "脱敏记录"
+	}
+}
+
+func (m traceMaskCounts) labels() []string {
+	var labels []string
+	if m.replaced > 0 {
+		labels = append(labels, "替换 "+widgets.Number(m.replaced)+" 处")
+	}
+	if m.warned > 0 {
+		labels = append(labels, "仅提醒 "+widgets.Number(m.warned)+" 处")
+	}
+	if m.unread > 0 {
+		labels = append(labels, "图片未识别 "+widgets.Number(m.unread)+" 张")
+	}
+	return labels
+}
+
+func (r *TraceRow) hasMask() bool {
+	return r.maskKey > 0 || r.mask != (traceMaskCounts{})
 }
 
 func traceStatus(code int, done, canceled bool) string {
@@ -177,7 +221,8 @@ func traceSummary(r *gateway.Route) *TraceRow {
 		}
 	}
 	if m := r.Masked; m != nil {
-		row.masked = m.N
+		row.maskKey = max(0, m.Key)
+		row.mask = traceMaskCounts{replaced: max(0, m.N), warned: max(0, m.Warned), unread: max(0, m.Unread)}
 	}
 	if row.active {
 		switch {
@@ -283,15 +328,25 @@ func MergeTrace(previous *TraceView, state gateway.TraceState) *TraceView {
 			v.rerouted++
 		}
 		name := widgets.Fallback(r.Model, widgets.Fallback(r.Provider, "请求 #"+key))
-		v.items = append(v.items, widgets.Item{ID: key, Name: name, Note: r.At.In(widgets.DisplayZone()).Format("15:04:05") + "   /   " + r.Status})
+		stamp := r.At.In(widgets.DisplayZone()).Format("15:04:05")
+		note := stamp + "   /   " + r.Status
+		if r.hasMask() {
+			v.maskRoutes++
+			v.maskTotals.replaced += r.mask.replaced
+			v.maskTotals.warned += r.mask.warned
+			v.maskTotals.unread += r.mask.unread
+			note = stamp + " " + strings.TrimPrefix(r.Status, "HTTP ") + " " + r.mask.tag()
+		}
+		v.items = append(v.items, widgets.Item{ID: key, Name: name, Note: note})
 	}
 	return v
 }
 
 var traceFilters = []widgets.NamedValue{
 	{Name: "全部路由"}, {Value: "active", Name: "进行中"}, {Value: "error", Name: "失败"},
-	{Value: "rerouted", Name: "转交"}, {Value: "limited", Name: "遇到 429"}, {Value: "retry", Name: "多次尝试"},
-	{Value: "canceled", Name: "已取消"}, {Value: "masked", Name: "已脱敏"}, {Value: "success", Name: "已成功"},
+	{Value: "rerouted", Name: "转交"}, {Value: "masked", Name: "脱敏记录"},
+	{Value: "limited", Name: "遇到 429"}, {Value: "retry", Name: "多次尝试"},
+	{Value: "canceled", Name: "已取消"}, {Value: "success", Name: "已成功"},
 	{Value: "model", Name: "模型替换"},
 }
 
@@ -312,7 +367,7 @@ func (r *TraceRow) matches(filter string) bool {
 	case "canceled":
 		return r.canceled
 	case "masked":
-		return r.masked > 0
+		return r.hasMask()
 	case "success":
 		return !r.active && !r.canceled && !r.failed
 	default:
@@ -324,8 +379,11 @@ func (r *TraceRow) contains(q string, item widgets.Item) bool {
 	if strings.HasPrefix(q, "#") {
 		return item.ID == strings.TrimPrefix(q, "#")
 	}
-	if widgets.Matches(q, item.ID, item.Name, item.Note, r.agent, r.Origin, r.Provider, r.group, r.rule, r.strategy, r.reason, r.effort,
+	if widgets.Matches(q, item.ID, item.Name, item.Note, r.Status, r.agent, r.Origin, r.Provider, r.group, r.rule, r.strategy, r.reason, r.effort,
 		r.target, r.targetReason, r.skippedSubagent, r.served, r.counted) {
+		return true
+	}
+	if r.hasMask() && (widgets.Matches(q, "脱敏记录") || widgets.Matches(q, r.mask.labels()...)) {
 		return true
 	}
 	for _, t := range r.tries {

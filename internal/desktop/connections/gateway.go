@@ -214,7 +214,6 @@ func (d *Manager) GatewayPage(c *ui.Context, g *GatewayView) {
 			widgets.IconButton(c, "02-Requests", "最近请求", false, func() { q := d.Base(); q.Source = usage.SourceGateway; d.Host.Requests(q) })
 			widgets.IconButton(c, "Agents", "接入 Agent", false, func() { d.Host.Visit("Agents", "") })
 			widgets.IconButton(c, "03-Providers", "供应商与模型", false, func() { d.Host.Visit("03-Providers", "") })
-			widgets.IconButton(c, "脱敏记录", "隐私脱敏", false, func() { d.Host.Visit("Advanced", "脱敏") })
 		})
 	})
 }

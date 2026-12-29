@@ -97,6 +97,12 @@ func (d *desktop) here() core.Location {
 			loc.Sub = d.ResourceMenu.Selected
 		}
 	}
+	if d.Section == "Advanced" && d.Sub != "插件" {
+		loc.SettingsGroup, loc.SettingsFilter = d.SettingsSelection()
+	}
+	if d.Sub == "脱敏记录" {
+		loc.MaskTarget = d.MaskTarget
+	}
 	return loc
 }
 
@@ -125,6 +131,7 @@ func (d *desktop) Navigate(to core.Location) {
 	}
 	d.rememberRequests(cur)
 	if cur.Section != to.Section || cur.Tab != to.Tab || cur.Sub != to.Sub || cur.Query != to.Query || cur.Focus != to.Focus || cur.ResourceAgent != to.ResourceAgent ||
+		cur.SettingsGroup != to.SettingsGroup || cur.SettingsFilter != to.SettingsFilter || cur.MaskTarget != to.MaskTarget ||
 		to.Sub == "请求路由" && (cur.Live != to.Live || cur.RouteID != to.RouteID || cur.RouteContext != to.RouteContext || !cur.RouteDate.Equal(to.RouteDate)) {
 		d.Previous = append(d.Previous, cur)
 		if len(d.Previous) > 60 {
@@ -155,6 +162,13 @@ func (d *desktop) Arrive(to core.Location) {
 		d.ContextInputOffset = to.InputOffset
 	}
 	d.Section, d.Tab, d.Sub = to.Section, to.Tab, to.Sub
+	if d.Sub == "脱敏记录" && d.MaskTarget != to.MaskTarget {
+		d.MaskTarget = to.MaskTarget
+		core.DiscardData(&d.Masks)
+	}
+	if d.Section == "Advanced" && d.Sub != "插件" {
+		d.RestoreSettings(to.SettingsGroup, to.SettingsFilter)
+	}
 	d.RequestJump = to.RequestJump
 	d.RequestPeek = to.RequestPeek
 	d.Selected = to.Selected
@@ -198,7 +212,22 @@ func (d *desktop) Arrive(to core.Location) {
 }
 
 func (d *desktop) Visit(section, sub string) {
-	d.Navigate(core.Location{Section: section, Sub: sub, Tab: "概览", Query: d.Base(), Live: sub == "请求路由"})
+	to := core.Location{Section: section, Sub: sub, Tab: "概览", Query: d.Base(), Live: sub == "请求路由"}
+	if section == "Advanced" {
+		switch sub {
+		case "脱敏":
+			to.Section, to.Sub = "02-Requests", "测试脱敏"
+		case "会话权限":
+			to.SettingsGroup = "隐私与安全"
+		case "备份":
+			to.Sub, to.SettingsGroup = "Magpie 设置", "备份与恢复"
+		case "诊断":
+			to.Sub, to.SettingsGroup = "Magpie 设置", "运行诊断"
+		case "本机偏好", "Magpie 设置", "":
+			to.Sub, to.SettingsGroup = "Magpie 设置", "通用"
+		}
+	}
+	d.Navigate(to)
 }
 
 func (d *desktop) Back(forward bool) {
@@ -393,6 +422,9 @@ func (d *desktop) shortcuts(c *ui.Context) {
 	if d.Sub == "请求路由" && !d.RouteContext && c.Shortcut(ui.Cmd, ui.KeyF) {
 		d.RouteMenu.FocusSearch = true
 	}
+	if d.Sub == "脱敏记录" {
+		d.MaskShortcuts(c)
+	}
 	if d.Focus.Active() || d.Inspected != nil {
 		step := 0
 		if c.Shortcut(0, ui.KeyLeft) {
@@ -428,8 +460,15 @@ func (d *desktop) shortcuts(c *ui.Context) {
 			}
 		}
 	}
-	if c.Shortcut(0, ui.KeyEscape) {
-		if d.RouteContext {
+	// The plugin search consumes Escape when its view is rendered.
+	if d.Sub != "插件" && c.Shortcut(0, ui.KeyEscape) {
+		if d.Section == "Advanced" {
+			if _, query := d.SettingsSelection(); query != "" {
+				d.ClearSettingsSearch()
+				return
+			}
+		}
+		if d.RouteContext || d.Section == "Advanced" && d.Sub == "会话权限" {
 			d.Back(false)
 		} else if d.Sub == "请求路由" && (d.RouteMenu.Search != "" || d.RouteFilter != "") {
 			d.ClearTraceSearch()
