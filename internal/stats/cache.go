@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 
@@ -75,7 +76,7 @@ func (c Cache) UpdatePrices() error {
 // Start with Magpie's packed log and the call frames of readable sessions.
 // Its log reader validates the parser version, source path and hash of the
 // log prefix before using any blocks. Sessions validate their own frames.
-func (c Cache) seedCalls(ctx context.Context, listing *sessions.CallSourceList, report func(Update)) {
+func (c Cache) seedCalls(ctx context.Context, files []*sessions.CallSource, report func(Update)) {
 	if c.originalCatalog == "" || ctx.Err() != nil {
 		return
 	}
@@ -92,30 +93,29 @@ func (c Cache) seedCalls(ctx context.Context, listing *sessions.CallSourceList, 
 			root.Close()
 		}
 	}
-	if len(listing.Sources) == 0 {
+	if len(files) == 0 {
 		return
 	}
 	version, _, _ := strings.Cut(sessions.CallCacheVersion(), ",")
 	from, to = filepath.Join(from, version), filepath.Join(to, version)
-	original, err := os.OpenRoot(from)
-	if err != nil {
-		return
+	original, _ := os.OpenRoot(from)
+	if original != nil {
+		defer original.Close()
 	}
-	defer original.Close()
 	if os.MkdirAll(to, 0700) != nil {
 		return
 	}
 	var saved atomic.Int32
 	var copies errgroup.Group
-	copies.SetLimit(6)
+	copies.SetLimit(min(4, runtime.GOMAXPROCS(0)))
 	allowed := map[string]bool{}
 	// Newest first. The ledger can reuse a seeded file on retry even
 	// if a previous window was closed halfway through its first scan.
-	for i := len(listing.Sources) - 1; i >= 0; i-- {
+	for i := len(files) - 1; i >= 0; i-- {
 		if ctx.Err() != nil {
 			break
 		}
-		s := listing.Sources[i]
+		s := files[i]
 		if _, ok := allowed[s.Agent]; !ok {
 			allowed[s.Agent] = sessions.Reads(s.Agent)
 		}
@@ -124,9 +124,17 @@ func (c Cache) seedCalls(ctx context.Context, listing *sessions.CallSourceList, 
 		}
 		name := fmt.Sprintf("%x", sha256.Sum256([]byte(s.Path)))
 		copies.Go(func() error {
-			if _, err := os.Lstat(filepath.Join(to, name+".gob")); errors.Is(err, os.ErrNotExist) && copyFrame(original, to, name+".gob") {
+			if _, err := os.Lstat(filepath.Join(to, name+".gob")); !errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			if original != nil && copyFrame(original, to, name+".gob") {
 				saved.Add(1)
 				copyFrame(original, to, name+".rev")
+			}
+			// Have Magpie validate and catch up stale frames concurrently.
+			// The ledger still owns ordering, deduplication and pricing.
+			if localTranscript(s) && ctx.Err() == nil {
+				sessions.ReadCallSource(*s)
 			}
 			return nil
 		})

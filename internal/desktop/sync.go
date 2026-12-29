@@ -110,6 +110,9 @@ func (d *desktop) startRefresh(force bool) {
 				d.refreshStage = event.Stage
 				p := event.Page
 				if p == nil {
+					if d.Preview != nil {
+						d.refreshStage = "临时预览 · " + event.Stage
+					}
 					return
 				}
 				if d.Preview == nil {

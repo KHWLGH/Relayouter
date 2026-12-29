@@ -39,6 +39,12 @@ func fileState(path string) SourceFile {
 	return state
 }
 
+// Keep the observer and the incremental comparison on the same bounded
+// set. Magpie lists session sources in modification order, newest last.
+func recentSources(listing *sessions.CallSourceList) []*sessions.CallSource {
+	return listing.Sources[max(0, len(listing.Sources)-12):]
+}
+
 func watchSources(c Cache, now time.Time, digest [32]byte, listing *sessions.CallSourceList) *Watch {
 	w := &Watch{Until: usage.Today.Until(now).UnixNano(), Clears: digest}
 	seen := map[string]bool{}
@@ -58,10 +64,21 @@ func watchSources(c Cache, now time.Time, digest [32]byte, listing *sessions.Cal
 	// Magpie lists the newest session sources last. Check a bounded hot
 	// set and their folders, so new siblings are noticed too. A full source
 	// inventory still runs when refreshing or resuming after a long idle.
-	for _, s := range listing.Sources[max(0, len(listing.Sources)-12):] {
+	for _, s := range recentSources(listing) {
 		if filepath.IsAbs(s.Path) {
 			add(s.Path)
 			add(filepath.Dir(s.Path))
+			// Magpie's agyCallStat counts the companion database and
+			// its WAL too. Models and timing can arrive after the text.
+			if s.Agent == "agy" && s.WSL == "" && filepath.Base(s.Path) == "transcript_full.jsonl" {
+				conversation := filepath.Dir(filepath.Dir(filepath.Dir(s.Path)))
+				brain := filepath.Dir(conversation)
+				if filepath.Base(brain) == "brain" {
+					db := filepath.Join(filepath.Dir(brain), "conversations", filepath.Base(conversation)+".db")
+					add(db)
+					add(db + "-wal")
+				}
+			}
 		}
 	}
 	return w

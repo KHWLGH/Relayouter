@@ -120,11 +120,42 @@ func (x *Index) Refresh(ctx context.Context, force bool, report func(Update)) er
 		report(Update{Watch: watchSources(x.cache, now, before, state.listing), Stage: fmt.Sprintf("正在核对网关日志和 %d 个会话来源", len(state.listing.Sources))})
 	}
 	_, readErr := x.Read(ctx, Query{Period: usage.Today})
-	if !force && readErr == nil && x.unchanged(ctx, state.all) {
-		return nil
+	var stamp []byte
+	if !force && readErr == nil {
+		var unchanged bool
+		stamp, unchanged, err = x.inputs(ctx, state, before)
+		if err != nil || unchanged {
+			return err
+		}
 	}
+	var history []*sessions.CallSource
 	if errors.Is(readErr, sql.ErrNoRows) {
-		x.cache.seedCalls(ctx, state.listing, report)
+		files := state.listing.Sources
+		if report != nil {
+			files, history = previewSources(files, now)
+		}
+		x.cache.seedCalls(ctx, files, report)
+	}
+	extra, err := x.diagnostics(ctx, state, now.Location())
+	if err != nil {
+		return err
+	}
+	if len(history) > 0 {
+		// A first import may need to parse years of old sessions. Publish
+		// only a transient current-day view until the full join commits.
+		if err := previewToday(ctx, now, before, extra.rows, report); err != nil {
+			return err
+		}
+		x.cache.seedCalls(ctx, history, nil)
+	}
+	if stamp == nil {
+		stamp, err = state.callStamp(ctx)
+		if err != nil {
+			return err
+		}
+	}
+	if before != clearDigest() {
+		return ErrScopeChanged
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -136,22 +167,55 @@ func (x *Index) Refresh(ctx context.Context, force bool, report func(Update)) er
 	if report != nil {
 		report(Update{Stage: fmt.Sprintf("正在汇总 %d 条用量记录", len(ledger.Rows))})
 	}
-	extra, err := x.diagnostics(ctx, state, now.Location())
-	if err != nil {
-		return err
-	}
 	if readErr == nil {
 		report = nil
 	}
-	return x.publish(ctx, ledger.Rows, now, before, extra, state.all, report)
+	return x.publish(ctx, ledger.Rows, now, before, extra, stamp, report)
 }
 
 // Resolve repeated model aliases against the same catalog while reading
 // one ledger. Release both holds before rechecking session permissions.
 func readLedger(now time.Time) usage.Ledgered {
+	return readPeriod(usage.All, now)
+}
+
+func readPeriod(period usage.Period, now time.Time) usage.Ledgered {
 	defer filememo.Hold()()
 	defer provider.Hold()()
-	return usage.LedgerOfAt(usage.All, usage.Filter{Zone: now.Location()}, now)
+	return usage.LedgerOfAt(period, usage.Filter{Zone: now.Location()}, now)
+}
+
+func previewToday(ctx context.Context, now time.Time, clears [32]byte, extra []Request, report func(Update)) error {
+	s := newSnapshot(usage.Today, now)
+	// Include yesterday for the comparison line, in the same zone and
+	// calendar days as the final summary (including DST transitions).
+	period, ok := usage.RangeOf(s.start.AddDate(0, 0, -1).Format(time.DateOnly), now.Format(time.DateOnly))
+	if !ok {
+		return nil
+	}
+	ledger := readPeriod(period, now)
+	if fault := usage.LogUnread(); fault != nil {
+		return fmt.Errorf("%w: %w", ErrLedgerRead, fault)
+	}
+	project := newProjector()
+	for i := range ledger.Rows {
+		if ledger.Rows[i].Time.Before(s.start) {
+			break
+		}
+		if i%1024 == 0 && ctx.Err() != nil {
+			return ctx.Err()
+		}
+		r := project.request(ledger.Rows[i])
+		s.add(&r, groupOf(&r))
+	}
+	p := s.finish()
+	p.Clears = clears
+	p.compare(ledger.Rows, now)
+	p.includeProbes(extra)
+	if ctx.Err() == nil && p.Current() {
+		report(Update{Page: p, Stage: "今日预览 · 正在读取历史用量"})
+	}
+	return ctx.Err()
 }
 
 // Claim the writer before comparing day digests. A changed, moved or
@@ -367,6 +431,12 @@ func replaceDays(ctx context.Context, tx *sql.Tx, rows []usage.Row, extra []Requ
 	encoder := json.NewEncoder(&encoded)
 	var starts []int
 	h := sha256.New()
+	dayDigest := func(data []byte) []byte {
+		h.Reset()
+		fmt.Fprintf(h, "%d/%s/", dailyVersion, zone.String())
+		h.Write(data)
+		return h.Sum(nil)
+	}
 	// Include unchanged days and diagnostic requests in the same count.
 	// Bound redraws even on large imports and keep the committed page
 	// authoritative until the transaction succeeds.
@@ -403,20 +473,35 @@ func replaceDays(ctx context.Context, tx *sql.Tx, rows []usage.Row, extra []Requ
 			req, more = next()
 		}
 		starts = append(starts, encoded.Len())
-		h.Reset()
-		fmt.Fprintf(h, "%d/%s/", dailyVersion, zone.String())
-		h.Write(encoded.Bytes())
-		digest := h.Sum(nil)
-		same := bytes.Equal(old[day], digest)
+		digest := dayDigest(encoded.Bytes())
+		previous := old[day]
 		delete(old, day)
-		if same {
+		if bytes.Equal(previous, digest) {
 			progress(len(chunk))
 			continue
 		}
-		if _, err = tx.ExecContext(ctx, "DELETE FROM facts WHERE day=?", day); err != nil {
-			return err
+		// The common case is a few strictly newer rows. Verify every
+		// previous byte and the boundary timestamp before retaining IDs:
+		// tied timestamps must still sort in the ledger's original order.
+		insertCount := len(chunk)
+		if len(previous) > 0 {
+			var count int
+			if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM facts WHERE day=?", day).Scan(&count); err != nil {
+				return err
+			}
+			firstOld := len(chunk) - count
+			if count > 0 && firstOld > 0 && chunk[firstOld-1].At.After(chunk[firstOld].At) &&
+				bytes.Equal(previous, dayDigest(encoded.Bytes()[starts[firstOld]:])) {
+				insertCount = firstOld
+				progress(count)
+			}
 		}
-		for i, r := range chunk {
+		if insertCount == len(chunk) {
+			if _, err = tx.ExecContext(ctx, "DELETE FROM facts WHERE day=?", day); err != nil {
+				return err
+			}
+		}
+		for i, r := range chunk[:insertCount] {
 			outcome := "success"
 			switch r.Status {
 			case "转交":

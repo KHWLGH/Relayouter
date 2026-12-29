@@ -27,9 +27,13 @@ import (
 )
 
 type sourceState struct {
-	gateway, all []byte
-	hasLog       bool
-	listing      *sessions.CallSourceList
+	gateway, all, fixed []byte
+	hasLog              bool
+	listing             *sessions.CallSourceList
+}
+
+func stampSession(h hash.Hash, s *sessions.CallSource) {
+	fmt.Fprintf(h, "%q/%q/%q/%d/%d/%d;", s.Path, s.Agent, s.Key, s.Size, s.Modified.UnixNano(), s.Changed.UnixNano())
 }
 
 func stampFile(h hash.Hash, name string, info fs.FileInfo) {
@@ -92,14 +96,72 @@ func sourceFingerprint(ctx context.Context, zone *time.Location) (sourceState, e
 	}
 	listing := sessions.ListCallSources()
 	state.listing = listing
-	for _, s := range listing.Sources {
-		fmt.Fprintf(h, "%q/%q/%q/%d/%d/%d;", s.Path, s.Agent, s.Key, s.Size, s.Modified.UnixNano(), s.Changed.UnixNano())
-	}
+	h.Write([]byte(sessions.CallCacheVersion()))
 	if err := json.NewEncoder(h).Encode(listing.Identities); err != nil {
 		return state, err
 	}
+	recent := recentSources(listing)
+	for _, s := range listing.Sources[:len(listing.Sources)-len(recent)] {
+		stampSession(h, s)
+	}
+	state.fixed = h.Sum(nil)
+	for _, s := range recent {
+		stampSession(h, s)
+	}
 	state.all = h.Sum(nil)
 	return state, ctx.Err()
+}
+
+func localTranscript(s *sessions.CallSource) bool {
+	return s.WSL == "" && !strings.HasPrefix(s.Key, "kept:") && strings.HasSuffix(s.Path, ".jsonl") &&
+		(s.Agent == "codex" || s.Agent == "claude" || s.Agent == "agy")
+}
+
+// Use the same timestamp hints as sessions.Calls. Modified can lag behind
+// an open rollout on NTFS, or be rounded down to the previous second.
+func previewSources(files []*sessions.CallSource, now time.Time) (recent, history []*sessions.CallSource) {
+	since := usage.Today.Since(now).AddDate(0, 0, -1).Add(-time.Second)
+	for _, f := range files {
+		if f.Modified.Before(since) && f.Changed.Before(since) && f.Latest.Before(since) {
+			history = append(history, f)
+		} else {
+			recent = append(recent, f)
+		}
+	}
+	return recent, history
+}
+
+// A running agent appends tool output, partial messages and UI events in
+// between calls. Recheck only the hot sources with Magpie's incremental
+// parser. Preserve order as it decides which copy of a message is billed.
+// Only digests cross a process boundary, never paths or session content.
+func (s sourceState) callStamp(ctx context.Context) ([]byte, error) {
+	h := sha256.New()
+	h.Write(s.fixed)
+	encoder := json.NewEncoder(h)
+	for _, file := range recentSources(s.listing) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if !localTranscript(file) || !sessions.Reads(file.Agent) {
+			stampSession(h, file)
+			continue
+		}
+		calls := sessions.ReadCallSource(*file)
+		if len(calls) == 0 {
+			// A missing or unreadable file must never be treated as an
+			// unchanged empty session on a later retry.
+			stampSession(h, file)
+			continue
+		}
+		fmt.Fprintf(h, "%q/%q/%q/calls:", file.Path, file.Agent, file.Key)
+		for i := range calls {
+			if err := encoder.Encode(&calls[i]); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return h.Sum(slices.Clip(s.all)), ctx.Err()
 }
 
 type probes struct {
@@ -390,7 +452,29 @@ func mergeRequests(count int, get func(int) Request, probes []Request) func() (R
 	}
 }
 
-func (x *Index) unchanged(ctx context.Context, stamp []byte) bool {
+// The first digest covers exact file metadata, the second the calls it
+// produced. Earlier indexes store only the first and are refreshed once.
+func (x *Index) inputs(ctx context.Context, s sourceState, clears [32]byte) (stamp []byte, unchanged bool, err error) {
 	var previous []byte
-	return x.db.QueryRowContext(ctx, "SELECT stamp FROM input_state WHERE id=1 AND (SELECT count(*) FROM publication)=?", len(usage.Periods)).Scan(&previous) == nil && bytes.Equal(previous, stamp)
+	err = x.db.QueryRowContext(ctx, "SELECT stamp FROM input_state WHERE id=1 AND (SELECT count(*) FROM publication)=?", len(usage.Periods)).Scan(&previous)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, false, err
+	}
+	stamp = previous
+	if len(previous) != 2*sha256.Size || !bytes.Equal(previous[:sha256.Size], s.all) {
+		stamp, err = s.callStamp(ctx)
+		if err != nil || len(previous) != len(stamp) || !bytes.Equal(previous[sha256.Size:], stamp[sha256.Size:]) {
+			return stamp, false, err
+		}
+	}
+	if clears != clearDigest() {
+		return nil, false, ErrScopeChanged
+	}
+	if bytes.Equal(previous, stamp) {
+		return stamp, true, ctx.Err()
+	}
+	// Under publish.lock the revision and every stored page are still
+	// valid. Remember the new metadata so the next check needs no parses.
+	_, err = x.db.ExecContext(ctx, "UPDATE input_state SET stamp=? WHERE id=1", stamp)
+	return stamp, true, err
 }
