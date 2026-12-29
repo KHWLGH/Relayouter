@@ -190,6 +190,8 @@ func fixture() *desktop {
 		}
 		if i == 0 {
 			route := &state.Routes[0]
+			route.Agent, route.Model, route.Served = "Codex", "codex-auto-review", r.Model
+			route.Moved = &gateway.ModelMove{To: group.Ref(), Why: "stand-in"}
 			route.Order = []gateway.Weighed{{ID: "b", Provider: "anthropic"}, {ID: "a", Provider: r.Provider}}
 			route.Tries = append([]gateway.Try{{ID: "b", Model: "Claude Sonnet 4.6", Status: 429, Fail: "rate", Done: true, Millis: 215, Rest: &gateway.Rest{Until: r.At.Add(time.Minute)}}}, route.Tries...)
 			route.Queued, route.Retried = 52, 215
@@ -460,6 +462,9 @@ func TestPreview(t *testing.T) {
 		}
 		if item.name == "trace" {
 			render("trace-wide", 1120, 884)
+			d.RouteFilter = "model"
+			render("trace-model", defaultWidth, defaultHeight)
+			render("trace-model-small", minWidth, minHeight)
 			d.RouteFilter = "error"
 			d.TracePaused = true
 			render("trace-errors", defaultWidth, 674)

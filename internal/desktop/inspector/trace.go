@@ -117,6 +117,7 @@ func (d *Inspector) contextTracePage(c *ui.Context, v *TraceView) {
 			widgets.Flex(widgets.Label(c, widgets.Fallback(r.Origin, "客户端")+"  →  "+widgets.Fallback(r.group, "Magpie")+"  →  "+widgets.Fallback(r.Provider, "上游"), 14, widgets.Ink))
 			widgets.Label(c, "首字 "+widgets.Seconds(r.Ttft)+"   ·   总耗时 "+widgets.Seconds(r.Millis), 13, widgets.Body)
 		})
+		d.traceModel(c, r)
 		if r.reason != "" {
 			widgets.KeyValue(c, "失败原因", r.reason)
 		}
@@ -172,6 +173,7 @@ func (d *Inspector) TracePage(c *ui.Context, v *TraceView) {
 		}
 		widgets.ScrollPage(c, "trace-"+id, func() {
 			widgets.TitleRow(c, widgets.Display(r.Model), r.At.Local().Format(time.DateTime)+"    /    #"+id, func() { widgets.Label(c, r.Status, 15, widgets.Ink).FontWeight(650) })
+			d.traceModel(c, r)
 			widgets.Row(c, 84).Gap(8).Children(func() {
 				for i, title := range []string{widgets.Fallback(r.Origin, "客户端"), "Magpie", widgets.Fallback(r.Provider, "等待上游")} {
 					if i != 0 {
@@ -181,8 +183,11 @@ func (d *Inspector) TracePage(c *ui.Context, v *TraceView) {
 					if i == 1 {
 						bg, col = widgets.Ink, widgets.Reverse
 					}
-					widgets.Flex(ui.Column(c)).Height(59).Background(bg).Radius(4).Center().Children(func() {
-						widgets.Label(c, title, 14, col).FontWeight(600).Tooltip(title)
+					widgets.Flex(ui.Column(c)).Height(59).PaddingX(5).Gap(4).Background(bg).Radius(4).Center().Children(func() {
+						widgets.Label(c, title, 14, col).FillWidth().TextAlign(ui.Center).FontWeight(600).Tooltip(title)
+						if i == 2 && r.served != "" && !r.swapped {
+							widgets.Label(c, r.served, 12, widgets.Body).FillWidth().TextAlign(ui.Center).Tooltip("上游返回模型   ·   " + r.served)
+						}
 					})
 				}
 			})
@@ -212,6 +217,32 @@ func (d *Inspector) TracePage(c *ui.Context, v *TraceView) {
 			d.traceAttempts(c, r)
 		})
 	})
+}
+
+func (d *Inspector) traceModel(c *ui.Context, r *TraceRow) {
+	if r.target != "" {
+		widgets.Row(c, 50).Gap(8).Children(func() {
+			widgets.Icon(c, "switch", 16, widgets.Body)
+			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
+				widgets.Label(c, "改用 "+r.target, 14, widgets.Ink).FontWeight(600).Tooltip(r.target)
+				widgets.Label(c, r.targetReason, 13, widgets.Body).Tooltip(r.targetReason)
+			})
+			widgets.Quick(c, "copy", "复制目标模型", func() { d.CopyText(r.target) })
+		})
+	}
+	if r.skippedSubagent != "" {
+		widgets.KeyValue(c, "跳过子 Agent 模型", r.skippedSubagent)
+	}
+	if r.served != "" && (r.swapped || d.RouteContext) {
+		label := "上游返回模型"
+		if r.swapped {
+			label = "上游改用模型"
+		}
+		widgets.KeyValue(c, label, r.served)
+	}
+	if r.counted != "" && r.counted != r.served {
+		widgets.KeyValue(c, "计费模型", r.counted)
+	}
 }
 
 func (d *Inspector) traceActions(c *ui.Context, r *TraceRow) {

@@ -20,6 +20,10 @@ type TraceRow struct {
 	Model, Origin, Provider, Status string
 	group, groupID, strategy, rule  string
 	reason, agent, effort           string
+	target, targetReason            string
+	skippedSubagent                 string
+	served, counted                 string
+	swapped                         bool
 	tries                           []attempt
 	tokens, masked                  int
 	Millis, Ttft                    int64
@@ -67,6 +71,49 @@ var failureKinds = map[string]string{
 	"plugin_runtime": "插件运行时尚未就绪", "plugin_unsafe": "插件请求被拒绝", "canceled": "已取消", "update": "上游不支持配置更新",
 }
 
+// Keep the original model for request lookup. A replacement can itself
+// name a routing group, before any provider or key is tried.
+var modelReasons = map[string]string{
+	"stand-in":            "原模型不可用，按 Agent 配置选择",
+	"claude-tier":         "按 Claude Code 的模型分级选择",
+	"classifier":          "Claude Code 自动模式跟随主模型",
+	"codex-turn":          "Codex 辅助请求跟随最近一轮对话",
+	"codex-follow":        "Codex 记忆请求跟随当前对话",
+	"codex-small":         "按 Codex 辅助模型设置选择",
+	"codex-compact":       "按 Codex 压缩模型设置选择",
+	"codex-suggestions":   "按 Codex 建议模型设置选择",
+	"t3-thread":           "跟随 T3 Code 会话模型",
+	"privacy":             "按隐私设置选择模型",
+	"desktop-tier":        "按 Claude 桌面版的模型分级选择",
+	"desktop-search":      "网页搜索使用 Haiku 分级模型",
+	"desktop-check":       "连接检查使用当前模型",
+	"desktop-check-first": "连接检查使用首个可用模型",
+	"desktop-title":       "标题请求跟随对话模型",
+	"desktop-title-first": "标题请求使用首个可用模型",
+	"desktop-gone":        "原模型不可用，跟随对话模型",
+	"desktop-gone-first":  "原模型不可用，使用首个可用模型",
+	"desktop-beside":      "使用当前供应商的同级模型",
+	"desktop-aside":       "辅助请求跟随对话模型",
+	"dsh-compact":         "按 DSH 压缩模型设置选择",
+	"dsh-compact-rested":  "原供应商限流，换用同模型的其他供应商",
+	"dsh-compact-fits":    "原供应商限流，换用可容纳上下文的压缩模型",
+}
+
+func skippedReason(reason string) string {
+	switch reason {
+	case "it is disabled in magpie":
+		return "模型已停用"
+	case "the gateway key may not use it":
+		return "网关密钥无权使用"
+	case "no ChatGPT account is on in magpie", "no ChatGPT account on in magpie serves it":
+		return "没有可用的 ChatGPT 账号"
+	case "its task was sealed by the ChatGPT backend that answered its lead, and only a ChatGPT account can open it":
+		return "任务仅可由 ChatGPT 账号读取"
+	default:
+		return "当前无法使用"
+	}
+}
+
 func failureLabel(kind string, status int) string {
 	if name := failureKinds[kind]; name != "" {
 		return name
@@ -101,7 +148,8 @@ func traceSummary(r *gateway.Route) *TraceRow {
 	canceled := r.Canceled || r.Done && usage.CanceledBy(r.Status, r.Error)
 	row := &TraceRow{At: r.Time, ID: r.ID, Model: r.Model, Origin: widgets.Fallback(r.CallerKeyName, r.Agent), Provider: r.Provider,
 		Status: traceStatus(r.Status, r.Done, canceled), tokens: r.Tokens, Millis: r.Millis, Ttft: r.TTFT,
-		agent: r.Agent, effort: r.Effort, queued: r.Queued, retried: r.Retried, bytes: r.Bytes, active: !r.Done && !canceled,
+		agent: r.Agent, effort: r.Effort, served: r.Served, counted: r.Counted, swapped: r.Swapped,
+		queued: r.Queued, retried: r.Retried, bytes: r.Bytes, active: !r.Done && !canceled,
 		canceled: canceled, failed: r.Done && !canceled && (r.Status >= 400 || r.Error != ""), limited: r.Status == 429}
 	if g := r.Group; g != nil {
 		row.group = widgets.Fallback(g.Name, g.ID)
@@ -110,6 +158,22 @@ func traceSummary(r *gateway.Route) *TraceRow {
 	}
 	if v := r.Rule; v != nil {
 		row.rule = fmt.Sprintf("规则 %d    /    %s", v.N, widgets.Display(v.Use))
+	}
+	if m := r.Moved; m != nil && m.To != "" {
+		row.target = m.To
+		row.targetReason = widgets.Fallback(modelReasons[m.Why], "按网关配置选择")
+	}
+	// The subagent choice runs last. A skipped choice leaves the earlier
+	// decision in effect and must not count as a model change by itself.
+	if p := r.Subagent; p != nil && p.To != "" {
+		if p.Moved() {
+			row.target, row.targetReason = p.To, "使用子 Agent 指定模型"
+			if p.Lead {
+				row.targetReason = "子 Agent 跟随主 Agent 的模型"
+			}
+		} else {
+			row.skippedSubagent = p.To + " · " + skippedReason(p.Kept)
+		}
 	}
 	if m := r.Masked; m != nil {
 		row.masked = m.N
@@ -227,6 +291,7 @@ var traceFilters = []widgets.NamedValue{
 	{Name: "全部路由"}, {Value: "active", Name: "进行中"}, {Value: "error", Name: "失败"},
 	{Value: "rerouted", Name: "转交"}, {Value: "limited", Name: "遇到 429"}, {Value: "retry", Name: "多次尝试"},
 	{Value: "canceled", Name: "已取消"}, {Value: "masked", Name: "已脱敏"}, {Value: "success", Name: "已成功"},
+	{Value: "model", Name: "模型替换"},
 }
 
 func (r *TraceRow) matches(filter string) bool {
@@ -239,6 +304,8 @@ func (r *TraceRow) matches(filter string) bool {
 		return r.limited
 	case "rerouted":
 		return r.rerouted
+	case "model":
+		return r.target != "" || r.swapped
 	case "retry":
 		return len(r.tries) > 1
 	case "canceled":
@@ -256,7 +323,8 @@ func (r *TraceRow) contains(q string, item widgets.Item) bool {
 	if strings.HasPrefix(q, "#") {
 		return item.ID == strings.TrimPrefix(q, "#")
 	}
-	if widgets.Matches(q, item.ID, item.Name, item.Note, r.agent, r.Origin, r.Provider, r.group, r.rule, r.strategy, r.reason, r.effort) {
+	if widgets.Matches(q, item.ID, item.Name, item.Note, r.agent, r.Origin, r.Provider, r.group, r.rule, r.strategy, r.reason, r.effort,
+		r.target, r.targetReason, r.skippedSubagent, r.served, r.counted) {
 		return true
 	}
 	for _, t := range r.tries {

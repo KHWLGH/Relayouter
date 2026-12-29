@@ -57,6 +57,32 @@ func TestTraceFailuresAndHandoffs(t *testing.T) {
 	}
 }
 
+func TestTraceModelSelection(t *testing.T) {
+	v := MergeTrace(nil, gateway.TraceState{Routes: []gateway.Route{
+		{ID: 1, Model: "codex-auto-review", Moved: &gateway.ModelMove{To: "relay/check", Why: "stand-in"}},
+		{ID: 2, Model: "claude-haiku-4-5", Moved: &gateway.ModelMove{To: "group/fast", Why: "claude-tier"}},
+		{ID: 3, Model: "lead", Subagent: &gateway.SubagentPick{To: "relay/child", Kept: "the gateway key may not use it"}},
+		{ID: 4, Model: "small", Subagent: &gateway.SubagentPick{To: "relay/main", Lead: true}},
+		{ID: 5, Model: "small", Moved: &gateway.ModelMove{To: "relay/base", Why: "private label"},
+			Subagent: &gateway.SubagentPick{To: "relay/sub", Kept: "private account"}},
+		{ID: 6, Model: "fast", Served: "vendor/fast-v2", Swapped: true, Counted: "vendor/billed"},
+	}})
+	if len(v.filtered("model", "")) != 5 || len(v.filtered("rerouted", "")) != 0 {
+		t.Fatal("a model substitution was confused with a handoff or skipped suggestion")
+	}
+	for query, id := range map[string]string{
+		"codex-auto-review": "1", "RELAY/check": "1", "分级": "2", "无权使用": "3", "跟随主 Agent": "4", "relay/base": "5",
+		"fast-v2": "6", "billed": "6",
+	} {
+		if got := v.filtered("", query); len(got) != 1 || got[0].ID != id {
+			t.Errorf("query %q: got %v, want %s", query, got, id)
+		}
+	}
+	if len(v.filtered("", "private")) != 0 || v.Rows["5"].target != "relay/base" || v.Rows["3"].target != "" {
+		t.Fatal("displayed an unknown upstream reason or applied an unavailable model")
+	}
+}
+
 func TestTraceReconnectAndHandover(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())

@@ -20,6 +20,9 @@ func TestTraceControls(t *testing.T) {
 		defer stop()
 		d.Trace.Stop = stop
 		tt := ui.NewTester(d.view, size[0], size[1])
+		if !tt.HasText("改用 group/group-1") || !tt.HasText("原模型不可用，按 Agent 配置选择") {
+			t.Fatalf("missing model substitution at %v", size)
+		}
 		clickOn(t, tt, "暂停更新")
 		if !d.TracePaused || tm.Err() == nil || d.Trace.Data != v {
 			t.Fatal("pause should cancel only the long poll")
