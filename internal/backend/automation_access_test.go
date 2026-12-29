@@ -9,22 +9,29 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 )
 
+type testRelay struct {
+	address string
+	hits    atomic.Int32
+}
+
 // Report which credential actually arrived at the upstream. Count even
 // malformed requests, so a locally rejected call cannot reach it unnoticed.
-func automationRelay(t *testing.T) *atomic.Int32 {
+func automationRelay(t *testing.T, addr string) *testRelay {
 	t.Helper()
-	var hits atomic.Int32
+	relay := &testRelay{address: addr}
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits.Add(1)
+		relay.hits.Add(1)
 		var input struct{ Model string }
 		key := map[string]string{"Bearer sample-key": "primary", "Bearer sample-secondary": "work"}[r.Header.Get("Authorization")]
 		if r.URL.Path != "/v1/chat/completions" || key == "" ||
@@ -43,38 +50,43 @@ func automationRelay(t *testing.T) *atomic.Int32 {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	return &hits
+	return relay
 }
 
-func (ui *automation) checkProviderAccess(addr, previews string, hits *atomic.Int32) {
+func (r *testRelay) ask(t *testing.T, caller, token, model, want string) {
+	t.Helper()
+	body := fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":"hi"}]}`, "localtest/"+model)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+r.address+"/v1/chat/completions", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 5 * time.Second}
+	before := r.hits.Load()
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	data, err := io.ReadAll(res.Body)
+	calls := r.hits.Load() - before
+	if want == "" {
+		if err != nil || res.StatusCode != http.StatusForbidden || calls != 0 {
+			t.Fatalf("blocked %s: HTTP %d, %d upstream calls, %v, %.300s", caller, res.StatusCode, calls, err, data)
+		}
+	} else if err != nil || res.StatusCode != http.StatusOK || calls != 1 || !bytes.Contains(data, []byte("served "+model+" via "+want)) {
+		t.Fatalf("%s expected %s: HTTP %d, %d upstream calls, %v, %.300s", caller, want, res.StatusCode, calls, err, data)
+	}
+	t.Logf("%s %s: HTTP %d, upstream requests %d, key %q", caller, model, res.StatusCode, calls, want)
+}
+
+func (ui *automation) checkProviderAccess(previews string, relay *testRelay) {
 	t := ui.t
 	t.Helper()
 	ask := func(agent, want string) {
 		t.Helper()
-		const body = `{"model":"localtest/demo","messages":[{"role":"user","content":"hi"}]}`
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+addr+"/v1/chat/completions", strings.NewReader(body))
-		if err != nil {
-			t.Fatal(err)
-		}
-		req.Header.Set("Authorization", "Bearer "+gateway.TokenFor(agent))
-		req.Header.Set("Content-Type", "application/json")
-		client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 5 * time.Second}
-		before := hits.Load()
-		res, err := client.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer res.Body.Close()
-		data, err := io.ReadAll(res.Body)
-		calls := hits.Load() - before
-		if want == "" {
-			if err != nil || res.StatusCode != http.StatusForbidden || calls != 0 {
-				t.Fatalf("blocked %s: HTTP %d, %d upstream calls, %v, %.300s", agent, res.StatusCode, calls, err, data)
-			}
-		} else if err != nil || res.StatusCode != http.StatusOK || calls != 1 || !bytes.Contains(data, []byte("served demo via "+want)) {
-			t.Fatalf("%s expected %s: HTTP %d, %d upstream calls, %v, %.300s", agent, want, res.StatusCode, calls, err, data)
-		}
-		t.Logf("%s: HTTP %d, upstream requests %d, key %q", agent, res.StatusCode, calls, want)
+		relay.ask(t, agent, gateway.TokenFor(agent), "demo", want)
 	}
 	save := func(only bool, key string) {
 		t.Helper()
@@ -112,6 +124,50 @@ func (ui *automation) checkProviderAccess(addr, previews string, hits *atomic.In
 	ui.press(ui.find("选择分配凭据 codex "))
 	save(false, "")
 	ask("codex", "primary")
-	ui.search("codex", "Codex")
-	ui.find("断开接入")
+}
+
+func (ui *automation) checkKeyScope(previews string, relay *testRelay) {
+	t := ui.t
+	t.Helper()
+	secret, err := access.Update("add-key", access.Change{Name: "Test client"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	save := func(models, accounts []string) {
+		t.Helper()
+		ui.press(ui.find("保存"))
+		waitUntil(t, "gateway key rules did not persist", func() bool {
+			keys, err := access.List()
+			return err == nil && len(keys) == 1 && slices.Equal(keys[0].Models, models) && slices.Equal(keys[0].Accounts, accounts)
+		})
+		ui.find("模型范围")
+	}
+	ui.search("网关密钥", "网关密钥")
+	ui.press(ui.find("模型范围"))
+	ui.press(ui.find("切换授权模型 localtest/demo"))
+	ui.snapshot(previews, "background-key-models.png")
+	models := []string{"localtest/demo"}
+	save(models, nil)
+	relay.ask(t, "key", secret, "demo", "primary")
+	relay.ask(t, "key", secret, "other", "")
+	work := "localtest/" + provider.KeyID("sample-secondary")
+	ui.press(ui.find("账号范围"))
+	ui.press(ui.find("授权账号 " + work + " 指定"))
+	ui.snapshot(previews, "background-key-accounts.png")
+	save(models, []string{work})
+	relay.ask(t, "key", secret, "demo", "work")
+	relay.ask(t, "key", secret, "other", "")
+	ui.press(ui.find("模型范围"))
+	ui.press(ui.find("授权范围 禁用模型"))
+	save([]string{access.NoModels}, []string{work})
+	relay.ask(t, "key", secret, "demo", "")
+	ui.press(ui.find("模型范围"))
+	ui.press(ui.find("授权范围 默认"))
+	save(nil, []string{work})
+	relay.ask(t, "key", secret, "other", "work")
+	ui.press(ui.find("账号范围"))
+	ui.press(ui.find("授权账号 " + work + " 排除"))
+	save(nil, []string{"localtest/!" + provider.KeyID("sample-secondary")})
+	relay.ask(t, "key", secret, "demo", "primary")
+	ui.hiddenWindows(1)
 }

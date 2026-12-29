@@ -125,10 +125,8 @@ func newProviderAccess(p *provider.Provider, detected *AgentCatalog, reveal bool
 
 // Keep names, credentials and opaque IDs separate. Older hand-edited
 // assignments can contain a login or alias. Never render a raw reference.
-func accessChoices(p *provider.Provider, reveal bool) ([]widgets.NamedValue, map[string]string) {
-	choices := []widgets.NamedValue{{Name: "跟随路由策略"}}
-	labels := map[string]string{"": choices[0].Name}
-	refs := p.AccountIDs()
+func credentialLabels(p *provider.Provider, refs []provider.AccountRef, reveal bool) map[string]string {
+	labels := make(map[string]string, len(refs))
 	paused := map[string]bool{}
 	if p.Account == nil {
 		for _, k := range p.Keys {
@@ -161,7 +159,17 @@ func accessChoices(p *provider.Provider, reveal bool) ([]widgets.NamedValue, map
 			name += " · 已停用"
 		}
 		labels[ref.ID] = name
-		choices = append(choices, widgets.NamedValue{Value: ref.ID, Name: name})
+	}
+	return labels
+}
+
+func accessChoices(p *provider.Provider, reveal bool) ([]widgets.NamedValue, map[string]string) {
+	choices := []widgets.NamedValue{{Name: "跟随路由策略"}}
+	refs := p.AccountIDs()
+	labels := credentialLabels(p, refs, reveal)
+	labels[""] = choices[0].Name
+	for _, ref := range refs {
+		choices = append(choices, widgets.NamedValue{Value: ref.ID, Name: labels[ref.ID]})
 	}
 	for _, raw := range p.AgentAccounts {
 		if _, ok := labels[raw]; ok {

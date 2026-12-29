@@ -140,39 +140,26 @@ func (d *Manager) keyDetail(c *ui.Context, k Caller) {
 }
 
 func (d *Manager) keyPermissions(c *ui.Context, k Caller) {
+	if k.Group != "" {
+		widgets.KeyValue(c, "共享规则的密钥组", k.Group)
+	}
 	widgets.LinkRow(c, "应用名称", k.Name, func() {
 		d.Host.EditText("重命名网关密钥", "应用名称", k.Name, false, func(v string) error {
 			_, err := k.update("rename-key", access.Change{Key: k.ID, Name: v})
 			return err
 		})
 	})
-	for _, v := range []struct {
-		title, action, description string
-		values                     []string
-	}{
-		{"模型范围", "models-key", "每行一个模型、供应商通配符或 group/路由组。留空允许全部模型。", k.Models},
-		{"账号范围", "accounts-key", "每行一个 供应商ID/账号ID。留空允许所有账号。", k.Accounts},
-		{"MCP 工具", "mcp-key", "每行一个服务或工具。留空使用网关的默认范围。", k.MCP},
-	} {
-		widgets.LinkRow(c, v.title, widgets.Fallback(strings.Join(v.values, "、"), "默认"), func() {
-			value := strings.Join(v.values, "\n")
-			d.Host.PromptSheet(&core.Sheet{Title: v.title, Body: func(c *ui.Context) {
-				widgets.Paragraph(c, v.description)
-				widgets.Area(c, "授权列表", &value, 266)
-			}, Apply: func(context.Context) (string, error) {
-				in := access.Change{Key: k.ID}
-				switch v.action {
-				case "models-key":
-					in.Models = widgets.SplitList(value)
-				case "accounts-key":
-					in.Accounts = widgets.SplitList(value)
-				case "mcp-key":
-					in.MCP = widgets.SplitList(value)
-				}
-				return k.update(v.action, in)
-			}})
-		})
-	}
+	widgets.LinkRow(c, "模型范围", modelScopeSummary(k), func() { d.editKeyScope(k, false) })
+	widgets.LinkRow(c, "账号范围", accountScopeSummary(k.Accounts), func() { d.editKeyScope(k, true) })
+	widgets.LinkRow(c, "MCP 工具", widgets.Fallback(strings.Join(k.MCP, "、"), "默认"), func() {
+		value := strings.Join(k.MCP, "\n")
+		d.Host.PromptSheet(&core.Sheet{Title: "MCP 工具", Body: func(c *ui.Context) {
+			widgets.Paragraph(c, "每行一个服务或工具。留空允许全部，单独填写 - 禁用全部 MCP 工具。")
+			widgets.Area(c, "授权列表", &value, 266)
+		}, Apply: func(context.Context) (string, error) {
+			return k.update("mcp-key", access.Change{MCP: widgets.SplitList(value)})
+		}})
+	})
 	widgets.LinkRow(c, "并发限制", strconv.Itoa(k.MaxConcurrency), func() {
 		count, skip := strconv.Itoa(k.MaxConcurrency), k.NoQueue
 		d.Host.PromptSheet(&core.Sheet{Title: "并发限制", Body: func(c *ui.Context) {

@@ -49,7 +49,6 @@ func TestBackgroundUI(t *testing.T) {
 	if err := settings.Save(s); err != nil {
 		t.Fatal(err)
 	}
-	upstream := automationRelay(t)
 	port, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -57,6 +56,7 @@ func TestBackgroundUI(t *testing.T) {
 	addr := port.Addr().String()
 	port.Close()
 	t.Setenv("MAGPIE_ADDR", addr)
+	upstream := automationRelay(t, addr)
 	const socket = "ui.sock"
 	t.Setenv("MYGO_AUTOMATION", socket)
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
@@ -104,7 +104,10 @@ func TestBackgroundUI(t *testing.T) {
 	checkCodexRoute(t, config, addr, "guardian", "codex-auto-review", "demo")
 	ui.checkSubagentRoutes(config, addr, previews)
 	ui.checkAgentList(config, addr, previews)
-	ui.checkProviderAccess(addr, previews, upstream)
+	ui.checkProviderAccess(previews, upstream)
+	ui.checkKeyScope(previews, upstream)
+	ui.search("codex", "Codex")
+	ui.find("断开接入")
 	ui.checkAgentVisibility(previews)
 
 	// The palette and the tray's native menu open the same MyGo flyout.
