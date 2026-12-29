@@ -27,6 +27,9 @@ type Editor struct {
 	Host           Host
 	Settings       core.Dataset[Configuration]
 	PluginPages    core.Dataset[[]magpieapi.PluginPage]
+	pluginViews    map[string]*pluginView
+	pluginActive   *pluginView
+	pluginHidden   bool
 	pluginFilter   string
 	ThemeMode      string
 	LegacyNight    bool

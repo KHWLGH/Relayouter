@@ -1,9 +1,11 @@
 package magpieapi
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"html/template"
@@ -11,18 +13,26 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"reflect"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
+	"time"
+
+	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/plugin"
 )
 
 // PluginPage is an active Magpie page or panel. URLs are issued by
 // Magpie for the current process and must never be persisted.
 type PluginPage struct {
-	Spec, Key, Title, URL, Slot string
-	Replaces                    string
-	Titles                      map[string]string
-	Reads, Providers            []string
-	Actions                     []PageAction
+	Spec, Key, Title, URL, Slot   string
+	Name, Icon, Replaces, Service string
+	KeepAlive                     bool
+	Titles                        map[string]string
+	Reads, Providers              []string
+	Actions                       []PageAction
 }
 
 type PageAction struct {
@@ -34,7 +44,14 @@ func (p PluginPage) Label() string {
 	if title := p.Titles["zh"]; title != "" {
 		return title
 	}
-	return p.Title
+	if p.Title != "" {
+		return p.Title
+	}
+	return p.Name
+}
+
+func (p PluginPage) SupportsProvider(id string) bool {
+	return id != "" && (len(p.Providers) == 0 || slices.Contains(p.Providers, id))
 }
 
 func (c Client) PluginPages(ctx context.Context) ([]PluginPage, error) {
@@ -53,14 +70,24 @@ var wrapperHTML string
 var wrapper = template.Must(template.New("plugin").Parse(wrapperHTML))
 
 type PluginFrame struct {
-	OpenURL func(string) error
-	client  Client
-	page    PluginPage
-	folder  string
-	nonce   string
-	dark    bool
-	context map[string]any
-	action  map[string]any
+	OpenURL       func(string) error
+	OpenPlugin    func(string) error
+	Busy          func(bool)
+	client        Client
+	page          PluginPage
+	folder        string
+	nonce         string
+	serviceOrigin string
+	context       map[string]any
+
+	mu                    sync.Mutex
+	dark, visible, closed bool
+	action                map[string]any
+	lastOpen              time.Time
+	previousPanel         <-chan struct{}
+	panelSave             chan struct{}
+	done                  chan struct{}
+	writes                int
 }
 
 const pluginRoot = "/_magpie/plugin/"
@@ -74,20 +101,182 @@ func (c Client) Frame(ctx context.Context, old PluginPage, dark bool, subject ma
 		if p.Spec != old.Spec || p.Key != old.Key || p.URL != old.URL || p.Slot != old.Slot {
 			continue
 		}
-		if p.Slot == "provider" {
-			id, _ := subject["id"].(string)
-			if id == "" || len(p.Providers) > 0 && !slices.Contains(p.Providers, id) {
-				return nil, errors.New("此供应商不支持该插件面板")
-			}
-			subject = map[string]any{"provider": subject}
-		}
 		token, _, ok := strings.Cut(strings.TrimPrefix(p.URL, pluginRoot), "/")
-		if !strings.HasPrefix(p.URL, pluginRoot) || !ok || len(token) != 32 || path.Clean(p.URL) != p.URL {
+		if _, err := hex.DecodeString(token); err != nil || !strings.HasPrefix(p.URL, pluginRoot) || !ok || len(token) != 32 || path.Clean(p.URL) != p.URL || strings.ContainsRune(p.URL, '\\') {
 			break
 		}
-		return &PluginFrame{client: c, page: p, folder: pluginRoot + token + "/", nonce: rand.Text(), dark: dark, context: subject, action: action}, nil
+		f := &PluginFrame{
+			client: c, page: p, folder: pluginRoot + token + "/", nonce: rand.Text(),
+			dark: dark, visible: true, done: make(chan struct{}),
+		}
+		if p.Slot == "provider" {
+			id, _ := subject["id"].(string)
+			if !p.SupportsProvider(id) {
+				return nil, errors.New("此供应商不支持该插件面板")
+			}
+			f.context = map[string]any{"provider": publicRow(subject)}
+		}
+		if action != nil {
+			f.action = p.menuAction(action)
+			if f.action == nil {
+				return nil, errors.New("插件菜单已发生变化，请刷新后重试")
+			}
+		}
+		if c.Handler == nil && p.Slot == "" {
+			f.serviceOrigin = pageServiceOrigin(p.Spec)
+		}
+		return f, nil
 	}
 	return nil, errors.New("插件页面已停用或发生变化，请刷新插件列表")
+}
+
+func publicRow(row map[string]any) map[string]any {
+	id, _ := row["id"].(string)
+	name, _ := row["name"].(string)
+	return map[string]any{"id": id, "name": name}
+}
+
+func (p PluginPage) menuAction(action map[string]any) map[string]any {
+	id, _ := action["id"].(string)
+	for _, a := range p.Actions {
+		row, _ := action[a.Menu].(map[string]any)
+		rowID, _ := row["id"].(string)
+		if p.Slot == "" && a.ID == id && rowID != "" && slices.Contains(plugin.ActionMenus, a.Menu) {
+			return map[string]any{"id": id, a.Menu: publicRow(row)}
+		}
+	}
+	return nil
+}
+
+// The native Magpie handler leaves service empty. A hosted page navigates
+// its own sandbox to the loopback port assigned by Magpie. A page-only
+// package has no service, even if it put a port in its manifest.
+func pageServiceOrigin(spec string) string {
+	w, only := plugin.Window(plugin.Target(spec))
+	if only || w == nil || w.Page == nil || w.Page.Service == nil {
+		return ""
+	}
+	list := plugin.Load()
+	for _, e := range list.Plugins {
+		if e.Spec == spec && !e.Off {
+			options := plugin.MovedServices(list)[spec].Apply(e.Options)
+			port := w.Page.Service.ServicePort(options)
+			if port > 0 && strconv.Itoa(port) != gateway.Port() {
+				return "http://127.0.0.1:" + strconv.Itoa(port)
+			}
+		}
+	}
+	return ""
+}
+
+func (f *PluginFrame) Page() PluginPage { return f.page }
+
+func (f *PluginFrame) Reusable(next *PluginFrame) bool {
+	return f.serviceOrigin == next.serviceOrigin && reflect.DeepEqual(f.page, next.page) && reflect.DeepEqual(f.context, next.context)
+}
+
+// A newly prepared action belongs to one opening, including a return
+// to an existing WebView. A browser reload must not replay the action.
+func (f *PluginFrame) TakeAction() map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	a := f.action
+	f.action = nil
+	return a
+}
+
+func (f *PluginFrame) SetState(visible, dark bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.closed && f.page.Slot != "" && f.visible != visible {
+		if visible {
+			// Reopening the same panel cancels this dismissal. A background
+			// page waiting on it should not wait for the panel's next close.
+			f.endPanelSave()
+		} else {
+			f.panelSave = make(chan struct{})
+		}
+	}
+	f.visible, f.dark = visible, dark
+}
+
+func (f *PluginFrame) Close() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.closed {
+		return
+	}
+	f.closed = true
+	close(f.done)
+	if f.writes == 0 {
+		f.endPanelSave()
+	}
+}
+
+// Called with f.mu held. An admitted write can outlive its WebView.
+func (f *PluginFrame) endPanelSave() {
+	if f.panelSave != nil {
+		close(f.panelSave)
+		f.panelSave = nil
+	}
+}
+
+// Panels read and replace a whole options object, including values for
+// other providers. Let a dismissed panel finish before the next one
+// takes its snapshot. Only the protocol goroutine waits, never the UI.
+func (f *PluginFrame) AfterPanel(panel *PluginFrame) {
+	if panel == f || panel.page.Slot == "" || f.page.Spec != panel.page.Spec {
+		return
+	}
+	panel.mu.Lock()
+	pending := panel.panelSave
+	panel.mu.Unlock()
+	f.mu.Lock()
+	f.previousPanel = pending
+	f.mu.Unlock()
+}
+
+func (f *PluginFrame) awaitPanel(ctx context.Context, write bool) bool {
+	f.mu.Lock()
+	for f.previousPanel != nil && !f.closed {
+		pending := f.previousPanel
+		f.mu.Unlock()
+		select {
+		case <-pending:
+		case <-ctx.Done():
+			return false
+		case <-f.done:
+			return false
+		}
+		f.mu.Lock()
+		if f.previousPanel == pending {
+			f.previousPanel = nil
+		}
+	}
+	defer f.mu.Unlock()
+	if f.closed || ctx.Err() != nil {
+		return false
+	}
+	if write {
+		f.writes++
+	}
+	return true
+}
+
+func (f *PluginFrame) finishWrite() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.writes--
+	if f.closed && f.writes == 0 {
+		f.endPanelSave()
+	}
+}
+
+func (f *PluginFrame) handler() http.Handler {
+	if f.client.Handler != nil {
+		return f.client.Handler
+	}
+	return localHandler()
 }
 
 // ServeHTTP runs inside MyGo's private protocol. Expose just this frame's
@@ -96,27 +285,56 @@ func (c Client) Frame(ctx context.Context, old PluginPage, dark bool, subject ma
 func (f *PluginFrame) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	// Hold the document itself so a form cannot accept typing before its
+	// initial options.get has seen the previous provider's final save.
+	if r.Method == "GET" && r.URL.Path == "/" && !f.awaitPanel(r.Context(), false) {
+		http.NotFound(w, r)
+		return
+	}
+	f.mu.Lock()
+	dark, visible, closed := f.dark, f.visible, f.closed
+	f.mu.Unlock()
+	if closed {
+		http.NotFound(w, r)
+		return
+	}
+	host := r.URL.Host + "." + r.URL.Scheme + ".localhost"
+	origin := r.Header.Get("Origin")
 	switch {
 	case r.Method == "GET" && r.URL.Path == "/":
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+f.nonce+"'; style-src 'unsafe-inline'; frame-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'")
+		frames := "'self'"
+		if f.serviceOrigin != "" {
+			frames += " " + f.serviceOrigin
+		}
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+f.nonce+"'; style-src 'unsafe-inline'; frame-src "+frames+"; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'")
 		src := (&url.URL{Path: f.page.URL}).EscapedPath()
-		_ = wrapper.Execute(w, map[string]any{"Nonce": f.nonce, "Src": src, "Dark": f.dark, "Panel": f.page.Slot != "", "Context": f.context, "Action": f.action})
+		var doc bytes.Buffer
+		err := wrapper.Execute(&doc, map[string]any{
+			"Nonce": f.nonce, "Src": src, "Dark": dark, "Visible": visible,
+			"Panel": f.page.Slot != "", "Context": f.context, "Action": f.TakeAction(), "Service": f.page.Service,
+		})
+		if err != nil {
+			http.Error(w, "无法生成插件页面", http.StatusInternalServerError)
+			return
+		}
+		_, _ = doc.WriteTo(w)
 	case (r.Method == "GET" || r.Method == "HEAD") && strings.HasPrefix(r.URL.Path, f.folder) && path.Clean(r.URL.Path) == r.URL.Path && !strings.ContainsRune(r.URL.Path, '\\'):
 		// WebView2 maps scheme://id/ to http://id.scheme.localhost/.
 		// Magpie uses this host in the sandbox's Content-Security-Policy.
-		r.Host = r.URL.Host + "." + r.URL.Scheme + ".localhost"
+		r.Host = host
 		r.URL.RawQuery = ""
-		handler := f.client.Handler
-		if handler == nil {
-			handler = localHandler()
-		}
-		handler.ServeHTTP(w, r)
-	case r.Method == "POST" && r.Header.Get("X-Relayouter-Frame") == f.nonce && r.Header.Get("Origin") != "null":
+		f.handler().ServeHTTP(w, r)
+	case r.Method == "POST" && r.Header.Get("X-Relayouter-Frame") == f.nonce && (origin == "" || origin == "http://"+host):
 		switch r.URL.Path {
 		case "/bridge":
 			f.bridge(w, r)
 		case "/image":
+			if !visible {
+				http.Error(w, "请先打开插件页面", http.StatusForbidden)
+				return
+			}
 			f.shareImage(w, r)
 		default:
 			http.NotFound(w, r)
@@ -151,19 +369,45 @@ func (f *PluginFrame) bridge(w http.ResponseWriter, r *http.Request) {
 		Params struct {
 			Name, URL       string
 			Params, Options map[string]any
+			Busy            bool
 		}
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, (1<<20)+4096)).Decode(&call); err != nil {
+	body := http.MaxBytesReader(w, r.Body, plugin.MaxOptions+(64<<10))
+	if err := json.NewDecoder(body).Decode(&call); err != nil {
+		var large *http.MaxBytesError
+		if errors.As(err, &large) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			_, _ = io.WriteString(w, `{"error":"插件选项不能超过 1 MiB","code":"options_too_large"}`)
+			return
+		}
 		http.Error(w, "无法读取插件请求", http.StatusBadRequest)
+		return
+	}
+	f.mu.Lock()
+	visible, closed := f.visible, f.closed
+	f.mu.Unlock()
+	if closed || !visible && (call.Method == "plugin.open" || call.Method == "url.open") {
+		http.Error(w, "请先打开插件页面", http.StatusForbidden)
 		return
 	}
 	input := map[string]any{"spec": f.page.Spec}
 	endpoint := "plugin-pages/options"
 	switch call.Method {
+	case "busy":
+		if f.page.Slot == "" && f.Busy != nil {
+			f.Busy(call.Params.Busy)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, "{}")
+		return
+	case "plugin.open":
+		f.openPlugin(w, call.Params.Name)
+		return
 	case "url.open":
 		raw := call.Params.URL
 		u, err := url.Parse(raw)
-		if err != nil || len(raw) > 4096 || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || f.OpenURL == nil {
+		if err != nil || len(raw) > 4096 || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || strings.EqualFold(u.Hostname(), r.URL.Host+"."+r.URL.Scheme+".localhost") || f.OpenURL == nil {
 			http.Error(w, "仅支持打开外部网页", http.StatusBadRequest)
 			return
 		}
@@ -174,13 +418,20 @@ func (f *PluginFrame) bridge(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true})
 		return
-	case "options.get":
-	case "options.set":
-		if call.Params.Options == nil {
+	case "options.get", "options.set":
+		write := call.Method == "options.set"
+		if write && call.Params.Options == nil {
 			http.Error(w, "选项应为对象", 400)
 			return
 		}
-		input["options"] = call.Params.Options
+		if !f.awaitPanel(r.Context(), write) {
+			http.Error(w, "插件页面已关闭", http.StatusGone)
+			return
+		}
+		if write {
+			defer f.finishWrite()
+			input["options"] = call.Params.Options
+		}
 	case "read":
 		if !slices.Contains(f.page.Reads, call.Params.Name) {
 			http.Error(w, "插件未声明此读取权限", 403)
@@ -195,12 +446,45 @@ func (f *PluginFrame) bridge(w http.ResponseWriter, r *http.Request) {
 	f.respond(w, r, endpoint, input)
 }
 
-func (f *PluginFrame) respond(w http.ResponseWriter, r *http.Request, endpoint string, input map[string]any) {
-	var result json.RawMessage
-	if err := f.client.Call(r.Context(), endpoint, nil, input, &result); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+func (f *PluginFrame) openPlugin(w http.ResponseWriter, name string) {
+	f.mu.Lock()
+	allowed := time.Since(f.lastOpen) >= 1500*time.Millisecond
+	if allowed {
+		f.lastOpen = time.Now()
+	}
+	f.mu.Unlock()
+	if !allowed {
+		http.Error(w, "请稍后再打开插件详情", http.StatusTooManyRequests)
+		return
+	}
+	if !plugin.LinkName(name) || f.OpenPlugin == nil {
+		http.Error(w, "请指定 npm 包名或 github:owner/repo", http.StatusBadRequest)
+		return
+	}
+	if err := f.OpenPlugin(name); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(result)
+	_, _ = io.WriteString(w, `{"opened":true}`)
+}
+
+// Forward exactly the Magpie routes selected above. Preserve their status
+// and JSON error codes (in particular options_too_large), and never pass
+// browser headers or any caller-supplied spec to the management handler.
+func (f *PluginFrame) respond(w http.ResponseWriter, r *http.Request, endpoint string, input map[string]any) {
+	var body bytes.Buffer
+	enc := json.NewEncoder(&body)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(input); err != nil {
+		http.Error(w, "插件请求格式错误", http.StatusBadRequest)
+		return
+	}
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, "/api/"+endpoint, &body)
+	if err != nil || req.Context().Err() != nil {
+		http.Error(w, "插件请求已取消", http.StatusBadRequest)
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	f.handler().ServeHTTP(w, req)
 }
