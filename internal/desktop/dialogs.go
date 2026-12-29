@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
@@ -34,7 +35,12 @@ func (d *desktop) PromptSheet(s *core.Sheet) {
 
 func (d *desktop) showSheet(s *core.Sheet) {
 	d.Dialog = s
-	if s != nil && s.Opened != nil {
+	if s == nil {
+		return
+	}
+	// A notice from the previous action can cover the new form's footer.
+	d.Expires = time.Time{}
+	if s.Opened != nil {
 		s.Opened()
 	}
 }

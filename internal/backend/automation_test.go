@@ -11,7 +11,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -50,23 +49,7 @@ func TestBackgroundUI(t *testing.T) {
 	if err := settings.Save(s); err != nil {
 		t.Fatal(err)
 	}
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var input struct{ Model string }
-		if r.URL.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer sample-key" ||
-			json.NewDecoder(r.Body).Decode(&input) != nil || (input.Model != "demo" && input.Model != "other") {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"id":"test","object":"chat.completion","model":%q,"choices":[{"index":0,"message":{"role":"assistant","content":"served %s"},"finish_reason":"stop"}],"usage":{"prompt_tokens":14,"completion_tokens":2,"total_tokens":16}}`, input.Model, input.Model)
-	}))
-	defer upstream.Close()
-	if err := provider.Save(provider.Provider{
-		ID: "localtest", Name: "Local", Chat: upstream.URL + "/v1", Key: "sample-key",
-		Models: []string{"demo", "other"}, NoBalanceProbe: true,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	upstream := automationRelay(t)
 	port, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +59,7 @@ func TestBackgroundUI(t *testing.T) {
 	t.Setenv("MAGPIE_ADDR", addr)
 	const socket = "ui.sock"
 	t.Setenv("MYGO_AUTOMATION", socket)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
 	cmd := launchDesktop(t, ctx, exe, true)
 	var conn net.Conn
@@ -121,6 +104,7 @@ func TestBackgroundUI(t *testing.T) {
 	checkCodexRoute(t, config, addr, "guardian", "codex-auto-review", "demo")
 	ui.checkSubagentRoutes(config, addr, previews)
 	ui.checkAgentList(config, addr, previews)
+	ui.checkProviderAccess(addr, previews, upstream)
 
 	// The palette and the tray's native menu open the same MyGo flyout.
 	// Address its own surface explicitly while both windows are hidden.

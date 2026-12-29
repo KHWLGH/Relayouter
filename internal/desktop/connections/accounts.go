@@ -89,10 +89,14 @@ func (p ProviderInfo) switchAccount(a provider.Login) (*provider.AgyPick, error)
 }
 
 func (d *Manager) accountName(id, user, alias string) string {
+	return accountLabel(id, user, alias, d.Options.RevealAccounts)
+}
+
+func accountLabel(id, user, alias string, reveal bool) string {
 	if alias != "" {
 		return alias
 	}
-	if d.Options.RevealAccounts {
+	if reveal {
 		return user
 	}
 	q := provider.SubscriptionQuota{Provider: id, User: user, Kind: "subscription"}

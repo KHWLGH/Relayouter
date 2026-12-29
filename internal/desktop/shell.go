@@ -478,7 +478,14 @@ func (d *desktop) overlays(c *ui.Context, h float32) {
 	if time.Now().Before(d.Expires) {
 		c.After(time.Until(d.Expires))
 		ui.Overlay(c, func() {
-			ui.Box(c).Absolute().Bottom(24).Right(28).Background(widgets.Ink).Padding(11, 19).Radius(4).Children(func() { widgets.Label(c, d.Notice, 14, widgets.Reverse) })
+			bottom := float32(24)
+			if d.Dialog != nil || d.ShowFilters {
+				bottom = 78
+			}
+			width, _ := c.Size()
+			ui.Box(c).Absolute().Bottom(bottom).Right(28).IgnoreInput(true).Background(widgets.Ink).Padding(11, 19).Radius(4).Children(func() {
+				ui.Text(c, d.Notice).Font(c.Theme().Font).FontSize(14).TextColor(widgets.Reverse).MaxWidth(width - 96).MaxLines(3)
+			})
 		})
 	}
 	if d.commands {

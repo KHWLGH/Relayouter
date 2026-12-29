@@ -35,6 +35,7 @@ type ProviderInfo struct {
 	savedBalances                  map[string]provider.OwnBalance
 	keyLimits                      map[string]provider.SpendCap
 	budgetCount                    int
+	allowedAgents, assignedAgents  int
 	accounts                       []provider.Login
 	Models                         []widgets.Item
 	picks, patterns                []string
@@ -61,6 +62,7 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 			continue
 		}
 		info := ProviderInfo{ID: p.ID, Name: p.Shown(), Host: p.Host(), routing: p.Routing, off: p.Off, Ready: p.On()}
+		info.allowedAgents, info.assignedAgents = len(p.OnlyAgents), len(p.AgentAccounts)
 		info.offUntil = p.OffUntilAt()
 		if p.Account != nil {
 			info.readAccounts(&p)
@@ -323,8 +325,14 @@ func (d *Manager) credentials(c *ui.Context, p ProviderInfo, credentials string)
 			if slices.ContainsFunc(quick, func(o widgets.NamedValue) bool { return o.Value == p.routing }) {
 				title = "更多"
 			}
-			widgets.PickValue(c, "其他路由策略", "路由组", title, p.routing, widgets.Routes[:10], choose).Width(min(125, d.credentialWidth()-238)).Disabled(busy)
+			width := float32(125)
+			if len(quick) != 0 {
+				width = min(width, d.credentialWidth()-238)
+			}
+			widgets.PickValue(c, "其他路由策略", "路由组", title, p.routing, widgets.Routes[:10], choose).Width(width).Disabled(busy)
 		})
+		widgets.Rule(c)
+		d.agentAccessRow(c, p)
 		widgets.Rule(c)
 		d.showUsage(c, p.ID, false, d.credentialWidth())
 	})
