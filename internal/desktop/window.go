@@ -13,45 +13,23 @@ type entry struct {
 	id, name, subtitle, sub string
 }
 
-// Both layouts expose the shortcuts beside their parent pages.
-type railRow struct{ primary, shortcut entry }
-
-var railGroups = []struct {
-	name string
-	rows []railRow
-}{
-	{"工作区", []railRow{
-		{primary: entry{"Agents", "Agents", "WORKSPACE", ""}},
-		{primary: entry{"Sessions", "会话", "SESSIONS", ""}},
-		{primary: entry{"Library", "资源库", "LIBRARY", ""}},
-		{primary: entry{"Artifacts", "作品", "ARTIFACTS", ""}},
-	}},
-	{"模型与接入", []railRow{
-		{entry{"03-Providers", "供应商", "PROVIDERS", ""}, entry{"03-Providers", "路由组", "GROUPS", "路由组"}},
-		{entry{"Gateway", "网关", "GATEWAY", ""}, entry{"Gateway", "网关密钥", "API KEYS", "网关密钥"}},
-	}},
-	{"用量与诊断", []railRow{
-		{primary: entry{"01-Usage", "用量概览", "USAGE", ""}},
-		{primary: entry{"02-Requests", "请求记录", "REQUESTS", ""}},
-		{entry{"02-Requests", "请求路由", "ROUTING", "请求路由"}, entry{"02-Requests", "脱敏记录", "MASKING", "脱敏记录"}},
-	}},
-	{"", []railRow{
-		{entry{"Advanced", "设置", "SETTINGS", "Magpie 设置"}, entry{"Advanced", "插件", "PLUGINS", "插件"}},
-	}},
+// Keep every destination directly addressable in both layouts.
+var navigation = []entry{
+	{"01-Usage", "用量概览", "USAGE", ""},
+	{"Agents", "Agents", "WORKSPACE", ""},
+	{"03-Providers", "供应商", "PROVIDERS", ""},
+	{"Sessions", "会话", "SESSIONS", ""},
+	{"Library", "资源库", "LIBRARY", ""},
+	{"Artifacts", "作品", "ARTIFACTS", ""},
+	{"Gateway", "网关", "GATEWAY", ""},
+	{"Gateway", "网关密钥", "API KEYS", "网关密钥"},
+	{"03-Providers", "路由组", "GROUPS", "路由组"},
+	{"02-Requests", "请求记录", "REQUESTS", ""},
+	{"02-Requests", "请求路由", "ROUTING", "请求路由"},
+	{"02-Requests", "脱敏记录", "MASKING", "脱敏记录"},
+	{"Advanced", "插件", "PLUGINS", "插件"},
+	{"Advanced", "设置", "SETTINGS", "Magpie 设置"},
 }
-
-var navigation = func() []entry {
-	var all []entry
-	for _, group := range railGroups {
-		for _, item := range group.rows {
-			all = append(all, item.primary)
-			if item.shortcut.id != "" {
-				all = append(all, item.shortcut)
-			}
-		}
-	}
-	return all
-}()
 
 func (v entry) icon() string {
 	if widgets.Icons[v.sub] != nil {
@@ -103,7 +81,7 @@ func (d *desktop) view(c *ui.Context) {
 	if d.railCollapsed(w) {
 		d.ContentHeight -= topNavHeight
 	} else {
-		width = min(190, max(sidebarMin, w*.165))
+		width = sidebarMin
 	}
 	available := w - width
 	padding := min(widgets.Tokens.Sizes.PagePadding, max(12, (available-380)*.06))
@@ -143,149 +121,96 @@ func (d *desktop) ledgerAction() (func(), string, string) {
 
 const topNavHeight = 36
 
-// At Magpie's default size the page has the full window width. Keep a
-// stable hit target and accessible name when shortening a tab's text.
-func (d *desktop) topNavigation(c *ui.Context, width float32) {
-	icons := width >= 825
-	room := width - 456
-	if icons {
-		room -= 190
+func (d *desktop) navButton(c *ui.Context, v entry, title string, icon bool, width, height float32) {
+	b := widgets.Action(c, "导航 "+v.name, func() { d.openEntry(v) }).Label(v.name).Size(width, height).Shrink(0).Gap(6)
+	if title != v.name {
+		widgets.Tip(c, b, v.name)
 	}
-	gap := min(float32(11), max(3, room/26))
-	widgets.Row(c, topNavHeight).PaddingX(10).Background(widgets.Rail).Children(func() {
-		ui.Spacer(c)
-		for i, group := range railGroups {
-			if i > 0 {
-				ui.Box(c).Size(1, 13).Background(widgets.Line).MarginX(gap)
-			}
-			for _, row := range group.rows {
-				v := row.primary
-				title := v.name
-				switch v.name {
-				case "用量概览":
-					title = "用量"
-				case "请求记录":
-					title = "请求"
-				case "请求路由":
-					title = "路由"
-				}
-				b := widgets.Action(c, "导航 "+v.name, func() { d.openEntry(v) }).Label(v.name).Height(27).PaddingX(gap).Gap(4).Radius(6)
-				active := d.active(v)
-				color := widgets.Body
-				if active || b.Hovered() {
-					b.Background(widgets.Paper)
-					color = widgets.Ink
-				}
-				b.Children(func() {
-					if icons {
-						widgets.Icon(c, v.icon(), 15, color)
-					}
-					label := widgets.Label(c, title, 13, color)
-					if active {
-						label.FontWeight(680)
-					}
-				})
-				if row.shortcut.id != "" {
-					d.railButton(c, row.shortcut, 27, true)
-				}
-			}
-		}
-		ui.Spacer(c)
-	})
-}
-
-func (d *desktop) railButton(c *ui.Context, v entry, h float32, onlyIcon bool) {
-	b := widgets.Action(c, "导航 "+v.name, func() { d.openEntry(v) }).Label(v.name).Height(h).Shrink(0)
-	color := widgets.Ink
-	if onlyIcon {
-		widgets.Tip(c, b, v.name).Width(30)
-		color = widgets.Body
-	} else {
-		widgets.Flex(b).Justify(ui.Start).PaddingX(8).Gap(7)
+	if width == sidebarMin-16 {
+		b.Justify(ui.Start).PaddingX(11).Gap(10)
 	}
 	active := d.active(v)
-	if active || b.Hovered() {
-		b.Background(widgets.Paper)
+	color := widgets.Body
+	if active {
+		b.Background(widgets.Ink)
+		color = widgets.Reverse
+	} else if b.Hovered() {
+		b.Background(widgets.Line)
 		color = widgets.Ink
 	}
 	b.Children(func() {
-		widgets.Icon(c, v.icon(), 16, color)
-		if onlyIcon {
-			return
+		if icon {
+			widgets.Icon(c, v.icon(), 16, color)
 		}
-		t := widgets.Label(c, v.name, 13, color).Shrink(0)
-		if active {
-			t.FontWeight(670)
+		if title != "" {
+			label := widgets.Label(c, title, 13, color)
+			if active {
+				label.FontWeight(650)
+			}
 		}
+	})
+}
+
+func navBreak(v entry) bool {
+	return v.name == "网关" || v.name == "请求记录" || v.name == "插件"
+}
+
+func (d *desktop) topNavigation(c *ui.Context, width float32) {
+	// Use stable slots. A selection never displaces the next click target.
+	full := width >= 1200
+	symbols := width >= 696
+	compact := min(float32(36), 28+(width-560)/24)
+	primary := min(float32(88), (width-50-9*compact)/5)
+	widgets.Row(c, topNavHeight).PaddingX(8).Background(widgets.Rail).Children(func() {
+		ui.Spacer(c)
+		for i, v := range navigation {
+			if navBreak(v) {
+				ui.Box(c).Size(1, 14).Background(widgets.Line).MarginX(5)
+			}
+			title, w, icon := "", compact, true
+			if full {
+				title, w = v.name, 87
+				if len([]rune(title)) < 4 {
+					w = 67
+				}
+			} else if i < 5 {
+				title, w, icon = v.name, primary, symbols
+				if v.id == "01-Usage" {
+					title = "用量"
+				}
+			}
+			d.navButton(c, v, title, icon, w, 28)
+		}
+		ui.Spacer(c)
 	})
 }
 
 func (d *desktop) sidebar(c *ui.Context, width, h float32) {
-	ui.Column(c).Width(width).FillHeight().Shrink(0).Background(widgets.Rail).PaddingX(9).Children(func() {
+	ui.Column(c).Width(width).FillHeight().Shrink(0).Background(widgets.Rail).PaddingX(8).Children(func() {
 		ui.Box(c).Absolute().Right(0).Top(0).Bottom(0).Width(1).Background(widgets.Line)
-		footerHeight, groupHeight := float32(63), float32(29)
-		n := 0
-		for _, g := range railGroups {
-			n += len(g.rows)
-		}
-		showGroups := h >= 475
-		if !showGroups {
-			footerHeight = 46
-			groupHeight = 12
-		}
-		step := min(34, (h-3*groupHeight-footerHeight-20)/float32(n))
-		for i, g := range railGroups {
-			if g.name == "" {
+		space := min(float32(19), max(6, (h-400)/8))
+		step := min(float32(38), (h-3*space-44)/float32(len(navigation)))
+		for _, v := range navigation {
+			if v.name == "插件" {
 				ui.Spacer(c)
-				widgets.Row(c, 18).PaddingX(9).Children(func() { widgets.Rule(c) })
-			} else {
-				widgets.Row(c, groupHeight).PaddingX(10).Children(func() {
-					if showGroups {
-						widgets.Label(c, g.name, 12, widgets.Body).FontWeight(580)
-					} else if i > 0 {
-						widgets.Rule(c)
-					}
-				})
 			}
-			for _, item := range g.rows {
-				paired := item.shortcut.id != ""
-				widgets.Row(c, step).Gap(3).Children(func() {
-					d.railButton(c, item.primary, step-4, false)
-					if paired {
-						d.railButton(c, item.shortcut, step-4, true)
-					}
-				})
+			if navBreak(v) {
+				widgets.Row(c, space).PaddingX(10).Children(func() { widgets.Rule(c) })
 			}
+			widgets.Row(c, step).Children(func() { d.navButton(c, v, v.name, true, width-16, step-3) })
 		}
-		ui.Column(c).Height(footerHeight).FillWidth().PaddingX(5).Justify(ui.Center).Children(func() {
-			state := "本机账本"
-			if d.Refreshing {
-				state = "同步中…"
-			} else if d.RefreshError != "" || d.ReadError != "" {
-				state = "重试同步"
-			}
-			if d.Reading && d.Page != nil {
-				state = "查询中…"
-			}
-			refresh, tip, glyph := d.ledgerAction()
-			b := widgets.Tip(c, widgets.Action(c, "刷新本机账本", refresh).FillWidth().Height(35).Gap(8), tip).PopoverMenu(d.refreshMenu)
-			b.Children(func() {
-				ui.Box(c).Size(14, 14).Border(1, widgets.Dim).Radius(7).Center().Children(func() { ui.Box(c).Size(8, 8).Radius(4).Background(widgets.Ink) })
-				widgets.Label(c, state, 13, widgets.Ink).FontWeight(650)
-				ui.Spacer(c)
-				if glyph == "" {
-					ui.Icon(c, widgets.CloseIcon).Size(15, 15).TextColor(widgets.Body)
-				} else {
-					widgets.Icon(c, glyph, 16, widgets.Body)
-				}
-			})
-			if footerHeight > 50 {
-				at := "—"
-				if d.Page != nil {
-					at = d.Page.Updated.Local().Format("15:04:05")
-				}
-				widgets.Label(c, "MAGPIE / "+at, 10, widgets.Body).Font(widgets.Tokens.Font.Mo).MarginLeft(3)
-			}
+		refresh, tip, glyph := d.ledgerAction()
+		title := "同步账本"
+		if d.Refreshing {
+			title, glyph = "取消同步", "close"
+		} else if d.RefreshError != "" || d.ReadError != "" {
+			title = "重试同步"
+		} else if d.Page != nil {
+			title = d.Page.Updated.Local().Format("15:04:05")
+		}
+		widgets.Tip(c, widgets.Action(c, "刷新本机账本", refresh).FillWidth().Height(38).Gap(10).PaddingX(11).PopoverMenu(d.refreshMenu), tip).Children(func() {
+			widgets.Icon(c, glyph, 15, widgets.Body)
+			widgets.Label(c, title, 12, widgets.Body)
 		})
 	})
 }
@@ -332,7 +257,7 @@ func (d *desktop) preferencePage(c *ui.Context) {
 		widgets.Heading(c, "界面缩放")
 		ui.Spacer(c)
 		widgets.Tip(c, widgets.Button(c, "−", false, func() { d.stepZoom(-1) }).Disabled(d.zoomPercent == zoomSteps[0]), "缩小   Ctrl −")
-		widgets.Tip(c, widgets.Button(c, fmt.Sprintf("%d%%", d.zoomPercent), false, func() { d.setZoom(100) }), "重置缩放   Ctrl 0")
+		widgets.Tip(c, ui.ButtonBase(c.Key("界面缩放")).Label("界面缩放").Size(73, 28).Border(1, widgets.Line).Radius(6).Cursor(ui.CursorPointer), "选择缩放比例   Ctrl + / − / 0").PopoverMenuButton(d.zoomMenu).Children(func() { widgets.Label(c, fmt.Sprintf("%d%%  ⌄", d.zoomPercent), 13, widgets.Ink) })
 		widgets.Tip(c, widgets.Button(c, "＋", false, func() { d.stepZoom(1) }).Disabled(d.zoomPercent == zoomSteps[len(zoomSteps)-1]), "放大   Ctrl +")
 		widgets.Button(c, "恢复默认窗口", false, d.resetWindow).MarginLeft(8)
 	})

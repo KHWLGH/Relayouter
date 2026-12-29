@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"time"
@@ -242,15 +241,18 @@ func (d *desktop) caption(c *ui.Context, sidebar float32) {
 				}
 			})
 		})
-		widgets.Flex(ui.Box(c)).FillHeight().DragWindow()
-		searchWidth := min(float32(245), max(104, (w-sidebar)*.23))
-		if w-sidebar < 630 {
-			searchWidth = 72
+		wide := w-sidebar >= 760
+		if wide {
+			widgets.Flex(ui.Box(c)).FillHeight().DragWindow()
 		}
-		widgets.Tip(c, widgets.Action(c, "快速查找", d.openCommands).Gap(6).Size(searchWidth, 25).PaddingX(9).Radius(6).Background(widgets.Soft), "快速查找   Ctrl + K").Children(func() {
-			ui.Icon(c, widgets.SearchIcon).Size(14, 14).TextColor(widgets.Body)
-			widgets.Label(c, "查找", 12, widgets.Body)
-			if searchWidth > 100 {
+		search := widgets.Tip(c, widgets.Action(c, "快速查找", d.openCommands).Size(30, 26), "快速查找   Ctrl + K")
+		if wide {
+			search.Width(min(268, (w-sidebar)*.28)).Gap(8).PaddingX(10).Background(widgets.Soft)
+		}
+		search.Children(func() {
+			ui.Icon(c, widgets.SearchIcon).Size(16, 16).TextColor(widgets.Body)
+			if wide {
+				widgets.Label(c, "快速查找", 13, widgets.Body)
 				ui.Spacer(c)
 				widgets.Label(c, "Ctrl K", 11, widgets.Body).Font(widgets.Tokens.Font.Mo)
 			}
@@ -259,9 +261,6 @@ func (d *desktop) caption(c *ui.Context, sidebar float32) {
 		if d.Section == "01-Usage" || d.Section == "02-Requests" && d.Sub == "" {
 			d.refreshControls(c)
 		}
-		widgets.Tip(c, ui.ButtonBase(c.Key("界面缩放")).Label("界面缩放").Size(48, 26).Cursor(ui.CursorPointer), "缩放与窗口大小   Ctrl + / − / 0").PopoverMenuButton(d.zoomMenu).Children(func() {
-			widgets.Label(c, fmt.Sprintf("%d%%", d.zoomPercent), 12, widgets.Body)
-		})
 		d.pinButton(c)
 		ui.Box(c).Size(8, widgets.CaptionHeight).DragWindow()
 		maxed := d.Win != nil && d.Win.IsMaximized()

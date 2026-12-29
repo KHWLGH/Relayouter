@@ -16,7 +16,7 @@ const (
 	defaultWidth, defaultHeight = 660, 600
 	minWidth, minHeight         = 560, 420
 	sidebarAt                   = 1024
-	sidebarMin                  = 156
+	sidebarMin                  = 138
 )
 
 var zoomSteps = []int{80, 90, 100, 110, 115, 120, 125, 150}
