@@ -24,6 +24,11 @@ func Fallback(s, def string) string {
 
 type NamedValue struct{ Value, Name string }
 
+var ModelNameFormats = []NamedValue{
+	{provider.SuffixOn, "附加供应商"}, {provider.SuffixOwn, "自定义名称除外"},
+	{provider.SuffixOff, "仅模型名"}, {provider.SuffixID, "使用模型 ID"}, {provider.SuffixFirst, "供应商在前"},
+}
+
 var Routes = []NamedValue{
 	{"", "智能"}, {provider.Ordered, "按顺序"}, {provider.Rotate, "轮询"},
 	{provider.LeastUsed, "用量最少"}, {provider.Pace, "按剩余额度分配"},

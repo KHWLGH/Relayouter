@@ -46,7 +46,7 @@ func (v *providerEditor) initialAPI() string {
 		return v.fields[0].api
 	}
 	urls := addresses(v.before)
-	for _, api := range []string{v.before.BaseAPI, "chat", "anthropic", "responses", "gemini", "decide"} {
+	for _, api := range []string{v.before.BaseAPI, "chat", "responses", "anthropic", "gemini", "decide"} {
 		if primaryURL(urls, api) != "" {
 			return api
 		}
@@ -152,11 +152,25 @@ func (v *providerEditor) mainAddress(c *ui.Context, form *core.Sheet) {
 	if v.preset != nil && len(v.preset.Regions) > 0 {
 		v.regionField(c, form)
 	}
-	v.field(v.baseAPI).input(c, v, form)
-	if v.preset != nil && v.preset.Kind == provider.KindLocal {
-		widgets.Button(c, "同步主机和端口到其他协议", false, func() {
-			form.Issue = core.ErrorText(v.moveServer())
-		}).MarginTop(6)
+	if v.localServer() {
+		initial := provider.AddressOf(primaryURL(addresses(v.before), v.baseAPI))
+		widgets.Row(c, 42).Gap(8).Children(func() {
+			widgets.Label(c, "服务器地址", 13, widgets.Body)
+			in := widgets.Flex(providerInput(c, "输入服务器地址", initial, &v.server))
+			in.OnChange(func() { form.Issue = core.ErrorText(v.moveServer()) })
+			if strings.ContainsAny(v.server, "@?#") || v.privateOption(v.server) || containsCredential(v.before, v.server) {
+				in.Password()
+			}
+			if v.server != initial {
+				widgets.Button(c, "还原", false, func() {
+					v.server = initial
+					form.Issue = core.ErrorText(v.moveServer())
+				}).Label("还原服务器地址")
+			}
+		})
+		providerHint(c, "只需填写主机和端口。各协议沿用原路径，可在更多地址中单独调整。")
+	} else {
+		v.field(v.baseAPI).input(c, v, form)
 	}
 	v.undoField(c, form)
 }
@@ -174,7 +188,7 @@ func (v *providerEditor) moreAddresses(c *ui.Context, form *core.Sheet) {
 		v.undoField(c, form)
 		var extra []*providerAddress
 		for i := range v.fields {
-			if v.fields[i].api != v.baseAPI {
+			if v.fields[i].api != v.baseAPI || v.localServer() {
 				extra = append(extra, &v.fields[i])
 			}
 		}
@@ -189,6 +203,9 @@ func (v *providerEditor) moreAddresses(c *ui.Context, form *core.Sheet) {
 			{Name: "自动"}, {Value: provider.MediaOpenAI, Name: "OpenAI"}, {Value: provider.MediaArk, Name: "火山方舟"},
 		}, func(s string) { v.options.media = s })
 	}
+	if v.before.TakesAddresses() || v.adding && v.preset == nil {
+		v.alternateFields(c, form)
+	}
 	if !v.before.DecideOnly() {
 		widgets.SwitchRow(c, "停用模型列表拉取", v.listOff, false, func(off bool) { v.listOff = off })
 	}
@@ -200,16 +217,70 @@ func (v *providerEditor) moreAddresses(c *ui.Context, form *core.Sheet) {
 	}
 }
 
-func (v *providerEditor) regionField(c *ui.Context, form *core.Sheet) {
+// Unpack the concrete hostname only for an exact preset template. A custom
+// endpoint must stay editable as an endpoint, even when it has a similar host.
+func (v *providerEditor) restoreWorkspace() {
+	if v.preset == nil {
+		return
+	}
+	a := v.field("decide")
+	if a == nil || a.private || a.text == "" {
+		return
+	}
+	base := provider.DecideBase(a.text)
+	for _, r := range v.preset.Regions {
+		if base == r.Decide {
+			return
+		}
+	}
+	for _, r := range v.preset.Regions {
+		prefix, suffix, ok := strings.Cut(r.Decide, provider.WorkspaceID)
+		if !ok {
+			continue
+		}
+		id, ok := strings.CutPrefix(base, prefix)
+		if !ok {
+			continue
+		}
+		if id, ok = strings.CutSuffix(id, suffix); ok && workspaceName.MatchString(id) {
+			v.workspace, a.text = id, r.Decide
+			return
+		}
+	}
+}
+
+func (v *providerEditor) region() *provider.Region {
 	urls := v.draftURLs()
+	decide := provider.DecideBase(urls.decide)
+	for i, r := range v.preset.Regions {
+		if urls.chat == r.Chat && urls.anthropic == r.Anthropic && urls.responses == r.Responses &&
+			(r.Decide == "" || decide == r.Decide || v.field("decide").text == r.Decide) {
+			return &v.preset.Regions[i]
+		}
+	}
+	return nil
+}
+
+func (v *providerEditor) keysURL() string {
+	if v.preset == nil {
+		return ""
+	}
+	if len(v.preset.Regions) > 0 {
+		if r := v.region(); r != nil && r.KeysURL != "" {
+			return r.KeysURL
+		}
+	}
+	return v.preset.KeysURL
+}
+
+func (v *providerEditor) regionField(c *ui.Context, form *core.Sheet) {
 	var choices []widgets.NamedValue
 	current := ""
+	if r := v.region(); r != nil {
+		current = r.ID
+	}
 	for _, r := range v.preset.Regions {
 		choices = append(choices, widgets.NamedValue{Value: r.ID, Name: r.Name})
-		if urls.chat == r.Chat && urls.anthropic == r.Anthropic && urls.responses == r.Responses &&
-			(r.Decide == "" || urls.decide == r.Decide || v.field("decide").text == r.Decide) {
-			current = r.ID
-		}
 	}
 	widgets.Row(c, 38).MarginTop(5).Gap(10).Children(func() {
 		widgets.Label(c, "地区与套餐", 13, widgets.Body)
@@ -228,32 +299,67 @@ func (v *providerEditor) regionField(c *ui.Context, form *core.Sheet) {
 	})
 }
 
-func (v *providerEditor) moveServer() error {
-	urls := v.draftURLs()
-	addr := primaryURL(urls, v.baseAPI)
-	// The address may be a bare host:port. Keep each preset API's path.
-	p := *v.before
-	if addr == "" || !v.displayAddress(addr) || p.AtAddress(addr) != nil {
-		return errors.New("请填写本地服务器的 HTTP 或 HTTPS 地址")
-	}
-	return v.replaceEndpoints(addresses(&p))
+func (v *providerEditor) localServer() bool {
+	return v.preset != nil && v.preset.Kind == provider.KindLocal && slices.Contains(serverAPIs, v.baseAPI) && !v.field(v.baseAPI).private
 }
 
-// Region and local-server changes only affect these four preset URLs.
+// Always project from the saved URLs, so restoring the original server
+// restores even a mix of origins. Only move fields that still follow it.
+func (v *providerEditor) moveServer() error {
+	main := v.field(v.baseAPI)
+	addr := provider.WithScheme(v.server, "http")
+	// The main API can also be edited directly on the other addresses tab.
+	// A different host there moves the server, while a path is its own edit.
+	typed := provider.WithScheme(main.text, "http")
+	at := provider.AddressOf(typed)
+	direct := main.text != main.initial && typed != "" && (at != provider.AddressOf(main.initial) || strings.TrimRight(typed, "/") == at)
+	if direct {
+		addr = typed
+	}
+	if !v.displayAddress(addr) {
+		return errors.New("请填写不含凭据或查询参数的 HTTP 或 HTTPS 服务器地址")
+	}
+	p := *v.before
+	origin := provider.AddressOf(primaryURL(addresses(&p), v.baseAPI))
+	if addr != "" && provider.AddressOf(addr) != origin {
+		if p.AtAddress(addr) != nil {
+			return errors.New("请填写本地服务器的 HTTP 或 HTTPS 地址及有效端口")
+		}
+		for _, api := range serverAPIs {
+			if f := v.field(api); f.private && !f.replace {
+				return errors.New("含专用地址，请先在更多地址中更换或移除")
+			}
+		}
+	}
+	moved := addresses(&p)
+	for _, api := range serverAPIs {
+		f := v.field(api)
+		if !f.private && (f.text == f.initial || direct && f == main) {
+			f.text = primaryURL(moved, api)
+			f.initial = f.text
+		}
+	}
+	if direct {
+		v.server = provider.AddressOf(main.initial)
+	}
+	return nil
+}
+
+var serverAPIs = []string{"chat", "responses", "anthropic", "decide"}
+
 // Never copy a protected endpoint into an ordinary editable text field.
 func (v *providerEditor) replaceEndpoints(next endpoints) error {
-	apis := []string{"chat", "responses", "anthropic", "decide"}
-	for _, api := range apis {
+	for _, api := range serverAPIs {
 		if v.field(api).private || !v.displayAddress(primaryURL(next, api)) {
 			return errors.New("含专用地址，请逐项更换协议地址")
 		}
 	}
 	v.rememberFill()
-	for _, api := range apis {
+	for _, api := range serverAPIs {
 		v.field(api).text = primaryURL(next, api)
 	}
 	if v.field(v.baseAPI).text == "" {
-		for _, api := range apis {
+		for _, api := range serverAPIs {
 			if v.field(api).text != "" {
 				v.baseAPI = api
 				break

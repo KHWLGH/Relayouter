@@ -2,7 +2,12 @@ package connections
 
 import (
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -171,6 +176,24 @@ func TestProviderEditorSavedProxy(t *testing.T) {
 func TestProviderEditorMultiKeyAdd(t *testing.T) {
 	testenv.IsolateAccounts(t)
 	widgets.LoadDesign()
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/models" {
+			t.Error("unexpected request to the model fixture")
+			http.NotFound(w, r)
+			return
+		}
+		model := map[string]string{"Bearer synthetic-first": "first-model", "Bearer synthetic-second": "second-model"}[r.Header.Get("Authorization")]
+		if model == "" {
+			t.Error("expected one synthetic key per request")
+			http.Error(w, "", http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"object":"list","data":[{"id":%q}]}`, model)
+	}))
+	defer server.Close()
 	d := Manager{Runtime: &core.Runtime{Ctx: t.Context()}}
 	s := d.providerSheet(nil)
 	tt := ui.NewTester(func(c *ui.Context) {
@@ -180,7 +203,7 @@ func TestProviderEditorMultiKeyAdd(t *testing.T) {
 	editorClick(t, tt, "显示名称")
 	tt.Type("fixture")
 	editorClick(t, tt, "OpenAI Chat")
-	tt.Type("http://127.0.0.1:4114/v1")
+	tt.Type(server.URL + "/v1")
 	editorClick(t, tt, "输入 API Key")
 	tt.Type("synthetic-first, synthetic-second, synthetic-first")
 	tt.Frame()
@@ -194,5 +217,15 @@ func TestProviderEditorMultiKeyAdd(t *testing.T) {
 	p := savedProviderOptions(t, id)
 	if p.Key != "synthetic-first" || len(p.Keys) != 1 || p.Keys[0].Key != "synthetic-second" {
 		t.Fatal("multi-key addition was not deduplicated")
+	}
+	s.Success(id)
+	if calls.Load() != 2 || !strings.Contains(d.Notice, "读取 2 个模型") || strings.Contains(d.Notice, "synthetic-") {
+		t.Fatal("one fetch per key or the success notice was missing")
+	}
+	for i, k := range p.KeyList() {
+		want := []string{"first-model", "second-model"}[i]
+		if !slices.Equal(p.AccountModels[k.ID], []string{want}) {
+			t.Fatal("the saved key did not receive its own model list")
+		}
 	}
 }

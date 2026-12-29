@@ -31,7 +31,7 @@ func (v *providerEditor) tabs(c *ui.Context) {
 		for _, tab := range []widgets.NamedValue{
 			{Name: "基础设置"}, {Value: "api", Name: "更多地址"}, {Value: "request", Name: "请求与认证"}, {Value: "network", Name: "代理与兼容"},
 		} {
-			if tab.Value == "api" && len(v.fields) == 1 {
+			if tab.Value == "api" && len(v.fields) == 1 && !v.before.TakesAddresses() {
 				tab.Name = "模型拉取"
 			}
 			widgets.Segment(c, tab.Name, tab.Name, v.tab == tab.Value, func() { v.tab = tab.Value })
@@ -82,6 +82,9 @@ func (v *providerEditor) basicFields(c *ui.Context, form *core.Sheet) {
 				widgets.Label(c, fmt.Sprintf("%d 把", n), 13, widgets.Body)
 			}
 		})
+		if !v.listOff && len(provider.SplitKeys(v.key)) > 1 && !v.before.IsVertex() {
+			providerHint(c, "添加后将尝试逐把读取模型。读取失败的密钥保留原有模型范围。")
+		}
 	} else {
 		providerHint(c, "更改地址后，原有密钥和请求头将用于新地址。")
 	}
@@ -104,6 +107,18 @@ func (v *providerEditor) maskingField(c *ui.Context) {
 		providerHint(c, "路由组可覆盖此项，备用目标均须允许原文发送。"+note)
 	}
 	ui.Box(c).Height(8)
+}
+
+func (v *providerEditor) subscriptionFields(c *ui.Context) {
+	p := v.before
+	widgets.KeyValue(c, "订阅供应商", p.Name+"   /   "+p.ID)
+	widgets.Row(c, 42).Gap(8).Children(func() {
+		widgets.Label(c, "名称", 14, widgets.Ink).Width(56)
+		widgets.Flex(providerInput(c, "显示名称", "留空恢复默认名称", &v.name))
+	})
+	v.options.networkFields(c, p)
+	providerHint(c, "上游代理适用于此供应商，单独设置代理的账号优先使用自己的设置。")
+	v.maskingField(c)
 }
 
 func (v *providerEditor) optionPage(c *ui.Context, form *core.Sheet) {
@@ -270,7 +285,7 @@ func (o *providerOptions) networkFields(c *ui.Context, p *provider.Provider) {
 		}
 	}
 	widgets.Rule(c)
-	if p.TakesStreamOff() {
+	if p.Account == nil && p.TakesStreamOff() {
 		stream := ""
 		if o.streamOff {
 			stream = "off"
@@ -281,13 +296,19 @@ func (o *providerOptions) networkFields(c *ui.Context, p *provider.Provider) {
 			{Name: "跟随请求"}, {Value: "only", Name: "仅流式"}, {Value: "off", Name: "仅非流式"},
 		}, func(s string) { o.streamOff, o.streamOnly = s == "off", s == "only" })
 	}
-	if p.TakesSocket() && !o.streamOff {
+	if p.TakesSocket() && (p.Account != nil || !o.streamOff) {
 		providerChoice(c, "Responses WebSocket", o.socket, []widgets.NamedValue{
 			{Name: "默认"}, {Value: provider.SocketAuto, Name: "自动"}, {Value: provider.SocketOn, Name: "启用"}, {Value: provider.SocketOff, Name: "关闭"},
 		}, func(s string) { o.socket = s })
 	}
 	toggle := func(name string, value *bool) {
 		widgets.SwitchRow(c, name, *value, false, func(on bool) { *value = on })
+	}
+	if p.CarriesCompaction() || p.Account == nil && o.compact {
+		toggle("使用 Responses 原生上下文压缩", &o.compact)
+	}
+	if p.Account != nil {
+		return
 	}
 	if !p.OwnClient() {
 		toggle("发送客户端的 User-Agent", &o.passUA)
@@ -297,9 +318,6 @@ func (o *providerOptions) networkFields(c *ui.Context, p *provider.Provider) {
 	}
 	if p.Chat != "" {
 		toggle("回传 Chat 历史推理内容", &o.replay)
-	}
-	if p.CarriesCompaction() || o.compact {
-		toggle("使用 Responses 原生上下文压缩", &o.compact)
 	}
 	if p.Preset == "" && (p.Responses != "" || p.Anthropic != "") {
 		toggle("由供应商执行联网搜索", &o.searches)

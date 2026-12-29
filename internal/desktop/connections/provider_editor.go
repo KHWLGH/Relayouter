@@ -22,6 +22,7 @@ type endpoints struct {
 	chat, responses, anthropic, gemini string
 	decide, decisions, models, media   string
 	vertex                             string
+	alternates                         endpointDigest
 }
 
 type endpointDigest [sha256.Size]byte
@@ -34,6 +35,10 @@ func addresses(p *provider.Provider) endpoints {
 	if p.Vertex != nil {
 		e.vertex = p.Vertex.BaseURL
 	}
+	if len(p.Addresses) != 0 {
+		data, _ := json.Marshal(p.Addresses)
+		e.alternates = sha256.Sum256(data)
+	}
 	return e
 }
 
@@ -43,7 +48,7 @@ func (e endpoints) digest() endpointDigest {
 	data, _ := json.Marshal([]string{
 		e.chat, e.responses, e.anthropic, e.gemini, e.decide, e.decisions, e.models, e.media, e.vertex,
 	})
-	return sha256.Sum256(data)
+	return sha256.Sum256(append(data, e.alternates[:]...))
 }
 
 func editableAddress(p *provider.Provider, raw string) bool {
@@ -112,9 +117,11 @@ type providerEditor struct {
 	modelIDs          string
 	project, location string
 	workspace         string
+	server            string
 	icon              providerIconDraft
 	urls              endpoints
 	fields            []providerAddress
+	alternates        []*providerAlternate
 	tab, baseAPI      string
 	adding, listOff   bool
 	unredacted        bool
@@ -125,7 +132,7 @@ type providerEditor struct {
 func newProviderEditor(p *provider.Provider) *providerEditor {
 	v := &providerEditor{
 		before: p, name: p.Name, id: p.ID, urls: addresses(p), listOff: p.ListOff,
-		unredacted: p.Unredacted,
+		unredacted: p.Unredacted, options: newProviderOptions(p),
 	}
 	if p.Account != nil {
 		v.name = p.DisplayName
@@ -133,7 +140,6 @@ func newProviderEditor(p *provider.Provider) *providerEditor {
 	}
 	v.preset = provider.Preset(p.Preset)
 	v.icon = newProviderIcon(p)
-	v.options = newProviderOptions(p)
 	add := func(api, title, hint string, target *string) {
 		field := providerAddress{api: api, title: title, hint: hint, target: target, private: !v.displayAddress(*target)}
 		if !field.private {
@@ -160,6 +166,13 @@ func newProviderEditor(p *provider.Provider) *providerEditor {
 		add("media", "媒体 API 地址", "图片与视频的 API 根地址", &v.urls.media)
 	}
 	v.baseAPI = v.initialAPI()
+	if v.localServer() {
+		v.server = provider.AddressOf(v.field(v.baseAPI).initial)
+	}
+	v.restoreWorkspace()
+	for _, raw := range p.Addresses {
+		v.alternates = append(v.alternates, &providerAlternate{original: raw})
+	}
 	return v
 }
 
@@ -187,6 +200,9 @@ func (v *providerEditor) apply(p *provider.Provider) error {
 	next.Unredacted = v.unredacted
 	if p.Account != nil {
 		next.DisplayName = strings.TrimSpace(v.name)
+		if err := v.options.applyNetwork(&next); err != nil {
+			return err
+		}
 		*p = next
 		return nil
 	}
@@ -201,6 +217,11 @@ func (v *providerEditor) apply(p *provider.Provider) error {
 		}
 		vertex.Project, vertex.Location = strings.TrimSpace(v.project), strings.TrimSpace(v.location)
 		next.Vertex = &vertex
+	}
+	if v.localServer() {
+		if err := v.moveServer(); err != nil {
+			return err
+		}
 	}
 	urls := v.draftURLs()
 	if a := v.field("decide"); a != nil && v.preset != nil && strings.Contains(a.text, provider.WorkspaceID) && !workspaceName.MatchString(strings.TrimSpace(v.workspace)) {
@@ -223,12 +244,17 @@ func (v *providerEditor) apply(p *provider.Provider) error {
 			return errors.New("自定义 Vertex 地址需要 API Key，Google 凭据仅可用于官方地址")
 		}
 	} else if len(v.fields) > 1 && v.preset == nil {
-		if *v.field(v.baseAPI).target == "" {
+		primary := v.field(v.baseAPI)
+		chosen := v.adding || v.baseAPI != v.initialAPI()
+		if *primary.target == "" && (chosen || primary.private || primary.initial != "") {
 			return errors.New("请填写主协议地址，或将已有地址的协议选为主协议")
 		}
-		if v.adding || v.baseAPI != v.initialAPI() || urls != addresses(v.before) {
+		if chosen {
 			next.BaseAPI = v.baseAPI
 		}
+	}
+	if err := v.applyAlternates(&next); err != nil {
+		return err
 	}
 	if err := v.options.apply(&next); err != nil {
 		return err
@@ -241,6 +267,17 @@ func (v *providerEditor) apply(p *provider.Provider) error {
 }
 
 func (v *providerEditor) save() error {
+	return v.saveContext(context.Background())
+}
+
+func (v *providerEditor) saveContext(ctx context.Context) error {
+	// Key and account editors replace the same provider file. Read the
+	// current provider under their lock so we preserve concurrent overrides.
+	keySettingsMu.Lock()
+	defer keySettingsMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	before := v.before
 	p, err := provider.Find(before.ID)
 	if err != nil {
@@ -256,7 +293,13 @@ func (v *providerEditor) save() error {
 		!maps.Equal(p.Headers, before.Headers) || !sameProviderOptions(p, before)) {
 		return core.ErrChanged
 	}
+	if p.Account != nil && !sameSubscriptionOptions(p, before) {
+		return core.ErrChanged
+	}
 	if err := v.apply(p); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	return providerSaveError(provider.Save(*p))
@@ -353,34 +396,20 @@ func (d *Manager) providerSheet(presets []provider.PresetDef) *core.Sheet {
 		})
 		c = c.Key(preset.ID)
 		v.basicFields(c, form)
+		d.keysLink(c, v.keysURL())
+		d.providerDetect(c, form, v)
 		d.providerIconField(c, form, v)
 		v.maskingField(c)
 	}
+	var notice string
 	form.Apply = func(ctx context.Context) (string, error) {
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-		p := *v.before
-		p.ID, p.Models = strings.TrimSpace(v.id), widgets.SplitList(v.modelIDs)
-		p.Key = strings.TrimSpace(v.key)
-		if keys := provider.SplitKeys(v.key); len(keys) > 1 {
-			if p.IsVertex() {
-				return "", errors.New("Vertex 仅支持一把 API Key")
-			}
-			p.Key = keys[0]
-			for _, key := range keys[1:] {
-				p.Keys = append(p.Keys, provider.KeyAccount{Key: key})
-			}
-		}
-		if err := v.apply(&p); err != nil {
-			return "", err
-		}
-		id, err := provider.Add(p)
-		return id, providerSaveError(err)
+		id, message, err := v.addProvider(ctx)
+		notice = message
+		return id, err
 	}
 	form.Success = func(id string) {
 		d.selectAccount(id, "")
-		d.Tell("已添加供应商")
+		d.Tell(notice)
 	}
 	return form
 }
@@ -395,10 +424,7 @@ func (d *Manager) editAddresses(id string) {
 		form := &core.Sheet{Title: "编辑供应商", Width: 580}
 		form.Body = func(c *ui.Context) {
 			if p.Account != nil {
-				widgets.KeyValue(c, "订阅供应商", p.Name)
-				widgets.Input(c, "显示名称", "留空恢复默认名称", &v.name)
-				widgets.KeyValue(c, "供应商 ID", id)
-				v.maskingField(c)
+				v.subscriptionFields(c)
 				return
 			}
 			v.tabs(c)
@@ -407,6 +433,8 @@ func (d *Manager) editAddresses(id string) {
 				return
 			}
 			v.basicFields(c, form)
+			d.keysLink(c, v.keysURL())
+			d.providerDetect(c, form, v)
 			d.providerIconField(c, form, v)
 			v.maskingField(c)
 			widgets.Rule(c)
@@ -414,10 +442,7 @@ func (d *Manager) editAddresses(id string) {
 			widgets.LinkRow(c, "删除供应商", p.Shown(), func() { d.confirmProviderDelete(current) })
 		}
 		form.Apply = func(ctx context.Context) (string, error) {
-			if ctx.Err() != nil {
-				return "", ctx.Err()
-			}
-			return "", v.save()
+			return "", v.saveContext(ctx)
 		}
 		return form, ctx.Err()
 	})

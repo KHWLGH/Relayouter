@@ -1,0 +1,129 @@
+package connections
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+)
+
+func (v *providerEditor) addProvider(ctx context.Context) (string, string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", "", err
+	}
+	p := *v.before
+	p.ID, p.Models = strings.TrimSpace(v.id), widgets.SplitList(v.modelIDs)
+	keys := provider.SplitKeys(v.key)
+	if len(keys) > 0 {
+		if p.IsVertex() && len(keys) > 1 {
+			return "", "", errors.New("Vertex 仅支持一把 API Key")
+		}
+		p.Key = keys[0]
+		for _, key := range keys[1:] {
+			p.Keys = append(p.Keys, provider.KeyAccount{Key: key})
+		}
+	}
+	if err := v.apply(&p); err != nil {
+		return "", "", err
+	}
+	keySettingsMu.Lock()
+	if err := ctx.Err(); err != nil {
+		keySettingsMu.Unlock()
+		return "", "", err
+	}
+	id, err := provider.Add(p)
+	keySettingsMu.Unlock()
+	if err != nil {
+		return "", "", providerSaveError(err)
+	}
+	// Add may have chosen a free ID. From this point a retry would create
+	// a second provider, so report any incomplete work on the saved one.
+	return id, addedProviderNotice(ctx, id, &p), nil
+}
+
+func addedProviderNotice(ctx context.Context, id string, submitted *provider.Provider) string {
+	const added = "已添加供应商"
+	if len(submitted.Models) == 0 && len(submitted.Keys) == 0 {
+		return added
+	}
+	p, err := provider.Find(id)
+	if err != nil || p.ID != id || p.Hidden || p.Forgot || p.Account != nil ||
+		p.Preset != submitted.Preset || p.Key != submitted.Key || !slices.Equal(p.Keys, submitted.Keys) ||
+		!slices.Equal(p.Models, submitted.Models) || !sameAddedTarget(p, submitted) {
+		return added + "，配置已变化，请检查自选和密钥模型"
+	}
+	note := added
+	// Join only the explicit picks, before a vendor list can add models.
+	if _, err := provider.JoinPicks(*p, nil); err != nil {
+		note += "，未能同步客户端自选"
+	}
+	if len(p.Keys) == 0 || p.Off || !p.Ready() || !p.ListAsks() {
+		return note
+	}
+	if ctx.Err() != nil {
+		return note + "，已取消模型拉取"
+	}
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	ctx, read := provider.CountKeysRead(ctx)
+	models, err := p.FetchNewKeys(ctx, map[string]map[string]bool{id: {}})
+	if err != nil || len(models) == 0 {
+		note += "，未取得模型列表，可重新拉取"
+	} else {
+		note += fmt.Sprintf("，读取 %d 个模型", len(models))
+	}
+	if read.Unread > 0 {
+		note += fmt.Sprintf("，%d/%d 把密钥未读", read.Unread, read.Keys)
+	}
+	return note
+}
+
+// Magpie normalizes API paths, derives related endpoints and removes
+// duplicate alternates at Save. Only contact origins the form supplied.
+func sameAddedTarget(live, submitted *provider.Provider) bool {
+	if live.Proxy != submitted.Proxy || live.ModelsURL != submitted.ModelsURL || live.ListOff != submitted.ListOff ||
+		!maps.Equal(live.Headers, submitted.Headers) || len(live.AccountProxies) != 0 || len(live.Resolve) != 0 {
+		return false
+	}
+	// A custom relay can host different tenants at the same origin.
+	// Base strips pasted endpoint suffixes just as Save does. Azure and
+	// presets derive their own paths from the resource or preset instead.
+	if submitted.Preset == "" && !submitted.IsAzure() {
+		for _, api := range []provider.Protocol{provider.Chat, provider.Responses, provider.Anthropic, provider.Gemini} {
+			if base := submitted.Base(api); base != "" && base != live.Base(api) {
+				return false
+			}
+		}
+	}
+	urls := func(p *provider.Provider) []string {
+		return []string{p.Chat, p.Responses, p.Anthropic, p.Gemini, p.Decide, p.Decisions, p.MediaURL}
+	}
+	origins := map[string]bool{}
+	for _, raw := range urls(submitted) {
+		if origin := balanceOrigin(raw); origin != "" {
+			origins[origin] = true
+		}
+	}
+	for _, raw := range urls(live) {
+		if raw != "" && !origins[balanceOrigin(raw)] {
+			return false
+		}
+	}
+	for _, raw := range submitted.Addresses {
+		if origin := balanceOrigin(raw); origin != "" {
+			origins[origin] = true
+		}
+	}
+	for _, raw := range live.Addresses {
+		if !origins[balanceOrigin(raw)] {
+			return false
+		}
+	}
+	return true
+}

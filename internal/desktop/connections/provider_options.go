@@ -124,6 +124,12 @@ func sameProviderOptions(a, b *provider.Provider) bool {
 		maps.EqualFunc(a.ExtraBody, b.ExtraBody, func(x, y json.RawMessage) bool { return bytes.Equal(x, y) })
 }
 
+func sameSubscriptionOptions(a, b *provider.Provider) bool {
+	return a.Account.Agent == b.Account.Agent && a.Proxy == b.Proxy &&
+		a.Socket == b.Socket && a.NativeCompaction == b.NativeCompaction &&
+		a.TakesSocket() == b.TakesSocket() && a.CarriesCompaction() == b.CarriesCompaction()
+}
+
 // Used by URL validation and the icon lookup before an unsaved value
 // could be written into a public address or sent as part of a lookup.
 func (v *providerEditor) privateOption(text string) bool {
@@ -190,6 +196,31 @@ func (o *providerOptions) apply(p *provider.Provider) error {
 	if err := o.applyAuth(p); err != nil {
 		return err
 	}
+	if err := o.applyNetwork(p); err != nil {
+		return err
+	}
+	if !slices.Contains(provider.AuthChoices, o.auth) {
+		return errors.New("请选择有效的 Anthropic 认证头")
+	}
+	if o.streamOff && o.streamOnly {
+		return errors.New("请只选择一种流式传输方式")
+	}
+	if o.http1 && !p.HTTP1 && !p.TakesHTTP1() {
+		return errors.New("当前供应商不支持强制 HTTP/1.1")
+	}
+	if thirdPartyAuth(*p) {
+		p.AuthHeader = o.auth
+	}
+	p.MediaAPI = o.media
+	p.StreamOff, p.StreamOnly, p.PassErrors = o.streamOff, o.streamOnly, o.passErrors
+	p.MagpieUserAgent, p.HTTP1, p.ReplayReasoning = !o.passUA, o.http1, o.replay
+	p.Searches = o.searches
+	return nil
+}
+
+// These provider-wide settings also round-trip through Magpie's
+// accountSettings. Per-account overrides belong to the live provider.
+func (o *providerOptions) applyNetwork(p *provider.Provider) error {
 	proxy := o.proxyMode
 	if proxy == "custom" {
 		was := ""
@@ -197,7 +228,7 @@ func (o *providerOptions) apply(p *provider.Provider) error {
 			was = p.Proxy
 		}
 		raw, err := o.proxy.resolve(was)
-		if err != nil || raw == "" || proxyChoice(raw) != "custom" {
+		if err != nil || raw == "" || raw != was && !validKeyProxy(raw) {
 			return errors.New("请填写自定义代理地址，或选择跟随全局设置")
 		}
 		proxy = raw
@@ -206,37 +237,25 @@ func (o *providerOptions) apply(p *provider.Provider) error {
 		return errors.New("请检查已保存代理，或填写 HTTP、HTTPS、SOCKS5 代理地址")
 	}
 	if settings.IsProxyRef(proxy) {
-		all := settings.Ref().Proxies
-		i := slices.IndexFunc(all, func(p settings.NamedProxy) bool { return settings.ProxyRef(p.ID) == proxy })
-		if i < 0 || savedProxyDigest(all[i], all) != o.proxyDigests[proxy] {
+		if digest, ok := keyProxyDigest(proxy); !ok || digest != o.proxyDigests[proxy] {
 			return core.ErrChanged
 		}
 	}
-	if !slices.Contains(provider.AuthChoices, o.auth) {
-		return errors.New("请选择有效的 Anthropic 认证头")
-	}
-	if _, ok := provider.ParseSocket(o.socket); !ok {
-		return errors.New("请选择有效的 Responses WebSocket 模式")
-	}
-	if o.streamOff && o.streamOnly {
-		return errors.New("请只选择一种流式传输方式")
-	}
-	if o.compact && !p.NativeCompaction && !p.CarriesCompaction() {
-		return errors.New("当前地址不支持 Responses 原生压缩，请检查兼容选项")
-	}
-	if o.http1 && !p.HTTP1 && !p.TakesHTTP1() {
-		return errors.New("当前供应商不支持强制 HTTP/1.1")
-	}
-	if thirdPartyAuth(*p) {
-		p.AuthHeader = o.auth
-	}
 	if p.TakesSocket() {
-		p.Socket = o.socket
+		socket, ok := provider.ParseSocket(o.socket)
+		if !ok {
+			return errors.New("请选择有效的 Responses WebSocket 模式")
+		}
+		p.Socket = socket
 	}
-	p.Proxy, p.MediaAPI = proxy, o.media
-	p.StreamOff, p.StreamOnly, p.PassErrors = o.streamOff, o.streamOnly, o.passErrors
-	p.MagpieUserAgent, p.HTTP1, p.ReplayReasoning = !o.passUA, o.http1, o.replay
-	p.NativeCompaction, p.Searches = o.compact, o.searches
+	carries := p.CarriesCompaction()
+	if carries || p.Account == nil {
+		if o.compact && !p.NativeCompaction && !carries {
+			return errors.New("当前地址不支持 Responses 原生压缩，请检查兼容选项")
+		}
+		p.NativeCompaction = o.compact
+	}
+	p.Proxy = proxy
 	return nil
 }
 

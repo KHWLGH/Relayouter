@@ -20,8 +20,8 @@ type providerQuickFill struct {
 }
 
 func (v *providerEditor) rememberFill() {
-	fields, api := slices.Clone(v.fields), v.baseAPI
-	v.fill.undo = func() { v.fields, v.baseAPI = fields, api }
+	fields, api, workspace := slices.Clone(v.fields), v.baseAPI, v.workspace
+	v.fill.undo = func() { v.fields, v.baseAPI, v.workspace = fields, api, workspace }
 }
 
 func (v *providerEditor) undoField(c *ui.Context, form *core.Sheet) {
@@ -132,19 +132,30 @@ func (v *providerEditor) fillSetup(text string) error {
 		return invalid
 	}
 	var key, first, host string
+	var origin *url.URL
+	sameSite := func(raw string) bool {
+		if strings.TrimSpace(raw) == "" {
+			return true
+		}
+		raw = provider.WithScheme(raw, "https")
+		u, err := url.Parse(raw)
+		if err != nil || !v.displayAddress(raw) || u.Hostname() == "" {
+			return false
+		}
+		if origin == nil {
+			origin = u
+		}
+		return origin.Scheme == u.Scheme && provider.SameOrigin(origin.Scheme, origin.Host, u.Scheme, u.Host)
+	}
 	bases := map[string]string{}
 	add := func(prefix, raw string) bool {
 		api := setupAPI(prefix, raw, v.baseAPI)
 		raw = provider.WithScheme(raw, "https")
-		if strings.ContainsAny(raw, "$<>{}\\") || !v.displayAddress(raw) {
-			return false
-		}
-		u, err := url.Parse(raw)
-		if err != nil || u.Host == "" || host != "" && !strings.EqualFold(host, u.Host) {
+		if raw == "" || strings.ContainsAny(raw, "$<>{}\\") || !sameSite(raw) {
 			return false
 		}
 		if first == "" {
-			first, host = api, u.Host
+			first, host = api, origin.Host
 		}
 		base := providerBase(raw, api)
 		if old, ok := bases[api]; ok && old != base {
@@ -179,6 +190,12 @@ func (v *providerEditor) fillSetup(text string) error {
 				}
 			}
 		}
+		// Don't silently ignore a second site in an unrecognized variable.
+		for _, raw := range setupURL.FindAllString(text, -1) {
+			if !sameSite(strings.TrimRight(raw, ",;}")) {
+				return invalid
+			}
+		}
 	default:
 		parts := strings.Fields(text)
 		if len(parts) > 2 || !strings.Contains(parts[0], "://") && !strings.Contains(parts[0], ".") || !add("", parts[0]) {
@@ -194,8 +211,24 @@ func (v *providerEditor) fillSetup(text string) error {
 	if first == "" && key == "" {
 		return invalid
 	}
-	for api, base := range bases {
-		if len(key) >= 4 && strings.Contains(base, key) || v.field(api).private {
+	// Check the entire draft before writing anything, including an address
+	// being replaced: a URL-only paste might otherwise reuse the old key.
+	also, err := v.alternateURLs()
+	if err != nil {
+		return err
+	}
+	for _, field := range v.fields {
+		if field.private && !field.replace {
+			return invalid
+		}
+		also = append(also, field.text, bases[field.api])
+	}
+	for _, raw := range also {
+		if !sameSite(raw) {
+			return errors.New("快捷填写只接受同一站点的地址，请检查协议、主机和端口或另建供应商")
+		}
+		decoded, _ := url.PathUnescape(raw)
+		if len(key) >= 4 && (strings.Contains(raw, key) || strings.Contains(decoded, key)) {
 			return invalid
 		}
 	}

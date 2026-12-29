@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/masking"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
@@ -54,6 +55,9 @@ func (d *Manager) agentSetting(c *ui.Context, a AgentInfo, field agentSetting) {
 			d.Host.Change("已更新 "+a.Name+" 的"+field.name, func() error { return field.write(next) })
 		})).Disabled(d.Saving || d.Agents.Busy)
 	})
+	if field.hint != "" {
+		providerHint(c, field.hint)
+	}
 }
 
 func (d *Manager) agentSpeed(c *ui.Context, a AgentInfo) {
@@ -117,6 +121,28 @@ func (d *Manager) agentAdvanced(c *ui.Context, a AgentInfo, width float32) {
 
 var agentOnOff = []widgets.NamedValue{{Value: "true", Name: "开启"}, {Value: "false", Name: "关闭"}}
 
+const redactionPriority = "整条路由允许原文时直发。否则 Agent 或密钥任一开启就按规则处理，即使全局关闭。"
+
+func redactionOptions(follow string, enabled *bool) []widgets.NamedValue {
+	if enabled != nil {
+		if *enabled {
+			follow += " · 开启"
+		} else {
+			follow += " · 关闭"
+		}
+	}
+	return []widgets.NamedValue{{Name: follow}, {Value: access.RedactOn, Name: "开启"}, {Value: access.RedactOff, Name: "关闭"}}
+}
+
+func agentRedactionSetting(kind string, s *settings.Settings) agentSetting {
+	enabled := masking.WantedIn(s)
+	field := agentPreference("请求脱敏", redactionOptions("跟随全局", &enabled),
+		func() string { return access.AgentRedact(kind) },
+		func(v string) error { return access.SetAgentRedact(kind, v) })
+	field.hint = redactionPriority + "Agent 关闭仅限本机直连（无密钥或默认共享密钥）。"
+	return field
+}
+
 func (a AgentInfo) readAdvanced(ctx context.Context) (*[]agentSetting, error) {
 	s, err := settings.RefChecked()
 	if err != nil {
@@ -156,11 +182,8 @@ func (a AgentInfo) readAdvanced(ctx context.Context) (*[]agentSetting, error) {
 	}
 
 	if !a.noNames && (a.listsModels || len(a.Options) != 0) {
-		modes := []widgets.NamedValue{
-			{Value: "", Name: "跟随全局"}, {Value: provider.SuffixOn, Name: "附加供应商"},
-			{Value: provider.SuffixOwn, Name: "自定义名称除外"}, {Value: provider.SuffixOff, Name: "仅模型名"},
-			{Value: provider.SuffixID, Name: "使用模型 ID"}, {Value: provider.SuffixFirst, Name: "供应商在前"},
-		}
+		current := widgets.NameOf(widgets.ModelNameFormats, provider.SuffixMode())
+		modes := append([]widgets.NamedValue{{Name: "跟随全局 · " + current}}, widgets.ModelNameFormats...)
 		rows = append(rows, agentPreference("模型名称格式", modes, func() string { return provider.AgentSuffix(kind) },
 			func(v string) error { return provider.SetAgentSuffix(kind, v) }))
 	}
@@ -169,9 +192,7 @@ func (a AgentInfo) readAdvanced(ctx context.Context) (*[]agentSetting, error) {
 			func() string { return strconv.FormatBool(!provider.OwnModelsLeftOut(kind)) },
 			func(v string) error { return provider.SetOwnModelsHidden(kind, v == "false") }))
 	}
-	mask := []widgets.NamedValue{{Value: "", Name: "跟随全局"}, {Value: access.RedactOn, Name: "开启"}, {Value: access.RedactOff, Name: "关闭"}}
-	rows = append(rows, agentPreference("请求脱敏", mask, func() string { return access.AgentRedact(kind) },
-		func(v string) error { return access.SetAgentRedact(kind, v) }))
+	rows = append(rows, agentRedactionSetting(kind, s))
 	if live.Telemetry != nil {
 		rows = append(rows, a.telemetrySetting(live.Telemetry, s.AgentTelemetryOff))
 	}

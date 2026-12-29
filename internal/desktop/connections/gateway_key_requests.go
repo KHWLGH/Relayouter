@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/masking"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
@@ -19,10 +20,6 @@ import (
 var gatewayTiers = []widgets.NamedValue{
 	{Name: "跟随请求"}, {Value: settings.CodexTierStandard, Name: "标准"},
 	{Value: "priority", Name: "快速"}, {Value: "ultrafast", Name: "极速"},
-}
-
-var gatewayMasking = []widgets.NamedValue{
-	{Name: "跟随网关"}, {Value: access.RedactOn, Name: "开启"}, {Value: access.RedactOff, Name: "关闭"},
 }
 
 const gatewayPluginRoute = "plugin"
@@ -71,10 +68,10 @@ func (d *Manager) gatewayRequestSettings(c *ui.Context, k Caller) {
 		effort = widgets.Fallback(k.EffortMin, "不限") + " 至 " + widgets.Fallback(k.EffortMax, "不限")
 	}
 	widgets.LinkRow(c, "推理强度", effort, func() { d.editGatewayEffort(k) })
-	d.keySetting(c, "服务等级", k.ServiceTier, gatewayTiers, func(value string) {
+	d.keySetting(c, "服务等级", k.ServiceTier, gatewayTiers, "", func(value string) {
 		d.setGatewaySetting(k, "tier-key", access.Change{ServiceTier: value})
 	})
-	d.keySetting(c, "路由策略", k.Routing, gatewayRoutes, func(value string) {
+	d.keySetting(c, "路由策略", k.Routing, gatewayRoutes, "", func(value string) {
 		if value == gatewayPluginRoute {
 			current := ""
 			if provider.PluginRouting(k.Routing) {
@@ -91,9 +88,7 @@ func (d *Manager) gatewayRequestSettings(c *ui.Context, k Caller) {
 		}
 		d.setGatewaySetting(k, "routing-key", access.Change{Routing: value})
 	})
-	d.keySetting(c, "请求脱敏", k.Redact, gatewayMasking, func(value string) {
-		d.setGatewaySetting(k, "redact-key", access.Change{Redact: value})
-	})
+	d.gatewayRedaction(c, k)
 	zero := "不限"
 	if len(k.Limits()) > 0 {
 		zero = "禁用"
@@ -108,11 +103,65 @@ func (d *Manager) gatewayRequestSettings(c *ui.Context, k Caller) {
 	})
 }
 
-func (d *Manager) keySetting(c *ui.Context, title, value string, options []widgets.NamedValue, change func(string)) {
+func readGatewayRedaction(ctx context.Context) (*bool, error) {
+	s := settings.RefWhole()
+	if s == nil {
+		return nil, errors.New("无法读取网关默认脱敏设置")
+	}
+	on := masking.WantedIn(s)
+	return &on, ctx.Err()
+}
+
+func (d *Manager) gatewayRedaction(c *ui.Context, k Caller) {
+	if d.Gate.Issue != "" {
+		widgets.KeyValue(c, "请求脱敏", "网关设置读取失败，请刷新")
+		return
+	}
+	// The gateway snapshot doesn't carry settings. Read only while this
+	// pane is open and retire its picker as soon as the snapshot changes.
+	panel := ui.Column(c.Key(d.Gate.Data)).FillWidth().Shrink(0)
+	data := ui.Local(panel, "默认脱敏", func() core.Dataset[bool] { return core.Dataset[bool]{} })
+	panel.OnUnmount(func() { core.DiscardData(data) })
+	reload := func() { core.LoadData(d.Runtime, data, true, readGatewayRedaction) }
+	if !data.Busy && data.Data == nil && data.Issue == "" && d.Win != nil {
+		reload()
+	}
+	panel.Children(func() {
+		switch {
+		case data.Issue != "":
+			widgets.LinkRow(c, "请求脱敏", "默认值读取失败 · 重试", reload)
+		case data.Busy:
+			widgets.KeyValue(c, "请求脱敏", "正在读取…")
+		default:
+			d.gatewayRedactionChoice(c, k, data.Data)
+		}
+	})
+}
+
+func (d *Manager) gatewayRedactionChoice(c *ui.Context, k Caller, enabled *bool) {
+	options := redactionOptions("跟随网关", enabled)
+	hint := redactionPriority
+	if k.Issuer != "" {
+		if d.Gate.Data != nil && d.Gate.Data.Callers[k.Issuer].Redact == access.RedactOn {
+			options[0].Name = "跟随 · 签发方开启"
+			hint = "签发密钥已开启脱敏，临时密钥关闭时仍受此约束。" + hint
+		} else {
+			hint += "签发密钥开启脱敏时，临时密钥也随之开启。"
+		}
+	}
+	d.keySetting(c, "请求脱敏", k.Redact, options, hint, func(value string) {
+		d.setGatewaySetting(k, "redact-key", access.Change{Redact: value})
+	})
+}
+
+func (d *Manager) keySetting(c *ui.Context, title, value string, options []widgets.NamedValue, hint string, change func(string)) {
 	widgets.Row(c, 46).PaddingX(6).Gap(12).Children(func() {
 		widgets.Label(c, title, 14, widgets.Ink).Width(104)
 		widgets.Flex(widgets.SelectValue(c, title, value, options, change)).Disabled(d.Saving || d.Gate.Busy)
 	})
+	if hint != "" {
+		ui.Text(c, hint).FillWidth().Font(c.Theme().Font).FontSize(13).LineHeight(1.45).TextColor(widgets.Body).PaddingX(6).MarginBottom(8)
+	}
 	widgets.Rule(c)
 }
 

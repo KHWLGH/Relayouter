@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/masking"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
@@ -25,6 +26,63 @@ var groupRedactions = []widgets.NamedValue{
 	{Value: provider.RedactFollow, Name: "跟随供应商"},
 	{Value: provider.RedactOn, Name: "强制脱敏"},
 	{Value: provider.RedactOff, Name: "跳过脱敏"},
+}
+
+func groupRedactionHint(mode string) string {
+	switch mode {
+	case provider.RedactOn:
+		return "覆盖供应商的跳过设置。全局关闭且 Agent 和密钥跟随时仍发原文。"
+	case provider.RedactOff:
+		return "全组允许原文时优先直发。嵌套组的强制脱敏优先于跳过。"
+	default:
+		return "全部可用成员都允许原文时才跳过，否则按 Agent、密钥和全局设置处理。"
+	}
+}
+
+func readGroupRedaction(ctx context.Context, g provider.Group) (*string, error) {
+	defer provider.Hold()()
+	s := settings.RefWhole()
+	if s == nil || provider.FileError() != nil {
+		return nil, core.ErrChanged
+	}
+	current, members, ok := provider.FindGroup(g.Ref())
+	if !ok || current.ID != g.ID || current.Redact != g.Redact ||
+		!slices.Equal(current.Members, g.Members) || !slices.Equal(current.Off, g.Off) {
+		return nil, core.ErrChanged
+	}
+	// The gateway checks every resolved member, including nested groups
+	// and multiple paths to the same model, before consulting the caller.
+	status := "全局默认关闭"
+	switch {
+	case len(members) == 0:
+		status = "暂无可用成员"
+	case !slices.ContainsFunc(members, func(m provider.Member) bool { return !m.Unmasked() }):
+		status = "全组允许原文"
+	case masking.WantedIn(s):
+		status = "全局默认开启"
+	}
+	return &status, ctx.Err()
+}
+
+func (d *Manager) groupRedaction(c *ui.Context, cat *ProviderCatalog, g provider.Group) {
+	panel := ui.Column(c.Key(cat)).FillWidth().Shrink(0)
+	data := ui.Local(panel, g.ID, func() core.Dataset[string] { return core.Dataset[string]{} })
+	panel.OnUnmount(func() { core.DiscardData(data) })
+	if !g.Disabled && !data.Busy && data.Data == nil && data.Issue == "" && d.Win != nil {
+		core.LoadData(d.Runtime, data, false, func(ctx context.Context) (*string, error) {
+			return readGroupRedaction(ctx, g)
+		})
+	}
+	panel.Children(func() {
+		mode := widgets.NameOf(groupRedactions, widgets.Fallback(g.Redact, provider.RedactFollow))
+		if data.Issue != "" || d.Providers.Issue != "" {
+			mode += " · 状态未知，请刷新"
+		} else if data.Data != nil {
+			mode += " · " + *data.Data
+		}
+		widgets.KeyValue(c, "请求脱敏", mode)
+		providerHint(c, groupRedactionHint(g.Redact))
+	})
 }
 
 func (d *Manager) OpenRouteGroup(id string) {
@@ -63,6 +121,7 @@ func (d *Manager) groupView(c *ui.Context, cat *ProviderCatalog) {
 				assign()
 			}
 			widgets.Button(c, "编辑路由组", true, func() { d.EditGroup(id) }).Disabled(busy)
+			d.groupIdentityMenu(c, g, original, busy)
 			if stored {
 				enabled := !g.Disabled
 				widgets.Tip(c, widgets.Switch(c.Key(id), &enabled).Label("启用路由组"), widgets.SwitchText(enabled)+"路由组").Disabled(busy).OnChange(func() {
@@ -103,7 +162,7 @@ func (d *Manager) groupView(c *ui.Context, cat *ProviderCatalog) {
 				widgets.KeyValue(c, "分配策略", widgets.RouteLabel(g.Routing))
 				widgets.KeyValue(c, "会话亲和性", widgets.NameOf(affinities, g.Affinity))
 			}
-			widgets.KeyValue(c, "请求脱敏", widgets.NameOf(groupRedactions, widgets.Fallback(g.Redact, provider.RedactFollow)))
+			d.groupRedaction(c, cat, g)
 			if g.Note != "" {
 				widgets.Paragraph(c, g.Note)
 			}
@@ -324,13 +383,14 @@ func (d *Manager) groupSheet(cat *ProviderCatalog, id string, redactNew bool) *c
 			widgets.Flex(ui.Column(c)).Children(func() { widgets.NamedChoice(c, "会话亲和性", &g.Affinity, affinities) })
 		})
 		widgets.Row(c, 34).MarginTop(10).Gap(12).Children(func() {
-			widgets.Tip(c, widgets.Label(c, "请求脱敏", 14, widgets.Body), "强制脱敏按全局启用的规则处理，跳过脱敏会原样发送请求。")
+			widgets.Label(c, "请求脱敏", 14, widgets.Body)
 			ui.Spacer(c)
 			current := widgets.Fallback(g.Redact, provider.RedactFollow)
 			widgets.ChoiceBar(c, "请求脱敏", current, groupRedactions, false, func(value string) {
 				g.Redact = value
 			}).Description(widgets.NameOf(groupRedactions, current))
 		})
+		providerHint(c, groupRedactionHint(g.Redact))
 		widgets.Row(c, 30).MarginTop(10).Gap(12).Children(func() {
 			widgets.Label(c, "添加成员", 14, widgets.Body).Width(labelWidth)
 			widgets.Flex(memberPicker(c, cat, id, widgets.SplitList(members), func(ref string) {

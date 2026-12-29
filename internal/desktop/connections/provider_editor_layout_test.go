@@ -81,6 +81,11 @@ func TestProviderOptionsLayout(t *testing.T) {
 				}
 			}
 			check("add", "基础设置", "代理与兼容", "快捷填写", "主协议 System One", "OpenAI Chat", "输入 API Key")
+			tt.Scroll(180, 170, 0, 400)
+			editorClick(t, tt, "协议探测")
+			tt.Scroll(180, 170, 0, 400)
+			check("detect", "探测模型", "开始探测", "逐个探测")
+			tt.Scroll(180, 170, 0, -1000)
 			d.editAddresses(p.ID)
 			check("edit", "主协议 Responses", "OpenAI Responses")
 			editorClick(t, tt, "更多地址")
@@ -94,7 +99,44 @@ func TestProviderOptionsLayout(t *testing.T) {
 			editorClick(t, tt, "不脱敏发送")
 			tt.Scroll(180, 170, 0, 400)
 			tt.Advance(180 * time.Millisecond)
-			check("masking", "不脱敏发送", "开关 不脱敏发送", "删除供应商")
+			check("masking", "协议探测", "不脱敏发送", "开关 不脱敏发送", "删除供应商")
+			tt.Scroll(180, 170, 0, -1000)
+			subscription := newProviderEditor(&provider.Provider{
+				Name: "ChatGPT", ID: "codex", Account: &provider.Account{Agent: "codex"},
+				Responses: base + "/v1", Proxy: p.Proxy,
+			})
+			h.sheet = &core.Sheet{Title: "编辑供应商", Body: subscription.subscriptionFields}
+			check("subscription", "显示名称", "更换代理地址", "Responses WebSocket 关闭", "开关 使用 Responses 原生上下文压缩")
+			remote, _ := provider.FromPreset(provider.RemoteMagpiePreset)
+			remote.Chat = base + "/v1"
+			remote.Addresses = []string{"http://127.0.0.1:4321", "http://user:" + p.Key + "@127.0.0.1:4322"}
+			v := newProviderEditor(&remote)
+			v.tab = "api"
+			h.sheet = &core.Sheet{Title: "编辑供应商", Body: func(c *ui.Context) {
+				v.tabs(c)
+				v.moreAddresses(c, h.sheet)
+			}}
+			check("remote", "更多地址", "添加备用地址", "更换备用地址 1", "移除备用地址 2")
+			local, _ := provider.FromPreset(provider.OMLXPreset)
+			v = newProviderEditor(&local)
+			v.adding = true
+			h.sheet = &core.Sheet{Title: "添加供应商", Body: func(c *ui.Context) {
+				v.tabs(c)
+				v.basicFields(c, h.sheet)
+			}}
+			check("local", "输入服务器地址", "输入 API Key")
+			decision, _ := provider.FromPreset("bailian-decision")
+			decision.Decide = "https://ws-sample.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1"
+			v = newProviderEditor(&decision)
+			h.sheet = &core.Sheet{Title: "编辑供应商", Body: func(c *ui.Context) {
+				v.tabs(c)
+				v.basicFields(c, h.sheet)
+				d.keysLink(c, v.keysURL())
+			}}
+			check("workspace", "地区与套餐", "输入工作空间 ID")
+			if tt.HasText("ws-sample") || !tt.HasText("Singapore") || !tt.HasText("创建 API Key") {
+				t.Fatal("workspace field, region or keys link failed")
+			}
 		}
 	}
 }
