@@ -28,7 +28,7 @@ func Load(ctx context.Context, previous []provider.SubscriptionQuota, ask bool, 
 		provider.ReadAllCards(ctx)
 	}
 	now := time.Now()
-	cards := provider.CachedCards(now)
+	cards := withEstimates(provider.CachedCards(now), now)
 	if ask && one == nil && ctx.Err() == nil {
 		attachActions(cards, provider.SubscriptionUsage(provider.KeptOnly(ctx)))
 	}

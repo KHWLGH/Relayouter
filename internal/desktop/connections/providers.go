@@ -29,6 +29,8 @@ type ProviderInfo struct {
 	ID, Name, Host, routing, login string
 	off, Ready                     bool
 	Keys                           []provider.KeyInfo
+	BalanceQuery, OwnBalance       bool
+	KeyBalanceAuth                 bool
 	accounts                       []provider.Login
 	Models                         []widgets.Item
 	picks, patterns                []string
@@ -59,6 +61,9 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 			info.readAccounts(&p)
 		} else {
 			info.Keys = p.KeyList()
+			info.BalanceQuery = supportsBalance(p)
+			info.OwnBalance = p.TakesOwnBalance() || len(p.KeyOwnBalances) > 0
+			info.KeyBalanceAuth = provider.TakesKeyBalanceAuth(p) || len(p.KeyBalanceAuth) > 0
 		}
 		models := p.Available()
 		info.picks = p.PicksOf(models)
@@ -257,6 +262,9 @@ func (d *Manager) credentials(c *ui.Context, p ProviderInfo, credentials string)
 			widgets.Row(c, 46).Gap(8).Children(func() {
 				widgets.Label(c, fmt.Sprintf("共 %d 把密钥", len(p.Keys)), 14, widgets.Body)
 				ui.Spacer(c)
+				if p.BalanceQuery {
+					widgets.IconButton(c, "额度", "余额查询", false, func() { d.editBalanceQuery(p) }).Disabled(d.Saving)
+				}
 				widgets.IconButton(c, "plus", "添加密钥", false, func() { d.addUpstreamKey(p) })
 			})
 			widgets.Rule(c)

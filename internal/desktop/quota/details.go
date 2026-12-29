@@ -57,6 +57,18 @@ func (d *Dashboard) quotaEstimate(q provider.SubscriptionQuota, h *provider.Quot
 				if q.Balance != "" {
 					widgets.KeyValue(c, "可用余额", q.Balance)
 				}
+				if e := q.Estimate; e != nil {
+					widgets.KeyValue(c, "手动余额起算时间", e.From.Local().Format("2006/01/02 15:04"))
+					if !e.SpentUnknown {
+						widgets.KeyValue(c, "本期已计费", fmt.Sprintf("$%.4f", e.Spent))
+					}
+					if e.Rate > 0 {
+						widgets.KeyValue(c, "美元兑人民币", fmt.Sprintf("%.4f", e.Rate))
+					}
+					if e.Next != nil {
+						widgets.KeyValue(c, "基础余额重置", e.Next.Local().Format("2006/01/02 15:04"))
+					}
+				}
 				if q.CreditsPool != "" || q.SharedBalance != "" {
 					widgets.KeyValue(c, "余额归属", "同一账号或工作区共享")
 				}
@@ -64,7 +76,11 @@ func (d *Dashboard) quotaEstimate(q provider.SubscriptionQuota, h *provider.Quot
 					widgets.KeyValue(c, "余额归属", "可能与同供应商的其他密钥共享")
 				}
 				for _, part := range q.BalanceSplit {
-					widgets.KeyValue(c, widgets.Fallback(part.Label, "余额组成"), part.Text)
+					name := widgets.Fallback(part.Label, "余额组成")
+					if part.Expires != nil {
+						name = widgets.Fallback(part.Label, "赠款") + " · " + part.Expires.Local().Format("01/02 15:04") + " 到期"
+					}
+					widgets.KeyValue(c, name, part.Text)
 				}
 				for _, part := range q.BalanceParts {
 					name := widgets.Fallback(part.Label, "余额")

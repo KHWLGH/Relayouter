@@ -74,7 +74,7 @@ func fixture() *desktop {
 		pid := []string{"openai", "anthropic", "google", "deepseek"}[i]
 		p.Providers = append(p.Providers, stats.Group{ID: pid, Metrics: p.Models[i].Metrics, Recent: recent})
 		d.Providers.Data.Items = append(d.Providers.Data.Items, widgets.Item{ID: pid, Name: name, Note: []string{"2 个密钥   /   可用", "1 个密钥   /   可用", "2 个密钥   /   可用", "1 个密钥   /   已停用"}[i]})
-		info := connections.ProviderInfo{ID: pid, Name: name, Host: "api." + pid + ".com", Ready: true, Keys: []provider.KeyInfo{
+		info := connections.ProviderInfo{ID: pid, Name: name, Host: "api." + pid + ".com", Ready: true, BalanceQuery: true, OwnBalance: true, Keys: []provider.KeyInfo{
 			{ID: "first", Masked: "•••• 8F2A", Name: "Primary", Active: true, On: true, Weight: 1},
 			{ID: "second", Masked: "•••• 7C73", Name: "Backup", On: true, Weight: 1}}}
 		for _, id := range []string{"gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.3-codex", "gpt-5.2", "gpt-5.2-pro"} {

@@ -151,6 +151,7 @@ func (d *Dashboard) visibleCards(showHidden bool, query string, hiddenProviders 
 		}
 		if b, ok := d.QuotaDisplay.Balance[key]; ok && (showHidden || !slices.Contains(d.Options.HiddenCards, allowance.CardID(b))) {
 			q.Balance, q.BalanceParts, q.BalanceSplit = b.Balance, b.BalanceParts, b.BalanceSplit
+			q.Estimate = b.Estimate
 			q.BalanceTrend, q.SharedBalance, q.MaybeShared = b.BalanceTrend, b.SharedBalance, b.MaybeShared
 			if b.CreditsPool != "" {
 				q.CreditsPool = b.CreditsPool

@@ -2,6 +2,7 @@ package connections
 
 import (
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
@@ -13,6 +14,7 @@ type Host interface {
 	Confirm(title, explanation, verb string, apply func() error)
 	EditText(title, field, value string, private bool, save func(string) error)
 	FetchSection(force bool)
+	FetchQuota(ask bool, one *provider.SubscriptionQuota)
 	InvalidateRelated()
 	OpenAgentHistory(id string)
 	Reload()
