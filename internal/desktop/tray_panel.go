@@ -30,8 +30,12 @@ func (d *desktop) showTrayPanel() {
 	d.openPanel(false)
 }
 
+func (d *desktop) canOpenPanel() bool {
+	return d.Win != nil && (d.tray != nil || backgroundAutomation)
+}
+
 func (d *desktop) openPanel(models bool) {
-	if d.quitting || d.tray == nil {
+	if d.quitting || !d.canOpenPanel() {
 		return
 	}
 	if d.trayPanel != nil {
@@ -50,13 +54,19 @@ func (d *desktop) openPanel(models bool) {
 		d.trayModels.All()
 	}
 	d.trayCopiedUntil = time.Time{}
-	panel := mygo.NewFlyout(mygo.FlyoutOptions{
+	opts := mygo.FlyoutOptions{
 		Tray: d.tray, Placement: mygo.PlacementTopEnd, Gap: 6,
 		Width: trayWidth, Height: trayHeight, FitContent: true,
 		MinWidth: trayWidth, MaxWidth: trayWidth,
 		Shadow: true, Focusable: true, Hidden: true,
 		BackgroundColor: d.paperColor(), Content: ui.View(d.trayView),
-	})
+	}
+	// A flyout needs one owner. Keep the actual tray view and input
+	// handling without registering a test icon in the Windows taskbar.
+	if backgroundAutomation {
+		opts.Parent = d.Win
+	}
+	panel := mygo.NewFlyout(opts)
 	d.trayPanel = panel
 	panel.OnClosed(func() {
 		if d.trayPanel == panel {

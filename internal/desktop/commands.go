@@ -42,7 +42,7 @@ func (d *desktop) openCommands() {
 }
 
 func (d *desktop) chooseModel() {
-	if d.tray == nil || d.Win == nil {
+	if !d.canOpenPanel() {
 		d.OpenAgent("")
 		return
 	}

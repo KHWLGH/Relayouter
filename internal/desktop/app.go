@@ -50,11 +50,14 @@ func Run() {
 		d.Live = true
 		work := mygo.Screen.PrimaryDisplay().WorkArea
 		opts := d.initialWindow(work)
-		opts.Hidden, opts.AlwaysOnTop = prefs.OpenInTray, prefs.OnTop
+		opts.Hidden, opts.AlwaysOnTop = prefs.OpenInTray || backgroundAutomation, prefs.OnTop
+		opts.SkipTaskbar = backgroundAutomation
 		opts.BackgroundColor, opts.Content = d.paperColor(), ui.View(d.view)
 		d.Win = mygo.NewWindow(opts)
 		_ = d.Win.SetIcon(assets.Icon)
-		d.installTray()
+		if !backgroundAutomation {
+			d.installTray()
+		}
 		d.loadTrayPreferences(prefs)
 		if opts.Hidden && d.tray == nil && !backgroundAutomation {
 			d.Win.Show()

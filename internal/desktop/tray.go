@@ -18,6 +18,9 @@ func (d *desktop) revealWindow() {
 	if d.trayPanel != nil {
 		d.trayPanel.Close()
 	}
+	if backgroundAutomation {
+		return
+	}
 	d.Win.Show()
 	if d.Win.IsMinimized() {
 		d.Win.Restore()

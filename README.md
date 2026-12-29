@@ -93,7 +93,7 @@ Windows 原生桌面客户端。MyGo 负责窗口与绘制，Magpie 提供网关
 
 桌面测试使用临时用户目录和本机回环地址，并设置 `RELAYOUTER_NO_CODEX_RESTART=1`，关闭内置网关对 Codex 桌面应用的自动重启。Windows 上 Magpie 无法通过进程环境区分不同的 `CODEX_HOME`。日常运行时也可设置此变量，待当前任务完成后自行重启 Codex 以加载新配置。
 
-`TestBackgroundUI` 临时构建带 `e2e` 标签的客户端，通过 `MYGO_AUTOMATION` 指定的本地套接字向隐藏窗口发送输入。在供应商页选择 Codex 后，用 Ctrl+K 打开「切换模型」，再从托盘选择另一个模型。测试检查两个窗口的可见性与焦点、回读临时配置，并在退出后检查端口释放。设置 `RELAYOUTER_PREVIEWS` 可保存 `background-codex.png` 和 `background-tray.png`。正式程序只使用 `nogui` 标签，自动化插件仅随 `e2e` 编译。
+`TestBackgroundUI` 临时构建带 `e2e` 标签的客户端，通过 `MYGO_AUTOMATION` 指定的本地套接字向隐藏窗口发送输入。测试把托盘面板挂在隐藏主窗口上，免去注册系统托盘图标。在供应商页选择 Codex 后，用 Ctrl+K 打开「切换模型」，再从托盘面板选择另一个模型。测试检查两个窗口的可见性与焦点、回读临时配置，并在退出后检查端口释放。设置 `RELAYOUTER_PREVIEWS` 可保存 `background-codex.png` 和 `background-tray.png`。正式程序只使用 `nogui` 标签，自动化插件仅随 `e2e` 编译。
 
 打包测试 `TestPackagedDesktop` 默认从仅托盘状态启动正式程序。本机模拟上游返回 200、400 和 429，测试按路由编号核对进行中的请求、最终响应、计费密钥和缓存用量，并检查更改 Token 预算后实际到达上游的请求数。后台界面测试用临时 Codex 配置中的地址发起 Responses 请求，打包测试用 Messages 请求核对 Claude Code 的 Haiku 路由。显式选择 `NativeTray` 时，会另行验证正常窗口、隐藏启动、重复启动唤回、左键快速面板和右键「切换模型」。
 

@@ -44,7 +44,8 @@ func TestBackgroundUI(t *testing.T) {
 	}
 	root := desktopProfile(t)
 	s := settings.Defaults()
-	s.OpenInTray = true
+	// Automation must stay invisible even with the normal window preference.
+	s.OpenInTray = false
 	s.AgentOrder = []string{"codex"}
 	if err := settings.Save(s); err != nil {
 		t.Fatal(err)
