@@ -21,6 +21,7 @@ import (
 
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -78,7 +79,8 @@ func TestBackgroundUI(t *testing.T) {
 	main := ui.hiddenWindows(1)[0].ID
 	ui.window = main
 	waitUntil(t, "missing isolated gateway", func() bool { return gatewayAlive(addr, cmd.Process.Pid) })
-	ui.checkPluginPage()
+	ui.checkPluginPage(previews)
+	ui.checkWorkspaceNavigation(previews)
 	ui.search("localtest/demo", "demo")
 	ui.press(ui.find("设为主模型 localtest/demo"))
 	// A single available Agent saves immediately. Otherwise the same
@@ -167,6 +169,66 @@ func TestBackgroundUI(t *testing.T) {
 	}
 }
 
+func (ui *automation) checkWorkspaceNavigation(previews string) {
+	ui.t.Helper()
+	ui.search("请求记录", "请求记录")
+	for _, label := range []string{"用量 概览", "用量 额度", "用量 请求", "用量 会话", "用量 上下文"} {
+		ui.find(label)
+	}
+	if ui.element("请求记录") != "" {
+		ui.t.Fatal("request list still has a second navigation entry")
+	}
+	ui.press(ui.find("用量 概览"))
+	ui.press(ui.find("用量 请求"))
+	ui.search("本机偏好", "本机偏好")
+	ui.find("界面缩放")
+	ui.find("登录系统时启动 Relayouter")
+	ui.snapshot(previews, "background-local-settings.png")
+	ui.checkResourceTrash(previews)
+	ui.hiddenWindows(1)
+}
+
+func (ui *automation) checkResourceTrash(previews string) {
+	ui.t.Helper()
+	const name = "review-patch"
+	const description = "检查本地改动并生成评审意见"
+	path := filepath.Join(library.SkillPath(name), "SKILL.md")
+	if !strings.HasPrefix(path, settings.Dir()+string(filepath.Separator)) {
+		ui.t.Fatal("skill fixture must be in the disposable profile")
+	}
+	ui.search("技能", "技能")
+	ui.press(ui.find("新建技能"))
+	for _, field := range []struct{ label, value string }{{"技能名称", name}, {"说明", description}} {
+		ui.call("act", map[string]any{"id": ui.find(field.label), "action": "focus"}, nil)
+		ui.input("text", field.value)
+	}
+	ui.press(ui.find("创建"))
+	ui.find("导出技能")
+	original, err := os.ReadFile(path)
+	if err != nil || !bytes.Contains(original, []byte(description)) {
+		ui.t.Fatal("skill was not created in the isolated library", err)
+	}
+	ui.press(ui.find("取消"))
+	ui.press(ui.find("移入回收站 " + name))
+	ui.press(ui.find("移入回收站"))
+	waitUntil(ui.t, "skill file did not leave the library", func() bool {
+		_, err := os.Stat(path)
+		return os.IsNotExist(err) && ui.element("同步分配") != ""
+	})
+	ui.search("资源回收站", "资源回收站")
+	ui.find("彻底删除 " + name)
+	ui.snapshot(previews, "background-resource-trash.png")
+	ui.press(ui.find("查看回收记录 " + name))
+	ui.press(ui.find("恢复"))
+	waitUntil(ui.t, "restored skill file changed", func() bool {
+		restored, err := os.ReadFile(path)
+		return err == nil && bytes.Equal(restored, original) && ui.element("同步分配") != ""
+	})
+	ui.press(ui.find("选择 技能"))
+	ui.find("分配 " + name)
+	ui.snapshot(previews, "background-resource-restored.png")
+}
+
 func (ui *automation) checkAgentVisibility(previews string) {
 	t, main := ui.t, ui.window
 	t.Helper()
@@ -225,12 +287,42 @@ func (ui *automation) checkSubagentRoutes(config, addr, previews string) {
 	})
 	ui.hiddenWindows(1)
 	ui.snapshot(previews, "background-route.png")
+	ui.checkRequestPrivacy(previews)
 	ui.search("codex", "Codex")
 	set(provider.CodexSubagentLead)
 	checkCodexRoute(t, config, addr, "", "localtest/demo", "demo")
 	checkCodexRoute(t, config, addr, "collab_spawn", "localtest/other", "demo")
 	set("")
 	checkCodexRoute(t, config, addr, "collab_spawn", "localtest/other", "other")
+}
+
+// A completed request must be readable from its route. Turn off request
+// content in the temporary profile, then reopen the same route and check
+// that its in-memory bodies have actually gone away.
+func (ui *automation) checkRequestPrivacy(previews string) {
+	ui.t.Helper()
+	ui.press(ui.find("请求与响应"))
+	ui.press(ui.find("响应"))
+	ui.press(ui.find("HTTP 头"))
+	ui.press(ui.find("关闭面板"))
+	toggle := func(on bool) {
+		ui.t.Helper()
+		ui.search("显示请求正文", "显示请求正文")
+		ui.press(ui.find("显示请求正文"))
+		waitUntil(ui.t, "request visibility did not persist", func() bool {
+			s, err := settings.LoadChecked()
+			return err == nil && s.ShowRequestText == on && s.HideRequestText != on && ui.element("显示请求正文") != ""
+		})
+	}
+	toggle(false)
+	ui.search("请求路由", "请求路由")
+	ui.press(ui.find("请求与响应"))
+	ui.press(ui.find("请求"))
+	ui.find("打开隐私设置")
+	ui.snapshot(previews, "background-request-hidden.png")
+	ui.press(ui.find("关闭面板"))
+	toggle(true)
+	ui.hiddenWindows(1)
 }
 
 func (ui *automation) checkTrayEffort(config string) {
@@ -451,7 +543,11 @@ func (ui *automation) nodes() []uiNode {
 func (ui *automation) element(label string) string {
 	ui.t.Helper()
 	for _, node := range ui.nodes() {
-		if node.Label == label && (node.Role == "button" || node.Role == "textField" || node.Role == "switch") && !slices.Contains(node.States, "disabled") {
+		if node.Label != label || slices.Contains(node.States, "disabled") {
+			continue
+		}
+		switch node.Role {
+		case "button", "menuButton", "textField", "switch":
 			return node.ID
 		}
 	}

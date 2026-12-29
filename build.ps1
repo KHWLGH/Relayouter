@@ -17,7 +17,12 @@ function Invoke-Go {
 Push-Location -LiteralPath $PSScriptRoot
 try {
     if ($Task -in 'Check', 'Release') {
-        $unformatted = & gofmt -l .
+        # dist may hold generated previews or source snapshots from an
+        # earlier build. Check this checkout's sources, including new files.
+        $sourcePaths = Get-ChildItem -LiteralPath $PSScriptRoot |
+            Where-Object { $_.Name -ne 'dist' -and ($_.PSIsContainer -or $_.Extension -eq '.go') } |
+            Select-Object -ExpandProperty FullName
+        $unformatted = & gofmt -l $sourcePaths
         if ($LASTEXITCODE -ne 0) {
             throw 'gofmt failed'
         }

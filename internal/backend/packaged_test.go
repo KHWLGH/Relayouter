@@ -22,6 +22,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/yetone/magpie/internal/agentenv"
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/backup"
 	"github.com/yetone/magpie/internal/gateway"
@@ -57,6 +58,9 @@ func desktopProfile(t *testing.T) string {
 	// Keep MyGo's per-instance Unix socket short even under a long TEMP.
 	// Both processes resolve this directory inside the disposable profile.
 	t.Setenv("XDG_RUNTIME_DIR", ".")
+	for _, name := range agentenv.Vars {
+		t.Setenv(name, "")
+	}
 	for _, name := range []string{"USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "TEMP", "TMP", "CODEX_HOME", "CLAUDE_CONFIG_DIR"} {
 		t.Setenv(name, root)
 	}

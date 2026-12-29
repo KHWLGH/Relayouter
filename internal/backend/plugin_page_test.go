@@ -26,14 +26,16 @@ func installTestPage(t *testing.T) {
 	  let refused = false
 	  try { await magpie.read("usage:summary") } catch { refused = true }
 	  if (!refused || !providers || !day) throw new Error("unexpected plugin permissions")
-	  if (previous.passed) {
+	  if (previous.seed !== 42) throw new Error("missing initial options")
+	  let away = false
+	  magpie.onVisibility(async visible => {
+	    if (!visible) { away = true; return }
+	    if (!away || !(await magpie.options.get()).passed) return
 	    // Magpie allows one options write per second.
 	    await new Promise(resolve => setTimeout(resolve, 1050))
 	    await magpie.options.set({reopened:true})
-	  } else {
-	    if (previous.seed !== 42) throw new Error("missing initial options")
-	    await magpie.options.set({passed:true})
-	  }
+	  })
+	  await magpie.options.set({passed:true})
 	  document.getElementById("result").textContent = "已读取供应商并保存选项"
 	})()`
 	list, err := json.Marshal(plugin.List{Plugins: []plugin.Entry{{Spec: dir, Options: map[string]any{"seed": 42}}}})
@@ -47,9 +49,12 @@ func installTestPage(t *testing.T) {
 	}
 }
 
-func (ui *automation) checkPluginPage() {
+func (ui *automation) checkPluginPage(previews string) {
 	t := ui.t
 	ui.search("插件", "插件")
+	ui.find("打开插件 本机验证")
+	ui.find("插件市场")
+	ui.snapshot(previews, "background-plugins.png")
 	ui.press(ui.find("打开插件 本机验证"))
 	ui.find("关闭面板")
 	waitUntil(t, "hidden plugin did not complete the settings and permission checks", func() bool {
@@ -85,5 +90,24 @@ func (ui *automation) checkPluginPage() {
 	if _, err := os.Stat(filepath.Join(dir, "index.html")); err != nil {
 		t.Fatal("uninstall damaged the local source", err)
 	}
+	// The library builtin contributes two destinations to the native shell.
+	// Switching it in the isolated profile must update both immediately.
+	for _, node := range ui.nodes() {
+		if node.Role == "textField" {
+			ui.call("act", map[string]any{"id": node.ID, "action": "focus"}, nil)
+			ui.input("text", "library")
+			break
+		}
+	}
+	const library = "启用 资源库与作品"
+	ui.find("资源库")
+	ui.find("作品")
+	ui.press(ui.find(library))
+	waitUntil(t, "disabled built-in still in navigation", func() bool {
+		return ui.element("资源库") == "" && ui.element("作品") == ""
+	})
+	ui.press(ui.find(library))
+	ui.find("资源库")
+	ui.find("作品")
 	ui.hiddenWindows(1)
 }
