@@ -27,6 +27,29 @@ func catalogLabel(c *ui.Context, item widgets.Item) {
 	})
 }
 
+// Build picker labels once on the worker. The ID is the value sent to
+// Magpie, even when several providers use the same display name.
+func modelTargets(ctx context.Context, allowed func(string) bool) ([]widgets.NamedValue, map[string]widgets.Item, error) {
+	var choices []widgets.NamedValue
+	items := make(map[string]widgets.Item)
+	for _, entry := range provider.Catalog() {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		if allowed != nil && !allowed(entry.ID) {
+			continue
+		}
+		item := catalogItem(entry)
+		items[item.ID] = item
+		name := item.ID + "   ·   " + item.Note
+		if item.Name != item.ID && item.Name != entry.Model {
+			name += "   " + item.Name
+		}
+		choices = append(choices, widgets.NamedValue{Value: item.ID, Name: name})
+	}
+	return choices, items, ctx.Err()
+}
+
 func providerMode(p *provider.Provider) string {
 	switch {
 	case p.ServesNone():

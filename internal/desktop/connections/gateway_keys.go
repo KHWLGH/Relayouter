@@ -151,6 +151,11 @@ func (d *Manager) keyPermissions(c *ui.Context, k Caller) {
 	})
 	widgets.LinkRow(c, "模型范围", modelScopeSummary(k), func() { d.editKeyScope(k, false) })
 	widgets.LinkRow(c, "账号范围", accountScopeSummary(k.Accounts), func() { d.editKeyScope(k, true) })
+	names := "使用原模型 ID"
+	if len(k.Aliases) != 0 {
+		names = fmt.Sprintf("已设置 %d 个", len(k.Aliases))
+	}
+	widgets.LinkRow(c, "模型别名", names, func() { d.editKeyAliases(k) })
 	widgets.LinkRow(c, "MCP 工具", widgets.Fallback(strings.Join(k.MCP, "、"), "默认"), func() {
 		value := strings.Join(k.MCP, "\n")
 		d.Host.PromptSheet(&core.Sheet{Title: "MCP 工具", Body: func(c *ui.Context) {

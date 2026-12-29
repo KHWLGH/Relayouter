@@ -71,18 +71,9 @@ func readFallbacks(ctx context.Context, source ProviderInfo) (*fallbackEditor, e
 		e.original, e.global = p.Fallback, s.Fallback
 	}
 	e.order = slices.Clone(e.original)
-	e.items = make(map[string]widgets.Item)
-	for _, entry := range provider.Catalog() {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		item := catalogItem(entry)
-		e.items[item.ID] = item
-		name := item.ID + "   ·   " + item.Note
-		if item.Name != item.ID && item.Name != entry.Model {
-			name += "   " + item.Name
-		}
-		e.catalog = append(e.catalog, widgets.NamedValue{Value: item.ID, Name: name})
+	e.catalog, e.items, err = modelTargets(ctx, nil)
+	if err != nil {
+		return nil, err
 	}
 	e.list.Key = func(i int) any { return e.order[i] }
 	e.list.KeepOffset = true

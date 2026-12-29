@@ -251,6 +251,31 @@ func (ui *automation) checkTrayEffort(config string) {
 	})
 }
 
+func listedModels(t *testing.T, addr, token, userAgent string) []string {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+addr+"/v1/models", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("User-Agent", userAgent)
+	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 3 * time.Second}
+	res, err := client.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer res.Body.Close()
+	var models struct{ Data []struct{ ID string } }
+	if res.StatusCode != http.StatusOK || json.NewDecoder(res.Body).Decode(&models) != nil {
+		return nil
+	}
+	ids := make([]string, len(models.Data))
+	for i, m := range models.Data {
+		ids[i] = m.ID
+	}
+	return ids
+}
+
 // The Agent list controls discovery. Existing conversations can still
 // name a hidden model, and restoring it must put it back in the tray.
 func (ui *automation) checkAgentList(config, addr, previews string) {
@@ -260,29 +285,9 @@ func (ui *automation) checkAgentList(config, addr, previews string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+addr+"/v1/models", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Authorization", "Bearer "+table["experimental_bearer_token"])
-	req.Header.Set("User-Agent", "codex_cli_rs/0.160.0")
-	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 3 * time.Second}
 	listed := func(want ...string) bool {
-		res, err := client.Do(req.Clone(t.Context()))
-		if err != nil {
-			return false
-		}
-		defer res.Body.Close()
-		var models struct{ Data []struct{ ID string } }
-		if res.StatusCode != http.StatusOK || json.NewDecoder(res.Body).Decode(&models) != nil {
-			return false
-		}
-		var got []string
-		for _, m := range models.Data {
-			if strings.HasPrefix(m.ID, "localtest/") {
-				got = append(got, m.ID)
-			}
-		}
+		ids := listedModels(t, addr, table["experimental_bearer_token"], "codex_cli_rs/0.160.0")
+		got := slices.DeleteFunc(ids, func(id string) bool { return !strings.HasPrefix(id, "localtest/") })
 		return slices.Equal(got, want)
 	}
 	if !listed("localtest/demo", "localtest/other") {
