@@ -95,6 +95,14 @@ func (d *Library) Artifacts(c *ui.Context, art *ArtCollection) {
 				d.Host.Change("已"+archive, func() error { return updateArtifact(a, artifact.MetaPatch{Archived: &next}) })
 			}).Disabled(d.Saving || d.Works.Busy)
 			ui.Spacer(c)
+			widgets.Quick(c, "trash", "删除作品", func() {
+				d.Host.Confirm("删除作品", "删除「"+a.Title+"」的全部版本并撤下分享链接。", "删除", func() error {
+					if err := checkArtifact(a); err != nil {
+						return err
+					}
+					return artifact.Delete(a.ID)
+				})
+			}).Disabled(d.Saving || d.Works.Busy)
 			widgets.Button(c, "创建副本", false, func() {
 				var duplicateID string
 				d.Host.ChangeAfter("已创建副本", func() error {
@@ -150,7 +158,7 @@ func (d *Library) editArtifact(a *artifact.Artifact) {
 	}})
 }
 
-func updateArtifact(a *artifact.Artifact, patch artifact.MetaPatch) error {
+func checkArtifact(a *artifact.Artifact) error {
 	live, err := artifact.Get(a.ID)
 	if err != nil {
 		return err
@@ -158,6 +166,13 @@ func updateArtifact(a *artifact.Artifact, patch artifact.MetaPatch) error {
 	if !live.Updated.Equal(a.Updated) || live.Title != a.Title || live.Folder != a.Folder || live.Description != a.Description || live.Archived != a.Archived || live.Pinned != a.Pinned {
 		return core.ErrChanged
 	}
-	_, err = artifact.SetMeta(a.ID, patch)
+	return nil
+}
+
+func updateArtifact(a *artifact.Artifact, patch artifact.MetaPatch) error {
+	if err := checkArtifact(a); err != nil {
+		return err
+	}
+	_, err := artifact.SetMeta(a.ID, patch)
 	return err
 }

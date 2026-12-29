@@ -59,4 +59,28 @@ func TestQuickAssignment(t *testing.T) {
 			}
 		}
 	}
+
+	catalog, err := ReadLibrary(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	skill := catalog.Categories["技能"][0]
+	serverRow := catalog.Categories["MCP 服务"][0]
+	if err := catalog.remove("MCP 服务", serverRow); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.remove("技能", skill); err == nil {
+		t.Fatal("accepted old catalog")
+	}
+	catalog, err = ReadLibrary(t.Context())
+	if err != nil || len(catalog.Categories["MCP 服务"]) != 0 || len(catalog.Categories["技能"]) != 1 {
+		t.Fatal("removed wrong resource", err)
+	}
+	if err := catalog.remove("技能", skill); err != nil {
+		t.Fatal(err)
+	}
+	catalog, err = ReadLibrary(t.Context())
+	if err != nil || len(catalog.Categories["技能"]) != 0 {
+		t.Fatal("skill remained", err)
+	}
 }

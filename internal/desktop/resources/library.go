@@ -2,6 +2,7 @@ package resources
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -22,6 +23,8 @@ type ResourceLibrary struct {
 	Agents     []widgets.Item
 	Targets    map[string][]widgets.Item
 	projects   []*library.Project
+	icons      map[string]string
+	revision   [32]byte
 }
 
 type Resource struct {
@@ -31,11 +34,19 @@ type Resource struct {
 
 // Magpie's discovery pass also adopts folders and repairs broken links.
 // Reading the saved format keeps navigation free of those side effects.
+func libraryBytes() ([]byte, error) {
+	return edit.Read(filepath.Join(settings.Dir(), "library.json"))
+}
+
 func storedLibrary() (*library.Library, error) {
-	data, err := edit.Read(filepath.Join(settings.Dir(), "library.json"))
+	data, err := libraryBytes()
 	if err != nil {
 		return nil, err
 	}
+	return decodeLibrary(data)
+}
+
+func decodeLibrary(data []byte) (*library.Library, error) {
 	saved := &library.Library{}
 	if len(data) > 0 {
 		if err := json.Unmarshal(data, saved); err != nil {
@@ -46,11 +57,15 @@ func storedLibrary() (*library.Library, error) {
 }
 
 func ReadLibrary(ctx context.Context) (*ResourceLibrary, error) {
-	saved, err := storedLibrary()
+	data, err := libraryBytes()
 	if err != nil {
 		return nil, err
 	}
-	out := &ResourceLibrary{Categories: map[string][]Resource{}, Targets: map[string][]widgets.Item{}}
+	saved, err := decodeLibrary(data)
+	if err != nil {
+		return nil, err
+	}
+	out := &ResourceLibrary{revision: sha256.Sum256(data), icons: map[string]string{}, Categories: map[string][]Resource{}, Targets: map[string][]widgets.Item{}}
 	hidden := settings.Ref().AgentsHidden
 	for _, t := range library.Targets() {
 		if t.Gone || t.Agent == nil {
@@ -58,6 +73,7 @@ func ReadLibrary(ctx context.Context) (*ResourceLibrary, error) {
 		}
 		agent := widgets.Item{ID: t.Agent.ID, Name: t.Agent.Name}
 		out.Agents = append(out.Agents, agent)
+		out.icons[agent.ID] = t.Agent.Icon
 		view := library.AgentView{ID: agent.ID, Covers: t.Covers, SharedBy: t.SharedBy}
 		if view.HiddenIn(hidden) || t.Unreached != nil {
 			continue
@@ -195,11 +211,11 @@ func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 			}
 			return
 		}
-		room := d.DetailWidth() - 234
+		room := d.DetailWidth() - 220
 		if kind == "MCP 服务" {
 			room -= 35
 		}
-		quick := quickTargets(c, lib.Targets[kind], room)
+		quick := quickTargets(lib.Targets[kind], room)
 		ui.List(c.Key(filter).Key(d.ResourceQuery), nil, len(shown), func(i int) {
 			d.resourceRow(c, lib, kind, shown[i], quick)
 		}).FillWidth().MinHeight(0).Basis(0).Grow(1)
@@ -222,7 +238,7 @@ func (lib *ResourceLibrary) matches(r Resource, query string) bool {
 	return false
 }
 
-func (d *Library) resourceRow(c *ui.Context, lib *ResourceLibrary, kind string, r Resource, quick []quickTarget) {
+func (d *Library) resourceRow(c *ui.Context, lib *ResourceLibrary, kind string, r Resource, quick []widgets.Item) {
 	edit := func() {
 		switch kind {
 		case "技能":
@@ -244,8 +260,8 @@ func (d *Library) resourceRow(c *ui.Context, lib *ResourceLibrary, kind string, 
 			d.editResource(kind, r.Name)
 		}
 	}
-	c = c.Key(kind + r.Name + r.Note)
-	widgets.Row(c, 55).Gap(6).Children(func() {
+	c = c.Key(kind + "\x00" + r.Name + "\x00" + r.Note)
+	widgets.Row(c, 56).Gap(5).Children(func() {
 		widgets.Flex(widgets.Action(c, "打开 "+r.Name, edit)).Height(49).Justify(ui.Start).PaddingX(5).Children(func() {
 			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 				widgets.Tip(c, widgets.Label(c, r.Name, 15, widgets.Ink).FontWeight(600), r.Name)
@@ -257,17 +273,21 @@ func (d *Library) resourceRow(c *ui.Context, lib *ResourceLibrary, kind string, 
 			})
 		})
 		for _, target := range quick {
-			d.quickAssignment(c, kind, r, target)
+			d.quickAssignment(c, kind, r, target, lib.icons[target.ID])
 		}
 		if kind == "MCP 服务" {
 			widgets.Quick(c, "test", "检查 "+r.Name, func() { d.checkServer(r.Name) })
 		}
 		widgets.Quick(c, "edit", "编辑 "+r.Name, edit)
 		if assignResource[kind] != nil {
-			widgets.Tip(c, widgets.Action(c, "分配 "+r.Name, func() { d.manageResource(lib, kind, r) }).Height(29).PaddingX(5).Gap(4), "管理 Agent 与项目分配").Disabled(d.Saving || d.Shelf.Busy).Children(func() {
-				widgets.Icon(c, "路由组", 15, widgets.Body)
-				widgets.Label(c, "分配", 13, widgets.Ink)
-			})
+			widgets.Tip(c, widgets.IconAction(c, "路由组", "分配 "+r.Name, func() { d.manageResource(lib, kind, r) }), "管理 Agent 与项目分配").Disabled(d.Saving || d.Shelf.Busy)
+		}
+		if kind != "指令集" || r.Note != "default" {
+			label := "删除 " + r.Name
+			if kind == "项目" {
+				label = "移除项目 " + r.Name
+			}
+			widgets.Quick(c, "trash", label, func() { d.confirmRemove(lib, kind, r) }).Disabled(d.Saving || d.Shelf.Busy)
 		}
 	})
 	widgets.Rule(c)
@@ -279,6 +299,9 @@ func libraryResult(res *library.Result, err error) error {
 	}
 	if res == nil {
 		return nil
+	}
+	if len(res.Unremoved) > 0 {
+		return fmt.Errorf("未能移除 %d 项。%s", len(res.Unremoved), res.Unremoved[0].Error)
 	}
 	if len(res.Problems) > 0 {
 		p := res.Problems[0]

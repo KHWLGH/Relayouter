@@ -58,12 +58,12 @@ func pickAgents(c *ui.Context, options []assignment) {
 	ui.Row(c).FillWidth().Wrap().Gap(7).PaddingY(10).Children(func() {
 		for i := range options {
 			a := &options[i]
-			widgets.Tip(c, agentButton(c, "选择 "+a.agent.ID, a.agent.Name, a.on, func() { a.on = !a.on }).MaxWidth(210), a.agent.Name)
+			widgets.Tip(c, agentButton(c, "选择 "+a.agent.ID, a.agent, a.on, func() { a.on = !a.on }).MaxWidth(210), a.agent.Name)
 		}
 	})
 }
 
-func agentButton(c *ui.Context, key, name string, on bool, toggle func()) ui.Element {
+func agentButton(c *ui.Context, key string, agent widgets.Item, on bool, toggle func()) ui.Element {
 	button := widgets.Action(c, key, toggle).Height(29).Gap(4).PaddingX(6)
 	color, icon := widgets.Body, "plus"
 	if on {
@@ -73,38 +73,28 @@ func agentButton(c *ui.Context, key, name string, on bool, toggle func()) ui.Ele
 		button.Border(1, widgets.Line)
 	}
 	return button.Children(func() {
+		widgets.Brand(c, agent.ID, "", 18)
+		widgets.Label(c, agent.Name, 12, color).MinWidth(0)
 		widgets.Icon(c, icon, 13, color)
-		widgets.Label(c, name, 12, color).MinWidth(0)
 	})
 }
 
-type quickTarget struct {
-	widgets.Item
-	width float32
+const targetSize = 30
+
+func quickTargets(agents []widgets.Item, room float32) []widgets.Item {
+	return agents[:min(len(agents), 7, max(0, int(room)/(targetSize+5)))]
 }
 
-// Keep the same columns across all rows, measuring the names once per view.
-func quickTargets(c *ui.Context, agents []widgets.Item, room float32) []quickTarget {
-	var out []quickTarget
-	for _, agent := range agents[:min(len(agents), 5)] {
-		w, _ := c.MeasureText(0, ui.Span{Text: agent.Name, Size: 12, Font: widgets.Tokens.Font.En})
-		width := min(146, max(70, w+36))
-		room -= width + 6
-		if room < 0 {
-			break
-		}
-		out = append(out, quickTarget{agent, width})
+func assignmentNote(kind string, r Resource, quick []widgets.Item) string {
+	if r.Note == "" && len(quick) > 0 && len(r.Agents) > 0 {
+		return fmt.Sprintf("已分配给 %d 个 Agent", len(r.Agents))
 	}
-	return out
-}
-
-func assignmentNote(kind string, r Resource, quick []quickTarget) string {
 	if kind == "指令集" || r.Note == "" {
 		return widgets.Fallback(strings.Join(r.Agents, "、"), "未分配")
 	}
 	var others []string
 	for _, id := range r.Agents {
-		if !slices.ContainsFunc(quick, func(a quickTarget) bool { return a.ID == id }) {
+		if !slices.ContainsFunc(quick, func(a widgets.Item) bool { return a.ID == id }) {
 			others = append(others, id)
 		}
 	}
@@ -114,17 +104,30 @@ func assignmentNote(kind string, r Resource, quick []quickTarget) string {
 	return widgets.Fallback(strings.Join(others, "、"), "未分配") + "   /   " + r.Note
 }
 
-func (d *Library) quickAssignment(c *ui.Context, kind string, r Resource, agent quickTarget) {
+func (d *Library) quickAssignment(c *ui.Context, kind string, r Resource, agent widgets.Item, icon string) {
 	on := slices.Contains(r.Agents, agent.ID)
 	label := "将 " + r.Name + " 分配给 " + agent.Name
 	if on {
 		label = "从 " + agent.Name + " 取消分配 " + r.Name
 	}
-	widgets.Tip(c, agentButton(c, label, agent.Name, on, func() {
+	button := widgets.Action(c, label, func() {
 		d.Host.Change("已更新 "+agent.Name+" 的"+kind, func() error {
 			return setAssignment(kind, r.Name, agent.ID, !on)
 		})
-	}).Width(agent.width), label).Disabled(d.Saving || d.Shelf.Busy)
+	}).Size(targetSize, targetSize).Shrink(0).Radius(8).Disabled(d.Saving || d.Shelf.Busy)
+	if on {
+		button.Border(1.5, widgets.Ink)
+	} else if !button.Hovered() {
+		button.Opacity(.55).Border(1, widgets.Line)
+	}
+	widgets.Tip(c, button, label).Children(func() {
+		widgets.Brand(c, agent.ID, icon, 21)
+		if on {
+			ui.Box(c).Absolute().Right(-2).Bottom(-2).Size(13, 13).Radius(7).Background(widgets.Ink).Center().IgnoreInput(true).Children(func() {
+				widgets.Icon(c, "ok", 10, widgets.Reverse)
+			})
+		}
+	})
 }
 
 // Change only this pairing, preserving assignments made since the catalog
@@ -172,17 +175,7 @@ func (d *Library) manageResource(lib *ResourceLibrary, kind string, r Resource) 
 				widgets.LinkRow(c, filepath.Base(p.Dir), p.Dir, func() { d.assignProject(lib, p, kind, r.Name) })
 			}
 		}
-		if kind == "技能" || kind == "MCP 服务" {
-			widgets.SectionLabel(c, "移除资源")
-			widgets.LinkRow(c, "移除"+kind, "从资源库和 Agent 移除", func() {
-				d.Host.Confirm("移除"+kind, "移除 "+r.Name+" 的本机副本和分配。", "移除", func() error {
-					if kind == "技能" {
-						return libraryResult(library.RemoveSkill(r.Name))
-					}
-					return libraryResult(library.RemoveServer(r.Name))
-				})
-			})
-		}
+		widgets.LinkRow(c, "移除"+kind, "从资源库和 Agent 移除", func() { d.confirmRemove(lib, kind, r) })
 	}, Apply: func(context.Context) (string, error) {
 		save, ok := assignResource[kind]
 		if !ok {
