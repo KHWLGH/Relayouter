@@ -17,12 +17,14 @@ import (
 
 type credentialNavigation struct {
 	selected, search, sub, tab, modelQuery string
+	visibility                             uint64
 }
 
 func (d *Manager) credentialNavigation() credentialNavigation {
 	return credentialNavigation{
 		selected: d.ProviderMenu.Selected, search: d.ProviderMenu.Search,
 		sub: d.Sub, tab: d.ProviderTab, modelQuery: d.modelQuery,
+		visibility: d.keyVisibility,
 	}
 }
 

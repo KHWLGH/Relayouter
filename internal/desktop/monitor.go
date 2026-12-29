@@ -97,6 +97,10 @@ func (d *desktop) stopMonitor() {
 func (d *desktop) pauseMonitor() {
 	d.Foreground = false
 	d.stopMonitor()
+	d.HideKeyValues()
+	if d.Win != nil {
+		d.Win.Invalidate()
+	}
 }
 
 func (d *desktop) resumeMonitor() {

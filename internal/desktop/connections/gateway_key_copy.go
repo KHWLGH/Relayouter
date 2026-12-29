@@ -15,6 +15,7 @@ import (
 // can consume its result, even if the same key is reopened immediately.
 type gatewayKeyTarget struct {
 	id, masked, sub, selected, search string
+	visibility                        uint64
 	view                              *GatewayView
 	sheet                             *core.Sheet
 }
@@ -98,6 +99,7 @@ func (d *Manager) gatewayCopyButton(c *ui.Context, k Caller, sheet *core.Sheet) 
 	target := gatewayKeyTarget{
 		id: k.ID, masked: k.Masked, sheet: sheet, sub: d.Sub,
 		selected: d.keyMenu.Selected, search: d.keyMenu.Search,
+		visibility: d.keyVisibility,
 	}
 	if sheet == nil {
 		target.view = d.Gate.Data

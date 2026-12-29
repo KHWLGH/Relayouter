@@ -38,6 +38,7 @@ type command struct {
 }
 
 func (d *desktop) openCommands() {
+	d.HideKeyValues()
 	d.commandState = commandState{commands: true, focusSearch: true}
 	core.LoadData(d.Runtime, &d.Agents, false, connections.ReadAgents)
 	core.LoadData(d.Runtime, &d.Providers, false, connections.ReadProviders)

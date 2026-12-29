@@ -128,6 +128,7 @@ func (d *desktop) Navigate(to core.Location) {
 }
 
 func (d *desktop) Arrive(to core.Location) {
+	d.HideKeyValues()
 	wasWatchingContext := d.watchingContext()
 	if to.Section != "Sessions" || to.Sub != "" {
 		d.SessionRates = history.SessionSpeeds{}

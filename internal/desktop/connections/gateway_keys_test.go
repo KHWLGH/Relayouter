@@ -321,7 +321,7 @@ func TestGatewayKeyRemasking(t *testing.T) {
 	if tt.HasText("synthetic-") || !tt.HasText("复制密钥") {
 		t.Fatal("compact detail did not start masked alongside the copy action")
 	}
-	for _, action := range []string{"hide", "blur", "inactive", "minimize", "timeout", "search", "refresh", "sheet", "selection", "unmount"} {
+	for _, action := range []string{"hide", "blur", "inactive", "minimize", "refocus", "timeout", "search", "refresh", "sheet", "selection", "unmount"} {
 		revealGatewayKey(t, tt, long)
 		box, ok := tt.Find(long)
 		if !ok || box.X < 0 || box.X+box.W > 536 || box.Y+box.H > 304 || box.H < 100 {
@@ -339,6 +339,8 @@ func TestGatewayKeyRemasking(t *testing.T) {
 			tt.SetWindowActive(false)
 		case "minimize":
 			tt.SetWindowHidden(true)
+		case "refocus":
+			d.HideKeyValues()
 		case "timeout":
 			tt.Advance(29 * time.Second)
 			if !tt.HasText(long) {

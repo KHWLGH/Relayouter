@@ -355,9 +355,9 @@ func TestUpstreamKeyRemasking(t *testing.T) {
 	if tt.HasText("synthetic-") || !tt.HasText("查看密钥明文") || !tt.HasText("逐把测试") || !tt.HasText("复制密钥") {
 		t.Fatal("missing compact credential controls or exposed an unrequested key")
 	}
-	for _, action := range []string{"hide", "expire", "blur", "refresh", "sheet", "unmount"} {
+	for _, action := range []string{"hide", "expire", "blur", "refocus", "refresh", "sheet", "unmount"} {
 		ctx, cancel := context.WithCancel(t.Context())
-		r := &credentialRead{id: p.Keys[1].ID, value: "synthetic-second-0000", cancel: cancel, until: time.Now().Add(time.Minute)}
+		r := &credentialRead{id: p.Keys[1].ID, nav: d.credentialNavigation(), value: "synthetic-second-0000", cancel: cancel, until: time.Now().Add(time.Minute)}
 		view.read = r
 		tt.Frame()
 		if !tt.HasText(r.value) {
@@ -372,6 +372,8 @@ func TestUpstreamKeyRemasking(t *testing.T) {
 			r.until = time.Now().Add(-time.Second)
 		case "blur":
 			tt.SetWindowActive(false)
+		case "refocus":
+			d.HideKeyValues()
 		case "refresh":
 			d.Providers.Data = &ProviderCatalog{}
 		case "sheet":

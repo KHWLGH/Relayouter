@@ -49,6 +49,13 @@ type Manager struct {
 	modelQuery                string
 	accountQuery, accountJump string
 	focusModels               bool
+	keyVisibility             uint64
+}
+
+// A blur and a focus can both occur between two rendered frames, especially
+// when the user hides the window in the tray. Invalidate even pending reads.
+func (d *Manager) HideKeyValues() {
+	d.keyVisibility++
 }
 
 func (d *Manager) ConnectionShortcuts(c *ui.Context) {
