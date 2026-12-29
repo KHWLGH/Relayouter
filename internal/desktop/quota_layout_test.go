@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"bytes"
 	"fmt"
 	"testing"
 	"time"
@@ -9,6 +10,29 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/allowance"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
+
+func TestQuotaHistoryAlwaysShowsRemaining(t *testing.T) {
+	widgets.LoadDesign()
+	d := mixedQuotaFixture()
+	tt := ui.NewTester(d.view, 1004, 618)
+	plot, ok := tt.Find("额度图 " + allowance.CardID(d.Quotas[0]))
+	if !ok || !tt.HasText("44.0%") || !tt.HasText("剩余 56.0%") {
+		t.Fatal("expected 44% spent and 56% left on the chart")
+	}
+	before := tt.Image()
+	clickOn(t, tt, "剩余")
+	if _, ok := tt.Find("56.0%"); !ok || !tt.HasText("剩余 56.0%") {
+		t.Fatal("the meter did not switch to remaining allowance")
+	}
+	after := tt.Image()
+	for y := int(plot.Y); y < int(plot.Y+plot.H); y++ {
+		start := before.PixOffset(int(plot.X), y)
+		end := before.PixOffset(int(plot.X+plot.W), y)
+		if !bytes.Equal(before.Pix[start:end], after.Pix[start:end]) {
+			t.Fatalf("switching the meter changed the curve or reference line at y=%d", y)
+		}
+	}
+}
 
 func TestMixedQuotaCards(t *testing.T) {
 	widgets.LoadDesign()

@@ -21,11 +21,10 @@ func TestQuotaLegend(t *testing.T) {
 		reset := now.Add(time.Duration(5+i/5*5) * time.Hour)
 		line.Points = append(line.Points, provider.QuotaPoint{At: at, Left: 100 - float64(i%5)*7, ResetsAt: &reset})
 	}
-	remaining := quotaLegend(line, false, "")
-	used := quotaLegend(line, true, "")
+	remaining := quotaLegend(line, "")
 	if strings.Contains(remaining, "07:00") || !strings.Contains(remaining, "↻ 重置") || !strings.Contains(remaining, "重置时间  12/01 16:00") ||
-		!strings.HasPrefix(remaining, "5 小时  ·  剩余\n12/01 15:00   72.0%") || !strings.Contains(used, "15:00   28.0%") || strings.Count(used, "\n") != 9 {
-		t.Fatal(remaining, used)
+		!strings.HasPrefix(remaining, "5 小时  ·  剩余\n12/01 15:00   72.0%") || strings.Count(remaining, "\n") != 9 {
+		t.Fatal(remaining)
 	}
 }
 

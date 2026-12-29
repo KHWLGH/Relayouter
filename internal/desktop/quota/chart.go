@@ -80,25 +80,19 @@ func (d *Dashboard) selectQuotaWindow(key, name string, active bool) {
 	}
 }
 
-func quotaLegend(l provider.QuotaLine, used bool, pace string) string {
+// The meter can show spending, but the history and its even-pace guide
+// always show how much allowance remains until reset.
+func quotaLegend(l provider.QuotaLine, pace string) string {
 	var tip strings.Builder
 	tip.WriteString(l.Name)
-	if used {
-		tip.WriteString("  ·  已用")
-	} else {
-		tip.WriteString("  ·  剩余")
-	}
+	tip.WriteString("  ·  剩余")
 	if pace != "" {
 		tip.WriteString("  ·  " + pace)
 	}
 	last := len(l.Points) - 1
 	for i := last; i >= max(0, last-7); i-- {
 		p := l.Points[i]
-		value := p.Left
-		if used {
-			value = 100 - value
-		}
-		fmt.Fprintf(&tip, "\n%s   %.1f%%", p.At.Local().Format("01/02 15:04"), value)
+		fmt.Fprintf(&tip, "\n%s   %.1f%%", p.At.Local().Format("01/02 15:04"), p.Left)
 		if i > 0 && p.StartsCycleAfter(l.Points[i-1]) {
 			tip.WriteString("  ↻ 重置")
 		}
@@ -118,7 +112,7 @@ func (d *Dashboard) cardCurve(c *ui.Context, q provider.SubscriptionQuota, v quo
 		if !v.Historical() {
 			pace = v.history.lines[l.Name].pace.text(now)
 		}
-		return quotaLegend(l, d.Options.QuotaUsed, pace)
+		return quotaLegend(l, pace)
 	}
 	widgets.Row(c, 40).Gap(5).Children(func() {
 		if len(v.Lines) <= 2 {
@@ -128,7 +122,11 @@ func (d *Dashboard) cardCurve(c *ui.Context, q provider.SubscriptionQuota, v quo
 					widgets.Tip(c, b, legend(l))
 					b.Children(func() {
 						ui.Box(c).Size(12, 3).Background(curveColor(i)).Shrink(0)
-						caption := widgets.Flex(widgets.Label(c, l.Name, 13, widgets.Ink))
+						label := l.Name
+						if len(v.Lines) == 1 && len(l.Points) > 0 {
+							label = fmt.Sprintf("剩余 %.1f%%", l.Points[len(l.Points)-1].Left)
+						}
+						caption := widgets.Flex(widgets.Label(c, label, 13, widgets.Ink))
 						if chosen == i {
 							caption.FontWeight(700)
 						} else if chosen >= 0 {
@@ -205,12 +203,6 @@ func (d *Dashboard) cardCurve(c *ui.Context, q provider.SubscriptionQuota, v quo
 	xAt := func(t time.Time) float32 {
 		return max(0, min(1, float32(float64(t.Sub(span.From))/float64(span.To.Sub(span.From)))))
 	}
-	value := func(pt provider.QuotaPoint) float64 {
-		if d.Options.QuotaUsed {
-			return 100 - pt.Left
-		}
-		return pt.Left
-	}
 	points := make([]provider.QuotaPoint, len(lines))
 	cycles := make([]curveRange, len(lines))
 	var tips []string
@@ -240,7 +232,7 @@ func (d *Dashboard) cardCurve(c *ui.Context, q provider.SubscriptionQuota, v quo
 		points[i] = nearestReading(pts, when)
 		if over {
 			pt := points[i]
-			tips = append(tips, fmt.Sprintf("%s   ·   %s    %.2f%%", pt.At.Local().Format("01/02 15:04"), l.Name, value(pt)))
+			tips = append(tips, fmt.Sprintf("%s   ·   %s    剩余 %.2f%%", pt.At.Local().Format("01/02 15:04"), l.Name, pt.Left))
 			if !v.Historical() {
 				if eta := h.pace.text(now); eta != "" {
 					tips = append(tips, eta)
@@ -290,7 +282,7 @@ func (d *Dashboard) cardCurve(c *ui.Context, q provider.SubscriptionQuota, v quo
 			}
 		}
 		xy := func(v provider.QuotaPoint) (float32, float32) {
-			return r.X + xAt(v.At)*r.W, bottom - float32(max(0, min(100, value(v))))/100*(bottom-top)
+			return r.X + xAt(v.At)*r.W, bottom - float32(max(0, min(100, v.Left)))/100*(bottom-top)
 		}
 		if over {
 			x := r.X + xAt(when)*r.W
@@ -316,9 +308,6 @@ func (d *Dashboard) cardCurve(c *ui.Context, q provider.SubscriptionQuota, v quo
 				if end.After(start) {
 					paceY := func(at time.Time) float32 {
 						ratio := float32(float64(at.Sub(cycle.From)) / float64(cycle.To.Sub(cycle.From)))
-						if d.Options.QuotaUsed {
-							ratio = 1 - ratio
-						}
 						return top + ratio*(bottom-top)
 					}
 					var guide ui.Path
@@ -354,6 +343,9 @@ func (d *Dashboard) cardCurve(c *ui.Context, q provider.SubscriptionQuota, v quo
 		}
 		layout := "01/02 15:04"
 		p.Text(r.X, bottom+7, span.From.Local().Format(layout), 12, widgets.Body)
+		if len(v.Lines) > 1 && r.W >= 220 {
+			p.Text(r.X+r.W/2-24, bottom+7, "剩余趋势", 12, widgets.Body)
+		}
 		p.Text(r.X+r.W-76, bottom+7, span.To.Local().Format(layout), 12, widgets.Body)
 	})
 	if d.ZoomCurve == key {

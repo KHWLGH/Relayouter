@@ -378,6 +378,33 @@ func previewCache(d *desktop) *inspector.ContextLedger {
 	}}
 }
 
+func mixedQuotaFixture() *desktop {
+	d := fixture()
+	d.Tab = "额度"
+	d.expandRail = true
+	d.Options.QuotaUsed = true
+	when := time.Now().Truncate(time.Minute).Add(-2 * time.Minute)
+	start := when.Add(-7*time.Hour - 18*time.Minute)
+	reset := start.Add(7 * 24 * time.Hour)
+	q := d.Quotas[0]
+	q.AsOf = &when
+	q.Windows = []provider.QuotaWindow{{Name: "7 days", StartsAt: &start, ResetsAt: &reset, CanPace: true, Used: 44}}
+	line := provider.QuotaLine{Name: q.Windows[0].LineName()}
+	for i := 0; i <= 11; i++ {
+		line.Points = append(line.Points, provider.QuotaPoint{
+			At: start.Add(when.Sub(start) * time.Duration(i) / 11), Start: &start, ResetsAt: &reset, Left: 100 - float64(i)*4,
+		})
+	}
+	d.QuotaHistory.Data.Add(provider.QuotaHistory{Provider: q.Provider, User: q.User, Lines: []provider.QuotaLine{line}})
+	d.Quotas = []provider.SubscriptionQuota{
+		q,
+		{Provider: "studio", Name: "工作室", Balance: "$35.21", AsOf: &when},
+		{Provider: "lab", Name: "实验室", Balance: "$91.55", AsOf: &when},
+	}
+	d.QuotaDisplay = allowance.PrepareQuotaCards(d.Quotas)
+	return d
+}
+
 func TestPreview(t *testing.T) {
 	folder := os.Getenv("RELAYOUTER_PREVIEWS")
 	if folder == "" {
@@ -654,6 +681,8 @@ func TestPreview(t *testing.T) {
 		{ID: "spend:lab|key|a", Provider: "lab", Name: "Lab", Key: "测试", SpendCap: provider.SpendCap{USD: 40, Period: "day"}, Spent: 24.12},
 	}
 	render("budgets", defaultWidth, defaultHeight)
+	d = mixedQuotaFixture()
+	render("quota-mixed", 1004, 618)
 	d = fixture()
 	d.Options.QuotaTable = false
 	d.Tab = "会话"
