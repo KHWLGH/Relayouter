@@ -496,36 +496,40 @@ func (d *Explorer) groupRow(c *ui.Context, kind string, g stats.Group, portion f
 		}
 	}
 	costWidth := min(118, max(85, d.ContentWidth*.156))
-	widgets.Row(c, 74).Gap(9).Children(func() {
-		widgets.Flex(widgets.Action(c, key, open)).Height(62).Gap(15).PopoverMenu(menu).Children(func() {
+	gap := float32(15)
+	if kind == "Agent" && d.ContentWidth < 600 {
+		gap = 10
+	}
+	ui.Row(c).FillWidth().PaddingY(6).Shrink(0).AlignItems(ui.Center).Gap(9).Children(func() {
+		widgets.Flex(widgets.Action(c, key, open)).MinHeight(62).Gap(gap).PopoverMenu(menu).Children(func() {
 			if kind == "Agent" {
 				widgets.Brand(c, g.ID, d.Clients.Icons[g.ID], 22)
 			} else if kind == "供应商" {
 				widgets.Brand(c, vendor, d.ProviderIcons[vendor], 22)
 			}
 			ui.Column(c).Grow(1.65).Basis(0).MinWidth(0).Gap(5).Children(func() {
-				widgets.Tip(c, widgets.Label(c, name, 15, widgets.Ink).FontWeight(650), name)
-				sub := widgets.Number(g.Calls) + " 次请求"
+				details := []string{widgets.Number(g.Calls) + " 次请求"}
 				if kind == "Agent" && g.ID == "magpie" {
-					sub += " · Magpie 自身调用"
+					details = append(details, "Magpie 自身调用")
 				} else if g.Own.Calls > 0 {
-					sub += " · 自身调用 " + widgets.Number(g.Own.Calls) + " 次"
+					details = append(details, "自身调用 "+widgets.Number(g.Own.Calls)+" 次")
 				}
 				if kind == "Agent" && len(d.Clients.Counted[g.ID]) > 0 {
-					sub += " · 含 " + strings.Join(d.Clients.Counted[g.ID], "、")
+					details = append(details, "含 "+strings.Join(d.Clients.Counted[g.ID], "、"))
 				}
 				if kind == "模型" && g.Provider != "" {
-					sub = g.Provider + " · " + sub
+					details[0] = g.Provider + " · " + details[0]
 				}
 				if g.Errors > 0 {
-					sub += " · " + widgets.Number(g.Errors) + " 次失败"
+					details = append(details, widgets.Number(g.Errors)+" 次失败")
 				}
 				if g.Loops > 0 {
-					sub += " · " + widgets.Number(g.Loops) + " 次循环中止"
+					details = append(details, widgets.Number(g.Loops)+" 次循环中止")
 				}
 				if g.Retried > 0 {
-					sub += " · " + widgets.Number(g.Retried) + " 次重试"
+					details = append(details, widgets.Number(g.Retried)+" 次重试")
 				}
+				sub := strings.Join(details, " · ")
 				tip := sub
 				if g.Own.Calls > 0 {
 					tip += fmt.Sprintf("\nMagpie 自身调用 %s  ·  %s Token  ·  %s", widgets.Pct(float64(g.Own.Calls)/float64(max(1, g.Calls))), widgets.Number(g.Own.Tokens), widgets.Money(g.Own.Cost, vendor, 4))
@@ -540,7 +544,18 @@ func (d *Explorer) groupRow(c *ui.Context, kind string, g stats.Group, portion f
 					tip += " · P95 " + widgets.Seconds(g.P95)
 				}
 				tip += performanceTip(g.Metrics)
-				widgets.Tip(c, widgets.Label(c, sub, 13, widgets.Body), tip)
+				if kind != "Agent" {
+					widgets.Tip(c, widgets.Label(c, name, 15, widgets.Ink).FontWeight(650), name)
+					widgets.Tip(c, widgets.Label(c, sub, 13, widgets.Body), tip)
+					return
+				}
+				// Wrap between metrics so a count stays with its meaning.
+				widgets.Tip(c, ui.Text(c, name).Font(c.Theme().Font).FontSize(15).TextColor(widgets.Ink).FontWeight(650), name)
+				widgets.Tip(c, ui.Row(c).FillWidth().Wrap().GapX(9), tip).Children(func() {
+					for _, detail := range details {
+						ui.Text(c, detail).Font(c.Theme().Font).FontSize(13).TextColor(widgets.Body)
+					}
+				})
 			})
 			widgets.Flex(ui.Column(c)).Gap(7).Children(func() {
 				value := widgets.Pct(portion)

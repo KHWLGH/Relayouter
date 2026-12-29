@@ -266,6 +266,9 @@ func (d *Explorer) tokenDetails(c *ui.Context, m stats.Metrics) {
 	anchor := widgets.Tip(c, widgets.Action(c, "Token 明细", func() {
 		d.TokenDetailsOpen = !d.TokenDetailsOpen
 	}).Height(28).PaddingX(3).Gap(5), "查看精确用量、缓存写入和推理 Token")
+	if anchor.Hovered() {
+		anchor.Background(widgets.SkyInk.Alpha(.09))
+	}
 	anchor.Children(func() {
 		widgets.Label(c, note, 13, widgets.SkyInk)
 		ui.Icon(c, widgets.DownIcon).Size(13, 13).TextColor(widgets.SkyInk)
@@ -275,7 +278,14 @@ func (d *Explorer) tokenDetails(c *ui.Context, m stats.Metrics) {
 	}
 	ui.PopoverBase(c, anchor, &d.TokenDetailsOpen, func(panel ui.Element) {
 		panel.Width(318).Padding(15, 19).MarginTop(6).Border(1, widgets.Line).Radius(5).Background(widgets.Paper).Shadow(0, 5, 18, 0, ui.RGBA(0, 0, 0, .15))
-		widgets.Row(c, 36).Children(func() {
+		// MyGo caps the panel at the larger space above or below the anchor.
+		// Let the rows share that space while keeping the checkbox at full height.
+		checkboxGap := float32(12)
+		if _, h := c.Size(); h < 520 {
+			panel.PaddingY(4)
+			checkboxGap = 4
+		}
+		widgets.Row(c, 36).Shrink(1).MinHeight(24).Children(func() {
 			widgets.Heading(c, "Token 明细")
 			ui.Spacer(c)
 			widgets.Label(c, widgets.Number(d.CountTokens(m.Tokens, m.Input, m.Output)), 17, widgets.Ink).FontWeight(660)
@@ -292,7 +302,7 @@ func (d *Explorer) tokenDetails(c *ui.Context, m stats.Metrics) {
 			if v.title == "其中 1 小时写入" && v.amount == 0 {
 				continue
 			}
-			line := widgets.Row(c, 34)
+			line := widgets.Row(c, 34).Shrink(1).MinHeight(20)
 			if v.metric != "" {
 				widgets.Tip(c, line.Label("查看"+v.metric+"趋势").Cursor(ui.CursorPointer), "查看"+v.metric+"趋势").OnClick(func() {
 					d.TrendMetric = v.metric
@@ -315,7 +325,7 @@ func (d *Explorer) tokenDetails(c *ui.Context, m stats.Metrics) {
 			})
 		}
 		widgets.Rule(c)
-		ui.Checkbox(c.Key("明细计入缓存"), &d.Options.WithCache, "总量计入缓存读写").MarginTop(12).OnChange(d.Host.SavePreferences)
+		ui.Checkbox(c.Key("明细计入缓存"), &d.Options.WithCache, "总量计入缓存读写").MarginTop(checkboxGap).OnChange(d.Host.SavePreferences)
 	})
 }
 
