@@ -160,9 +160,10 @@ func (e *agentOrder) view(c *ui.Context) {
 		a := e.source.Agents[id]
 		widgets.Row(c.Key(id), 53).Gap(8).PaddingX(3).Children(func() {
 			dragHandle(c, id)
+			widgets.Brand(c, id, a.Icon, 24)
 			widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
 				widgets.Tip(c, widgets.Label(c, a.Name, 14, widgets.Ink).FontWeight(600), a.Name)
-				name := widgets.Fallback(a.Primary().Note, id)
+				name := a.status() + " · " + a.modelLabel()
 				widgets.Tip(c, widgets.Label(c, name, 12, widgets.Body), name)
 			})
 			switch {

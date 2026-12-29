@@ -21,6 +21,11 @@ func (f ContextTarget) Active() bool { return f.Route > 0 || f.Key != "" || f.Ha
 
 type Location struct {
 	Section, Tab, Sub string
+	ResourceAgent     string
+	ResourceQuery     string
+	ResourceProject   string
+	ResourceStatus    string
+	ResourceCategory  string
 	Query             stats.Query
 	RequestJump       bool
 	Selected          int

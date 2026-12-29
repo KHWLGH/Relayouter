@@ -18,6 +18,8 @@ type Host interface {
 	FetchQuota(ask bool, one *provider.SubscriptionQuota)
 	InvalidateRelated()
 	OpenAgentHistory(id string)
+	OpenAgentResources(agentID, kind string)
+	OpenRecentCalls()
 	Reload()
 	Requests(q stats.Query)
 	OpenProviderQuota(id string)

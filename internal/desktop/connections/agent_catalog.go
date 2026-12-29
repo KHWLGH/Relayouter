@@ -57,6 +57,11 @@ type AgentInfo struct {
 	Connected      bool
 	Hidden         bool
 	path, listID   string
+	through        string
+	failover       bool
+	noNames        bool
+	listsModels    bool
+	preferences    agentPreferences
 	Fields         []widgets.Item
 	Choices        map[string][]widgets.NamedValue
 	Options        map[string][]agent.Option
@@ -90,33 +95,47 @@ func ReadAgents(ctx context.Context) (*AgentCatalog, error) {
 		}
 		info := AgentInfo{
 			ID: a.ID, Name: a.Name, Icon: a.Icon, path: a.Path, listID: a.ListsFor(), Connected: a.Wired(), Hidden: i >= len(shown),
+			noNames: a.NoNames, listsModels: a.ListsModels,
 			Choices: map[string][]widgets.NamedValue{}, Options: map[string][]agent.Option{},
 		}
-		note := "未接入"
-		if info.Connected {
-			note = "已接入"
+		if !info.Connected {
+			if a.ThroughApp != nil {
+				info.through = a.ThroughApp()
+			}
+			info.failover = a.FailingOver != nil && a.FailingOver()
+		}
+		info.preferences = readAgentPreferences(current, info.listID)
+		if a.ID == "codex" {
+			info.preferences.held = agent.CodexCompactKeysText(agent.CodexCompactHeld(""))
 		}
 		values := a.Values()
 		for _, f := range a.Fields {
-			if f.CLI || f.Wire || f.Options == nil || f.Get == nil {
+			if f.CLI || f.Wire || f.Get == nil {
+				continue
+			}
+			if (f.Options == nil && f.Key != "model") || (f.Setting != nil && f.Setting.Type == "text") {
 				continue
 			}
 			v := values[f.Key]
 			picks := agentPicks(a, f, values)
-			info.Choices[f.Key] = agentChoices(picks, agentValueNames[info.listID+"/"+f.Key])
+			if f.Quiet && len(picks) == 0 && v == "" {
+				continue
+			}
+			info.Choices[f.Key] = agentChoices(picks, agentOptionNames(info.listID, f))
 			if quickField(f.Key, picks) {
 				info.Options[f.Key] = picks
 			}
 			name := widgets.Fallback(agentFieldNames[strings.ToLower(f.Key)], widgets.Fallback(f.Label, f.Key))
+			if f.Setting != nil {
+				name = widgets.Fallback(f.Setting.Labels["zh"], name)
+			}
 			field := widgets.Item{ID: f.Key, Name: name, Note: v}
 			info.Fields = append(info.Fields, field)
 			out.AddTargets(a.ID, field, picks)
 		}
-		if info.Hidden {
-			note = "已隐藏   /   " + note
-		}
-		if main := info.Primary(); main.Note != "" && info.Connected && !info.Hidden {
-			note = main.Note
+		note := info.status()
+		if model, _ := info.configuredModel(); model.Note != "" {
+			note += " · " + model.Note
 		}
 		out.Items = append(out.Items, widgets.Item{ID: a.ID, Name: a.Name, Note: note})
 		out.Agents[a.ID] = info
@@ -135,7 +154,7 @@ func quickField(key string, options []agent.Option) bool {
 	}
 	switch key {
 	case "model", "effort", "reasoning_effort", "small", "subagent", "subagent_model", "subagent_effort", "compact_model", "advisor",
-		"opus", "sonnet", "haiku", "opus_effort", "sonnet_effort", "haiku_effort", "memories":
+		"opus", "sonnet", "haiku", "fable", "opus_effort", "sonnet_effort", "haiku_effort", "fable_effort", "memories":
 		return true
 	}
 	return slices.ContainsFunc(options, func(o agent.Option) bool { return o.Ref != "" })
@@ -163,14 +182,22 @@ func (a AgentInfo) Primary() widgets.Item {
 }
 
 func (a AgentInfo) SaveChoice(field widgets.Item, value string) error {
-	live, err := agent.Find(a.ID)
+	live, err := a.liveAgent()
 	if err != nil {
 		return err
 	}
-	if live.Path != a.path || !live.Detected() {
-		return core.ErrChanged
-	}
 	return saveAgentChoice(live, a, field, value)
+}
+
+func (a AgentInfo) liveAgent() (*agent.Agent, error) {
+	live, err := agent.Find(a.ID)
+	if err != nil {
+		return nil, err
+	}
+	if live.ID != a.ID || live.Path != a.path || live.ListsFor() != a.listID || !live.Detected() {
+		return nil, core.ErrChanged
+	}
+	return live, nil
 }
 
 func saveAgentChoice(updated *agent.Agent, a AgentInfo, f widgets.Item, value string) error {
@@ -216,8 +243,16 @@ func agentChoices(options []agent.Option, names map[string]string) []widgets.Nam
 		if translated := names[v.Value]; translated != "" {
 			name = translated
 		}
-		if v.Group != "" {
+		if v.Value == "" && v.Takes != "" {
+			name = "默认 · " + widgets.Fallback(names[v.Takes], v.Takes)
+		}
+		switch {
+		case v.Group == agent.RoutingGroups:
+			name = "路由组  /  " + name
+		case v.Group != "":
 			name = v.Group + "  /  " + name
+		case v.Direct != "" && !v.Via:
+			name = "直连 " + v.Direct + "  /  " + name
 		}
 		if labels[name] {
 			name += fmt.Sprintf("  ·  %d", i+1)

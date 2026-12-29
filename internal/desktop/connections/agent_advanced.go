@@ -1,0 +1,269 @@
+package connections
+
+import (
+	"context"
+	"slices"
+	"strconv"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+)
+
+type agentSetting struct {
+	name, value string
+	hint        string
+	options     []widgets.NamedValue
+	model       *agent.Option
+	write       func(string) error
+}
+
+// Resolve values on the reader, then check again just before writing.
+// The field pickers have their own checks in saveAgentChoice.
+func agentPreference(name string, options []widgets.NamedValue, read func() string, write func(string) error) agentSetting {
+	value := read()
+	return agentSetting{name: name, value: value, options: options, write: func(next string) error {
+		if _, err := settings.RefChecked(); err != nil {
+			return err
+		}
+		if read() != value {
+			return core.ErrChanged
+		}
+		return write(next)
+	}}
+}
+
+func (d *Manager) agentSetting(c *ui.Context, a AgentInfo, field agentSetting) {
+	if field.write != nil && field.options == nil {
+		widgets.LinkRow(c, field.name, widgets.Fallback(field.value, field.hint), func() {
+			d.Host.EditText(a.Name+" · "+field.name, field.name, field.value, false, field.write)
+		})
+		return
+	}
+	widgets.Row(c, 39).Gap(8).Children(func() {
+		widgets.Tip(c, widgets.Label(c, field.name, 13, widgets.Body).Width(126), field.name)
+		if field.write == nil {
+			widgets.Tip(c, widgets.Flex(widgets.Label(c, field.value, 13, widgets.Ink)), field.value)
+			return
+		}
+		widgets.Flex(d.agentSelect(c, field.name, field.value, field.options, field.model, func(next string) {
+			d.Host.Change("已更新 "+a.Name+" 的"+field.name, func() error { return field.write(next) })
+		})).Disabled(d.Saving || d.Agents.Busy)
+	})
+}
+
+func (d *Manager) agentSpeed(c *ui.Context, a AgentInfo) {
+	f, o := a.configuredModel()
+	if f.ID != "model" || o == nil || o.FastFor == "" || o.Ref == "" {
+		return
+	}
+	speeds := []widgets.NamedValue{{Value: "", Name: "跟随默认"}, {Value: "priority", Name: "快速"}}
+	if o.UltraOK {
+		speeds = append(speeds, widgets.NamedValue{Value: "ultrafast", Name: "极速"})
+	}
+	current := ""
+	if o.Ultra {
+		current = "ultrafast"
+	} else if o.Fast {
+		current = "priority"
+	}
+	d.agentSetting(c, a, agentSetting{name: "主模型加速", value: current, options: speeds, write: func(next string) error {
+		live, err := a.checkedConnection()
+		if err != nil {
+			return err
+		}
+		if _, err := settings.RefChecked(); err != nil {
+			return err
+		}
+		if live.Field(f.ID) == nil || provider.IsFastPick(o.FastFor, o.Ref) != o.Fast || provider.IsUltraPick(o.FastFor, o.Ref) != o.Ultra {
+			return core.ErrChanged
+		}
+		return provider.SetFastTier(o.FastFor, o.Ref, next)
+	}})
+}
+
+type agentAdvancedView struct {
+	source *AgentCatalog
+	data   core.Dataset[[]agentSetting]
+}
+
+func (d *Manager) agentAdvanced(c *ui.Context, a AgentInfo, width float32) {
+	_, fields := a.settingsFields()
+	d.agentFields(c, a, fields, width)
+	if len(fields) != 0 {
+		widgets.Rule(c)
+	}
+	// Delay the native settings reads until this pane opens. The tray,
+	// command palette and provider pages also load the Agent catalog.
+	panel := ui.Column(c).FillWidth()
+	view := ui.Local(panel, a.ID, func() agentAdvancedView { return agentAdvancedView{} })
+	if view.source != d.Agents.Data {
+		view.source = d.Agents.Data
+		core.DiscardData(&view.data)
+		core.LoadData(d.Runtime, &view.data, false, a.readAdvanced)
+	}
+	panel.Children(func() {
+		core.ShowData(d.Host.Reload, c, &view.data, func(c *ui.Context, extra *[]agentSetting) {
+			for _, row := range *extra {
+				d.agentSetting(c, a, row)
+			}
+		})
+	})
+}
+
+var agentOnOff = []widgets.NamedValue{{Value: "true", Name: "开启"}, {Value: "false", Name: "关闭"}}
+
+func (a AgentInfo) readAdvanced(ctx context.Context) (*[]agentSetting, error) {
+	s, err := settings.RefChecked()
+	if err != nil {
+		return nil, err
+	}
+	live, err := a.liveAgent()
+	if err != nil {
+		return nil, err
+	}
+	kind := a.listID
+	var rows []agentSetting
+	for _, f := range live.Fields {
+		if !f.Own || f.CLI || f.Wire || f.Setting == nil || f.Setting.Type != "text" || f.Get == nil || f.Set == nil {
+			continue
+		}
+		name := widgets.Fallback(f.Setting.Labels["zh"], widgets.Fallback(f.Label, f.Key))
+		value := f.Get()
+		rows = append(rows, agentSetting{name: name, value: value, hint: widgets.Fallback(f.Setting.DefaultText(), "默认"), write: func(v string) error {
+			current, err := a.liveAgent()
+			if err != nil {
+				return err
+			}
+			field := current.Field(f.Key)
+			if field == nil || !field.Own || field.Setting == nil || field.Setting.Type != "text" || field.Get() != value {
+				return core.ErrChanged
+			}
+			return current.Pick(f.Key, v)
+		}})
+	}
+	switch kind {
+	case "codex":
+		rows = append(rows, codexSettings()...)
+	case "claude":
+		if config, err := live.ClaudeSettings(); err == nil {
+			rows = append(rows, a.claudeSettings(config)...)
+		}
+	}
+
+	if !a.noNames && (a.listsModels || len(a.Options) != 0) {
+		modes := []widgets.NamedValue{
+			{Value: "", Name: "跟随全局"}, {Value: provider.SuffixOn, Name: "附加供应商"},
+			{Value: provider.SuffixOwn, Name: "自定义名称除外"}, {Value: provider.SuffixOff, Name: "仅模型名"},
+			{Value: provider.SuffixID, Name: "使用模型 ID"}, {Value: provider.SuffixFirst, Name: "供应商在前"},
+		}
+		rows = append(rows, agentPreference("模型名称格式", modes, func() string { return provider.AgentSuffix(kind) },
+			func(v string) error { return provider.SetAgentSuffix(kind, v) }))
+	}
+	if provider.OwnModelsLeftOut(kind) || live.OwnModels(live.Values()) {
+		rows = append(rows, agentPreference("显示自带模型", agentOnOff,
+			func() string { return strconv.FormatBool(!provider.OwnModelsLeftOut(kind)) },
+			func(v string) error { return provider.SetOwnModelsHidden(kind, v == "false") }))
+	}
+	mask := []widgets.NamedValue{{Value: "", Name: "跟随全局"}, {Value: access.RedactOn, Name: "开启"}, {Value: access.RedactOff, Name: "关闭"}}
+	rows = append(rows, agentPreference("请求脱敏", mask, func() string { return access.AgentRedact(kind) },
+		func(v string) error { return access.SetAgentRedact(kind, v) }))
+	if live.Telemetry != nil {
+		rows = append(rows, a.telemetrySetting(live.Telemetry, s.AgentTelemetryOff))
+	}
+	return &rows, ctx.Err()
+}
+
+func (a AgentInfo) telemetrySetting(t *agent.Telemetry, all bool) agentSetting {
+	field := agentSetting{name: "停用厂商遥测"}
+	state, err := t.Get()
+	switch {
+	case err != nil || state.Error != "":
+		field.value = "无法读取本机配置"
+	case all || state.All:
+		field.value = "由全局设置控制"
+	case state.Off && len(state.Own) == len(state.Keys):
+		field.value = "已在本机配置中停用"
+	default:
+		field.options, field.value = agentOnOff, strconv.FormatBool(state.Off)
+		field.write = func(v string) error {
+			live, err := a.liveAgent()
+			if err != nil {
+				return err
+			}
+			if live.Telemetry == nil {
+				return core.ErrChanged
+			}
+			now, err := live.Telemetry.Get()
+			if err != nil {
+				return err
+			}
+			if now.Off != state.Off || now.File != state.File || !slices.Equal(now.Own, state.Own) {
+				return core.ErrChanged
+			}
+			return live.SetTelemetry(v == "true")
+		}
+	}
+	return field
+}
+
+func (a AgentInfo) claudeSettings(config *agent.ClaudeSettings) []agentSetting {
+	var rows []agentSetting
+	for _, cache := range []struct{ key, label string }{{agent.TuneCache, "主会话提示缓存"}, {agent.TuneSubCache, "子 Agent 提示缓存"}} {
+		value, err := config.Cache(cache.key)
+		row := agentSetting{name: cache.label}
+		switch {
+		case err != nil:
+			row.value = "无法读取缓存设置"
+		case value.Locked != "":
+			row.value = "由环境变量 " + value.Locked + " 控制"
+		default:
+			row.value = value.Value
+			row.options = []widgets.NamedValue{{Value: "", Name: "Claude Code 默认"}, {Value: "5m", Name: "5 分钟"}, {Value: "1h", Name: "1 小时"}}
+			row.write = func(v string) error {
+				current, err := a.liveClaude()
+				if err != nil {
+					return err
+				}
+				now, err := current.Cache(cache.key)
+				if err != nil {
+					return err
+				}
+				if now != value {
+					return core.ErrChanged
+				}
+				return current.SetCache(cache.key, v)
+			}
+		}
+		rows = append(rows, row)
+	}
+	trailer := agentSetting{name: "提交共同署名", value: config.Attribution()}
+	if trailer.value == agent.AttributionCustom {
+		trailer.value = "已在本机自定义"
+	} else {
+		trailer.options = []widgets.NamedValue{{Value: agent.AttributionOn, Name: "开启"}, {Value: agent.AttributionOff, Name: "关闭"}}
+		trailer.write = func(v string) error {
+			current, err := a.liveClaude()
+			if err != nil {
+				return err
+			}
+			if current.Attribution() != trailer.value {
+				return core.ErrChanged
+			}
+			return current.SetAttribution(v == agent.AttributionOn)
+		}
+	}
+	return append(rows, trailer)
+}
+
+func (a AgentInfo) liveClaude() (*agent.ClaudeSettings, error) {
+	live, err := a.liveAgent()
+	if err != nil {
+		return nil, err
+	}
+	return live.ClaudeSettings()
+}

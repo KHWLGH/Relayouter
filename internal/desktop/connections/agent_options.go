@@ -1,8 +1,13 @@
 package connections
 
 import (
+	"slices"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
 
 var agentFieldNames = map[string]string{
@@ -12,15 +17,40 @@ var agentFieldNames = map[string]string{
 	"login": "登录方式", "scope": "应用范围", "statusline": "终端状态栏",
 	"opus": "Opus 模型", "sonnet": "Sonnet 模型", "haiku": "Haiku 模型",
 	"opus_effort": "Opus 推理强度", "sonnet_effort": "Sonnet 推理强度", "haiku_effort": "Haiku 推理强度",
+	"fable": "Fable 模型", "fable_effort": "Fable 推理强度",
 	"auto_mode": "自动模式判定模型", "permission_mode": "权限模式", "ultracode": "Ultracode",
+	"protocol": "请求协议", "provider": "服务来源", "account": "使用账号", "action_check": "操作检查",
+	"fasttools": "快速工具", "subagent_pool": "子 Agent 模型池", "advisor_interval": "顾问调用间隔",
+	"advisor_review": "顾问审核", "planner": "规划模型", "harness": "运行环境", "codex_as_tui": "使用 Codex TUI",
+	"fast": "快速模型", "standard": "标准模型", "deep": "深度模型", "visual": "视觉模型", "image": "图像模型",
 }
 
 var agentValueNames = map[string]map[string]string{
-	"codex/scope":       {"": "整个 Codex", "profile": "仅 codex -p magpie"},
-	"codex/login":       {"switch": "ChatGPT 额度用尽后切至网关", "api": "Magpie API", "gateway": "始终使用 Magpie 网关"},
-	"codex/statusline":  {"on": "显示额度"},
-	"claude/statusline": {"on": "显示额度"},
-	"claude/ultracode":  {"on": "开启"},
+	"codex/scope":            {"": "整个 Codex", "profile": "仅 codex -p magpie"},
+	"codex/login":            {"switch": "ChatGPT 额度用尽后切至网关", "api": "Magpie API", "gateway": "始终使用 Magpie 网关"},
+	"codex/statusline":       {"on": "显示额度"},
+	"claude/statusline":      {"on": "显示额度"},
+	"claude/login":           {"": "Magpie 密钥", "claudeai": "保留 claude.ai 登录"},
+	"claude/permission_mode": {"default": "默认", "acceptEdits": "允许编辑", "plan": "计划模式", "auto": "自动", "dontAsk": "拒绝未授权操作", "bypassPermissions": "跳过权限确认"},
+	"claude/ultracode":       {"on": "开启"},
+	"opencode/protocol":      {"": "随模型选择"},
+}
+
+func agentOptionNames(kind string, f agent.Field) map[string]string {
+	if f.Setting != nil {
+		if f.Setting.Type == "toggle" {
+			return map[string]string{"true": "开启", "false": "关闭"}
+		}
+		names := make(map[string]string)
+		for _, option := range f.Setting.Options {
+			names[option.Value] = option.Labels["zh"]
+		}
+		return names
+	}
+	if f.Key == "effort" || strings.HasSuffix(f.Key, "_effort") {
+		return map[string]string{"none": "关闭", "minimal": "最低", "low": "低", "medium": "中", "high": "高", "xhigh": "极高", "max": "最高"}
+	}
+	return agentValueNames[kind+"/"+f.Key]
 }
 
 // Picks lists concrete models and efforts. These built-in fields also
@@ -33,6 +63,7 @@ var agentDefaults = map[string]string{
 	"claude/effort": "默认", "claude/subagent_effort": "跟随会话", "claude/statusline": "关闭",
 	"claude/opus_effort": "跟随会话", "claude/sonnet_effort": "跟随会话", "claude/haiku_effort": "跟随会话",
 	"claude/opus": "跟随主模型", "claude/sonnet": "跟随主模型", "claude/haiku": "跟随主模型",
+	"claude/fable": "跟随主模型", "claude/fable_effort": "跟随会话", "claude/permission_mode": "使用内置设置",
 	"claude/subagent": "跟随主模型", "claude/advisor": "默认", "claude/auto_mode": "默认", "claude/ultracode": "关闭",
 }
 
@@ -41,6 +72,9 @@ func agentPicks(a *agent.Agent, f agent.Field, cur map[string]string) []agent.Op
 	picks := a.Picks(f, cur)
 	key := a.ListsFor() + "/" + f.Key
 	reset := agentDefaults[key]
+	if f.Own && f.Setting != nil && f.Setting.Type != "text" {
+		reset = "默认"
+	}
 	if reset == "" || f.Options == nil {
 		return picks
 	}
@@ -69,4 +103,76 @@ func agentPicks(a *agent.Agent, f agent.Field, cur map[string]string) []agent.Op
 		out = append(out, agent.Option{Value: provider.CodexSubagentLead, Label: "跟随主模型"})
 	}
 	return append(out, picks...)
+}
+
+func agentGroup(o *agent.Option) bool {
+	return o.Group == agent.RoutingGroups || strings.HasPrefix(o.Ref, provider.GroupPrefix)
+}
+
+// Ref is the catalog ID. An agent's Value may have its own prefix or
+// be a display name with no provider ID at all.
+func (d *Manager) agentModelIcon(o *agent.Option) (id, icon string) {
+	if agentGroup(o) {
+		return "", ""
+	}
+	id, _, _ = strings.Cut(o.Ref, "/")
+	if id == "" && !o.Via {
+		id = strings.ToLower(o.Direct)
+	}
+	icon = d.ProviderIcons[id]
+	if icon == "" && d.Providers.Data != nil {
+		icon = d.Providers.Data.Sources[id].Icon
+	}
+	if icon == "" || icon == "generic" {
+		icon = widgets.Fallback(o.GroupIcon, o.Icon)
+	}
+	return id, icon
+}
+
+func (d *Manager) agentModelBrand(c *ui.Context, o *agent.Option, size float32) {
+	if o != nil {
+		if agentGroup(o) {
+			widgets.Icon(c, "路由组", size, widgets.Body)
+			return
+		}
+		if id, icon := d.agentModelIcon(o); id != "" || icon != "" {
+			widgets.Brand(c, id, icon, size)
+			return
+		}
+	}
+	widgets.Icon(c, "model", size, widgets.Body)
+}
+
+// Keep the shared searchable picker and its keyboard and accessibility
+// labels. The selected model needs a brand image in place of a glyph.
+func (d *Manager) agentSelect(c *ui.Context, name, current string, options []widgets.NamedValue, o *agent.Option, choose func(string)) ui.Element {
+	if o == nil || o.Ref == "" && o.Direct == "" && o.Icon == "" && o.GroupIcon == "" {
+		return widgets.SelectValue(c, name, current, options, choose)
+	}
+	title := widgets.Fallback(widgets.NameOf(options, current), "默认")
+	b := widgets.Tip(c, ui.ButtonBase(c.Key(name)).Label(name).Cursor(ui.CursorPointer).Height(30).PaddingX(7).Gap(5).Radius(6), name+"   ·   "+title)
+	p := ui.Local(b, "picker", func() widgets.UsagePicker { return widgets.UsagePicker{} })
+	b.OnClick(func() {
+		if p.Open {
+			p.Open = false
+			return
+		}
+		items := make([]widgets.Item, len(options))
+		for i, item := range options {
+			items[i] = widgets.Item{ID: item.Value, Name: item.Name}
+		}
+		*p = widgets.UsagePicker{Open: true, Focus: true, Options: items, Visible: slices.Clone(items)}
+	})
+	b.Background(widgets.Soft)
+	if b.Hovered() || p.Open {
+		b.Background(widgets.Shade)
+	}
+	b.Children(func() {
+		d.agentModelBrand(c, o, 18)
+		widgets.Flex(widgets.Label(c, title, 13, widgets.Ink))
+	})
+	if p.Open {
+		p.Popup(c, b, name, current, false, true, choose)
+	}
+	return b
 }

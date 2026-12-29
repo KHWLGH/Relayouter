@@ -15,6 +15,7 @@ import (
 
 type agentModel struct {
 	widgets.Item
+	provider, icon   string
 	selected, locked bool
 }
 
@@ -55,6 +56,9 @@ func readAgentModels(ctx context.Context, id string) (*agentModelList, error) {
 		list.models[i] = agentModel{
 			Item:     catalogItem(e),
 			selected: !off(e.ID), locked: global[e.ID],
+		}
+		if e.Group == "" {
+			list.models[i].provider, list.models[i].icon = e.Provider.ID, e.Provider.Icon
 		}
 		if list.models[i].selected && !list.models[i].locked {
 			list.selected++
@@ -245,7 +249,12 @@ func (l *agentModelList) view(c *ui.Context) {
 			ui.Checkbox(c.Key("选中"), &on, "").Label("列出 " + m.ID).Disabled(m.locked).OnChange(func() { l.selectModel(m, on) })
 			widgets.Tip(c, widgets.Flex(widgets.Action(c, "切换列表模型 "+m.ID, func() {
 				l.selectModel(m, !m.selected)
-			})).Height(45).Gap(10).Disabled(m.locked), m.ID).Children(func() {
+			})).Height(45).Gap(7).Disabled(m.locked), m.ID).Children(func() {
+				if m.provider != "" {
+					widgets.Brand(c, m.provider, m.icon, 21)
+				} else {
+					widgets.Icon(c, "路由组", 19, widgets.Body)
+				}
 				widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
 					widgets.Label(c, m.Name, 14, widgets.Ink).FontWeight(600)
 					widgets.Label(c, m.ID, 12, widgets.Body)

@@ -58,6 +58,10 @@ func (d *desktop) Reload() {
 
 func (d *desktop) loadSection() { d.FetchSection(false) }
 
+func (d *desktop) OpenAgentResources(agentID, kind string) {
+	d.Navigate(core.Location{Section: "Library", Sub: kind, Tab: "概览", Query: d.Base(), ResourceAgent: agentID})
+}
+
 func (d *desktop) FetchSection(force bool) {
 	if d.Sub != "请求路由" && (d.Trace.Stop != nil || d.TracePaused) {
 		core.DiscardData(&d.Trace)

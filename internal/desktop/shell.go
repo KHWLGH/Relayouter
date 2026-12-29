@@ -86,9 +86,18 @@ func (d *desktop) here() core.Location {
 	if d.Inspected != nil {
 		first, last = d.InspectFirst, d.InspectLast
 	}
-	return core.Location{Section: d.Section, Tab: d.Tab, Sub: d.Sub, Query: d.Query, RequestJump: d.RequestJump, RequestPeek: d.RequestPeek, Selected: d.Selected, FirstRow: first, LastRow: last, Inspected: d.Inspected, Focus: d.Focus,
+	loc := core.Location{Section: d.Section, Tab: d.Tab, Sub: d.Sub, Query: d.Query, RequestJump: d.RequestJump, RequestPeek: d.RequestPeek, Selected: d.Selected, FirstRow: first, LastRow: last, Inspected: d.Inspected, Focus: d.Focus,
 		RouteID: d.RouteID, RouteDate: d.TraceDate, Live: d.Live, RouteContext: d.RouteContext, RouteFilter: d.RouteFilter, RouteSearch: d.RouteMenu.Search,
 		DetailY: max(d.DetailScroll.Y, d.DetailRestoreY), InputOffset: d.ContextInputOffset}
+	if d.Section == "Library" {
+		loc.ResourceAgent, loc.ResourceQuery = d.AgentFilter, d.ResourceQuery
+		loc.ResourceProject, loc.ResourceStatus = d.ResourceFilters()
+		loc.ResourceCategory = d.ResourceMenu.Search
+		if loc.Sub == "" {
+			loc.Sub = d.ResourceMenu.Selected
+		}
+	}
+	return loc
 }
 
 func (d *desktop) rememberRequests(cur core.Location) {
@@ -107,7 +116,7 @@ func (d *desktop) rememberRequests(cur core.Location) {
 func (d *desktop) Navigate(to core.Location) {
 	cur := d.here()
 	d.rememberRequests(cur)
-	if cur.Section != to.Section || cur.Tab != to.Tab || cur.Sub != to.Sub || cur.Query != to.Query || cur.Focus != to.Focus ||
+	if cur.Section != to.Section || cur.Tab != to.Tab || cur.Sub != to.Sub || cur.Query != to.Query || cur.Focus != to.Focus || cur.ResourceAgent != to.ResourceAgent ||
 		to.Sub == "请求路由" && (cur.Live != to.Live || cur.RouteID != to.RouteID || cur.RouteContext != to.RouteContext || !cur.RouteDate.Equal(to.RouteDate)) {
 		d.Previous = append(d.Previous, cur)
 		if len(d.Previous) > 60 {
@@ -168,6 +177,12 @@ func (d *desktop) Arrive(to core.Location) {
 		d.Read()
 	}
 	d.FetchSection(traceChanged)
+	if to.Section == "Library" {
+		d.SetAgentFilter(to.ResourceAgent)
+		d.SetResourceFilters(to.ResourceProject, to.ResourceStatus)
+		d.ResourceQuery = to.ResourceQuery
+		d.ResourceMenu.Search = to.ResourceCategory
+	}
 	if wasWatchingContext != d.watchingContext() {
 		d.startMonitor(false)
 	}
