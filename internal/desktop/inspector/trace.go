@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -16,114 +15,14 @@ import (
 )
 
 type monitor struct {
-	Trace        core.Dataset[TraceView]
-	Live         bool
-	TraceDate    time.Time
-	RouteID      int64
-	RouteContext bool
-	RouteMenu    core.Collection
-}
-
-// Retain the presentation fields, not request text or the per-account
-// candidate and balance data in a complete gateway.Route.
-type TraceRow struct {
-	At                              time.Time
-	ID                              int64
-	Model, Origin, Provider, Status string
-	group, groupID, strategy, rule  string
-	tries                           []attempt
-	tokens, masked                  int
-	Millis, Ttft                    int64
-}
-
-type attempt struct {
-	provider, model, status string
-	millis, queued, ttft    int64
-}
-
-type TraceView struct {
-	items        []widgets.Item
-	Rows         map[string]*TraceRow
-	totals       gateway.Totals
-	cut, Missing bool
-	Prompt       RequestPrompt
-}
-
-func traceStatus(code int, done, canceled bool) string {
-	switch {
-	case canceled:
-		return "已取消"
-	case !done:
-		return "进行中"
-	case code > 0:
-		return fmt.Sprintf("HTTP %d", code)
-	default:
-		return "已结束"
-	}
-}
-
-func traceSummary(r *gateway.Route) *TraceRow {
-	row := &TraceRow{At: r.Time, ID: r.ID, Model: r.Model, Origin: widgets.Fallback(r.CallerKeyName, r.Agent), Provider: r.Provider,
-		Status: traceStatus(r.Status, r.Done, r.Canceled), tokens: r.Tokens, Millis: r.Millis, Ttft: r.TTFT}
-	if g := r.Group; g != nil {
-		row.group = widgets.Fallback(g.Name, g.ID)
-		row.groupID = g.ID
-		row.strategy = widgets.RouteLabel(g.Routing)
-	}
-	if v := r.Rule; v != nil {
-		row.rule = fmt.Sprintf("规则 %d    /    %s", v.N, widgets.Display(v.Use))
-	}
-	if m := r.Masked; m != nil {
-		row.masked = m.N
-	}
-	for _, t := range r.Tries {
-		var name string
-		for _, list := range [][]gateway.Weighed{r.Order, r.Left} {
-			if i := slices.IndexFunc(list, func(w gateway.Weighed) bool { return w.ID == t.ID }); i >= 0 {
-				name = list[i].Provider
-				break
-			}
-		}
-		status := traceStatus(t.Status, t.Done, false)
-		if t.Passed {
-			status += " · 转交"
-		}
-		row.tries = append(row.tries, attempt{provider: name, model: widgets.Fallback(t.Served, widgets.Fallback(t.Wire, t.Model)), status: status, millis: t.Millis, queued: t.Queued, ttft: t.TTFT})
-	}
-	return row
-}
-
-func RouteKey(id int64) string { return strconv.FormatInt(id, 10) }
-
-// IDs contains the complete resident set. An update can contain just the
-// newest stream chunk, so merge it without losing unmodified requests.
-func MergeTrace(previous *TraceView, state gateway.TraceState) *TraceView {
-	v := &TraceView{Rows: make(map[string]*TraceRow, len(state.IDs)), totals: state.Totals}
-	ids := state.IDs
-	if ids == nil {
-		ids = make([]int64, len(state.Routes))
-		for i := range state.Routes {
-			ids[i] = state.Routes[i].ID
-		}
-	}
-	for i := range state.Routes {
-		r := &state.Routes[i]
-		v.Rows[RouteKey(r.ID)] = traceSummary(r)
-	}
-	for i := len(ids) - 1; i >= 0; i-- {
-		key := RouteKey(ids[i])
-		r := v.Rows[key]
-		if r == nil && previous != nil {
-			r = previous.Rows[key]
-		}
-		if r == nil {
-			continue
-		}
-		v.Rows[key] = r
-		name := widgets.Fallback(r.Model, widgets.Fallback(r.Provider, "请求 #"+key))
-		v.items = append(v.items, widgets.Item{ID: key, Name: name, Note: r.At.Local().Format("15:04:05") + "   /   " + r.Status})
-	}
-	return v
+	Trace                    core.Dataset[TraceView]
+	Live                     bool
+	TraceDate                time.Time
+	RouteID                  int64
+	RouteContext             bool
+	RouteMenu                core.Collection
+	RouteFilter              string
+	TracePaused, traceHidden bool
 }
 
 func (d *Inspector) OpenRoute(r stats.Request) {
@@ -141,26 +40,27 @@ func (d *Inspector) LoadTrace(force bool) {
 	if !force && d.Trace.Stop != nil {
 		return
 	}
-	if d.Trace.Stop != nil {
-		d.Trace.Stop()
-	}
-	d.Trace = core.Dataset[TraceView]{}
 	if d.Live {
+		if d.TracePaused || d.traceHidden {
+			return
+		}
+		d.stopTraceUpdates()
+		d.Trace.Issue = ""
 		ctx, stop := context.WithCancel(d.Ctx)
 		d.Trace.Stop = stop
 		d.Trace.Busy = true
 		go d.followTrace(ctx, d.Running)
 		return
 	}
+	core.DiscardData(&d.Trace)
 	if d.TraceDate.IsZero() {
 		d.TraceDate = time.Now().In(gateway.HistoryZone())
 	}
-	at, id := d.TraceDate, d.RouteID
+	at, id, run := d.TraceDate, d.RouteID, d.Running
 	if id != 0 {
-		d.RouteMenu = core.Collection{Selected: RouteKey(id)}
+		d.RouteMenu.Selected = RouteKey(id)
 	}
 	if d.RouteContext {
-		run := d.Running
 		core.LoadData(d.Runtime, &d.Trace, true, func(ctx context.Context) (*TraceView, error) {
 			return ContextTrace(ctx, id, at, run)
 		})
@@ -173,7 +73,7 @@ func (d *Inspector) LoadTrace(force bool) {
 		}
 		missing := false
 		if id != 0 && !slices.ContainsFunc(rows, func(r gateway.Route) bool { return r.ID == id }) {
-			if r, ok := gateway.HistoryRoute(id, at); ok {
+			if r, ok := routeByID(ctx, id, at, run); ok {
 				rows = append(rows, r)
 			} else {
 				missing = true
@@ -217,6 +117,9 @@ func (d *Inspector) contextTracePage(c *ui.Context, v *TraceView) {
 			widgets.Flex(widgets.Label(c, widgets.Fallback(r.Origin, "客户端")+"  →  "+widgets.Fallback(r.group, "Magpie")+"  →  "+widgets.Fallback(r.Provider, "上游"), 14, widgets.Ink))
 			widgets.Label(c, "首字 "+widgets.Seconds(r.Ttft)+"   ·   总耗时 "+widgets.Seconds(r.Millis), 13, widgets.Body)
 		})
+		if r.reason != "" {
+			widgets.KeyValue(c, "失败原因", r.reason)
+		}
 		if v.Prompt.Prompt != nil {
 			d.promptWindow(c, v.Prompt, nil)
 		} else {
@@ -226,77 +129,26 @@ func (d *Inspector) contextTracePage(c *ui.Context, v *TraceView) {
 	})
 }
 
-func (d *Inspector) followTrace(ctx context.Context, run *core.LocalGateway) {
-	var previous *TraceView
-	var seq int64
-	var wait time.Duration
-	for ctx.Err() == nil {
-		var state gateway.TraceState
-		ok := true
-		if run != nil {
-			state = run.Server.Trace(ctx, seq, wait)
-		} else {
-			state, ok = gateway.OwnerTrace(ctx, seq, wait)
-		}
-		if ctx.Err() != nil {
-			return
-		}
-		if !ok {
-			d.Win.Update(func() {
-				if ctx.Err() != nil {
-					return
-				}
-				d.Trace.Busy = false
-				d.Trace.Issue = "当前网关未提供实时路由，可切换到历史"
-			})
-			return
-		}
-		wait = 25 * time.Second
-		if previous != nil && seq == state.Seq && len(state.Routes) == 0 {
-			continue
-		}
-		if state.Seq < seq {
-			previous = nil
-		}
-		view := MergeTrace(previous, state)
-		previous, seq = view, state.Seq
-		d.Win.Update(func() {
-			if ctx.Err() == nil {
-				d.Trace.Data = view
-				d.Trace.Busy = false
-			}
-		})
-	}
-}
-
 func (d *Inspector) TracePage(c *ui.Context, v *TraceView) {
 	if d.RouteContext {
 		d.contextTracePage(c, v)
 		return
 	}
-	widgets.Row(c, 43).Gap(18).Children(func() {
-		if d.Live {
-			for _, m := range []struct {
-				name string
-				n    int
-			}{{"请求", v.totals.Requests}, {"转交", v.totals.Rerouted}, {"错误", v.totals.Errors}} {
-				widgets.Label(c, m.name+"  "+widgets.Number(m.n), 14, widgets.Body)
-			}
-		} else {
-			sign := ""
-			if v.cut {
-				sign = "最近 "
-			}
-			widgets.Label(c, sign+widgets.Number(len(v.items))+" 条历史路由", 14, widgets.Body)
-		}
-	})
+	d.traceToolbar(c, v)
 	widgets.Rule(c)
+	if d.Live && d.RouteID != 0 && v.Rows[RouteKey(d.RouteID)] == nil {
+		widgets.LinkRow(c, "返回最新请求", "所选路由 #"+RouteKey(d.RouteID)+" 已移出实时列表", d.followNewest)
+		if !d.TraceDate.IsZero() {
+			widgets.Button(c, "在历史中查找", false, func() {
+				d.OpenRoute(stats.Request{Route: d.RouteID, At: d.TraceDate})
+			})
+		}
+		return
+	}
 	if v.Missing {
 		widgets.Empty(c, "所选请求 #"+RouteKey(d.RouteID)+" 的路由已不在历史中")
 		widgets.Button(c, "查看当日其他路由", false, func() {
-			d.RouteID = 0
-			d.RouteMenu = core.Collection{}
-			d.LoadTrace(true)
+			d.SetTraceMode(false)
 		})
 		return
 	}
@@ -304,9 +156,18 @@ func (d *Inspector) TracePage(c *ui.Context, v *TraceView) {
 		widgets.Empty(c, "当前没有路由记录")
 		return
 	}
-	d.Split(c, &d.RouteMenu, "路由记录", v.items, func(id string) { d.RouteID = v.Rows[id].ID }, func(id string) {
+	d.SplitFiltered(c, &d.RouteMenu, "路由记录", func(q string) []widgets.Item {
+		return v.filtered(d.RouteFilter, q)
+	}, func(id string) {
+		r := v.Rows[id]
+		d.RouteID = r.ID
+		if d.Live {
+			d.TraceDate = r.At.In(gateway.HistoryZone())
+		}
+	}, func(id string) {
 		r := v.Rows[id]
 		if r == nil {
+			widgets.LinkRow(c, "清除筛选", "没有匹配的路由", d.ClearTraceSearch)
 			return
 		}
 		widgets.ScrollPage(c, "trace-"+id, func() {
@@ -325,20 +186,14 @@ func (d *Inspector) TracePage(c *ui.Context, v *TraceView) {
 					})
 				}
 			})
-			widgets.Row(c, 52).Gap(8).Children(func() {
-				widgets.Button(c, "关联请求", true, func() { d.Host.Requests(stats.Query{Period: usage.All, Route: r.ID}) })
-				widgets.Button(c, "上下文", false, func() { d.OpenRequestContext(stats.Request{Route: r.ID, At: r.At, Model: r.Model}) })
-				if r.groupID != "" {
-					widgets.Button(c, "路由组", false, func() { d.Host.OpenRouteGroup(r.groupID) })
-				}
-				if r.Provider != "" {
-					widgets.Button(c, "供应商", false, func() { d.Host.OpenProvider(r.Provider) })
-				}
-				if r.masked > 0 {
-					widgets.Button(c, "脱敏记录", false, func() { d.openMask(r.ID) })
-				}
-			})
+			d.traceActions(c, r)
 			widgets.Rule(c)
+			if r.reason != "" {
+				widgets.KeyValue(c, "失败原因", r.reason)
+			}
+			if r.effort != "" {
+				widgets.KeyValue(c, "推理强度", r.effort)
+			}
 			if r.group != "" {
 				widgets.KeyValue(c, "路由组", r.group+"   /   "+r.strategy)
 			}
@@ -346,9 +201,46 @@ func (d *Inspector) TracePage(c *ui.Context, v *TraceView) {
 				widgets.KeyValue(c, "匹配规则", r.rule)
 			}
 			widgets.KeyValue(c, "首字 / 总耗时", widgets.Seconds(r.Ttft)+"   /   "+widgets.Seconds(r.Millis))
-			widgets.KeyValue(c, "Token", widgets.Number(r.tokens))
+			if r.queued > 0 || r.retried > 0 {
+				widgets.KeyValue(c, "排队 / 重试", widgets.Seconds(r.queued)+"   /   "+widgets.Seconds(r.retried))
+			}
+			if r.active && r.bytes > 0 {
+				widgets.KeyValue(c, "已接收", widgets.ShortNum(int(r.bytes))+" B")
+			} else {
+				widgets.KeyValue(c, "Token", widgets.Number(r.tokens))
+			}
 			d.traceAttempts(c, r)
 		})
+	})
+}
+
+func (d *Inspector) traceActions(c *ui.Context, r *TraceRow) {
+	widgets.Row(c, 48).Gap(7).Children(func() {
+		widgets.Button(c, "关联请求", true, func() { d.Host.Requests(stats.Query{Period: usage.All, Route: r.ID}) })
+		widgets.Button(c, "上下文", false, func() { d.OpenRequestContext(stats.Request{Route: r.ID, At: r.At, Model: r.Model}) })
+		compact := d.DetailWidth() < 412 || r.quotaProvider != "" && d.DetailWidth() < 465
+		if r.groupID != "" {
+			group := func() { d.Host.OpenRouteGroup(r.groupID) }
+			if compact {
+				widgets.Quick(c, "路由组", "路由组", group)
+			} else {
+				widgets.Button(c, "路由组", false, group)
+			}
+		}
+		if r.Provider != "" {
+			provider := func() { d.Host.OpenProvider(r.Provider) }
+			if compact {
+				widgets.Quick(c, "03-Providers", "供应商", provider)
+			} else {
+				widgets.Button(c, "供应商", false, provider)
+			}
+		}
+		if r.quotaProvider != "" {
+			widgets.Quick(c, "额度", "查看受限供应商额度", func() { d.Host.OpenProviderQuota(r.quotaProvider) }).Tooltip("查看额度   ·   " + r.quotaProvider)
+		}
+		if r.masked > 0 {
+			widgets.Quick(c, "脱敏记录", "脱敏记录", func() { d.openMask(r.ID) })
+		}
 	})
 }
 
@@ -357,18 +249,93 @@ func (d *Inspector) traceAttempts(c *ui.Context, r *TraceRow) {
 		widgets.SectionLabel(c, "上游尝试")
 	}
 	for i, t := range r.tries {
-		widgets.Row(c, 61).Gap(12).Children(func() {
+		name := widgets.Fallback(t.model, r.Model)
+		if t.provider != "" {
+			name = t.provider + "   /   " + name
+		}
+		widgets.Row(c, 30).Gap(8).Children(func() {
 			widgets.Label(c, widgets.Number(i+1), 13, widgets.Body).Font(widgets.Tokens.Font.Mo)
-			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
-				name := widgets.Fallback(t.model, r.Model)
-				if t.provider != "" {
-					name = t.provider + "   /   " + name
-				}
-				widgets.Label(c, widgets.Display(name), 14, widgets.Ink).Tooltip(name)
-				widgets.Label(c, "排队 "+widgets.Seconds(t.queued)+"    首字 "+widgets.Seconds(t.ttft)+"    耗时 "+widgets.Seconds(t.millis), 13, widgets.Body)
-			})
-			widgets.Label(c, t.status, 14, widgets.Ink)
+			widgets.Flex(widgets.Label(c, widgets.Display(name), 14, widgets.Ink)).Tooltip(name)
+			widgets.Label(c, t.status, 13, widgets.Ink).Tooltip(t.status)
 		})
+		if t.reason != "" || t.again > 0 || !t.until.IsZero() {
+			widgets.Row(c, 25).Gap(8).Children(func() {
+				widgets.Flex(widgets.Label(c, t.reason, 13, widgets.Body)).Tooltip(t.reason)
+				if t.again > 0 {
+					widgets.Label(c, "等待重试 "+widgets.Seconds(t.again), 13, widgets.Body)
+				}
+				if !t.until.IsZero() {
+					widgets.Label(c, "当时冷却至 "+t.until.Local().Format("01/02 15:04"), 13, widgets.Body).Tooltip(t.until.Local().Format(time.DateTime))
+				}
+			})
+		}
+		times := "排队 " + widgets.Seconds(t.queued) + "    首字 " + widgets.Seconds(t.ttft) + "    耗时 " + widgets.Seconds(t.millis)
+		widgets.Row(c, 29).Children(func() { widgets.Flex(widgets.Label(c, times, 13, widgets.Body)).Tooltip(times) })
 		widgets.Rule(c)
 	}
+}
+
+func (d *Inspector) followNewest() {
+	d.RouteID = 0
+	d.RouteMenu.Selected, d.RouteMenu.Revealed = "", ""
+	d.RouteMenu.Lists = ui.ListState{}
+}
+
+func (d *Inspector) ClearTraceSearch() {
+	d.RouteMenu.Search, d.RouteFilter = "", ""
+	d.followNewest()
+}
+
+func (d *Inspector) traceToolbar(c *ui.Context, v *TraceView) {
+	choose := func(id string) {
+		d.RouteFilter = id
+		d.followNewest()
+	}
+	widgets.Row(c, 43).Gap(4).Children(func() {
+		t := v.totals
+		total := fmt.Sprintf("累计 %s 次请求    转交 %s 次    错误 %s 次", widgets.Number(t.Requests), widgets.Number(t.Rerouted), widgets.Number(t.Errors))
+		counts := []int{len(v.items), v.active, v.failed, v.rerouted}
+		for i, n := range counts {
+			item := traceFilters[i]
+			if i == 0 {
+				item.Name = "全部"
+				if v.cut {
+					item.Name = "最近"
+				}
+			}
+			label := item.Name + " " + widgets.Number(n)
+			tab := widgets.TabControl(c, "筛选路由 "+item.Name, label, d.RouteFilter == item.Value, func() { choose(item.Value) })
+			if i == 0 && d.Live {
+				tab.Tooltip("网关启动后" + total)
+			}
+		}
+		more := traceFilters[len(counts):]
+		if slices.ContainsFunc(more, func(v widgets.NamedValue) bool { return v.Value == d.RouteFilter }) {
+			widgets.SelectValue(c, "路由状态", d.RouteFilter, traceFilters, choose).MinWidth(0).Width(106)
+		} else {
+			widgets.MoreMenu(c, "其他路由状态", func(m *ui.Menu) {
+				for _, item := range more {
+					if m.Item(item.Name).Chosen() {
+						choose(item.Value)
+					}
+				}
+			})
+		}
+		if d.Live && d.ContentWidth >= 785 {
+			widgets.Flex(widgets.Label(c, total, 13, widgets.Body)).TextAlign(ui.End).Tooltip(total).MarginRight(8)
+		} else {
+			ui.Spacer(c)
+		}
+		if !d.Live {
+			return
+		}
+		if d.RouteID != 0 {
+			widgets.Quick(c, "up", "跟随最新路由", d.followNewest)
+		}
+		if d.TracePaused {
+			widgets.Button(c, "继续更新", true, func() { d.SetTracePaused(false) })
+		} else {
+			widgets.Button(c, "暂停更新", false, func() { d.SetTracePaused(true) }).Tooltip("暂停列表刷新，网关继续处理请求")
+		}
+	})
 }

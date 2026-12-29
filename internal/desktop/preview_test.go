@@ -185,6 +185,16 @@ func fixture() *desktop {
 	for i, r := range p.Rows {
 		state.Routes = append([]gateway.Route{{ID: r.Route, Model: r.Model, Time: r.At, Status: r.Code, Done: true, Agent: r.Agent, Provider: r.Provider, Millis: r.Duration, TTFT: r.TTFT, Tokens: r.Input + r.Output, Group: &gateway.GroupRef{ID: "group-1", Name: "默认路由"}, Tries: []gateway.Try{{ID: "a", Status: r.Code, Model: r.Model, TTFT: r.TTFT, Done: true, Millis: r.Duration}}}}, state.Routes...)
 		state.Totals.Requests = i + 1
+		if r.Code >= 400 {
+			state.Totals.Errors++
+		}
+		if i == 0 {
+			route := &state.Routes[0]
+			route.Order = []gateway.Weighed{{ID: "b", Provider: "anthropic"}, {ID: "a", Provider: r.Provider}}
+			route.Tries = append([]gateway.Try{{ID: "b", Model: "Claude Sonnet 4.6", Status: 429, Fail: "rate", Done: true, Millis: 215, Rest: &gateway.Rest{Until: r.At.Add(time.Minute)}}}, route.Tries...)
+			route.Queued, route.Retried = 52, 215
+			state.Totals.Rerouted++
+		}
 	}
 	d.Live = true
 	d.Trace.Data = inspector.MergeTrace(nil, state)
@@ -437,6 +447,14 @@ func TestPreview(t *testing.T) {
 			render("usage-660x460", 660, 460)
 			render("wide", 1440, 960)
 			render("short", 892, 476)
+		}
+		if item.name == "trace" {
+			render("trace-wide", 1120, 884)
+			d.RouteFilter = "error"
+			d.TracePaused = true
+			render("trace-errors", defaultWidth, 674)
+			d.RouteFilter = ""
+			d.TracePaused = false
 		}
 		render(item.name+"-small", minWidth, minHeight)
 	}

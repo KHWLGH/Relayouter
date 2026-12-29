@@ -103,23 +103,15 @@ func (d *Runtime) DetailWidth() float32 {
 }
 
 func (d *Runtime) Split(c *ui.Context, menu *Collection, title string, items []widgets.Item, selectRow func(string), detail func(string)) {
-	d.splitPane(c, menu, title, d.collectionWidth(), func() []widgets.Item {
-		field := widgets.SearchField(c, "搜索"+title, &menu.Search, "搜索"+title)
-		if menu.FocusSearch {
-			menu.FocusSearch = false
-			field.Focus()
-		}
-		if menu.Search == "" {
+	d.SplitFiltered(c, menu, title, func(query string) []widgets.Item {
+		if query == "" {
 			return items
 		}
 		var filtered []widgets.Item
 		for _, e := range items {
-			if widgets.Matches(menu.Search, e.Name, e.Note, e.ID) {
+			if widgets.Matches(query, e.Name, e.Note, e.ID) {
 				filtered = append(filtered, e)
 			}
-		}
-		if len(items) > 0 && len(filtered) == 0 {
-			widgets.Empty(c, "暂无匹配的"+title)
 		}
 		return filtered
 	}, selectRow, func(id string) {
@@ -129,6 +121,21 @@ func (d *Runtime) Split(c *ui.Context, menu *Collection, title string, items []w
 			widgets.Empty(c, "尚未添加"+title)
 		}
 	})
+}
+
+func (d *Runtime) SplitFiltered(c *ui.Context, menu *Collection, title string, filter func(string) []widgets.Item, selectRow func(string), detail func(string)) {
+	d.splitPane(c, menu, title, d.collectionWidth(), func() []widgets.Item {
+		field := widgets.SearchField(c, "搜索"+title, &menu.Search, "搜索"+title).Label("搜索" + title)
+		if menu.FocusSearch {
+			menu.FocusSearch = false
+			field.Focus()
+		}
+		filtered := filter(menu.Search)
+		if menu.Search != "" && len(filtered) == 0 {
+			widgets.Empty(c, "暂无匹配的"+title)
+		}
+		return filtered
+	}, selectRow, detail)
 }
 
 func (d *Runtime) splitPane(c *ui.Context, menu *Collection, title string, width float32, filters func() []widgets.Item, selectRow func(string), detail func(string)) {

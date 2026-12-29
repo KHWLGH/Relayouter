@@ -98,6 +98,10 @@ func Run() {
 			d.resumeMonitor()
 		})
 		d.Win.OnBlur(d.pauseMonitor)
+		d.Win.OnHide(func() { d.SetTraceHidden(true) })
+		d.Win.OnMinimize(func() { d.SetTraceHidden(true) })
+		d.Win.OnShow(func() { d.SetTraceHidden(false) })
+		d.Win.OnRestore(func() { d.SetTraceHidden(false) })
 		d.boot()
 	})
 	if err := mygo.App.Run(); err != nil {

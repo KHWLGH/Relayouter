@@ -30,6 +30,8 @@ type Location struct {
 	RouteContext      bool
 	RouteDate         time.Time
 	Live              bool
+	RouteSearch       string
+	RouteFilter       string
 	Inspected         *stats.Request
 	Focus             ContextTarget
 	DetailY           float32

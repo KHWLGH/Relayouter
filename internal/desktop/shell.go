@@ -83,7 +83,8 @@ func (d *desktop) here() core.Location {
 		first, last = d.InspectFirst, d.InspectLast
 	}
 	return core.Location{Section: d.Section, Tab: d.Tab, Sub: d.Sub, Query: d.Query, RequestJump: d.RequestJump, RequestPeek: d.RequestPeek, Selected: d.Selected, FirstRow: first, LastRow: last, Inspected: d.Inspected, Focus: d.Focus,
-		RouteID: d.RouteID, RouteDate: d.TraceDate, Live: d.Live, RouteContext: d.RouteContext, DetailY: max(d.DetailScroll.Y, d.DetailRestoreY), InputOffset: d.ContextInputOffset}
+		RouteID: d.RouteID, RouteDate: d.TraceDate, Live: d.Live, RouteContext: d.RouteContext, RouteFilter: d.RouteFilter, RouteSearch: d.RouteMenu.Search,
+		DetailY: max(d.DetailScroll.Y, d.DetailRestoreY), InputOffset: d.ContextInputOffset}
 }
 
 func (d *desktop) rememberRequests(cur core.Location) {
@@ -145,8 +146,13 @@ func (d *desktop) Arrive(to core.Location) {
 	}
 	if d.Sub == "请求路由" {
 		d.Live, d.TraceDate, d.RouteID = to.Live, to.RouteDate, to.RouteID
-		if traceChanged {
-			d.RouteMenu = core.Collection{}
+		if traceChanged || d.RouteFilter != to.RouteFilter || d.RouteMenu.Search != to.RouteSearch {
+			if traceChanged && d.Win != nil {
+				core.DiscardData(&d.Trace)
+			}
+			d.TracePaused = false
+			d.RouteFilter = to.RouteFilter
+			d.RouteMenu = core.Collection{Search: to.RouteSearch}
 			if d.RouteID != 0 {
 				d.RouteMenu.Selected = inspector.RouteKey(d.RouteID)
 			}
@@ -347,6 +353,9 @@ func (d *desktop) shortcuts(c *ui.Context) {
 			d.OpenFilters()
 		}
 	}
+	if d.Sub == "请求路由" && !d.RouteContext && c.Shortcut(ui.Cmd, ui.KeyF) {
+		d.RouteMenu.FocusSearch = true
+	}
 	if d.Focus.Active() || d.Inspected != nil {
 		step := 0
 		if c.Shortcut(0, ui.KeyLeft) {
@@ -385,6 +394,8 @@ func (d *desktop) shortcuts(c *ui.Context) {
 	if c.Shortcut(0, ui.KeyEscape) {
 		if d.RouteContext {
 			d.Back(false)
+		} else if d.Sub == "请求路由" && (d.RouteMenu.Search != "" || d.RouteFilter != "") {
+			d.ClearTraceSearch()
 		} else if d.Inspected != nil {
 			d.LeaveRequest()
 		} else if d.RequestPeek {

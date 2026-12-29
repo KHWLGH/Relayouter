@@ -72,6 +72,9 @@ func (d *desktop) gatewayChanged() {
 	if d.Section == "Gateway" {
 		d.FetchSection(true)
 	}
+	if d.Sub == "请求路由" && d.Live && (d.Running != nil || !d.externalGateway || d.Trace.Issue != "") {
+		d.LoadTrace(true)
+	}
 	d.updateTray()
 }
 

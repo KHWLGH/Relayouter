@@ -16,6 +16,7 @@ type Host interface {
 	Navigate(to core.Location)
 	OpenConversation(id string)
 	OpenProvider(id string)
+	OpenProviderQuota(id string)
 	OpenRouteGroup(id string)
 	FindSetting(group, query string)
 	RefreshInterval() time.Duration

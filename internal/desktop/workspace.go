@@ -59,9 +59,9 @@ func (d *desktop) Reload() {
 func (d *desktop) loadSection() { d.FetchSection(false) }
 
 func (d *desktop) FetchSection(force bool) {
-	if (d.Section != "02-Requests" || d.Sub != "请求路由") && d.Trace.Stop != nil {
-		d.Trace.Stop()
-		d.Trace = core.Dataset[inspector.TraceView]{}
+	if d.Sub != "请求路由" && (d.Trace.Stop != nil || d.TracePaused) {
+		core.DiscardData(&d.Trace)
+		d.TracePaused = false
 	}
 	switch d.Section {
 	case "02-Requests":
@@ -120,10 +120,10 @@ func (d *desktop) workspaceActions(c *ui.Context) {
 					if live {
 						name = "实时"
 					}
-					widgets.TabButton(c, name, d.Live == live, func() { d.Live = live; d.RouteMenu = core.Collection{}; d.RouteID = 0; d.LoadTrace(true) })
+					widgets.TabButton(c, name, d.Live == live, func() { d.SetTraceMode(live) })
 				}
 				if !d.Live {
-					ui.DateInput(c.Key("路由日期"), &d.TraceDate).Label("路由日期").Width(148).Height(33).OnChange(func() { d.RouteMenu = core.Collection{}; d.RouteID = 0; d.LoadTrace(true) })
+					ui.DateInput(c.Key("路由日期"), &d.TraceDate).Label("路由日期").Width(148).Height(33).OnChange(func() { d.SetTraceMode(false) })
 				}
 				widgets.Button(c, "路由组", false, func() { d.Visit("03-Providers", "路由组") })
 			} else {
