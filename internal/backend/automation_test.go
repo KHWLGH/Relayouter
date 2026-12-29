@@ -24,6 +24,7 @@ import (
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
+	"golang.org/x/sys/windows"
 )
 
 // Deliver events directly to the hidden MyGo window.
@@ -79,6 +80,7 @@ func TestBackgroundUI(t *testing.T) {
 	main := ui.hiddenWindows(1)[0].ID
 	ui.window = main
 	waitUntil(t, "missing isolated gateway", func() bool { return gatewayAlive(addr, cmd.Process.Pid) })
+	ui.checkSnapTarget(cmd.Process.Pid, previews)
 	ui.checkPluginPage(previews)
 	ui.checkWorkspaceNavigation(previews)
 	ui.search("localtest/demo", "demo")
@@ -167,6 +169,62 @@ func TestBackgroundUI(t *testing.T) {
 		gateway.Close()
 		t.Fatal("listener still open after quitting")
 	}
+}
+
+// The Windows snap target is a transparent child HWND, separate from the
+// painted caption. A screenshot alone cannot detect it covering a dialog.
+func (ui *automation) checkSnapTarget(pid int, previews string) {
+	ui.t.Helper()
+	ui.find("自定义日期")
+	user := windows.NewLazySystemDLL("user32.dll")
+	hitTest := user.NewProc("SendMessageW")
+	style := user.NewProc("GetWindowLongW")
+	var snap windows.HWND
+	child := windows.NewCallback(func(hwnd windows.HWND, _ uintptr) uintptr {
+		var name [64]uint16
+		windows.GetClassName(hwnd, &name[0], int32(len(name)))
+		if windows.UTF16ToString(name[:]) == "MyGoCaption" {
+			hit, _, _ := hitTest.Call(uintptr(hwnd), 0x84, 0, 0) // WM_NCHITTEST
+			if hit == 9 {                                        // HTMAXBUTTON
+				snap = hwnd
+				return 0
+			}
+		}
+		return 1
+	})
+	windows.EnumWindows(windows.NewCallback(func(hwnd windows.HWND, _ uintptr) uintptr {
+		var owner uint32
+		windows.GetWindowThreadProcessId(hwnd, &owner)
+		if int(owner) == pid {
+			windows.EnumChildWindows(hwnd, child, nil)
+		}
+		return 1
+	}), nil)
+	if snap == 0 {
+		ui.t.Fatal("missing Windows maximize target on the normal caption")
+	}
+	check := func(want bool) {
+		ui.t.Helper()
+		// The top-level window stays hidden. Check the child's WS_VISIBLE.
+		flags, _, _ := style.Call(uintptr(snap), ^uintptr(15)) // GWL_STYLE
+		if (flags&0x10000000 != 0) != want {
+			ui.t.Fatalf("Windows snap target active = %v, want %v", !want, want)
+		}
+	}
+	check(true)
+	ui.press(ui.find("自定义日期"))
+	ui.find("关闭面板")
+	check(false)
+	ui.snapshot(previews, "background-date-range.png")
+	ui.press(ui.find("关闭面板"))
+	ui.find("自定义日期")
+	check(true)
+	ui.input("key", "Ctrl+K")
+	ui.find("快速查找输入")
+	check(false)
+	ui.input("key", "Escape")
+	ui.find("快速查找")
+	check(true)
 }
 
 func (ui *automation) checkWorkspaceNavigation(previews string) {

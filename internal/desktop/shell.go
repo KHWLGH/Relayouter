@@ -306,7 +306,9 @@ func (d *desktop) caption(c *ui.Context, sidebar float32) {
 			if i == 2 && d.closeToTray() {
 				widgets.Tip(c, b, "隐藏到托盘   ·   Ctrl Q 退出")
 			}
-			if i == 1 {
+			// Windows hit-tests this native child above MyGo's dialog layer.
+			// Withdraw it while an overlay owns input, including over Close.
+			if i == 1 && !d.overlayOpen() {
 				b.MaximizeButton()
 			}
 			color := widgets.Ink
@@ -319,8 +321,12 @@ func (d *desktop) caption(c *ui.Context, sidebar float32) {
 	})
 }
 
+func (d *desktop) overlayOpen() bool {
+	return d.ShowFilters || d.Dialog != nil || d.commands || d.Picker.Open || d.TokenDetailsOpen
+}
+
 func (d *desktop) shortcuts(c *ui.Context) {
-	if d.ShowFilters || d.Dialog != nil || d.commands || d.Picker.Open || d.TokenDetailsOpen {
+	if d.overlayOpen() {
 		return
 	}
 	switch {
