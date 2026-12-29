@@ -80,8 +80,20 @@ func TestSubscriptionSwitch(t *testing.T) {
 	if err := restored.checkAccount(restored.accounts[1]); !errors.Is(err, core.ErrChanged) {
 		t.Fatal("overwrote a different alias", err)
 	}
-	if load().aliases[a.User] != "Work" {
+	renamed := load()
+	if renamed.aliases[a.User] != "Work" {
 		t.Fatal("alias did not persist")
+	}
+	d := Manager{Runtime: &core.Runtime{}}
+	if rows := d.FindAccounts(renamed, "@test.invalid", 4); len(rows) > 0 {
+		t.Fatal("a hidden user matched by email")
+	}
+	if rows := d.FindAccounts(renamed, "work", 4); len(rows) != 1 || rows[0].ID != a.User || rows[0].Name != "Work" {
+		t.Fatal("alias could not locate the right account")
+	}
+	d.Options.RevealAccounts = true
+	if rows := d.FindAccounts(renamed, "@test.invalid", 1); len(rows) != 1 {
+		t.Fatal("account lookup ignored visibility or result limit")
 	}
 }
 

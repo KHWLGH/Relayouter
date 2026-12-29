@@ -134,11 +134,32 @@ func accountStatus(a provider.Login) string {
 	return "已启用"
 }
 
+func (d *Manager) matchesAccount(query, name string, a provider.Login) bool {
+	return widgets.Matches(query, name, a.Plan, accountStatus(a)) ||
+		d.Options.RevealAccounts && widgets.Matches(query, a.User)
+}
+
+// Match only fields the user can see. The underlying login is a navigation
+// target and is never used as a palette label while names are hidden.
+func (d *Manager) FindAccounts(p ProviderInfo, query string, limit int) []widgets.Item {
+	var out []widgets.Item
+	for _, a := range p.accounts {
+		if len(out) >= limit {
+			break
+		}
+		name := d.accountName(p.ID, a.User, p.aliases[a.User])
+		if d.matchesAccount(query, name, a) {
+			out = append(out, widgets.Item{ID: a.User, Name: name, Note: a.Plan})
+		}
+	}
+	return out
+}
+
 func (d *Manager) accountRows(c *ui.Context, p ProviderInfo) {
 	shown := 0
 	for _, a := range p.accounts {
 		name := d.accountName(p.ID, a.User, p.aliases[a.User])
-		if len(p.accounts) > 4 && !widgets.Matches(d.accountQuery, name, a.User, a.Plan, accountStatus(a)) {
+		if len(p.accounts) > 4 && !d.matchesAccount(d.accountQuery, name, a) {
 			continue
 		}
 		d.accountRow(c.Key(a.User), p, a, name)
@@ -204,6 +225,20 @@ func (d *Manager) renameAccount(p ProviderInfo, a provider.Login) {
 		}
 		return provider.SetAccountName(p.ID, a.User, v)
 	})
+}
+
+func (d *Manager) OpenAccountDetails(id, user string) {
+	d.OpenProviderAccount(id, user)
+	if d.Providers.Data == nil {
+		return
+	}
+	p := d.Providers.Data.Sources[id]
+	for _, a := range p.accounts {
+		if a.User == user {
+			d.accountDetails(p, a)
+			return
+		}
+	}
 }
 
 func (d *Manager) accountDetails(p ProviderInfo, a provider.Login) {

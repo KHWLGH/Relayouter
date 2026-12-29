@@ -541,6 +541,8 @@ func TestPreview(t *testing.T) {
 	render("palette", defaultWidth, defaultHeight)
 	d.find = "会话"
 	render("palette-search", defaultWidth, defaultHeight)
+	d.find = "openai/gpt-5.4"
+	render("palette-models", minWidth, minHeight)
 	d.commands = false
 	d.Section = "01-Usage"
 	for _, v := range []widgets.NamedValue{{Value: "概览", Name: "usage"}, {Value: "额度", Name: "quota"}, {Value: "会话", Name: "activity"}, {Value: "上下文", Name: "context"}} {

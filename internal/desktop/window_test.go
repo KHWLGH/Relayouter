@@ -595,3 +595,55 @@ func TestCommandKeyboard(t *testing.T) {
 		t.Fatal("failed-request command did not navigate directly")
 	}
 }
+
+func TestCommandCatalog(t *testing.T) {
+	widgets.LoadDesign()
+	d := fixture()
+	tt := ui.NewTester(d.view, minWidth, minHeight)
+	open := func(text string) {
+		t.Helper()
+		tt.Key(ui.Cmd, ui.KeyK)
+		tt.Type(text)
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+		if d.commands || d.matches != nil {
+			t.Fatal("catalog retained after closing", text)
+		}
+	}
+	d.ProviderMenu.Search = "previous"
+	open("ANTHROPIC/gpt-5.4-mini")
+	if d.Section != "03-Providers" || d.ProviderMenu.Selected != "anthropic" || d.ProviderMenu.Search != "" ||
+		d.ProviderTab != "可用模型" || !tt.HasText("gpt-5.4-mini") || tt.HasText("gpt-5.4-nano") {
+		t.Fatal("did not isolate the model of the requested provider")
+	}
+	open("OpenAI")
+	if d.ProviderMenu.Selected != "openai" || d.ProviderTab != "" || !tt.HasText("添加密钥") {
+		t.Fatal("provider result did not return to its keys")
+	}
+	open("默认路由")
+	if d.Sub != "路由组" || d.GroupMenu.Selected != "group-1" {
+		t.Fatal("did not open the matching route group")
+	}
+	open("Claude Code")
+	if d.Section != "Agents" || !tt.HasText("查看会话") {
+		t.Fatal("did not open the Agent")
+	}
+	d.Phrase, d.SessionAgent = "old search", "Other"
+	open("首次打开优化")
+	if d.Section != "Sessions" || d.SessionMenu.Selected != "0" || d.Phrase != "" || d.SessionAgent != "" {
+		t.Fatal("session title kept a previous filter")
+	}
+	// A slow catalog arrives after the user navigated down to full text
+	// search. Inserting newly matching models must not steal that action.
+	catalog := d.Providers.Data
+	d.Providers.Data = nil
+	tt.Key(ui.Cmd, ui.KeyK)
+	tt.Type("gpt-5.4-mini")
+	tt.Key(0, ui.KeyDown)
+	d.Providers.Data = catalog
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	if d.Section != "Sessions" || d.Phrase != "gpt-5.4-mini" {
+		t.Fatal("the asynchronous catalog changed the selected command")
+	}
+}

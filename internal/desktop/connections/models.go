@@ -51,6 +51,12 @@ func saveSelection(p ProviderInfo, mode string, ids, patterns []string) error {
 	return provider.SavePicks(*current)
 }
 
+func (d *Manager) OpenProviderModel(id, model string) {
+	d.selectAccount(id, "")
+	d.ProviderTab, d.modelQuery = "可用模型", model
+	d.Host.Visit("03-Providers", "")
+}
+
 func (d *Manager) providerModels(c *ui.Context, p ProviderInfo) {
 	width := d.DetailWidth()
 	if width >= parallelModelsWidth {
@@ -96,6 +102,10 @@ func (d *Manager) providerModels(c *ui.Context, p ProviderInfo) {
 		for _, m := range models {
 			if widgets.Matches(d.modelQuery, m.ID, m.Name, m.Note) {
 				shown = append(shown, m)
+				if m.ID == d.modelQuery && len(shown) > 1 {
+					copy(shown[1:], shown)
+					shown[0] = m
+				}
 			}
 		}
 	}
