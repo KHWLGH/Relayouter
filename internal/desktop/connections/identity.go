@@ -2,9 +2,12 @@ package connections
 
 import (
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
@@ -27,6 +30,54 @@ func identityAction(c *ui.Context, compact bool, icon, title string, run func())
 	return widgets.IconButton(c, icon, title, false, run)
 }
 
+// Host is also the opaque value used to detect configuration changes.
+// Older Magpie versions may include URL user information in that value.
+func (p ProviderInfo) DisplayHost() string {
+	host := p.Host
+	if i := strings.LastIndexByte(host, '@'); i >= 0 {
+		host = host[i+1:]
+	}
+	if p.privateHost || host == "" || strings.ContainsAny(host, "/?#\\") || redact.Scrub(host) != host {
+		return p.ID
+	}
+	return host
+}
+
+func (d *Manager) providerIdentity(c *ui.Context, p ProviderInfo) {
+	busy := d.Saving || d.Providers.Busy
+	compact := d.DetailWidth() < 410
+	identityBar(c, p.ID, p.Icon, p.Name, p.DisplayHost(), func() {
+		d.Host.PluginActions(c, "provider", p.ID, p.Name)
+		button := func(icon, verb, title string, run func()) {
+			if compact {
+				icon = ""
+			}
+			widgets.Tip(c, widgets.IconButton(c, icon, verb, false, run).Label(title), title).Disabled(busy)
+		}
+		button("edit", "编辑", "编辑配置", func() { d.editAddresses(p.ID) })
+		if p.login == "" {
+			button("trash", "删除", "删除供应商", func() { d.confirmProviderDelete(p) })
+		} else {
+			button("mask", "隐藏", "隐藏订阅供应商", func() { d.confirmProviderDelete(p) })
+		}
+		tip := widgets.SwitchText(!p.off) + "供应商"
+		if p.offUntil != nil {
+			tip = pauseStatus(p.offUntil) + "，点击提前启用"
+		}
+		if !p.off || p.offUntil != nil {
+			widgets.Quick(c.Key(p.ID), "clock", "临时停用供应商", nil).Disabled(busy).PopoverMenuButton(d.pauseMenu(p.Name, func(pause time.Duration) error {
+				return p.setEnabled(false, pause)
+			}))
+		}
+		enabled := !p.off
+		widgets.Tip(c, ui.Switch(c.Key("供应商开关"), &enabled).Label("启用供应商"), tip).Disabled(busy).OnChange(func() {
+			d.Host.Change("已"+widgets.SwitchText(!p.off)+p.Name, func() error {
+				return p.setEnabled(p.off, 0)
+			})
+		})
+	})
+}
+
 func (d *Manager) confirmProviderDelete(p ProviderInfo) {
 	if p.login != "" {
 		d.Host.Confirm("隐藏 "+p.Name, "将此订阅移出供应商列表和网关路由。登录凭据和模型选择会保留，可在「登录订阅」中恢复。", "隐藏", p.removeProvider)
@@ -40,7 +91,8 @@ func (p ProviderInfo) removeProvider() error {
 	if err != nil {
 		return err
 	}
-	if current.ID != p.ID || current.Shown() != p.Name || current.Host() != p.Host || (current.Account != nil) != (p.login != "") {
+	if current.ID != p.ID || current.Shown() != p.Name || current.Host() != p.Host || current.Hidden || current.Forgot ||
+		(p.Icon != "" && current.Icon != p.Icon) || (current.Account != nil) != (p.login != "") {
 		return core.ErrChanged
 	}
 	if current.Account == nil && !slices.EqualFunc(current.KeyList(), p.Keys, func(a, b provider.KeyInfo) bool {

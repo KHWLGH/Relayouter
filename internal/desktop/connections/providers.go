@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/filememo"
+	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/internal/settings"
@@ -42,6 +44,9 @@ type ProviderInfo struct {
 	picks, patterns                      []string
 	AllModels                            []widgets.Item
 	Allowed                              map[string]bool
+	matched, noAPI, accountAdded         map[string]bool
+	listsOff, privateHost                bool
+	contexts, outputs                    map[string]int
 	aliases                              map[string]string
 	Mode                                 string
 	plugin                               bool
@@ -54,7 +59,7 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 		return nil, err
 	}
 	out := &ProviderCatalog{Sources: map[string]ProviderInfo{}, Groups: map[string]provider.Group{}, Stored: map[string]provider.Group{}, Presets: provider.Presets()}
-	names := settings.Shared().ModelNames
+	cfg := settings.Ref()
 	for _, p := range provider.All() {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -63,6 +68,7 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 			continue
 		}
 		info := ProviderInfo{ID: p.ID, Name: p.Shown(), Icon: p.Icon, Host: p.Host(), routing: p.Routing, off: p.Off, Ready: p.On()}
+		info.privateHost = containsCredential(&p, info.Host)
 		info.allowedAgents, info.assignedAgents = len(p.OnlyAgents), len(p.AgentAccounts)
 		info.fallbacks = len(p.Fallback)
 		info.globalFallbacks = len(provider.Fallbacks(p)) - info.fallbacks
@@ -77,42 +83,18 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 			info.KeyBalanceAuth = provider.TakesKeyBalanceAuth(p)
 			info.keyLimits, info.budgetCount = p.KeySpendCaps, len(p.BudgetsOn())
 		}
-		models := p.Available()
-		info.picks = p.PicksOf(models)
-		info.Mode = providerMode(&p)
-		info.patterns = slices.Clone(p.Match)
-		info.Allowed = map[string]bool{}
-		listed := map[string]bool{}
-		for _, m := range models {
-			info.AllModels = append(info.AllModels, widgets.Item{ID: m.ID, Name: widgets.Fallback(names[p.ID+"/"+m.ID], m.ID), Note: m.Name})
-			listed[m.ID] = true
-		}
-		for _, m := range p.ExposedOf(models) {
-			note := m.Name
-			if note == m.ID {
-				note = ""
-			}
-			if m.Context > 0 {
-				note = strings.TrimSpace(note + "   " + widgets.ShortNum(m.Context) + " 上下文")
-			}
-			v := widgets.Item{ID: m.ID, Name: widgets.Fallback(names[p.ID+"/"+m.ID], m.ID), Note: note}
-			info.Models = append(info.Models, v)
-			info.Allowed[m.ID] = true
-			if !listed[m.ID] {
-				info.AllModels = append(info.AllModels, v)
-			}
-		}
+		info.readModels(&p, cfg)
 		status := "可用"
 		if info.off {
 			status = "已停用"
 		} else if p.ServesNone() {
-			status = "仅看用量"
+			status = "仅统计"
 		} else if p.SignInNeeded() {
 			status = "需重新登录"
 		} else if !info.Ready {
 			status = "待配置"
 		}
-		count := fmt.Sprintf("%d 个密钥", len(info.Keys))
+		count := fmt.Sprintf("%d 把密钥", len(info.Keys))
 		if info.login != "" {
 			count = fmt.Sprintf("%d 个账号", len(info.accounts))
 		}
@@ -146,6 +128,21 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 	return out, nil
 }
 
+func (cat *ProviderCatalog) filterProviders(query string) []widgets.Item {
+	if strings.TrimSpace(query) == "" {
+		return cat.Items
+	}
+	var filtered []widgets.Item
+	for _, item := range cat.Items {
+		p := cat.Sources[item.ID]
+		if widgets.Matches(query, item.ID, item.Name, item.Note, p.DisplayHost()) ||
+			slices.ContainsFunc(p.Models, func(m widgets.Item) bool { return widgets.Matches(query, m.ID, m.Name) }) {
+			filtered = append(filtered, item)
+		}
+	}
+	return filtered
+}
+
 func (d *Manager) OpenProvider(id string) {
 	d.OpenProviderAccount(id, "")
 }
@@ -175,37 +172,14 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 		return
 	}
 	d.ProviderMenu.Mark = func(id string) string { return cat.Sources[id].Icon }
-	d.Split(c, &d.ProviderMenu, "供应商", cat.Items, func(string) {
+	d.SplitFiltered(c, &d.ProviderMenu, "供应商", cat.filterProviders, func(string) {
 		d.modelQuery, d.accountQuery, d.accountJump = "", "", ""
 	}, func(id string) {
-		p := cat.Sources[id]
-		compact := d.DetailWidth() < 490
-		identityBar(c, p.ID, p.Icon, p.Name, widgets.Fallback(p.Host, id), func() {
-			busy := d.Saving || d.Providers.Busy
-			d.Host.PluginActions(c, "provider", p.ID, p.Name)
-			identityAction(c, compact, "test", "测试模型", func() { d.testModel(p) }).Disabled(!p.Ready || len(p.Models) == 0)
-			if p.login == "" {
-				widgets.Quick(c, "edit", "编辑配置", func() { d.editAddresses(p.ID) })
-				widgets.Quick(c, "trash", "删除供应商", func() { d.confirmProviderDelete(p) }).Disabled(busy)
-			} else {
-				widgets.Quick(c, "reveal", "隐藏订阅供应商", func() { d.confirmProviderDelete(p) }).Disabled(busy)
-			}
-			tip := widgets.SwitchText(!p.off) + "供应商"
-			if p.offUntil != nil {
-				tip = pauseStatus(p.offUntil) + "，点击提前启用"
-			}
-			if !p.off || p.offUntil != nil {
-				widgets.Quick(c.Key(p.ID), "clock", "临时停用供应商", nil).Disabled(busy).PopoverMenuButton(d.pauseMenu(p.Name, func(pause time.Duration) error {
-					return p.setEnabled(false, pause)
-				}))
-			}
-			enabled := !p.off
-			widgets.Tip(c, ui.Switch(c.Key("供应商开关"), &enabled).Label("启用供应商"), tip).Disabled(busy).OnChange(func() {
-				d.Host.Change("已"+widgets.SwitchText(!p.off)+p.Name, func() error {
-					return p.setEnabled(p.off, 0)
-				})
-			})
-		})
+		p, ok := cat.Sources[id]
+		if !ok {
+			return
+		}
+		d.providerIdentity(c, p)
 		credentials := "上游密钥"
 		if p.login != "" {
 			credentials = "订阅账号"
@@ -237,9 +211,9 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 			return
 		}
 		models := d.ProviderTab == "可用模型"
-		widgets.Row(c, 45).Gap(5).Children(func() {
+		widgets.Row(c, 42).Gap(5).Children(func() {
 			widgets.Segment(c, credentials, credentials, !models, func() { d.ProviderTab = "" })
-			widgets.Segment(c, "可用模型", "可用模型", models, func() { d.ProviderTab = "可用模型" })
+			widgets.Segment(c, "可用模型", fmt.Sprintf("可用模型 %d", len(p.Models)), models, func() { d.ProviderTab = "可用模型" })
 			ui.Spacer(c)
 			d.providerRequests(c, p)
 		})
@@ -253,6 +227,13 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 }
 
 func (d *Manager) providerRequests(c *ui.Context, p ProviderInfo) {
+	widgets.Tip(c, widgets.Action(c, "测试模型", func() { d.testModel(p) }).Height(30).Gap(5).MarginRight(7), "选择模型发送测试请求").
+		Disabled(d.Saving || d.Providers.Busy || !p.Ready || len(p.Models) == 0).Children(func() {
+		widgets.Icon(c, "test", 15, widgets.Body)
+		if d.credentialWidth() >= 350 {
+			widgets.Label(c, "测试模型", 13, widgets.Ink)
+		}
+	})
 	widgets.Action(c, "供应商请求记录", func() {
 		d.Host.Requests(stats.Query{Period: d.Query.Period, Provider: p.ID})
 	}).Height(30).Gap(5).Children(func() {
@@ -359,177 +340,45 @@ func (d *Manager) credentials(c *ui.Context, p ProviderInfo, credentials string)
 	})
 }
 
-// Keep the original stored endpoint when it contains a private query, token
-// or user information. Only public addresses enter the form.
-type endpoints struct{ chat, responses, anthropic, gemini string }
-
-func addresses(p *provider.Provider) endpoints {
-	return endpoints{p.Chat, p.Responses, p.Anthropic, p.Gemini}
-}
-
-func (e endpoints) apply(p *provider.Provider) error {
-	for _, s := range []string{e.chat, e.responses, e.anthropic, e.gemini} {
-		if !core.PublicEndpoint(s) {
-			return fmt.Errorf("请使用 HTTP 或 HTTPS 地址，凭据请填写在密钥栏")
-		}
-	}
-	p.Chat, p.Responses, p.Anthropic, p.Gemini = e.chat, e.responses, e.anthropic, e.gemini
-	return nil
-}
-
-func (e *endpoints) fields(c *ui.Context) {
-	for _, row := range [][]struct {
-		name, example string
-		value         *string
-	}{
-		{{"OpenAI Chat", "https://…/v1", &e.chat}, {"OpenAI Responses", "https://…/v1", &e.responses}},
-		{{"Anthropic Messages", "https://…", &e.anthropic}, {"Google Gemini", "https://…/v1beta", &e.gemini}},
-	} {
-		ui.Row(c).FillWidth().Gap(12).Children(func() {
-			for _, f := range row {
-				widgets.Flex(ui.Column(c)).Children(func() { widgets.Input(c, f.name, f.example, f.value) })
-			}
-		})
-	}
-}
-
-func (d *Manager) AddProvider() {
-	if d.Providers.Data == nil {
-		d.Host.Prepare("添加供应商", func(ctx context.Context) (*core.Sheet, error) {
-			return d.providerSheet(provider.Presets()), ctx.Err()
-		})
-		return
-	}
-	d.Host.PromptSheet(d.providerSheet(d.Providers.Data.Presets))
-}
-
-func (d *Manager) providerSheet(presets []provider.PresetDef) *core.Sheet {
-	var p provider.Provider
-	var preset provider.PresetDef
-	var urls endpoints
-	var key, models string
-	names := []string{"自定义供应商"}
-	for _, v := range presets {
-		names = append(names, v.Name+"   /   "+v.ID)
-	}
-	choices := widgets.Values(names)
-	current := names[0]
-	form := &core.Sheet{Title: "添加供应商", Submit: "添加供应商", Width: 580}
-	form.Body = func(c *ui.Context) {
-		choose := func(selectedName string) {
-			i := slices.Index(names, selectedName)
-			if i < 0 {
-				return
-			}
-			var next provider.Provider
-			var selected provider.PresetDef
-			if i > 0 {
-				selected = presets[i-1]
-				var err error
-				next, err = provider.FromPreset(selected.ID)
-				if err != nil {
-					form.Issue = core.ErrorText(err)
-					return
-				}
-			}
-			if preset.ID == selected.ID {
-				return
-			}
-			current = selectedName
-			p, preset = next, selected
-			urls = addresses(&p)
-			// Secrets are scoped to the selected endpoint.
-			key, models, form.Issue = "", "", ""
-		}
-		widgets.Row(c, 34).Gap(6).Children(func() {
-			title := current
-			if preset.ID == "" {
-				title = "搜索供应商预设"
-			}
-			widgets.Flex(widgets.PickValue(c, "供应商预设", "03-Providers", title, current, choices, choose))
-			widgets.Segment(c, "自定义供应商", "自定义", preset.ID == "", func() { choose(names[0]) })
-		})
-		c = c.Key(preset.ID)
-		ui.Row(c).FillWidth().Gap(12).Children(func() {
-			widgets.Flex(ui.Column(c)).Children(func() { widgets.Input(c, "显示名称", "供应商名称", &p.Name) })
-			widgets.Flex(ui.Column(c)).Children(func() { widgets.Input(c, "供应商 ID", "留空自动生成", &p.ID) })
-		})
-		if !preset.NoKey {
-			widgets.Input(c, "API Key", widgets.Fallback(preset.KeyHint, "输入密钥"), &key).Password()
-		}
-		urls.fields(c)
-		widgets.Area(c, "模型 ID   /   每行一个，留空使用供应商列表", &models, 106)
-	}
-	form.Apply = func(context.Context) (string, error) {
-		if strings.TrimSpace(p.Name) == "" {
-			return "", fmt.Errorf("请填写显示名称")
-		}
-		if err := urls.apply(&p); err != nil {
-			return "", err
-		}
-		p.Key = strings.TrimSpace(key)
-		p.Models = widgets.SplitList(models)
-		if preset.ID != "" && !preset.NoKey && p.Key == "" {
-			return "", fmt.Errorf("请填写 API Key")
-		}
-		return provider.Add(p)
-	}
-	form.Success = func(id string) {
-		d.selectAccount(id, "")
-		d.Tell("已添加供应商")
-	}
-	return form
-}
-
-func (d *Manager) editAddresses(id string) {
-	d.Host.Prepare("编辑配置", func(context.Context) (*core.Sheet, error) {
-		p, err := provider.Find(id)
-		if err != nil {
-			return nil, err
-		}
-		before := addresses(p)
-		name := p.Name
-		oldName := name
-		e := before
-		if err := e.apply(p); err != nil {
-			return nil, fmt.Errorf("此供应商包含专用协议或私有地址，请在原配置中编辑")
-		}
-		return &core.Sheet{Title: "编辑供应商", Body: func(c *ui.Context) {
-			widgets.Input(c, "显示名称", "供应商名称", &name)
-			e.fields(c)
-			widgets.Paragraph(c, "保存后，原有密钥将用于这些地址。")
-			current := ProviderInfo{ID: id, Name: p.Shown(), Host: p.Host(), Keys: p.KeyList()}
-			widgets.LinkRow(c, "删除供应商", id, func() { d.confirmProviderDelete(current) })
-		}, Apply: func(context.Context) (string, error) {
-			latest, err := provider.Find(id)
-			if err != nil {
-				return "", err
-			}
-			if latest.Name != oldName || addresses(latest) != before || latest.ID != id {
-				return "", core.ErrChanged
-			}
-			if err := e.apply(latest); err != nil {
-				return "", err
-			}
-			latest.Name = strings.TrimSpace(name)
-			return "", provider.Save(*latest)
-		}}, nil
-	})
-}
-
 func (d *Manager) refetchModels(p ProviderInfo) {
 	d.Host.PromptSheet(&core.Sheet{Title: "重新拉取模型", Submit: "拉取", Body: func(c *ui.Context) {
-		widgets.Paragraph(c, "向 "+p.Host+" 请求最新模型列表并更新本机缓存。")
+		widgets.Paragraph(c, "向 "+p.DisplayHost()+" 拉取最新模型列表。Magpie 会更新本机缓存，并将已下架的自选模型移出列表。")
 	}, Apply: func(ctx context.Context) (string, error) {
-		live, err := provider.Find(p.ID)
+		live, err := p.requestTarget()
 		if err != nil {
 			return "", err
 		}
-		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		if live.ListsOff() {
+			return "", provider.ErrListOff
+		}
+		ctx, cancel := context.WithTimeout(plugin.UserRefresh(ctx), 30*time.Second)
 		defer cancel()
-		ms, _, err := live.Refetch(ctx)
-		return fmt.Sprintf("已读取 %d 个模型", len(ms)), err
+		ctx, keys := provider.CountKeysRead(ctx)
+		ms, dropped, taken, err := live.RefetchTaking(ctx)
+		if err != nil {
+			return "", err
+		}
+		note := fmt.Sprintf("已读取 %d 个模型", len(ms))
+		if len(dropped)+len(taken) > 0 {
+			note += fmt.Sprintf("，新增自选 %d 个，移除 %d 个", len(taken), len(dropped))
+		}
+		if keys.Unread > 0 {
+			note += fmt.Sprintf("，%d 把密钥读取失败", keys.Unread)
+		}
+		return note, nil
 	}, Success: d.Tell})
+}
+
+func (p ProviderInfo) requestTarget() (*provider.Provider, error) {
+	live, err := provider.Find(p.ID)
+	if err != nil {
+		return nil, err
+	}
+	if live.ID != p.ID || live.Host() != p.Host || live.Forgot || live.Hidden ||
+		live.Off != p.off || (live.Account != nil) != (p.login != "") {
+		return nil, core.ErrChanged
+	}
+	return live, nil
 }
 
 func (d *Manager) testModel(p ProviderInfo) {
@@ -547,9 +396,12 @@ func (d *Manager) testModel(p ProviderInfo) {
 	}, Apply: func(ctx context.Context) (string, error) {
 		ctx, cancel := context.WithTimeout(ctx, 75*time.Second)
 		defer cancel()
-		live, err := provider.Find(p.ID)
+		live, err := p.requestTarget()
 		if err != nil {
 			return "", err
+		}
+		if !live.On() || !slices.ContainsFunc(live.Exposed(), func(m catalog.Model) bool { return m.ID == model }) {
+			return "", core.ErrChanged
 		}
 		results := live.TestModels(ctx, []string{model})
 		if len(results) == 0 {

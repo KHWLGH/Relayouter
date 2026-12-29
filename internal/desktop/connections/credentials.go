@@ -23,156 +23,179 @@ var keyProtocols = []widgets.NamedValue{
 	{Value: string(provider.Gemini), Name: "Gemini"},
 }
 
-func (d *Manager) addUpstreamKey(p ProviderInfo) {
-	var name, key string
-	var proto string
-	d.Host.PromptSheet(&core.Sheet{Title: "添加上游密钥   /   " + p.Name, Submit: "添加", Body: func(c *ui.Context) {
-		widgets.KeyValue(c, "发送到", p.Host)
-		widgets.Input(c, "名称", "选填", &name)
-		widgets.Input(c, "API Key", "输入新的密钥", &key).Password()
-		widgets.NamedChoice(c, "协议", &proto, keyProtocols)
-	}, Apply: func(context.Context) (string, error) {
-		if strings.TrimSpace(key) == "" {
-			return "", fmt.Errorf("请输入密钥")
-		}
-		latest, err := provider.Find(p.ID)
-		if err != nil {
-			return "", err
-		}
-		if latest.ID != p.ID || latest.Host() != p.Host {
-			return "", core.ErrChanged
-		}
-		return "", provider.AddKey(p.ID, name, key, provider.Protocol(proto))
-	}})
+func currentKeyProvider(p ProviderInfo) (*provider.Provider, error) {
+	live, err := p.requestTarget()
+	if err != nil || live.Account != nil {
+		return nil, core.ErrChanged
+	}
+	return live, nil
 }
 
-// Resolve the displayed key against a fresh provider. A key may have
-// moved from the first position to the regular list since it was shown.
+func sameKey(a, b provider.KeyInfo) bool {
+	return a.ID != "" && a.ID == b.ID && a.Masked == b.Masked && a.On == b.On &&
+		a.Active == b.Active && a.Name == b.Name && a.Protocol == b.Protocol &&
+		a.Plan == b.Plan && a.Weight == b.Weight && sameExpiry(a.OffUntil, b.OffUntil)
+}
+
+// A single row may still be current after edits to a different key.
 func currentKey(p ProviderInfo, k provider.KeyInfo) (*provider.Provider, error) {
-	live, err := provider.Find(p.ID)
+	live, err := currentKeyProvider(p)
 	if err != nil {
 		return nil, err
 	}
-	if live.ID != p.ID || live.Host() != p.Host {
+	if !slices.ContainsFunc(live.KeyList(), func(key provider.KeyInfo) bool { return sameKey(key, k) }) {
 		return nil, core.ErrChanged
 	}
-	for _, key := range live.KeyList() {
-		if key.ID == k.ID && key.Masked == k.Masked && key.On == k.On && key.Active == k.Active &&
-			key.Name == k.Name && key.Protocol == k.Protocol && key.Weight == k.Weight && sameExpiry(key.OffUntil, k.OffUntil) {
-			return live, nil
-		}
+	return live, nil
+}
+
+func currentKeyList(p ProviderInfo) error {
+	live, err := currentKeyProvider(p)
+	if err != nil {
+		return err
 	}
-	return nil, core.ErrChanged
+	if !slices.EqualFunc(live.KeyList(), p.Keys, sameKey) {
+		return core.ErrChanged
+	}
+	return nil
 }
 
 func (d *Manager) upstreamRow(c *ui.Context, p ProviderInfo, k provider.KeyInfo, i int) {
+	view := d.keyListView(c, p, i)
+	note := view.keyStatus(p, k)
+	if !keyMatches(view.query, k, note) {
+		if i == len(p.Keys)-1 && view.shown == 0 {
+			widgets.Row(c, 42).Center().Children(func() {
+				widgets.Label(c, "没有匹配的密钥", 13, widgets.Body)
+			})
+		}
+		return
+	}
+	view.shown++
 	name := widgets.Fallback(k.Name, fmt.Sprintf("密钥 %02d", i+1))
-	keyID := stats.SessionID("provider", k.ID)
+	busy := d.Saving || d.Providers.Busy
 	canPause := p.canPauseKey(k)
-	enabled := func() {
-		on := k.On
+	keyID := stats.SessionID("provider", k.ID)
+	requests := func() {
+		d.Host.Requests(stats.Query{Period: d.Query.Period, Provider: p.ID, UpstreamKey: keyID})
+	}
+	edit := func() { d.manageKey(p, k) }
+	replace := func() { d.replaceKey(p, k) }
+	remove := func() { d.confirmKeyRemoval(p, k) }
+	menu := func(m *ui.Menu) {
+		if m.Item("查看请求").Chosen() {
+			requests()
+		}
+		if m.Item("编辑密钥").Disabled(busy).Chosen() {
+			edit()
+		}
+		if m.Item("替换密钥").Disabled(busy).Chosen() {
+			replace()
+		}
+		if k.On || k.OffUntil != nil {
+			item := m.Submenu("临时停用", d.pauseMenu("密钥", func(pause time.Duration) error {
+				return p.setKeyEnabled(k, false, pause)
+			})).Disabled(busy || !canPause)
+			if !canPause {
+				item.Tooltip(lastKeyHint)
+			}
+		}
+		if m.Item("消费上限").Chosen() {
+			d.EditSpendLimit(p.ID, k.ID, "", false)
+		}
+		if p.showKeyBalance(k.ID) && m.Item("手动余额").Chosen() {
+			d.editKeyBalance(p, k)
+		}
+		if m.Item("移除密钥").Disabled(busy || !canPause).Chosen() {
+			remove()
+		}
+	}
+	width := d.credentialWidth()
+	widgets.Row(c.Key(k.ID), 54).Gap(2).Children(func() {
+		if view.selected != nil {
+			view.selectionRow(c, k, name)
+			return
+		}
+		widgets.Flex(widgets.Action(c, "编辑密钥 "+k.ID, edit)).PopoverMenu(menu).
+			Justify(ui.Start).Height(47).PaddingX(4).Children(func() {
+			widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
+				widgets.Tip(c, widgets.Label(c, name, 14, widgets.Ink).FontWeight(600), name)
+				widgets.Label(c, k.Masked, 12, widgets.Body).Font(widgets.Tokens.Font.Mo)
+			})
+		})
+		if width >= 400 {
+			link := "请求记录"
+			if d.Page != nil {
+				if u, ok := d.Page.Keys[keyID]; ok {
+					link = widgets.Number(u.Calls) + " 次"
+				}
+			}
+			widgets.Tip(c, widgets.Action(c, "上游请求 "+k.ID, requests).Width(69).Height(30).Gap(4), "查看此密钥的请求").Children(func() {
+				widgets.Icon(c, "02-Requests", 14, widgets.Body)
+				widgets.Label(c, link, 12, widgets.Ink)
+			})
+		} else if width >= 335 {
+			widgets.Tip(c, widgets.IconAction(c, "02-Requests", "上游请求 "+k.ID, requests), "查看此密钥的请求")
+		}
+		d.keyAccessButtons(c, view, p, k)
+		widgets.Quick(c, "test", "测试密钥 "+name, func() { d.testUpstreamKeys(p, k.ID, view) }).Disabled(busy)
+		d.keyPriority(c, p, k)
+		if width >= 435 {
+			widgets.Quick(c, "switch", "替换密钥", replace).Disabled(busy)
+		}
+		if width >= 475 {
+			widgets.Quick(c, "edit", "编辑密钥", edit).Disabled(busy)
+			b := widgets.IconAction(c, "trash", "移除密钥 "+name, remove).Disabled(busy || !canPause)
+			if canPause {
+				widgets.Tip(c, b, "移除密钥 "+name)
+			} else {
+				widgets.Tip(c, b, lastKeyHint)
+			}
+		} else {
+			widgets.MoreMenu(c, "密钥管理 "+name, menu).Width(27)
+		}
 		tip := widgets.SwitchText(k.On) + "密钥"
 		if !canPause {
 			tip = lastKeyHint
 		} else if k.OffUntil != nil {
 			tip = pauseStatus(k.OffUntil) + "，点击提前启用"
 		}
-		widgets.Tip(c, ui.Switch(c.Key("启用 "+k.ID), &on).Label("启用 "+name), tip).Disabled(d.Saving || d.Providers.Busy || !canPause).OnChange(func() {
-			d.Host.Change("已"+widgets.SwitchText(k.On)+name, func() error {
+		on := k.On
+		widgets.Tip(c, ui.Switch(c.Key("启用 "+k.ID), &on).Label("启用 "+name), tip).Disabled(busy || !canPause).OnChange(func() {
+			d.Host.Change("已"+widgets.SwitchText(k.On)+"密钥", func() error {
 				return p.setKeyEnabled(k, !k.On, 0)
 			})
 		})
-	}
-	link := "请求记录"
-	if d.Page != nil {
-		if u, ok := d.Page.Keys[keyID]; ok {
-			link = widgets.Number(u.Calls) + " 次"
-		}
-	}
-	requests := func() {
-		d.Host.Requests(stats.Query{Period: d.Query.Period, Provider: p.ID, UpstreamKey: keyID})
-	}
-	widgets.Row(c, 59).Gap(4).Children(func() {
-		widgets.Flex(widgets.Action(c, "编辑密钥 "+k.ID, func() { d.manageKey(p, k) })).PopoverMenu(func(m *ui.Menu) {
-			if m.Item("查看请求").Chosen() {
-				requests()
-			}
-			if m.Item("编辑密钥").Chosen() {
-				d.manageKey(p, k)
-			}
-			if k.On || k.OffUntil != nil {
-				item := m.Submenu("临时停用", d.pauseMenu(name, func(pause time.Duration) error {
-					return p.setKeyEnabled(k, false, pause)
-				})).Disabled(d.Saving || d.Providers.Busy || !canPause)
-				if !canPause {
-					item.Tooltip(lastKeyHint)
-				}
-			}
-			if m.Item("消费上限").Chosen() {
-				d.EditSpendLimit(p.ID, k.ID, "", false)
-			}
-			if p.showKeyBalance(k.ID) && m.Item("手动余额").Chosen() {
-				d.editKeyBalance(p, k)
-			}
-			if m.Item("替换密钥").Chosen() {
-				d.replaceKey(p, k)
-			}
-		}).Justify(ui.Start).Height(49).PaddingX(6).Children(func() {
-			widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
-				widgets.Tip(c, widgets.Label(c, name, 14, widgets.Ink).FontWeight(600), name)
-				widgets.Label(c, k.Masked, 12, widgets.Body).Font(widgets.Tokens.Font.Mo)
-			})
-		})
-		widgets.Tip(c, widgets.Action(c, "上游请求 "+k.ID, requests).Width(73).Height(30).Gap(4), "查看此密钥的请求").Children(func() {
-			widgets.Icon(c, "02-Requests", 14, widgets.Body)
-			widgets.Label(c, link, 12, widgets.Ink)
-		})
-		if k.Active {
-			widgets.Label(c, "首选", 13, widgets.Ink).Width(62).TextAlign(ui.Center).FontWeight(650)
-		} else if k.On {
-			widgets.Action(c, "首选 "+k.ID, func() {
-				d.Host.Change("已将 "+name+" 设为首选", func() error {
-					if _, err := currentKey(p, k); err != nil {
-						return err
-					}
-					return provider.UseKey(p.ID, k.ID)
-				})
-			}).Size(62, 32).Disabled(d.Saving || d.Providers.Busy).Children(func() { widgets.Label(c, "设为首选", 13, widgets.Ink) })
-		} else if k.OffUntil != nil {
-			until := k.OffUntil.Local()
-			widgets.Tip(c, ui.Column(c).Width(62).Gap(3), pauseStatus(k.OffUntil)).Children(func() {
-				widgets.Label(c, until.Format("01/02"), 12, widgets.Body).FillWidth().TextAlign(ui.Center)
-				widgets.Label(c, until.Format("15:04")+" 恢复", 12, widgets.Body).FillWidth().TextAlign(ui.Center)
-			})
-		} else {
-			widgets.Label(c, "已停用", 13, widgets.Body).Width(62).TextAlign(ui.Center)
-		}
-		if d.credentialWidth() >= 435 {
-			widgets.Quick(c, "switch", "替换密钥", func() { d.replaceKey(p, k) })
-		}
-		widgets.Quick(c, "edit", "编辑密钥", func() { d.manageKey(p, k) })
-		remove := widgets.IconAction(c, "trash", "移除密钥 "+name, func() { d.confirmKeyRemoval(p, k) })
-		if canPause {
-			widgets.Tip(c, remove.Disabled(d.Saving || d.Providers.Busy), "移除密钥 "+name)
-		} else {
-			widgets.Tip(c, remove.Disabled(true), "仅剩一把可用密钥，请先启用其他密钥或删除供应商")
-		}
-		enabled()
 	})
+	view.showKey(c, k)
+	if note != "" {
+		widgets.Tip(c, widgets.Label(c, note, 12, widgets.Body).FillWidth().PaddingX(4).MarginBottom(6), note)
+	}
 	widgets.Rule(c)
 }
 
-func (d *Manager) replaceKey(p ProviderInfo, k provider.KeyInfo) {
-	d.Host.EditText("替换 "+widgets.Fallback(k.Name, k.Masked), "新密钥", "", true, func(v string) error {
-		if v == "" {
-			return fmt.Errorf("请输入新密钥")
-		}
-		if _, err := currentKey(p, k); err != nil {
-			return err
-		}
-		_, _, err := provider.ReplaceKey(p.ID, k.ID, v)
-		return err
-	})
+func (d *Manager) keyPriority(c *ui.Context, p ProviderInfo, k provider.KeyInfo) {
+	switch {
+	case k.Active:
+		widgets.Label(c, "首选", 13, widgets.Ink).Width(56).TextAlign(ui.Center).FontWeight(650)
+	case k.On:
+		widgets.Action(c, "首选 "+k.ID, func() {
+			d.Host.Change("已设为首选密钥", func() error {
+				if _, err := currentKey(p, k); err != nil {
+					return err
+				}
+				return provider.UseKey(p.ID, k.ID)
+			})
+		}).Size(56, 32).Disabled(d.Saving || d.Providers.Busy).Children(func() { widgets.Label(c, "设为首选", 13, widgets.Ink) })
+	case k.OffUntil != nil:
+		until := k.OffUntil.Local()
+		widgets.Tip(c, ui.Column(c).Width(56).Gap(3), pauseStatus(k.OffUntil)).Children(func() {
+			widgets.Label(c, until.Format("01/02"), 12, widgets.Body).FillWidth().TextAlign(ui.Center)
+			widgets.Label(c, until.Format("15:04")+" 恢复", 12, widgets.Body).FillWidth().TextAlign(ui.Center)
+		})
+	default:
+		widgets.Label(c, "已停用", 13, widgets.Body).Width(56).TextAlign(ui.Center)
+	}
 }
 
 // Apply the three editable fields with one provider.Save. Magpie stores
@@ -214,11 +237,13 @@ func saveKeyDetails(p ProviderInfo, k provider.KeyInfo, name, weight, protocol s
 
 func (d *Manager) manageKey(p ProviderInfo, k provider.KeyInfo) {
 	name, proto := k.Name, string(k.Protocol)
+	query := failedKeyQuery(p.ID, k.ID)
+	var history core.Dataset[stats.Page]
 	weight := "1"
 	if k.Weight != 0 {
 		weight = strconv.FormatFloat(k.Weight, 'f', -1, 64)
 	}
-	d.Host.PromptSheet(&core.Sheet{Title: "编辑上游密钥", Body: func(c *ui.Context) {
+	s := &core.Sheet{Title: "编辑上游密钥", Body: func(c *ui.Context) {
 		widgets.KeyValue(c, p.Name, k.Masked)
 		if k.OffUntil != nil {
 			widgets.KeyValue(c, "状态", pauseStatus(k.OffUntil))
@@ -231,6 +256,7 @@ func (d *Manager) manageKey(p ProviderInfo, k provider.KeyInfo) {
 		widgets.Row(c, 52).PaddingTop(6).Gap(8).Children(func() {
 			widgets.Heading(c, "密钥管理")
 			ui.Spacer(c)
+			widgets.IconButton(c, "switch", "替换密钥", false, func() { d.replaceKey(p, k) })
 			if k.On || k.OffUntil != nil {
 				if !p.canPauseKey(k) {
 					widgets.Tip(c, widgets.Label(c, "仅此密钥可用", 13, widgets.Body), lastKeyHint)
@@ -246,6 +272,7 @@ func (d *Manager) manageKey(p ProviderInfo, k provider.KeyInfo) {
 			}
 		})
 		widgets.Rule(c)
+		d.keyFailureLink(c, query, &history)
 		limit := "设置每日、每月或累计上限"
 		if value, ok := p.keyLimits[k.ID]; ok {
 			limit = limitLabel(value)
@@ -277,14 +304,18 @@ func (d *Manager) manageKey(p ProviderInfo, k provider.KeyInfo) {
 		} else {
 			widgets.KeyValue(c, "移除密钥", "请先启用其他密钥")
 		}
-	}, Apply: func(context.Context) (string, error) { return "", saveKeyDetails(p, k, name, weight, proto) }})
+	}, Apply: func(context.Context) (string, error) { return "", saveKeyDetails(p, k, name, weight, proto) }}
+	if index := d.Index; index != nil {
+		s.Opened = func() {
+			core.LoadData(d.Runtime, &history, false, func(ctx context.Context) (*stats.Page, error) {
+				return index.Read(ctx, query)
+			})
+		}
+		s.Dismiss = func() { core.DiscardData(&history) }
+	}
+	d.Host.PromptSheet(s)
 }
 
 func (d *Manager) confirmKeyRemoval(p ProviderInfo, k provider.KeyInfo) {
-	d.Host.Confirm("移除密钥", "从 "+p.Name+" 移除 "+widgets.Fallback(k.Name, k.Masked)+"。", "移除", func() error {
-		if _, err := currentKey(p, k); err != nil {
-			return err
-		}
-		return provider.RemoveKey(p.ID, k.ID)
-	})
+	d.confirmKeyRemovals(p, []provider.KeyInfo{k})
 }
