@@ -131,6 +131,7 @@ func (d *desktop) workspaceActions(c *ui.Context) {
 				widgets.Button(c, "测试脱敏", true, func() { d.Visit("Advanced", "脱敏") })
 			}
 		case "Agents":
+			widgets.IconButton(c, "sort", "排序与显示", false, d.EditAgentOrder).Disabled(d.Agents.Busy || d.Saving || d.Agents.Data == nil || len(d.Agents.Data.Items) == 0)
 			widgets.IconButton(c, "路由组", "路由组", false, func() { d.Visit("03-Providers", "路由组") })
 			widgets.IconButton(c, "03-Providers", "供应商", false, func() { d.Visit("03-Providers", "") })
 		case "03-Providers":

@@ -98,6 +98,7 @@ var Icons = map[string]*ui.SVG{
 	"close":        CloseIcon,
 	"model":        Symbol("M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5"),
 	"sort":         Symbol("M3 5h12M3 10h9M3 15h5M17 9v12m-4-4 4 4 4-4"),
+	"grip":         Symbol("M8 5h1 M15 5h1 M8 12h1 M15 12h1 M8 19h1 M15 19h1"),
 	"switch":       Symbol("M4 7h16l-4-4M20 17H4l4 4"),
 	"clock":        Symbol("M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6v6l4 2"),
 	"edit":         Symbol("M4 16 16 4l4 4L8 20H4z M13 7l4 4M13 20h8"),

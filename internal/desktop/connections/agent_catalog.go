@@ -20,6 +20,10 @@ type AgentCatalog struct {
 	Quick     []string
 	supported []string
 	targets   map[string][]modelTarget
+	detected  []string
+	order     []string
+	hidden    []string
+	shown     []string
 }
 
 type modelTarget struct {
@@ -73,7 +77,13 @@ func ReadAgents(ctx context.Context) (*AgentCatalog, error) {
 			out.supported = append(out.supported, a.Name)
 		}
 	}
-	shown, hidden := settings.Arrange(*settings.Ref(), agent.DetectedIn(all), func(a *agent.Agent) string { return a.ID })
+	current := settings.Ref()
+	out.order, out.hidden, out.shown = slices.Clone(current.AgentOrder), slices.Clone(current.AgentsHidden), slices.Clone(current.AgentsShown)
+	detected := agent.DetectedIn(all)
+	for _, a := range detected {
+		out.detected = append(out.detected, a.ID)
+	}
+	shown, hidden := settings.Arrange(*current, detected, func(a *agent.Agent) string { return a.ID })
 	for i, a := range append(shown, hidden...) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -192,7 +202,7 @@ func (a AgentInfo) moveFirst() error {
 		remove := func(id string) bool { return id == a.ID }
 		s.AgentOrder = append([]string{a.ID}, slices.DeleteFunc(s.AgentOrder, remove)...)
 		if a.Hidden {
-			s.AgentsHidden = slices.DeleteFunc(s.AgentsHidden, remove)
+			setAgentHidden(s, a.ID, false)
 		}
 		return nil
 	})

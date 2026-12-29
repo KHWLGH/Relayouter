@@ -105,6 +105,7 @@ func TestBackgroundUI(t *testing.T) {
 	ui.checkSubagentRoutes(config, addr, previews)
 	ui.checkAgentList(config, addr, previews)
 	ui.checkProviderAccess(addr, previews, upstream)
+	ui.checkAgentVisibility(previews)
 
 	// The palette and the tray's native menu open the same MyGo flyout.
 	// Address its own surface explicitly while both windows are hidden.
@@ -115,9 +116,19 @@ func TestBackgroundUI(t *testing.T) {
 	ui.find("切换模型 codex")
 	ui.input("key", "Enter")
 	ui.find("使用 localtest/demo")
+	ui.find("使用 localtest/other")
+	var options []string
+	for _, node := range ui.nodes() {
+		if node.Role == "button" && strings.HasPrefix(node.Label, "使用 localtest/") {
+			options = append(options, node.Label)
+		}
+	}
+	if !slices.Equal(options, []string{"使用 localtest/other", "使用 localtest/demo"}) {
+		t.Fatalf("tray lost Codex model order: %v", options)
+	}
+	ui.snapshot(previews, "background-tray.png")
 	ui.input("text", "localtest/other")
 	ui.find("使用 localtest/other")
-	ui.snapshot(previews, "background-tray.png")
 	ui.input("key", "Enter")
 	ui.find("返回快速面板")
 	waitUntil(t, "tray did not update isolated Codex", func() bool {
@@ -147,6 +158,40 @@ func TestBackgroundUI(t *testing.T) {
 		gateway.Close()
 		t.Fatal("listener still open after quitting")
 	}
+}
+
+func (ui *automation) checkAgentVisibility(previews string) {
+	t, main := ui.t, ui.window
+	t.Helper()
+	toggle := func(label string, hidden bool) {
+		t.Helper()
+		ui.press(ui.find("排序与显示"))
+		ui.press(ui.find(label + " Agent codex"))
+		if hidden {
+			ui.snapshot(previews, "background-agent-order.png")
+		}
+		ui.press(ui.find("保存"))
+		waitUntil(t, "Codex visibility did not persist", func() bool {
+			s, err := settings.LoadChecked()
+			return err == nil && slices.Contains(s.AgentsHidden, "codex") == hidden
+		})
+		ui.find("排序与显示")
+	}
+	toggle("隐藏", true)
+	ui.search("切换模型", "切换模型")
+	ui.window = ui.hiddenWindows(2)[1].ID
+	ui.find("搜索 Agent 或当前模型")
+	ui.input("text", "codex")
+	waitUntil(t, "hidden Agent still in tray", func() bool {
+		nodes := ui.nodes()
+		return !slices.ContainsFunc(nodes, func(n uiNode) bool { return n.Label == "切换模型 codex" }) &&
+			slices.ContainsFunc(nodes, func(n uiNode) bool {
+				return n.Label == "没有匹配的 Agent" || n.Label == "暂无可切换模型的 Agent"
+			})
+	})
+	ui.window = main
+	toggle("显示", false)
+	ui.find("断开接入")
 }
 
 func (ui *automation) checkSubagentRoutes(config, addr, previews string) {
@@ -219,7 +264,7 @@ func (ui *automation) checkAgentList(config, addr, previews string) {
 	req.Header.Set("Authorization", "Bearer "+table["experimental_bearer_token"])
 	req.Header.Set("User-Agent", "codex_cli_rs/0.160.0")
 	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 3 * time.Second}
-	listed := func(want bool) bool {
+	listed := func(want ...string) bool {
 		res, err := client.Do(req.Clone(t.Context()))
 		if err != nil {
 			return false
@@ -229,24 +274,29 @@ func (ui *automation) checkAgentList(config, addr, previews string) {
 		if res.StatusCode != http.StatusOK || json.NewDecoder(res.Body).Decode(&models) != nil {
 			return false
 		}
-		var demo, other bool
+		var got []string
 		for _, m := range models.Data {
-			demo = demo || m.ID == "localtest/demo"
-			other = other || m.ID == "localtest/other"
+			if strings.HasPrefix(m.ID, "localtest/") {
+				got = append(got, m.ID)
+			}
 		}
-		return demo && other == want
+		return slices.Equal(got, want)
 	}
-	if !listed(true) {
+	if !listed("localtest/demo", "localtest/other") {
 		t.Fatal("gateway did not initially list both Codex models")
 	}
 	for _, show := range []bool{false, true} {
 		ui.press(ui.find("模型列表"))
 		ui.press(ui.find("切换列表模型 localtest/other"))
-		if !show {
+		want := []string{"localtest/demo"}
+		if show {
+			ui.press(ui.find("模型移到首位 localtest/other"))
+			want = []string{"localtest/other", "localtest/demo"}
+		} else {
 			ui.snapshot(previews, "background-model-list.png")
 		}
 		ui.press(ui.find("保存"))
-		waitUntil(t, "the gateway model list did not follow the Agent selection", func() bool { return listed(show) })
+		waitUntil(t, "the gateway model list did not follow the Agent selection and order", func() bool { return listed(want...) })
 		ui.find("模型列表")
 		if !show {
 			checkCodexRoute(t, config, addr, "", "localtest/other", "other")

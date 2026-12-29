@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/provider"
@@ -18,12 +19,16 @@ type agentModel struct {
 }
 
 type agentModelList struct {
-	id       string
-	original provider.ModelList
-	only     bool
-	models   []agentModel
-	query    string
-	filtered []int
+	id             string
+	original       provider.ModelList
+	only           bool
+	models         []agentModel
+	selected       int
+	order, natural []int
+	moved, reset   bool
+	query          string
+	filtered       []int
+	rows           ui.ListState
 }
 
 func readAgentModels(ctx context.Context, id string) (*agentModelList, error) {
@@ -40,7 +45,9 @@ func readAgentModels(ctx context.Context, id string) (*agentModelList, error) {
 	// Agent's own pick intact under a global hide, even during a bulk edit.
 	entries, _ := provider.ListedFor(id)
 	off, global := provider.PicksOff(id), provider.AgentsOff()
-	for _, e := range entries {
+	list.models = make([]agentModel, len(entries))
+	list.order = make([]int, len(entries))
+	for i, e := range entries {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -48,29 +55,78 @@ func readAgentModels(ctx context.Context, id string) (*agentModelList, error) {
 		if e.Group == "" {
 			source = e.Provider.Shown()
 		}
-		list.models = append(list.models, agentModel{
+		list.order[i] = i
+		list.models[i] = agentModel{
 			Item:     widgets.Item{ID: e.ID, Name: widgets.Fallback(e.Name, e.ID), Note: source},
 			selected: !off(e.ID), locked: global[e.ID],
-		})
+		}
+		if list.models[i].selected && !list.models[i].locked {
+			list.selected++
+		}
 	}
+	if len(current.Order) == 0 {
+		list.natural = slices.Clone(list.order)
+	} else {
+		// CatalogOf has the default order. Keep only indices into ListedFor
+		// so a reset cannot expose a provider withheld from this Agent.
+		position := make(map[string]int, len(entries))
+		for i, m := range list.models {
+			position[m.ID] = i
+		}
+		list.natural = make([]int, 0, len(entries))
+		for _, entry := range provider.CatalogOf(id) {
+			if i, ok := position[entry.ID]; ok {
+				list.natural = append(list.natural, i)
+				delete(position, entry.ID)
+			}
+		}
+		if len(list.natural) != len(list.order) {
+			return nil, core.ErrChanged
+		}
+	}
+	list.rows.Key = func(i int) any { return list.models[list.filtered[i]].ID }
+	list.rows.KeepOffset = true
 	list.filter()
 	return list, nil
 }
 
 func (l *agentModelList) filter() {
 	l.filtered = l.filtered[:0]
-	for i, m := range l.models {
+	for _, i := range l.order {
+		m := &l.models[i]
 		if widgets.Matches(l.query, m.Name, m.ID, m.Note) {
 			l.filtered = append(l.filtered, i)
 		}
+	}
+	l.rows.ScrollTo(0, ui.Start)
+}
+
+func (l *agentModelList) move(from, before int) {
+	if moveRow(l.order, from, before) {
+		l.moved, l.reset = true, false
+		if l.query == "" {
+			copy(l.filtered, l.order)
+		} else {
+			l.filter()
+		}
+	}
+}
+
+func (l *agentModelList) selectModel(m *agentModel, on bool) {
+	if m.locked || m.selected == on {
+		return
+	}
+	m.selected = on
+	if on {
+		l.selected++
+	} else {
+		l.selected--
 	}
 }
 
 func (l *agentModelList) selectMatching(on bool) {
 	for _, i := range l.filtered {
-		if !l.models[i].locked {
-			l.models[i].selected = on
-		}
+		l.selectModel(&l.models[i], on)
 	}
 }
 
@@ -83,29 +139,52 @@ func (l *agentModelList) save(ctx context.Context) (string, error) {
 		return "", core.ErrChanged
 	}
 	var ids []string
+	listed := make(map[string]bool, len(l.models))
 	for i, m := range l.models {
 		if live := now.models[i]; live.ID != m.ID || live.locked != m.locked {
 			return "", core.ErrChanged
 		}
+		listed[m.ID] = true
 		if m.selected == l.only {
 			ids = append(ids, m.ID)
 		}
 	}
-	// The single-mode setters keep preferences for temporarily absent
-	// providers. Switching mode and changing picks must be one disk write.
+	// As in Magpie's SetPickedModels and SetHiddenModels, an unavailable
+	// model keeps its previous pick when staying in the same mode.
 	if l.only == l.original.Only {
+		saved := l.original.Hidden
 		if l.only {
-			return "", provider.SetPickedModels(l.id, ids)
+			saved = l.original.Picked
 		}
-		return "", provider.SetHiddenModels(l.id, ids)
+		for _, savedID := range saved {
+			if id := provider.PublicRef(savedID); !listed[id] {
+				ids = append(ids, id)
+			}
+		}
 	}
 	next := l.original
+	if l.moved || l.reset {
+		order := make([]string, len(l.order))
+		for i, pos := range l.order {
+			order[i] = l.models[pos].ID
+		}
+		saved := slices.Clone(l.original.Order)
+		for i := range saved {
+			saved[i] = provider.PublicRef(saved[i])
+		}
+		next.Order = mergeOrder(saved, order, l.reset)
+	}
 	next.Only, next.Picked, next.Hidden = l.only, nil, nil
 	if l.only {
 		next.Picked = ids
 	} else {
 		next.Hidden = ids
 	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	// Publish ordering and picks together. Agents that own a model file
+	// receive one catalog change and never see an intermediate order.
 	_, err = provider.SetModelLists(map[string]provider.ModelList{l.id: next})
 	return "", err
 }
@@ -135,16 +214,15 @@ func (l *agentModelList) view(c *ui.Context) {
 		widgets.Button(c, "全选", false, func() { l.selectMatching(true) }).Tooltip("选中搜索结果").Disabled(len(l.filtered) == 0)
 		widgets.Button(c, "全不选", false, func() { l.selectMatching(false) }).Tooltip("取消选中搜索结果").Disabled(len(l.filtered) == 0)
 	})
-	selected := 0
-	for i := range l.models {
-		if l.models[i].selected && !l.models[i].locked {
-			selected++
-		}
-	}
 	widgets.Row(c, 32).Gap(8).Children(func() {
-		widgets.Label(c, fmt.Sprintf("显示 %d / %d", selected, len(l.models)), 13, widgets.Ink).FontWeight(600)
+		widgets.Label(c, fmt.Sprintf("显示 %d / %d", l.selected, len(l.models)), 13, widgets.Ink).FontWeight(600)
 		ui.Spacer(c)
 		widgets.Label(c, "隐藏后仍可按模型 ID 请求", 13, widgets.Body)
+		widgets.Quick(c, "refresh", "恢复默认模型顺序", func() {
+			copy(l.order, l.natural)
+			l.reset, l.moved = true, false
+			l.filter()
+		}).Disabled(l.reset || !l.moved && len(l.original.Order) == 0)
 	})
 	widgets.Rule(c)
 	if len(l.filtered) == 0 {
@@ -152,13 +230,25 @@ func (l *agentModelList) view(c *ui.Context) {
 		return
 	}
 	_, height := c.Size()
-	ui.List(c.Key(l.query), nil, len(l.filtered), func(i int) {
-		m := &l.models[l.filtered[i]]
-		widgets.Row(c.Key(m.ID), 49).Gap(8).PaddingX(6).Children(func() {
+	l.rows.Reorder = nil
+	if l.query == "" {
+		l.rows.Reorder = func(rows []int, before int) {
+			if len(rows) == 1 {
+				l.move(rows[0], before)
+			}
+		}
+	}
+	ui.List(c.Key("网关模型顺序"), &l.rows, len(l.filtered), func(i int) {
+		index := l.filtered[i]
+		m := &l.models[index]
+		widgets.Row(c.Key(m.ID), 49).Gap(6).PaddingX(3).Children(func() {
+			if l.query == "" {
+				dragHandle(c, m.ID)
+			}
 			on := m.selected && !m.locked
-			ui.Checkbox(c.Key("选中"), &on, "").Label("列出 " + m.ID).Disabled(m.locked).OnChange(func() { m.selected = on })
+			ui.Checkbox(c.Key("选中"), &on, "").Label("列出 " + m.ID).Disabled(m.locked).OnChange(func() { l.selectModel(m, on) })
 			widgets.Flex(widgets.Action(c, "切换列表模型 "+m.ID, func() {
-				m.selected = !m.selected
+				l.selectModel(m, !m.selected)
 			})).Height(45).Gap(10).Disabled(m.locked).Tooltip(m.ID).Children(func() {
 				widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
 					widgets.Label(c, m.Name, 14, widgets.Ink).FontWeight(600)
@@ -170,6 +260,10 @@ func (l *agentModelList) view(c *ui.Context) {
 				}
 				widgets.Label(c, source, 13, widgets.Body).MaxWidth(153).Tooltip(source)
 			})
+			widgets.Quick(c, "up", "模型移到首位 "+m.ID, func() {
+				l.move(slices.Index(l.order, index), 0)
+				l.rows.ScrollTo(0, ui.Start)
+			}).Disabled(l.order[0] == index).Tooltip("移到列表首位")
 		})
 		widgets.Rule(c)
 	}).FillWidth().Height(min(float32(len(l.filtered))*50, max(100, height-300)))
