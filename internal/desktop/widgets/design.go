@@ -153,6 +153,7 @@ var Icons = map[string]*ui.SVG{
 	"prev":         Symbol("M4 12h16 M10 6l-6 6 6 6"),
 	"ok":           Symbol("M4 12l5 5L20 6"),
 	"refresh":      Symbol("M21 11a9 9 0 1 0-2 7 M21 4v7h-7"),
+	"账本":           Symbol("M6 3h14v18H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2 M4 19a2 2 0 0 1 2-2h14 M8 7h8 M8 11h5"),
 	"reveal":       Symbol("M2 12Q6 5 12 5T22 12Q18 19 12 19T2 12Z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"),
 	"mask":         Symbol("M3 3L21 21 M10 5Q17 4 22 12Q21 14 19 15 M5 8Q3 10 2 12Q7 21 16 18 M9 10Q8 16 14 15"),
 }
@@ -228,10 +229,6 @@ func IconButton(c *ui.Context, icon, title string, primary bool, fn func()) ui.E
 
 func TabButton(c *ui.Context, name string, active bool, fn func()) {
 	TabControl(c, name, name, active, fn)
-}
-
-func UsageTabButton(c *ui.Context, name string, active bool, fn func()) {
-	TabControl(c, "用量 "+name, name, active, fn)
 }
 
 func TabControl(c *ui.Context, key, name string, active bool, fn func()) ui.Element {

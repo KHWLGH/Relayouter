@@ -26,7 +26,13 @@ func (d *desktop) usageHeader(c *ui.Context, width float32) {
 		}
 		ui.Row(c).AlignItems(ui.Center).Gap(tabGap).Children(func() {
 			for _, tab := range []string{"概览", "额度", "请求", "会话", "上下文"} {
-				widgets.UsageTabButton(c, tab, current == tab, func() { d.SelectTab(tab) })
+				title := tab
+				if tab == "会话" {
+					title = "会话分析"
+				}
+				widgets.TabControl(c, "用量 "+tab, title, current == tab, func() {
+					d.openEntry(entry{id: "01-Usage", sub: tab})
+				})
 			}
 		})
 		ui.Spacer(c)

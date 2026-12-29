@@ -15,6 +15,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/allowance"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/inspector"
+	"github.com/yetone/magpie/relayouter/internal/desktop/ledger"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 	"github.com/yetone/magpie/relayouter/internal/stats"
@@ -148,23 +149,33 @@ func TestSmallWindow(t *testing.T) {
 	for _, size := range [][2]int{{defaultWidth, defaultHeight}, {minWidth, minHeight}, {720, 480}, {850, 540}, {880, 520}, {887, 593}} {
 		d := fixture()
 		tester := ui.NewTester(d.view, size[0], size[1])
-		for _, title := range []string{"关闭窗口", "切换侧栏", "网关密钥", "路由组", "请求路由", "插件", "设置", "刷新本机账本", "近 30 天"} {
+		for _, title := range []string{"关闭窗口", "切换侧栏", "快速查找", "用量 请求", "供应商", "网关", "插件", "设置", "刷新本机账本", "近 30 天"} {
 			rect, ok := tester.Find(title)
 			if !ok || rect.X < 0 || rect.Y < 0 || rect.X+rect.W > float32(size[0])+1 || rect.Y+rect.H > float32(size[1])+1 {
 				t.Errorf("%v %s outside viewport: %v %v", size, title, rect, ok)
 			}
 		}
+		search, _ := tester.Find("快速查找")
+		clickOn(t, tester, "网关")
+		if next, ok := tester.Find("快速查找"); !ok || next != search {
+			t.Errorf("%v search moved when leaving usage: %v to %v", size, search, next)
+		}
 		clickOn(t, tester, "网关密钥")
 		if d.Sub != "网关密钥" || d.Section != "Gateway" || d.Dialog != nil || !tester.HasText("复制密钥") {
-			t.Fatal("gateway controls must open from the rail")
+			t.Fatal("gateway controls must open from the gateway tabs")
+		}
+		clickOn(t, tester, "后退")
+		if d.Sub != "" || d.Section != "Gateway" {
+			t.Fatal("back did not restore gateway status")
 		}
 		clickOn(t, tester, "后退")
 		if d.Section != "01-Usage" {
 			t.Fatal("back did not restore overview")
 		}
+		clickOn(t, tester, "供应商")
 		clickOn(t, tester, "路由组")
 		if d.Sub != "路由组" || d.Dialog != nil || !tester.HasText("会话亲和性") {
-			t.Fatal("group controls must open from the rail")
+			t.Fatal("group controls must open from the provider tabs")
 		}
 		clickOn(t, tester, "资源库")
 		clickOn(t, tester, "分配 代码审查")
@@ -186,11 +197,105 @@ func clickOn(t *testing.T, tester *ui.Tester, name string) {
 	}
 }
 
+func TestPrimaryNavigation(t *testing.T) {
+	widgets.LoadDesign()
+	for _, rail := range []bool{false, true} {
+		d := fixture()
+		d.expandRail = rail
+		tt := ui.NewTester(d.view, 910, 580)
+		check := func(want string) {
+			t.Helper()
+			var active []string
+			for _, item := range navigation {
+				if d.active(item) {
+					active = append(active, item.name)
+				}
+				if item.id == "02-Requests" {
+					t.Fatalf("unexpected standalone navigation item %q", item.name)
+				}
+			}
+			if len(active) != 1 || active[0] != want {
+				t.Fatalf("sidebar %v, %s/%s: expected %q, active %v", rail, d.Section, d.Sub, want, active)
+			}
+		}
+		clickOn(t, tt, "用量 请求")
+		check("用量概览")
+		clickOn(t, tt, "请求 1")
+		check("用量概览")
+		clickOn(t, tt, "网关")
+		for _, sub := range []string{"请求路由", "脱敏记录", "网关密钥"} {
+			clickOn(t, tt, sub)
+			check("网关")
+		}
+		clickOn(t, tt, "供应商")
+		clickOn(t, tt, "路由组")
+		check("供应商")
+		tt.Key(ui.Cmd, ui.KeyK)
+		tt.Type("请求记录")
+		tt.Key(0, ui.KeyEnter)
+		check("用量概览")
+		if d.usageTab() != "请求" || d.Inspected != nil {
+			t.Fatal("quick search must open the usage request list")
+		}
+	}
+}
+
+func TestOptionalPageNavigation(t *testing.T) {
+	widgets.LoadDesign()
+	for _, rail := range []bool{false, true} {
+		d := fixture()
+		d.expandRail = rail
+		tt := ui.NewTester(d.view, 940, 580)
+		clickOn(t, tt, "资源库")
+		clickOn(t, tt, "会话")
+		clickOn(t, tt, "作品")
+		clickOn(t, tt, "供应商")
+		clickOn(t, tt, "路由组")
+		d.Back(false)
+		commands := func(title string) bool {
+			d.find = "记忆"
+			for _, item := range d.matchingCommands() {
+				if item.title == title {
+					return true
+				}
+			}
+			return false
+		}
+		if !commands("新建记忆") {
+			t.Fatal("missing library command")
+		}
+		d.SetDisabledPages(core.DisabledPages{Library: true, Sessions: true, Groups: true})
+		tt.Frame()
+		for _, title := range []string{"资源库", "作品", "会话", "路由组"} {
+			if _, ok := tt.Find(title); ok {
+				t.Errorf("rail=%v still displays %s", rail, title)
+			}
+		}
+		if commands("新建记忆") || commands("记忆") || commands("在会话标题和正文中搜索") || !commands("在请求记录中搜索") {
+			t.Fatal("palette kept a disabled page or lost request search")
+		}
+		if len(d.Previous) != 1 || len(d.Next) != 0 {
+			t.Fatalf("disabled pages retained in history: %d / %d", len(d.Previous), len(d.Next))
+		}
+		d.OpenAgentResources("codex", "技能")
+		if d.Section != "03-Providers" {
+			t.Fatal("disabled library entered via agent link")
+		}
+		d.SetDisabledPages(core.DisabledPages{})
+		tt.Frame()
+		if !commands("新建记忆") {
+			t.Fatal("palette failed to restore library commands")
+		}
+		clickOn(t, tt, "路由组")
+		clickOn(t, tt, "资源库")
+	}
+}
+
 func TestRequestNavigation(t *testing.T) {
 	widgets.LoadDesign()
 	d := fixture()
 	tester := ui.NewTester(d.view, defaultWidth, defaultHeight)
-	clickOn(t, tester, "请求记录")
+	clickOn(t, tester, "用量 请求")
 	if len(d.Previous) != 1 || d.Sub != "" {
 		t.Fatal("request list should take a single click")
 	}
@@ -225,7 +330,7 @@ func TestRequestNavigation(t *testing.T) {
 	route := d.RouteID
 	clickOn(t, tester, "请求路由")
 	if !d.Live || d.RouteID != 0 {
-		t.Fatal("rail did not return to live routing")
+		t.Fatal("routing tab did not return to live routing")
 	}
 	clickOn(t, tester, "后退")
 	if d.Live || d.RouteID != route {
@@ -291,6 +396,31 @@ func TestChartNavigation(t *testing.T) {
 	}
 }
 
+func TestAgentResourceNavigation(t *testing.T) {
+	d := fixture()
+	d.Visit("Library", "技能")
+	d.SetAgentFilter("codex")
+	d.SetResourceFilters("D:/projects/example", "assigned")
+	d.ResourceQuery = "代码"
+	d.ResourceMenu.Search = "技"
+	d.Visit("Agents", "")
+	d.OpenAgentResources("claude", "MCP 服务")
+	if d.Section != "Library" || d.Sub != "MCP 服务" || d.ResourceMenu.Selected != d.Sub || d.AgentFilter != "claude" || d.ResourceQuery != "" || d.ResourceMenu.Search != "" {
+		t.Fatal("agent resource link did not select a clean, scoped view")
+	}
+	d.Back(false)
+	d.Back(false)
+	project, state := d.ResourceFilters()
+	if d.Section != "Library" || d.Sub != "技能" || d.AgentFilter != "codex" || d.ResourceQuery != "代码" || d.ResourceMenu.Search != "技" || project != "D:/projects/example" || state != "assigned" {
+		t.Fatalf("library history lost filters: %+v", d.here())
+	}
+	d.Back(true)
+	d.Back(true)
+	if d.Section != "Library" || d.Sub != "MCP 服务" || d.AgentFilter != "claude" {
+		t.Fatal("forward navigation lost the selected agent")
+	}
+}
+
 func TestPluginPanelNavigation(t *testing.T) {
 	widgets.LoadDesign()
 	for _, width := range []int{minWidth, defaultWidth, 868, 1160} {
@@ -320,6 +450,28 @@ func TestPluginPanelNavigation(t *testing.T) {
 		clickOn(t, tt, "供应商")
 		if _, ok := tt.Find("限定供应商面板"); ok {
 			t.Fatal("panel shown for unrelated provider")
+		}
+	}
+}
+
+func TestUsagePluginControls(t *testing.T) {
+	widgets.LoadDesign()
+	for _, width := range []int{minWidth, 600, 644, defaultWidth, 840, 918} {
+		for _, pinned := range [][]string{nil, {"yesterday", "month", "lastmonth", "week", "90d"}} {
+			d := fixture()
+			d.Options.PinnedRanges = pinned
+			d.PluginPages.Data = &[]magpieapi.PluginPage{
+				{Title: "面板一", Slot: "usage"}, {Title: "面板二", Slot: "usage"},
+			}
+			tt := ui.NewTester(d.view, width, minHeight)
+			var right, top float32
+			for _, title := range []string{"用量 上下文", "插件操作", "今天", "近 30 天", "全部", ledger.CustomPeriod} {
+				r, ok := tt.Find(title)
+				if !ok || r.X+r.W > float32(width)+1 || r.W < 20 || r.Y < top+15 && r.X < right-1 {
+					t.Errorf("width=%d pins=%d %s bounds %v after (%.1f, %.1f)", width, len(pinned), title, r, right, top)
+				}
+				right, top = r.X+r.W, r.Y
+			}
 		}
 	}
 }
@@ -588,7 +740,7 @@ func TestRequestPeek(t *testing.T) {
 	for _, size := range [][2]int{{minWidth, minHeight}, {defaultWidth, defaultHeight}, {1080, 720}} {
 		d := fixture()
 		tt := ui.NewTester(d.view, size[0], size[1])
-		clickOn(t, tt, "请求记录")
+		clickOn(t, tt, "用量 请求")
 		tt.Key(0, ui.KeySpace)
 		if !d.RequestPeek || !tt.HasText("请求详情") {
 			t.Fatalf("%v space did not show peek, flag=%v, page matches=%v", size, d.RequestPeek, d.Page.Query == d.Query)

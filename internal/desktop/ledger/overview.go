@@ -502,10 +502,12 @@ func (d *Explorer) summary(c *ui.Context, p *stats.Page, width float32) float32 
 						}
 					})
 					size := float32(23)
-					if width < 640 && len(v.value) > 7 {
+					if width < 640 && len([]rune(v.value)) > 7 {
 						size = 21
 					}
-					widgets.Tip(c, widgets.Label(c, v.value, size, widgets.Ink).FontWeight(680).LetterSpacing(-.8), v.value)
+					widgets.Row(c, 29).Children(func() {
+						widgets.Tip(c, widgets.Label(c, v.value, size, widgets.Ink).FontWeight(680).LetterSpacing(-.8), v.value)
+					})
 					switch {
 					case v.title == "请求次数" && m.Errors+m.Retried+m.Canceled > 0:
 						d.requestLinks(c, m, requestTip)
@@ -515,7 +517,9 @@ func (d *Explorer) summary(c *ui.Context, p *stats.Page, width float32) float32 
 							widgets.Icon(c, "next", 13, widgets.Body)
 						})
 					default:
-						widgets.Tip(c, widgets.Label(c, v.note, 13, widgets.Body), v.tip)
+						widgets.Row(c, 21).Children(func() {
+							widgets.Tip(c, widgets.Label(c, v.note, 13, widgets.Body), v.tip)
+						})
 					}
 				})
 				if width >= 990 && len(p.Series) > 1 {

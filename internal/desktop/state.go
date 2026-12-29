@@ -49,6 +49,7 @@ type desktop struct {
 	trayCopiedUntil                      time.Time
 	quitting, quitOnClose, manualGateway bool
 	allowCodexRestart                    bool
+	openAtLogin                          bool
 	gatewayDone                          chan struct{}
 	externalGateway                      bool
 	compact                              bool

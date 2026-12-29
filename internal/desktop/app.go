@@ -88,6 +88,7 @@ func Run() {
 		d.Win.OnClosed(func() {
 			stopAppearance()
 			cancel()
+			d.ClosePluginPages()
 			if d.trayTimer != nil {
 				d.trayTimer.Stop()
 			}
@@ -101,6 +102,7 @@ func Run() {
 		})
 		d.Foreground = d.Win.IsFocused()
 		d.Win.OnFocus(func() {
+			d.refreshLoginItem()
 			if s := settings.RefWhole(); s != nil {
 				d.loadAppearance(s)
 				d.loadTrayPreferences(s)
@@ -108,10 +110,19 @@ func Run() {
 			d.resumeMonitor()
 		})
 		d.Win.OnBlur(d.pauseMonitor)
-		d.Win.OnHide(func() { d.SetTraceHidden(true) })
-		d.Win.OnMinimize(func() { d.SetTraceHidden(true) })
-		d.Win.OnShow(func() { d.SetTraceHidden(false) })
-		d.Win.OnRestore(func() { d.SetTraceHidden(false) })
+		hide := func() {
+			d.HideKeyValues()
+			d.SetTraceHidden(true)
+			d.SetPluginVisibility(false)
+		}
+		show := func() {
+			d.SetTraceHidden(false)
+			d.SetPluginVisibility(true)
+		}
+		d.Win.OnHide(hide)
+		d.Win.OnMinimize(hide)
+		d.Win.OnShow(show)
+		d.Win.OnRestore(show)
 		d.boot()
 	})
 	if err := mygo.App.Run(); err != nil {

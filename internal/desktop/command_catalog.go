@@ -18,7 +18,14 @@ func (d *desktop) catalogCommands(src commandSource) []command {
 			if !widgets.Matches(src.term, item.ID, item.Name) {
 				continue
 			}
-			out = append(out, command{item.Name, title, icon, func() { open(item.ID) }})
+			cmd := command{title: item.Name, note: title, icon: icon, run: func() { open(item.ID) }}
+			switch icon {
+			case "Agents":
+				cmd.brand, cmd.mark = item.ID, src.agents.Agents[item.ID].Icon
+			case "03-Providers":
+				cmd.brand, cmd.mark = item.ID, src.providers.Sources[item.ID].Icon
+			}
+			out = append(out, cmd)
 			found++
 			if found == 4 {
 				return
@@ -30,7 +37,9 @@ func (d *desktop) catalogCommands(src commandSource) []command {
 	}
 	if p := src.providers; p != nil {
 		lookup(p.Items, "供应商", "03-Providers", d.OpenProvider)
-		lookup(p.GroupItems, "路由组", "路由组", d.OpenRouteGroup)
+		if !src.disabled.Groups {
+			lookup(p.GroupItems, "路由组", "路由组", d.OpenRouteGroup)
+		}
 		remaining := 4
 		for _, item := range p.Items {
 			if remaining == 0 {
@@ -41,7 +50,7 @@ func (d *desktop) catalogCommands(src commandSource) []command {
 				if a.Note != "" {
 					note += "  ·  " + a.Note
 				}
-				out = append(out, command{a.Name, note, "额度", func() {
+				out = append(out, command{title: a.Name, note: note, icon: "额度", brand: item.ID, mark: p.Sources[item.ID].Icon, run: func() {
 					d.OpenAccountDetails(item.ID, a.ID)
 				}})
 				remaining--
@@ -55,7 +64,9 @@ func (d *desktop) catalogCommands(src commandSource) []command {
 			if !widgets.Matches(src.term, item.Name) {
 				continue
 			}
-			out = append(out, command{item.Name, item.Note, "Sessions", func() { d.OpenConversation(item.ID) }})
+			s := src.book.ByID[item.ID]
+			agent := widgets.Fallback(s.App, s.Agent)
+			out = append(out, command{title: item.Name, note: item.Note, icon: "Sessions", brand: agent, mark: d.Clients.Icons[agent], run: func() { d.OpenConversation(item.ID) }})
 			shown++
 			if shown == 4 {
 				break
@@ -83,7 +94,7 @@ func (d *desktop) modelCommands(term string, catalog *connections.ProviderCatalo
 			if title != model.ID {
 				title += "  ·  " + model.ID
 			}
-			v := command{title, "模型  ·  " + item.Name, "model", func() {
+			v := command{title: title, note: "模型  ·  " + item.Name, icon: "model", brand: item.ID, mark: catalog.Sources[item.ID].Icon, run: func() {
 				d.OpenProviderModel(item.ID, model.ID)
 			}}
 			if match {

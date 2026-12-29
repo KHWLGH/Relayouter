@@ -103,7 +103,9 @@ func (d *desktop) FetchSection(force bool) {
 		if d.Sub == "插件" {
 			d.LoadPluginPages(true)
 		}
-		if d.Sub != "本机偏好" {
+		if d.Sub == "本机偏好" {
+			d.refreshLoginItem()
+		} else {
 			core.LoadData(d.Runtime, &d.Settings, force, preferences.ReadSettings)
 		}
 	case "01-Usage":
@@ -134,7 +136,9 @@ func (d *desktop) workspaceActions(c *ui.Context) {
 				if !d.Live {
 					ui.DateInput(c.Key("路由日期"), &d.TraceDate).Label("路由日期").Width(148).Height(33).OnChange(func() { d.SetTraceMode(false) })
 				}
-				widgets.Button(c, "路由组", false, func() { d.Visit("03-Providers", "路由组") })
+				if !d.DisabledPages.Groups {
+					widgets.Button(c, "路由组", false, func() { d.Visit("03-Providers", "路由组") })
+				}
 			} else {
 				widgets.Button(c, "脱敏规则", false, d.EditRules)
 				widgets.Button(c, "测试脱敏", true, func() { d.Visit("Advanced", "脱敏") })
@@ -150,9 +154,7 @@ func (d *desktop) workspaceActions(c *ui.Context) {
 				widgets.Tip(c, widgets.IconButton(c, "plus", "添加供应商", true, d.AddProvider).Disabled(d.Providers.Data == nil), "添加供应商   Ctrl N")
 			}
 		case "Gateway":
-			if d.Sub == "网关密钥" {
-				widgets.IconButton(c, "Gateway", "网关", false, func() { d.Visit("Gateway", "") })
-			} else {
+			if d.Sub == "" {
 				widgets.IconButton(c, "details", "接入说明", false, d.ConnectGuide).Disabled(d.Gate.Data == nil)
 			}
 			widgets.Tip(c, widgets.IconButton(c, "plus", "新建密钥", true, d.CreateKey), "新建网关密钥   Ctrl N")
@@ -164,17 +166,17 @@ func (d *desktop) workspaceActions(c *ui.Context) {
 			widgets.IconButton(c, "folder", "扫描本机资源", false, d.Discover).Disabled(d.Shelf.Busy || d.Saving)
 			widgets.IconButton(c, "switch", "同步分配", true, d.SyncLibrary).Disabled(d.Shelf.Data == nil || d.Shelf.Busy || d.Saving)
 		case "Artifacts":
-			for _, name := range []string{"当前作品", "已归档"} {
-				widgets.TabButton(c, name, (d.ArtifactTab == "已归档") == (name == "已归档"), func() { d.ArtifactTab = name })
-			}
+			d.ArtifactActions(c)
 		case "Advanced":
 			if d.Sub == "Magpie 设置" || d.Sub == "" {
 				d.PluginActions(c, "settings", "", "")
 				d.SettingsSearch(c)
 			}
-			for _, v := range []widgets.NamedValue{{Value: "Magpie 设置", Name: "设置"}, {Value: "本机偏好", Name: "本机偏好"}, {Value: "备份", Name: "备份恢复"}, {Value: "诊断", Name: "诊断"}} {
-				if d.Sub != v.Value {
-					widgets.Button(c, v.Name, false, func() { d.Visit("Advanced", v.Value) })
+			if d.Sub != "插件" {
+				for _, v := range []widgets.NamedValue{{Value: "Magpie 设置", Name: "设置"}, {Value: "本机偏好", Name: "本机偏好"}, {Value: "备份", Name: "备份恢复"}, {Value: "诊断", Name: "诊断"}} {
+					if d.Sub != v.Value {
+						widgets.Button(c, v.Name, false, func() { d.Visit("Advanced", v.Value) })
+					}
 				}
 			}
 		}

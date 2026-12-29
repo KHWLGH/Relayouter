@@ -114,7 +114,15 @@ func (d *desktop) rememberRequests(cur core.Location) {
 }
 
 func (d *desktop) Navigate(to core.Location) {
+	if d.DisabledPages.Hides(to.Section, to.Sub) {
+		d.Tell("此页面已停用，可在「插件」中重新启用")
+		return
+	}
 	cur := d.here()
+	if d.DisabledPages.Hides(cur.Section, cur.Sub) {
+		d.Arrive(to)
+		return
+	}
 	d.rememberRequests(cur)
 	if cur.Section != to.Section || cur.Tab != to.Tab || cur.Sub != to.Sub || cur.Query != to.Query || cur.Focus != to.Focus || cur.ResourceAgent != to.ResourceAgent ||
 		to.Sub == "请求路由" && (cur.Live != to.Live || cur.RouteID != to.RouteID || cur.RouteContext != to.RouteContext || !cur.RouteDate.Equal(to.RouteDate)) {
@@ -253,28 +261,28 @@ func (d *desktop) caption(c *ui.Context, sidebar float32) {
 				if glyph == "" {
 					ui.Icon(c, widgets.CloseIcon).Size(14, 14).TextColor(widgets.Body)
 				} else {
-					ui.Box(c).Size(12, 12).Border(1, widgets.Dim).Radius(6).Center().Children(func() { ui.Box(c).Size(6, 6).Radius(3).Background(widgets.Ink) })
+					widgets.Icon(c, "账本", 16, widgets.Body)
 				}
 			})
 		})
-		wide := w-sidebar >= 760
-		if wide {
-			widgets.Flex(ui.Box(c)).FillHeight().DragWindow()
-		}
-		search := widgets.Tip(c, widgets.Action(c, "快速查找", d.openCommands).Size(30, 26), "快速查找   Ctrl + K")
-		if wide {
-			search.Width(min(268, (w-sidebar)*.28)).Gap(8).PaddingX(10).Background(widgets.Soft)
+		// Anchor search to the navigation side so changing pages or refresh
+		// intervals cannot move it under the pointer.
+		gutter := 12 + max(0, w-sidebar-minWidth)/2
+		ui.Box(c).Width(gutter).MinWidth(0).Shrink(1).FillHeight().DragWindow()
+		searchWidth := min(268, (w-sidebar)*.28)
+		search := widgets.Action(c, "快速查找", d.openCommands).Size(searchWidth, 25).MinWidth(134).Shrink(1).Gap(7).PaddingX(9).Radius(6)
+		if !search.Hovered() {
+			search.Background(widgets.Soft)
 		}
 		search.Children(func() {
-			ui.Icon(c, widgets.SearchIcon).Size(16, 16).TextColor(widgets.Body)
-			if wide {
-				widgets.Label(c, "快速查找", 13, widgets.Body)
-				ui.Spacer(c)
-				widgets.Label(c, "Ctrl K", 11, widgets.Body).Font(widgets.Tokens.Font.Mo)
-			}
+			ui.Icon(c, widgets.SearchIcon).Size(15, 15).TextColor(widgets.Body)
+			widgets.Label(c, "快速查找", 12, widgets.Body)
+			ui.Spacer(c)
+			widgets.Label(c, "Ctrl K", 11, widgets.Body).Font(widgets.Tokens.Font.Mo)
 		})
 		widgets.Flex(ui.Box(c)).FillHeight().DragWindow()
-		if d.Section == "01-Usage" || d.Section == "02-Requests" && d.Sub == "" {
+		d.BusyPlugins(c)
+		if d.primarySection() == "01-Usage" {
 			d.refreshControls(c)
 		}
 		d.pinButton(c)
@@ -348,6 +356,9 @@ func (d *desktop) shortcuts(c *ui.Context) {
 			d.ResourceQuery = ""
 		}
 	}
+	if d.Section == "Artifacts" {
+		d.ArtifactShortcuts(c)
+	}
 	if d.Section == "Sessions" && d.Sub == "" {
 		switch {
 		case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyF):
@@ -392,7 +403,7 @@ func (d *desktop) shortcuts(c *ui.Context) {
 			}
 		}
 	}
-	if (d.Section == "01-Usage" || d.Section == "02-Requests" && d.Sub == "") && c.Shortcut(ui.Cmd, ui.KeyF) {
+	if d.primarySection() == "01-Usage" && c.Shortcut(ui.Cmd, ui.KeyF) {
 		switch d.usageTab() {
 		case "额度":
 			d.QuotaScroll.Y = 0

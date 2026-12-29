@@ -169,14 +169,24 @@ func fixture() *desktop {
 	lib := &resources.ResourceLibrary{Categories: map[string][]resources.Resource{}, Agents: []widgets.Item{{ID: "Codex", Name: "Codex", Note: ""}, {ID: "Claude Code", Name: "Claude Code", Note: ""}}}
 	lib.Agents = append(lib.Agents, widgets.Item{ID: "agy", Name: "Antigravity CLI"}, widgets.Item{ID: "gemini", Name: "Gemini CLI"}, widgets.Item{ID: "opencode", Name: "OpenCode"})
 	lib.Targets = map[string][]widgets.Item{"技能": lib.Agents, "MCP 服务": lib.Agents}
-	for i, k := range []string{"技能", "指令集", "MCP 服务", "项目", "子 Agent", "命令", "规则", "Hooks", "环境变量", "插件"} {
-		lib.Menu = append(lib.Menu, widgets.Item{ID: k, Name: k, Note: widgets.Number([]int{4, 2, 3, 1, 2, 0, 0, 0, 0, 0}[i])})
+	for i, k := range []string{"技能", "指令集", "MCP 服务", "回收站", "记忆", "项目", "子 Agent", "命令", "规则", "Hooks", "环境变量", "插件"} {
+		lib.Menu = append(lib.Menu, widgets.Item{ID: k, Name: k, Note: widgets.Number([]int{4, 2, 3, 0, 0, 1, 2, 0, 0, 0, 0, 0}[i])})
 	}
 	for i, name := range []string{"代码审查", "工作日志", "文档索引", "测试报告"} {
 		lib.Categories["技能"] = append(lib.Categories["技能"], resources.Resource{Name: name, Note: []string{"检查变更并给出审查意见", "整理每日工作进度", "搜索项目技术文档", "生成本机测试报告"}[i], Agents: [][]string{{"Codex", "Claude Code"}, {"Claude Code"}, {"Codex"}, nil}[i]})
 	}
 	d.Shelf.Data = lib
-	d.Works.Data = &resources.ArtCollection{Items: []widgets.Item{{ID: "1", Name: "用量趋势对照", Note: "已置顶   /   Codex"}, {ID: "2", Name: "请求时间分布", Note: "Claude Code   /   今天"}}, ByID: map[string]*artifact.Artifact{"1": {ID: "1", Title: "用量趋势对照", Pinned: true, Folder: "Relayouter", Updated: now, Versions: []artifact.Version{{N: 1, Label: "第一版", At: now.Add(-9 * time.Hour)}, {N: 2, Label: "加入本周与上周对比", At: now.Add(-time.Hour)}, {N: 3, Label: "补充缓存命中率", At: now}}}}}
+	d.Works.Data = &resources.ArtCollection{
+		Items: []widgets.Item{{ID: "1", Name: "用量趋势对照", Note: "已置顶   /   Relayouter"}, {ID: "2", Name: "请求时间分布", Note: "本机   /   今天"}},
+		ByID: map[string]*artifact.Artifact{
+			"1": {ID: "1", Title: "用量趋势对照", Pinned: true, Folder: "Relayouter", Updated: now, Versions: []artifact.Version{
+				{N: 1, Label: "第一版", Agent: "codex", Size: 12990, At: now.Add(-9 * time.Hour)},
+				{N: 2, Label: "加入本周与上周对比", Agent: "claude", Size: 15398, At: now.Add(-time.Hour)},
+				{N: 3, Label: "补充缓存命中率", Agent: "codex", Size: 18312, At: now},
+			}},
+			"2": {ID: "2", Title: "请求时间分布", Updated: now, Versions: []artifact.Version{{N: 1, Label: "第一版", Agent: "claude", Size: 18420, At: now}}},
+		},
+	}
 	d.Books.Data = &history.Conversations{Items: []widgets.Item{{ID: "0", Name: "用量页首次打开优化", Note: "Codex   /   17:02"}, {ID: "1", Name: "调整图表刻度", Note: "Claude Code   /   昨天"}}, ByID: map[string]sessions.Session{"0": {ID: "0", Agent: "Codex", Title: "用量页首次打开优化", Cwd: "Relayouter", Resume: "codex resume <id>", Cost: 4.34, Tokens: sessions.Tokens{Input: 86201}}}}
 	d.Reader.Data = &history.Transcript{ID: "0", Transcript: sessions.Transcript{Parts: []sessions.Part{{Role: "user", Text: "用量页首次打开时，能不能先看到今天的数字，再在后台同步？"}, {Role: "assistant", Text: "可以。先读取已保存的用量概览，再在后台找出新增记录。\n\n这样即使有很长的历史记录，也能先看今日统计。\n\n~~~go\nsummary := cache.Today()\n~~~"}, {Role: "user", Text: "保留近 7 天和全部历史的切换。"}}}}
 	d.ReadingID = "0"
@@ -416,13 +426,13 @@ func TestPreview(t *testing.T) {
 	}
 	d := fixture()
 	d.Options.Lines = true
-	render := func(name string, w, h int) {
+	renderAt := func(name string, w, h int, scale float32) {
 		t.Log(name)
 		view := d.view
 		if name == "tray" || name == "tray-pinned" || name == "tray-models" || name == "tray-effort" || name == "tray-directory" {
 			view = d.trayView
 		}
-		img := ui.Render(view, w, h, 1)
+		img := ui.Render(view, w, h, scale)
 		file, err := os.Create(filepath.Join(folder, name+".png"))
 		if err != nil {
 			t.Fatal(err)
@@ -431,6 +441,14 @@ func TestPreview(t *testing.T) {
 			t.Fatal(err)
 		}
 		file.Close()
+	}
+	render := func(name string, w, h int) { renderAt(name, w, h, 1) }
+	renderNight := func(name string) {
+		widgets.Theme(true)
+		d.Night = true
+		render(name, defaultWidth, defaultHeight)
+		d.Night = false
+		widgets.Theme(false)
 	}
 	d.trayToday.Data = d.Page
 	render("tray", trayWidth, trayHeight)
@@ -458,6 +476,9 @@ func TestPreview(t *testing.T) {
 	} {
 		d.Section, d.Sub = item.section, item.sub
 		render(item.name, defaultWidth, defaultHeight)
+		if item.name == "agents" || item.name == "providers" {
+			renderNight(item.name + "-night")
+		}
 		if item.name == "providers" || item.name == "agents" || item.name == "gateway" || item.name == "preferences" || item.name == "library" {
 			render(item.name+"-wide", 1440, 810)
 		}
@@ -475,6 +496,9 @@ func TestPreview(t *testing.T) {
 			g.Served = was
 		}
 		if item.name == "requests" {
+			d.expandRail = true
+			render("requests-sidebar", defaultWidth+sidebarMin, defaultHeight)
+			d.expandRail = false
 			render("requests-client", 887, 593)
 			render("requests-660x460", 660, 460)
 			d.RequestPeek = true
@@ -579,6 +603,12 @@ func TestPreview(t *testing.T) {
 	d.Section = "01-Usage"
 	for _, v := range []widgets.NamedValue{{Value: "概览", Name: "usage"}, {Value: "额度", Name: "quota"}, {Value: "会话", Name: "activity"}, {Value: "上下文", Name: "context"}} {
 		d.Tab = v.Value
+		if v.Name == "usage" {
+			renderAt("usage-150", defaultWidth, defaultHeight, 1.5)
+		}
+		if v.Name == "quota" {
+			renderNight("quota-night")
+		}
 		render(v.Name, defaultWidth, defaultHeight)
 		render(v.Name+"-client", 887, 593)
 		render(v.Name+"-small", minWidth, minHeight)
@@ -834,10 +864,7 @@ func TestPreview(t *testing.T) {
 	render("overview-speed", defaultWidth, defaultHeight)
 	d.TrendMetric = ""
 	d.Options.Lines = false
-	widgets.Theme(true)
-	d.Night = true
-	render("night", defaultWidth, defaultHeight)
-	widgets.Theme(false)
+	renderNight("night")
 }
 
 func fixtureRequestChart(d *desktop, heat bool) {
