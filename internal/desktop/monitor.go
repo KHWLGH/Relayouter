@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/desktop/history"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
@@ -160,13 +159,6 @@ func (d *desktop) startMonitor(immediate bool) {
 							return
 						}
 						if invalid {
-							if d.Options.LastRange != "" {
-								active := d.Query.Period == d.preferredPeriod
-								d.preferredPeriod = periodAt(d.Options.LastRange, now.In(usage.Zone("")))
-								if active {
-									d.Query.Period = d.preferredPeriod
-								}
-							}
 							d.InvalidateUsage()
 						} else {
 							d.startRefresh(false)

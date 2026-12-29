@@ -3,6 +3,7 @@ package preferences
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -47,12 +48,15 @@ type extension struct {
 	settings, opens             string
 	pageTitle, issue            string
 	enabled, builtin, essential bool
+	inUse                       bool
 }
 
 type Preference struct {
 	Key, Category, Title, Value string
 	// Only simple inline choices are kept, never proxy addresses or telemetry secrets.
-	Inline any
+	Inline  any
+	pair    [2]bool
+	options []widgets.NamedValue
 }
 
 func ReadSettings(ctx context.Context) (*Configuration, error) {
@@ -79,7 +83,11 @@ func ReadSettings(ctx context.Context) (*Configuration, error) {
 		for _, m := range manifests {
 			for _, state := range composed {
 				if state.ID == m.ID {
-					v.plugins = append(v.plugins, extension{name: widgets.Fallback(m.Name, m.ID), id: m.ID, enabled: state.Enabled, builtin: true, essential: m.Essential, parts: m.Parts, settings: m.SetAt, opens: m.Opens})
+					v.plugins = append(v.plugins, extension{
+						name: widgets.Fallback(m.Name, m.ID), id: m.ID, enabled: state.Enabled,
+						builtin: true, essential: m.Essential, inUse: state.InUse > 0 && !state.Optional,
+						parts: m.Parts, settings: m.SetAt, opens: m.Opens,
+					})
 					break
 				}
 			}
@@ -189,17 +197,7 @@ func (d *Editor) magpieSettings(c *ui.Context, v *Configuration) {
 	})
 	widgets.Rule(c)
 	widgets.ScrollPage(c, group+d.settingsFilter, func() {
-		if group == "隐私与安全" && d.settingsFilter == "" {
-			widgets.LinkRow(c, "自定义规则", fmt.Sprintf("%d 条", v.ruleCount), d.EditRules)
-			widgets.LinkRow(c, "测试脱敏", "在本机预览", func() { d.Host.Visit("Advanced", "脱敏") })
-			widgets.LinkRow(c, "会话读取权限", "按 Agent 设置", func() { d.Host.Visit("Advanced", "会话权限") })
-		}
-		if group == "网络与共享" && d.settingsFilter == "" {
-			widgets.KeyValue(c, "监听地址", v.address)
-			widgets.KeyValue(c, "局域网共享", widgets.EnabledText(v.lan))
-			widgets.LinkRow(c, "来源地址限制", widgets.Fallback(strings.Join(v.allowed, "、"), "无限制"), func() { d.editAllowed(v.allowed) })
-			widgets.LinkRow(c, "网关密钥", "管理接入授权", func() { d.Host.Visit("Gateway", "网关密钥") })
-		}
+		dedicated := d.specialSettings(c, v, group)
 		var fields, original []Preference
 		for _, field := range v.Fields {
 			if d.settingsFilter == "" && field.Category != group || !widgets.Matches(d.settingsFilter, field.Key, field.Title, field.Category) {
@@ -220,7 +218,7 @@ func (d *Editor) magpieSettings(c *ui.Context, v *Configuration) {
 			widgets.SectionLabel(c, "Magpie 客户端专用设置")
 			d.fieldRows(c, original, false)
 		}
-		if len(fields)+len(original) == 0 {
+		if len(fields)+len(original) == 0 && !dedicated {
 			widgets.Empty(c, "暂无匹配的设置")
 		}
 	})
@@ -276,7 +274,7 @@ func saveSetting(key string, old any, value json.RawMessage) error {
 	// Magpie's general settings merge preserves these machine-local
 	// fields. Change just the requested value under the file lock.
 	switch key {
-	case "openInTray", "quotaReads", "claudeReads", "quotaEvery":
+	case "openInTray", "quotaReads", "claudeReads", "quotaEvery", "sessionTerminal":
 		return settings.Edit(func(s *settings.Settings) error {
 			current, ok := settingsapi.Value(*s, key)
 			if !ok || !reflect.DeepEqual(current, old) {
@@ -285,6 +283,8 @@ func saveSetting(key string, old any, value json.RawMessage) error {
 			switch key {
 			case "openInTray":
 				return json.Unmarshal(value, &s.OpenInTray)
+			case "sessionTerminal":
+				return json.Unmarshal(value, &s.SessionTerminal)
 			case "quotaEvery":
 				return json.Unmarshal(value, &s.QuotaEvery)
 			case "quotaReads":
@@ -327,7 +327,10 @@ func (d *Editor) inlineSetting(c *ui.Context, f Preference) {
 			widgets.Label(c, "全局仅手动", 13, widgets.Body)
 			return
 		}
-		options := settingOptions(f.Key)
+		options := f.options
+		if len(options) == 0 {
+			options = settingOptions(f.Key)
+		}
 		choose := func(value string) { d.chooseSetting(f, value) }
 		current := fmt.Sprint(f.Inline)
 		if f.Key == "theme" && d.LegacyNight && current == "system" {
@@ -373,8 +376,12 @@ func (d *Editor) editPreference(field Preference) {
 			telemetry = x
 		}
 		return &core.Sheet{Title: field.Title, Body: func(c *ui.Context) {
-			widgets.KeyValue(c, "Magpie", key)
-			widgets.Rule(c)
+			if key == "timeZone" {
+				widgets.Paragraph(c, "填写时区名称，如 Asia/Shanghai、America/New_York 或 UTC。留空跟随系统。")
+			} else {
+				widgets.KeyValue(c, "Magpie", key)
+				widgets.Rule(c)
+			}
 			switch orig.(type) {
 			case []string:
 				widgets.Area(c, "每行一项", &text, 250)
@@ -397,7 +404,14 @@ func (d *Editor) editPreference(field Preference) {
 			value := json.RawMessage(text)
 			switch orig.(type) {
 			case string:
-				value, _ = json.Marshal(text)
+				input := text
+				if key == "timeZone" {
+					input = strings.TrimSpace(input)
+					if input != "" && !settings.ValidTimeZone(input) {
+						return "", errors.New("无法识别该时区，请检查名称或留空跟随系统")
+					}
+				}
+				value, _ = json.Marshal(input)
 			case []string:
 				var lines []string
 				for _, v := range strings.Split(text, "\n") {
@@ -451,7 +465,7 @@ func (d *Editor) permissions(c *ui.Context, v *Configuration) {
 		widgets.Row(c, 48).Gap(12).Children(func() {
 			widgets.Flex(widgets.Label(c, name, 15, widgets.Ink))
 			on := p.on
-			ui.Switch(c.Key(name), &on).Label("允许读取 " + name).Disabled(d.Saving || d.Settings.Busy).OnChange(func() {
+			widgets.Switch(c.Key(name), &on).Label("允许读取 " + name).Disabled(d.Saving || d.Settings.Busy).OnChange(func() {
 				d.Host.ChangeAfter("已更新会话权限", func() error {
 					next := !p.on
 					s, err := settings.LoadChecked()

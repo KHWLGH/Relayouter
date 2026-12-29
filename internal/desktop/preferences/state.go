@@ -10,6 +10,8 @@ type Host interface {
 	core.DialogHost
 	ChangeAfter(message string, apply func() error, after func())
 	ChangeDisplay(key, message string, apply func() error)
+	ClearContext()
+	EditGatewayLAN()
 	EditGlobalFallbacks()
 	TraySettings(c *ui.Context)
 	TrayCloseControl(c *ui.Context)

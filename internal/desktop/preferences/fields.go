@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/fonts"
+	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/settingsapi"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
@@ -41,7 +42,7 @@ func SettingsFields(s settings.Settings) []Preference {
 	var original []Preference
 	for _, key := range settingsapi.Keys {
 		switch key {
-		case "trayUsage", "trayUsages", "trayWindows": // managed by the account rows
+		case "trayUsage", "trayUsages", "trayWindows", "hideRequestText", "keepAwakeDisplay":
 			continue
 		}
 		raw, ok := settingsapi.Value(s, key)
@@ -50,11 +51,28 @@ func SettingsFields(s settings.Settings) []Preference {
 		}
 		meta := SettingLabels[key]
 		f := Preference{Key: key, Category: meta.Category, Title: widgets.Fallback(meta.Title, key)}
+		switch key {
+		case "showRequestText":
+			f.pair = [2]bool{s.ShowRequestText, s.HideRequestText}
+			mode := gateway.InGatewayMode.Load()
+			raw = !s.HideRequestText && (s.ShowRequestText || mode == nil || !(*mode)())
+		case "keepAwake":
+			f.pair = [2]bool{s.KeepAwake, s.KeepAwakeDisplay}
+			raw = "off"
+			if s.KeepAwake && s.KeepAwakeDisplay {
+				raw = "screen"
+			} else if s.KeepAwake {
+				raw = "awake"
+			}
+			f.options = []widgets.NamedValue{{Value: "off", Name: "关闭"}, {Value: "awake", Name: "阻止休眠"}, {Value: "screen", Name: "屏幕常亮"}}
+		case "sessionTerminal":
+			f.options = sessionTerminals(s.SessionTerminal)
+		}
 		switch raw.(type) {
 		case bool, *fonts.Face:
 			f.Inline = raw
 		default:
-			if _, limit := alertLimits[key]; limit || len(settingsapi.Choices[key]) > 0 {
+			if _, limit := alertLimits[key]; limit || len(settingsapi.Choices[key]) > 0 || len(f.options) > 0 {
 				f.Inline = raw
 			} else {
 				f.Value = preferenceValue(key, raw)
@@ -142,6 +160,23 @@ func (d *Editor) chooseSetting(f Preference, value string) {
 	apply := func() error { return saveSetting(f.Key, f.Inline, settingValue(f, value)) }
 	message := "已更新" + f.Title
 	switch f.Key {
+	case "showRequestText", "keepAwake":
+		run := d.Running
+		d.Host.ChangeAfter(message, func() error {
+			if err := savePairedSetting(f, value); err != nil {
+				return err
+			}
+			if f.Key == "showRequestText" && value == "false" && run != nil && run.Server != nil {
+				// The server drops both in-memory rings on the first read
+				// after this privacy setting is switched off.
+				run.Server.PromptText(0, "", false)
+			}
+			return nil
+		}, func() {
+			if f.Key == "showRequestText" {
+				d.Host.ClearContext()
+			}
+		})
 	case "theme", "contrast", "reduceMotion", "uiFont", "codeFont", "currency", "totalCurrency", "chineseUnits",
 		"openInTray", "tray", "trayNoNumber", "trayNoCost", "trayPace", "trayUsageEvery", "trayCurrency",
 		"quotaReads", "claudeReads", "quotaEvery", "usageAlert", "resetReminder", "balanceAlert", "turnDoneAlert", "maskAlert", "checkinAlertOff":

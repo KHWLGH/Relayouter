@@ -25,7 +25,24 @@ func (d *desktop) retryLedger() {
 	d.Refresh()
 }
 
+// A manual time-zone change and a day rollover both invalidate the ledger.
+// Only a relative preset follows the new day. A drill-down keeps its dates.
+func (d *desktop) refreshUsageClock(now time.Time) {
+	s := settings.Ref()
+	if widgets.DisplayZone() != s.Location() {
+		d.ApplyUnits(widgets.ReadUnits(s))
+	}
+	if d.Options.LastRange != "" {
+		active := d.Query.Period == d.preferredPeriod
+		d.preferredPeriod = periodAt(d.Options.LastRange, now.In(usage.Zone("")))
+		if active {
+			d.Query.Period = d.preferredPeriod
+		}
+	}
+}
+
 func (d *desktop) InvalidateUsage() {
+	d.refreshUsageClock(time.Now())
 	if d.CancelRead != nil {
 		d.CancelRead()
 	}

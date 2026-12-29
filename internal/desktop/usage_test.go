@@ -10,13 +10,44 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/fx"
 	"github.com/yetone/magpie/internal/sessions"
+	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/allowance"
 	"github.com/yetone/magpie/relayouter/internal/desktop/ledger"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/sessionstats"
 	"github.com/yetone/magpie/relayouter/internal/stats"
+	"github.com/yetone/magpie/relayouter/internal/testenv"
 )
+
+func TestUsageClockAfterSettings(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	prev := widgets.UsageUnits.Swap(nil)
+	defer widgets.UsageUnits.Store(prev)
+	s := settings.Defaults()
+	s.TimeZone, s.DayStart = "Asia/Shanghai", 4
+	if err := settings.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	d := newDesktop()
+	d.Options.LastRange = "yesterday"
+	d.preferredPeriod, d.Query.Period = usage.Today, usage.Today
+	now := time.Date(2026, 12, 25, 18, 0, 0, 0, time.UTC)
+	d.refreshUsageClock(now)
+	want, _ := usage.RangeOf("2026-12-24", "2026-12-24")
+	if d.Query.Period != want || now.In(widgets.DisplayZone()).Hour() != 2 {
+		t.Fatalf("expected accounting day before the 04:00 boundary and clock time 02:00, got %s and %s", d.Query.Period, now.In(widgets.DisplayZone()))
+	}
+	d.Query.Period = usage.All
+	s.TimeZone = "UTC"
+	if err := settings.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	d.refreshUsageClock(now.Add(24 * time.Hour))
+	if d.Query.Period != usage.All || d.preferredPeriod == want || now.In(widgets.DisplayZone()).Hour() != 18 {
+		t.Fatal("changing zones lost the drill-down or left a stale calendar preset")
+	}
+}
 
 func TestUsageDisplayAndActions(t *testing.T) {
 	widgets.LoadDesign()
