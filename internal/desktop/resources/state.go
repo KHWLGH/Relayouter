@@ -25,6 +25,8 @@ type Library struct {
 	AgentFilter    string
 	projectFilter  string
 	resourceFilter string
+	memoryScope    string
+	skillChecks    []skillCheck
 	FocusResource  bool
 	ArtifactTab    string
 }
@@ -33,5 +35,5 @@ type Library struct {
 // returns to the whole library, including unassigned items.
 func (d *Library) SetAgentFilter(agentID string) {
 	d.AgentFilter = agentID
-	d.projectFilter, d.resourceFilter, d.ResourceQuery = "", "", ""
+	d.projectFilter, d.resourceFilter, d.ResourceQuery, d.memoryScope = "", "", "", ""
 }

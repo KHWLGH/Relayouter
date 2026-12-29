@@ -31,6 +31,7 @@ type ResourceLibrary struct {
 	revision    [32]byte
 	dir         string
 	trashError  string
+	memories    core.Dataset[memoryBook]
 }
 
 type Resource struct {
@@ -227,8 +228,11 @@ func ReadLibrary(ctx context.Context) (*ResourceLibrary, error) {
 	}
 	out.readTrash(ctx)
 	out.indexAgents()
-	for _, kind := range []string{"技能", "指令集", "MCP 服务", trashKind, "项目", "子 Agent", "命令", "规则", "Hooks", "环境变量", "插件"} {
+	for _, kind := range []string{"技能", "指令集", "MCP 服务", trashKind, memoryKind, "项目", "子 Agent", "命令", "规则", "Hooks", "环境变量", "插件"} {
 		note := widgets.Number(len(out.Categories[kind]))
+		if kind == memoryKind {
+			note = ""
+		}
 		out.Menu = append(out.Menu, widgets.Item{ID: kind, Name: kind, Note: note})
 	}
 	return out, ctx.Err()
@@ -236,21 +240,32 @@ func ReadLibrary(ctx context.Context) (*ResourceLibrary, error) {
 
 func (d *Library) OpenResourceKind(kind string) {
 	d.ResourceMenu.Selected, d.Sub = kind, kind
-	d.ResourceMenu.Search, d.ResourceQuery, d.resourceFilter = "", "", ""
+	d.ResourceMenu.Search, d.ResourceQuery, d.resourceFilter, d.memoryScope = "", "", "", ""
+	if kind == memoryKind && d.Shelf.Data != nil {
+		d.Shelf.Data.memories.Stale = true
+	}
 }
 
 func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 	d.ResourceMenu.CategoryIcons = true
 	d.Split(c, &d.ResourceMenu, "资源类型", d.menuCounts(lib), d.OpenResourceKind, func(kind string) {
+		if kind == memoryKind {
+			d.memoryView(c, lib)
+			return
+		}
 		items := lib.Categories[kind]
 		shown := d.filtered(kind, lib, items)
 		summary := fmt.Sprintf("本机资源   /   %d 项", len(shown))
+		if kind == "技能" && d.DetailWidth() < 408 {
+			summary = fmt.Sprintf("%d 项", len(shown))
+		}
 		if kind == trashKind {
 			summary = fmt.Sprintf("仅保存在本机   /   %d 项", len(shown))
 		}
 		widgets.TitleRow(c, kind, summary, func() {
 			switch kind {
 			case "技能":
+				widgets.Button(c, "检查更新", false, d.CheckSkillUpdates).Disabled(d.Saving || d.Shelf.Busy)
 				widgets.IconButton(c, "plus", "新建技能", false, func() { d.newSkill(lib) })
 				widgets.IconButton(c, "export", "安装技能", true, func() { d.installSkill(lib) })
 			case "MCP 服务":
@@ -431,6 +446,7 @@ func (d *Library) SyncLibrary() {
 	if lib == nil {
 		return
 	}
+	var report syncReport
 	d.Host.PromptSheet(&core.Sheet{Title: "同步资源分配", Submit: "同步", Body: func(c *ui.Context) {
 		widgets.Paragraph(c, "按整个资源库的当前分配同步本机 Agent 与项目，包括筛选范围外的资源。Magpie 在修改 Agent 配置前保留备份。")
 		widgets.KeyValue(c, "本机 Agent", widgets.Number(len(lib.Agents)))
@@ -443,28 +459,9 @@ func (d *Library) SyncLibrary() {
 		if err != nil {
 			return "", err
 		}
-		failed := len(library.Failed(res.Problems))
-		lines := []string{fmt.Sprintf("已更新 %d 个 Agent，%d 项写入受阻，%d 项不受支持。", len(res.Changed), failed, len(res.Problems)-failed)}
-		if len(res.Changed) > 0 {
-			lines = append(lines, strings.Join(res.Changed, "、"))
-		}
-		for _, p := range res.Problems {
-			reason := "写入失败"
-			switch {
-			case p.Own:
-				reason = "已有本地资源"
-			case p.Unfit:
-				reason = "此 Agent 不支持"
-			}
-			lines = append(lines, strings.Join([]string{p.Agent, p.What, reason}, " · "))
-		}
-		if res.Backup != "" {
-			lines = append(lines, "本次备份　"+res.Backup)
-		}
-		return strings.Join(lines, "\n"), nil
-	}, Success: func(report string) {
-		d.Host.PromptSheet(&core.Sheet{Title: "同步结果", Body: func(c *ui.Context) { widgets.Paragraph(c, report) }})
-	}})
+		report = newSyncReport(res)
+		return "", nil
+	}, Success: func(string) { d.showSyncReport(report) }})
 }
 
 func (d *Library) Discover() {

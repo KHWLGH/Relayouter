@@ -56,8 +56,31 @@ func (d *Library) editSkill(name, file string) {
 		if err != nil {
 			return nil, err
 		}
+		saved, err := storedLibrary()
+		if err != nil {
+			return nil, err
+		}
+		external := linkedSkill(name)
+		canUpdate := !external && slices.ContainsFunc(saved.Skills, func(s *library.Skill) bool {
+			return s.Name == name && s.Bundle == "" && remoteSkill(s)
+		})
 		value := f.Text
 		return &core.Sheet{Title: name, Width: 815, Body: func(c *ui.Context) {
+			widgets.Row(c, 36).Gap(8).Children(func() {
+				if external {
+					widgets.Label(c, "外部链接 · 保存将修改来源文件", 13, widgets.Body)
+					return
+				}
+				widgets.IconButton(c, "export", "导出技能", false, func() { d.exportSkill(name) }).Disabled(value != f.Text)
+				if canUpdate {
+					widgets.IconButton(c, "refresh", "查看更新", false, func() {
+						d.viewSkillUpdate(name)
+					}).Disabled(value != f.Text)
+				}
+				if value != f.Text {
+					widgets.Label(c, "请先保存编辑", 13, widgets.Body)
+				}
+			})
 			widgets.Area(c, f.File, &value, 440)
 			if len(f.Files) > 1 {
 				widgets.SectionLabel(c, "其他文件")

@@ -12,6 +12,9 @@ import (
 )
 
 func (d *Library) ResourceFilters() (project, assignment string) {
+	if d.ResourceMenu.Selected == memoryKind && d.memoryScope != "" {
+		return d.projectFilter, d.resourceFilter + "|" + d.memoryScope
+	}
 	return d.projectFilter, d.resourceFilter
 }
 
@@ -19,7 +22,11 @@ func (d *Library) ResourceFilters() (project, assignment string) {
 // after navigation has selected the category and Agent.
 func (d *Library) SetResourceFilters(project, assignment string) {
 	d.projectFilter = project
-	d.resourceFilter = ""
+	d.resourceFilter, d.memoryScope = "", ""
+	if d.ResourceMenu.Selected == memoryKind {
+		d.resourceFilter, d.memoryScope, _ = strings.Cut(assignment, "|")
+		return
+	}
 	if assignment == "assigned" || assignment == "free" {
 		d.resourceFilter = assignment
 	}
@@ -245,11 +252,20 @@ func (d *Library) menuCounts(lib *ResourceLibrary) []widgets.Item {
 		copy(menu[4:i+1], menu[3:i])
 		menu[3] = trash
 	}
-	if d.AgentFilter == "" && d.projectFilter == "" {
+	if d.AgentFilter == "" && d.projectFilter == "" && lib.memories.Data == nil {
 		return menu
 	}
 	menu = slices.Clone(menu)
 	for i, item := range menu {
+		if item.ID == memoryKind {
+			if b := lib.memories.Data; b != nil {
+				menu[i].Note = widgets.Number(b.counts[d.selectedMemoryScope(b)])
+			}
+			continue
+		}
+		if d.AgentFilter == "" && d.projectFilter == "" {
+			continue
+		}
 		n := 0
 		for _, r := range lib.Categories[item.ID] {
 			if r.inScope(item.ID, d.AgentFilter, d.projectFilter) {

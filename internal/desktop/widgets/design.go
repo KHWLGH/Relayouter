@@ -95,8 +95,11 @@ func Symbol(path string) *ui.SVG {
 	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path d="` + path + `" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round" stroke-linecap="round"/></svg>`))
 }
 
+var trashIcon = Symbol("M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7")
+
 var Icons = map[string]*ui.SVG{
-	"trash":        Symbol("M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"),
+	"trash":        trashIcon,
+	"回收站":          trashIcon,
 	"close":        CloseIcon,
 	"model":        Symbol("M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5"),
 	"sort":         Symbol("M3 5h12M3 10h9M3 15h5M17 9v12m-4-4 4 4 4-4"),
@@ -114,6 +117,7 @@ var Icons = map[string]*ui.SVG{
 	"额度":           Symbol("M3 6h18v14H3zM3 6l14-3v3M21 11h-6v4h6"),
 	"上下文":          Symbol("M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"),
 	"技能":           Symbol("M13 2 4 14h7l-1 8 10-13h-8z"),
+	"记忆":           Symbol("M5 4a2 2 0 0 1 2-2h12v20H7a2 2 0 0 1-2-2z M5 20a2 2 0 0 1 2-2h12 M10 2v9l3-2 3 2V2"),
 	"指令集":          Symbol("M5 3h10l4 4v14H5z M14 3v5h5 M8 12h8 M8 16h5"),
 	"项目":           Symbol("M3 6h7l2 2h9v12H3z M3 10h18"),
 	"子 Agent":      Symbol("M10 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0 M2 20v-2a5 5 0 0 1 10 0v2 M15 8h6 M18 5v6 M15 14h2a4 4 0 0 1 4 4v2"),
