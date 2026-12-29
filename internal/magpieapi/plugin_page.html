@@ -5,15 +5,18 @@
   html, body, iframe { width: 100%; height: 100%; margin: 0; border: 0; display: block }
   body { font: 14px "Microsoft YaHei UI", sans-serif; color: #404040; background: #fafafa }
   body.dark { color: #eee; background: #191919 }
-  output { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; background: inherit; overflow-wrap: anywhere }
+  output { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; background: inherit; overflow-wrap: anywhere }
+  button { font: inherit; background: #191919; color: #fff; border: 1px solid #777; border-radius: 6px; padding: 5px 14px; cursor: pointer }
   output[hidden] { display: none }
 </style>
 <body>
 <iframe title="插件页面" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
-<output>正在打开插件…</output>
+<output><span>正在打开插件…</span><button hidden>重新加载</button></output>
 <script nonce="{{.Nonce}}">
   const frame = document.querySelector("iframe")
   const statusBox = document.querySelector("output")
+  const retry = statusBox.querySelector("button")
+  retry.onclick = () => location.reload()
   const dark = {{.Dark}}
   const action = {{.Action}}
   document.body.classList.toggle("dark", dark)
@@ -23,25 +26,36 @@
   Object.assign(tokens, {accent:tokens.fg, "accent-fg":tokens.bg, "accent-soft":tokens.line, pane:tokens.card, font:'"Microsoft YaHei UI", sans-serif', code:"Consolas, monospace"})
   const theme = {dark, tokens, lang:"zh", wall:false, panel:{{.Panel}}, context:{{.Context}} || {}, visible:true, service:""}
   const send = data => frame.contentWindow.postMessage({magpie:1, ...data}, "*")
+  let failed = false
   const timeout = setTimeout(() => showError("插件加载超时，请检查页面文件或插件服务。"), 15000)
   function showError(message) {
+    failed = true
     clearTimeout(timeout)
-    statusBox.textContent = message
+    statusBox.querySelector("span").textContent = message
+    retry.hidden = false
     statusBox.hidden = false
   }
-  async function call(method, params) {
-    const response = await fetch("/bridge", {
+  function requireGesture() {
+    if (document.hidden || document.activeElement !== frame || !document.hasFocus() || !navigator.userActivation?.isActive) {
+      throw new Error("请在当前插件页面点击相应操作")
+    }
+  }
+  async function post(path, type, body) {
+    const response = await fetch(path, {
       method:"POST",
-      headers:{"Content-Type":"application/json", "X-Relayouter-Frame":{{.Nonce}}},
-      body:JSON.stringify({method, params})
+      headers:{"Content-Type":type, "X-Relayouter-Frame":{{.Nonce}}},
+      body
     })
     if (!response.ok) throw new Error(await response.text())
     return response.json()
   }
-  let failed = false
+  function call(method, params) {
+    return post("/bridge", "application/json", JSON.stringify({method, params}))
+  }
+  let opened = -Infinity
   addEventListener("message", async event => {
     const msg = event.data
-    if (event.source !== frame.contentWindow || event.origin !== "null" || msg?.magpie !== 1) return
+    if (failed || event.source !== frame.contentWindow || event.origin !== "null" || msg?.magpie !== 1) return
     const {id, method, params} = msg
     try {
       switch (method) {
@@ -56,16 +70,39 @@
         case "busy":
           break
         case "error":
-          failed = true
           showError("插件运行出错　" + (params?.message || "请检查插件版本"))
           break
+        case "url.open": {
+          requireGesture()
+          const u = new URL(params.url)
+          if (!["http:", "https:"].includes(u.protocol) || u.username || u.password || u.origin === location.origin) throw new Error("仅支持打开外部网页")
+          if (performance.now() - opened < 500) throw new Error("请稍后再打开链接")
+          opened = performance.now()
+          send({id, result:await call(method, {url:u.href})})
+          break
+        }
         case "text.copy":
-          if (document.activeElement !== frame || !document.hasFocus() || !navigator.userActivation.isActive) throw new Error("请在插件中点击复制")
-          await navigator.clipboard.writeText(String(params.text))
+          requireGesture()
+          if (typeof params?.text !== "string" || !params.text || params.text.length > 65536) throw new Error("请复制 1 到 65536 个字符")
+          await navigator.clipboard.writeText(params.text)
           send({id, result:{ok:true}})
           break
-        default:
+        case "image.copy":
+        case "image.save": {
+          requireGesture()
+          const png = params?.png
+          if (!(png instanceof Blob) || png.type !== "image/png" || !png.size || png.size > 16 * 1024 * 1024) throw new Error("请提供 16 MB 以内的 PNG 图片")
+          const query = new URLSearchParams({action:method.slice(6), name:String(params.name || "").slice(0,120)})
+          send({id, result:await post("/image?" + query, "image/png", png)})
+          break
+        }
+        case "read":
+        case "options.get":
+        case "options.set":
           send({id, result:await call(method, params)})
+          break
+        default:
+          throw new Error("暂不支持此插件操作　" + method)
       }
     } catch (error) {
       send({id, error:error.message})

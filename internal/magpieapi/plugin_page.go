@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"html/template"
+	"io"
 	"net/http"
 	"net/url"
 	"path"
@@ -18,6 +19,7 @@ import (
 // Magpie for the current process and must never be persisted.
 type PluginPage struct {
 	Spec, Key, Title, URL, Slot string
+	Replaces                    string
 	Titles                      map[string]string
 	Reads, Providers            []string
 	Actions                     []PageAction
@@ -51,6 +53,7 @@ var wrapperHTML string
 var wrapper = template.Must(template.New("plugin").Parse(wrapperHTML))
 
 type PluginFrame struct {
+	OpenURL func(string) error
 	client  Client
 	page    PluginPage
 	folder  string
@@ -88,7 +91,7 @@ func (c Client) Frame(ctx context.Context, old PluginPage, dark bool, subject ma
 }
 
 // ServeHTTP runs inside MyGo's private protocol. Expose just this frame's
-// assets and three bridge calls. The iframe has an opaque origin. Only its
+// assets and bridge calls. The iframe has an opaque origin. Only its
 // parent holds the nonce, and the plugin spec always comes from Go.
 func (f *PluginFrame) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -109,18 +112,44 @@ func (f *PluginFrame) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			handler = localHandler()
 		}
 		handler.ServeHTTP(w, r)
-	case r.Method == "POST" && r.URL.Path == "/bridge" && r.Header.Get("X-Relayouter-Frame") == f.nonce && r.Header.Get("Origin") != "null":
-		f.bridge(w, r)
+	case r.Method == "POST" && r.Header.Get("X-Relayouter-Frame") == f.nonce && r.Header.Get("Origin") != "null":
+		switch r.URL.Path {
+		case "/bridge":
+			f.bridge(w, r)
+		case "/image":
+			f.shareImage(w, r)
+		default:
+			http.NotFound(w, r)
+		}
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// Keep the bitmap binary across WebView2. Magpie validates the image,
+// limits the sharing rate and chooses a non-conflicting Downloads path.
+func (f *PluginFrame) shareImage(w http.ResponseWriter, r *http.Request) {
+	action := r.URL.Query().Get("action")
+	name := r.URL.Query().Get("name")
+	if (action != "copy" && action != "save") || len(name) > 512 || r.Header.Get("Content-Type") != "image/png" {
+		http.Error(w, "无效的图片操作", http.StatusBadRequest)
+		return
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<20))
+	if err != nil || len(data) == 0 {
+		http.Error(w, "请提供 16 MB 以内的 PNG 图片", http.StatusBadRequest)
+		return
+	}
+	f.respond(w, r, "plugin-pages/image", map[string]any{
+		"spec": f.page.Spec, "action": action, "name": name, "png": data,
+	})
 }
 
 func (f *PluginFrame) bridge(w http.ResponseWriter, r *http.Request) {
 	var call struct {
 		Method string
 		Params struct {
-			Name            string
+			Name, URL       string
 			Params, Options map[string]any
 		}
 	}
@@ -131,6 +160,20 @@ func (f *PluginFrame) bridge(w http.ResponseWriter, r *http.Request) {
 	input := map[string]any{"spec": f.page.Spec}
 	endpoint := "plugin-pages/options"
 	switch call.Method {
+	case "url.open":
+		raw := call.Params.URL
+		u, err := url.Parse(raw)
+		if err != nil || len(raw) > 4096 || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || f.OpenURL == nil {
+			http.Error(w, "仅支持打开外部网页", http.StatusBadRequest)
+			return
+		}
+		if err := f.OpenURL(raw); err != nil {
+			http.Error(w, "无法打开浏览器", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true})
+		return
 	case "options.get":
 	case "options.set":
 		if call.Params.Options == nil {
@@ -149,6 +192,10 @@ func (f *PluginFrame) bridge(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "暂不支持此插件操作", 400)
 		return
 	}
+	f.respond(w, r, endpoint, input)
+}
+
+func (f *PluginFrame) respond(w http.ResponseWriter, r *http.Request, endpoint string, input map[string]any) {
 	var result json.RawMessage
 	if err := f.client.Call(r.Context(), endpoint, nil, input, &result); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)

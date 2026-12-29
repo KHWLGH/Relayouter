@@ -16,6 +16,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/inspector"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -287,6 +288,39 @@ func TestChartNavigation(t *testing.T) {
 	tester.ClickAt(chart.X+chart.W*.35, chart.Y+chart.H*.5)
 	if d.Section != "02-Requests" || d.Query.Before-d.Query.Since != int64(time.Hour) {
 		t.Fatalf("wrong trend range: %v", d.Query)
+	}
+}
+
+func TestPluginPanelNavigation(t *testing.T) {
+	widgets.LoadDesign()
+	for _, width := range []int{minWidth, defaultWidth, 868, 1160} {
+		d := fixture()
+		d.PluginPages.Data = &[]magpieapi.PluginPage{
+			{Title: "用量扩展", Slot: "usage"},
+			{Title: "设置扩展", Slot: "settings"},
+			{Title: "Agent 扩展", Slot: "agents"},
+			{Title: "资源扩展", Replaces: "library"},
+			{Title: "限定供应商面板", Slot: "provider", Providers: []string{"other"}},
+		}
+		tt := ui.NewTester(d.view, width, minHeight)
+		for _, item := range []struct{ page, panel, control string }{
+			{"用量概览", "用量扩展", "近 30 天"},
+			{"设置", "设置扩展", "刷新当前页面"},
+			{"Agents", "Agent 扩展", "排序与显示"},
+			{"资源库", "资源扩展", "同步分配"},
+		} {
+			clickOn(t, tt, item.page)
+			for _, name := range []string{item.panel, item.control} {
+				r, ok := tt.Find(name)
+				if !ok || r.X < 0 || r.W < 20 || r.X+r.W > float32(width)+1 {
+					t.Errorf("%d: missing or clipped %s: %v", width, name, r)
+				}
+			}
+		}
+		clickOn(t, tt, "供应商")
+		if _, ok := tt.Find("限定供应商面板"); ok {
+			t.Fatal("panel shown for unrelated provider")
+		}
 	}
 }
 

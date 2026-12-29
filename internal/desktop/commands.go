@@ -115,7 +115,7 @@ func (d *desktop) matchingCommands() []command {
 	if term != "" {
 		if key.plugins != nil {
 			for _, page := range *key.plugins {
-				if page.Slot == "" && widgets.Matches(term, page.Label(), page.Title, page.Key) {
+				if page.Slot != "provider" && widgets.Matches(term, page.Label(), page.Title, page.Key) {
 					results = append(results, command{page.Label(), "插件页面", "插件", func() { d.OpenPlugin(page, nil, nil) }})
 				}
 			}

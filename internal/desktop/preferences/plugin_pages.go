@@ -46,6 +46,7 @@ func (d *Editor) OpenPlugin(p magpieapi.PluginPage, subject, action map[string]a
 		if err != nil {
 			return nil, err
 		}
+		frame.OpenURL = mygo.Shell.OpenExternal
 		id := strings.ToLower(rand.Text())
 		var view *mygo.WebView
 		var issue string
@@ -94,8 +95,11 @@ func (d *Editor) PluginActions(c *ui.Context, kind, id, name string) {
 	}
 	var list []option
 	for _, p := range *d.PluginPages.Data {
-		subject := map[string]any{"id": id, "name": name}
-		if p.Slot == kind && (len(p.Providers) == 0 || slices.Contains(p.Providers, id)) {
+		var subject map[string]any
+		if id != "" {
+			subject = map[string]any{"id": id, "name": name}
+		}
+		if p.Replaces == kind || p.Slot == kind && (len(p.Providers) == 0 || slices.Contains(p.Providers, id)) {
 			list = append(list, option{p.Label(), func() { d.OpenPlugin(p, subject, nil) }})
 		}
 		for _, a := range p.Actions {
@@ -109,7 +113,11 @@ func (d *Editor) PluginActions(c *ui.Context, kind, id, name string) {
 	if len(list) == 0 {
 		return
 	}
-	widgets.Tip(c, ui.ButtonBase(c.Key("插件操作")).Label("插件操作").Size(28, 28).Cursor(ui.CursorPointer), "插件操作").PopoverMenuButton(func(m *ui.Menu) {
+	if len(list) == 1 {
+		widgets.Quick(c.Key(kind), "插件", list[0].title, list[0].open)
+		return
+	}
+	widgets.Tip(c, ui.ButtonBase(c.Key(kind+" 插件操作")).Label("插件操作").Size(28, 28).Cursor(ui.CursorPointer), "插件操作").PopoverMenuButton(func(m *ui.Menu) {
 		for i, opt := range list {
 			if m.Item(opt.title).ID(widgets.Number(i)).Chosen() {
 				opt.open()

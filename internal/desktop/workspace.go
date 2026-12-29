@@ -118,6 +118,7 @@ func (d *desktop) workspaceActions(c *ui.Context) {
 					widgets.Tip(c, widgets.Button(c, "返回上下文", false, func() { d.Back(false) }), "返回之前的会话窗口   Esc")
 					return
 				}
+				d.PluginActions(c, "routing", "", "")
 				for _, live := range []bool{true, false} {
 					name := "历史"
 					if live {
@@ -134,6 +135,7 @@ func (d *desktop) workspaceActions(c *ui.Context) {
 				widgets.Button(c, "测试脱敏", true, func() { d.Visit("Advanced", "脱敏") })
 			}
 		case "Agents":
+			d.PluginActions(c, "agents", "", "")
 			widgets.IconButton(c, "sort", "排序与显示", false, d.EditAgentOrder).Disabled(d.Agents.Busy || d.Saving || d.Agents.Data == nil || len(d.Agents.Data.Items) == 0)
 		case "03-Providers":
 			if d.Sub == "路由组" {
@@ -150,8 +152,10 @@ func (d *desktop) workspaceActions(c *ui.Context) {
 			}
 			widgets.Tip(c, widgets.IconButton(c, "plus", "新建密钥", true, d.CreateKey), "新建网关密钥   Ctrl N")
 		case "Sessions":
+			d.PluginActions(c, "sessions", "", "")
 			d.BookActions(c)
 		case "Library":
+			d.PluginActions(c, "library", "", "")
 			widgets.IconButton(c, "folder", "扫描本机资源", false, d.Discover).Disabled(d.Shelf.Busy || d.Saving)
 			widgets.IconButton(c, "switch", "同步分配", true, d.SyncLibrary).Disabled(d.Shelf.Data == nil || d.Shelf.Busy || d.Saving)
 		case "Artifacts":
@@ -160,6 +164,7 @@ func (d *desktop) workspaceActions(c *ui.Context) {
 			}
 		case "Advanced":
 			if d.Sub == "Magpie 设置" || d.Sub == "" {
+				d.PluginActions(c, "settings", "", "")
 				d.SettingsSearch(c)
 			}
 			for _, v := range []widgets.NamedValue{{Value: "Magpie 设置", Name: "设置"}, {Value: "本机偏好", Name: "本机偏好"}, {Value: "备份", Name: "备份恢复"}, {Value: "诊断", Name: "诊断"}} {

@@ -153,9 +153,11 @@ func TestBackgroundUI(t *testing.T) {
 	// Settle the main window after closing the palette.
 	ui.find("断开接入")
 	ui.input("key", "Ctrl+Q")
-	// Flush the pending shortcut. The process can close the socket in
-	// the middle of that frame, so verify the exit code and port below.
-	_ = ui.request("capture", nil, nil)
+	// A hidden window may defer the update queued by the shortcut until
+	// another frame. Pump it until the socket closes, then check the exit.
+	waitUntil(t, "hidden client did not process quit", func() bool {
+		return ui.request("capture", nil, nil) != nil
+	})
 	if err := cmd.Wait(); err != nil {
 		t.Fatal("hidden client exit", err)
 	}
@@ -449,7 +451,7 @@ func (ui *automation) nodes() []uiNode {
 func (ui *automation) element(label string) string {
 	ui.t.Helper()
 	for _, node := range ui.nodes() {
-		if node.Label == label && (node.Role == "button" || node.Role == "textField") && !slices.Contains(node.States, "disabled") {
+		if node.Label == label && (node.Role == "button" || node.Role == "textField" || node.Role == "switch") && !slices.Contains(node.States, "disabled") {
 			return node.ID
 		}
 	}

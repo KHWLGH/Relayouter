@@ -44,7 +44,8 @@ type permission struct {
 type extension struct {
 	name, id                    string
 	parts                       []pluginrt.Part
-	settings                    string
+	settings, opens             string
+	pageTitle, issue            string
 	enabled, builtin, essential bool
 }
 
@@ -78,7 +79,7 @@ func ReadSettings(ctx context.Context) (*Configuration, error) {
 		for _, m := range manifests {
 			for _, state := range composed {
 				if state.ID == m.ID {
-					v.plugins = append(v.plugins, extension{name: widgets.Fallback(m.Name, m.ID), id: m.ID, enabled: state.Enabled, builtin: true, essential: m.Essential, parts: m.Parts, settings: m.SetAt})
+					v.plugins = append(v.plugins, extension{name: widgets.Fallback(m.Name, m.ID), id: m.ID, enabled: state.Enabled, builtin: true, essential: m.Essential, parts: m.Parts, settings: m.SetAt, opens: m.Opens})
 					break
 				}
 			}
@@ -89,8 +90,7 @@ func ReadSettings(ctx context.Context) (*Configuration, error) {
 		v.pluginIssue = core.ErrorText(err)
 	}
 	for _, p := range installed.Plugins {
-		name := widgets.Fallback(plugin.InstalledName(p.Spec), plugin.PackageName(p.Spec))
-		v.plugins = append(v.plugins, extension{name: widgets.Fallback(name, plugin.Name(p.Spec)), id: p.Spec, enabled: !p.Off})
+		v.plugins = append(v.plugins, installedExtension(p))
 	}
 	return v, ctx.Err()
 }

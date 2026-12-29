@@ -16,16 +16,24 @@ import (
 func installTestPage(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
-	manifest := `{"name":"relayouter-test-page","magpie":{"name":"页面测试","permissions":["providers:list"],"page":{"title":"Probe","titles":{"zh":"本机验证"},"file":"index.html"}}}`
+	manifest := `{"name":"relayouter-test-page","magpie":{"name":"页面测试","permissions":["providers:list","usage:day"],"page":{"title":"Probe","titles":{"zh":"本机验证"},"file":"index.html"}}}`
 	doc := `<!doctype html><meta charset="utf-8"><h1>本机验证</h1><p id="result"></p><script src="_magpie/bridge.js"></script><script src="check.js"></script>`
 	script := `(async () => {
 	  await magpie.ready
 	  const previous = await magpie.options.get()
 	  const providers = await magpie.read("providers:list")
+	  const day = await magpie.read("usage:day")
 	  let refused = false
 	  try { await magpie.read("usage:summary") } catch { refused = true }
-	  if (!refused || previous.seed !== 42 || !providers) throw new Error("unexpected plugin permissions")
-	  await magpie.options.set({passed:true})
+	  if (!refused || !providers || !day) throw new Error("unexpected plugin permissions")
+	  if (previous.passed) {
+	    // Magpie allows one options write per second.
+	    await new Promise(resolve => setTimeout(resolve, 1050))
+	    await magpie.options.set({reopened:true})
+	  } else {
+	    if (previous.seed !== 42) throw new Error("missing initial options")
+	    await magpie.options.set({passed:true})
+	  }
 	  document.getElementById("result").textContent = "已读取供应商并保存选项"
 	})()`
 	list, err := json.Marshal(plugin.List{Plugins: []plugin.Entry{{Spec: dir, Options: map[string]any{"seed": 42}}}})
@@ -50,5 +58,32 @@ func (ui *automation) checkPluginPage() {
 	})
 	ui.hiddenWindows(1)
 	ui.press(ui.find("关闭面板"))
+	ui.search("本机验证", "本机验证")
+	var dir string
+	waitUntil(t, "reopened plugin did not read its saved options", func() bool {
+		l, err := plugin.LoadNow()
+		if err != nil || len(l.Plugins) != 1 {
+			return false
+		}
+		dir = l.Plugins[0].Spec
+		return l.Plugins[0].Options["reopened"] == true
+	})
+	ui.press(ui.find("关闭面板"))
+	ui.press(ui.find("启用 本机验证"))
+	waitUntil(t, "disabled plugin still listed", func() bool {
+		l, err := plugin.LoadNow()
+		return err == nil && len(l.Plugins) == 1 && l.Plugins[0].Off && ui.element("打开插件 本机验证") == ""
+	})
+	ui.press(ui.find("启用 本机验证"))
+	ui.find("打开插件 本机验证")
+	ui.press(ui.find("卸载 本机验证"))
+	ui.press(ui.find("卸载"))
+	waitUntil(t, "uninstalled plugin still listed", func() bool {
+		l, err := plugin.LoadNow()
+		return err == nil && len(l.Plugins) == 0 && ui.element("卸载 本机验证") == ""
+	})
+	if _, err := os.Stat(filepath.Join(dir, "index.html")); err != nil {
+		t.Fatal("uninstall damaged the local source", err)
+	}
 	ui.hiddenWindows(1)
 }

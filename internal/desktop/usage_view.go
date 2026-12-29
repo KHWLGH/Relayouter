@@ -30,6 +30,9 @@ func (d *desktop) usageHeader(c *ui.Context, width float32) {
 			}
 		})
 		ui.Spacer(c)
+		if current == "概览" {
+			d.PluginActions(c, "usage", "", "")
+		}
 		switch current {
 		case "额度":
 			d.QuotaActions(c)
