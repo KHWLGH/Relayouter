@@ -75,7 +75,11 @@ func (d *Manager) gatewayKeyForm(rotate *Caller) {
 	}
 	s.Dismiss = func() { draft = gatewayKeyDraft{} }
 	s.Success = func(string) {
-		d.keyMenu = core.Collection{Selected: saved.ID}
+		if saved.ID != "" {
+			d.keyMenu = core.Collection{Selected: saved.ID}
+		} else if rotate != nil {
+			d.keyMenu.Selected = rotate.ID
+		}
 		if d.Sub != "网关密钥" {
 			d.Host.Visit("Gateway", "网关密钥")
 		}
@@ -142,7 +146,10 @@ func (e *gatewayKeyDraft) save(ctx context.Context, rotate *Caller) (Caller, err
 	e.secret, e.conflict = "", ""
 	// Update has committed. Only pass a redacted row back to the window,
 	// never a reusable secret or an error that would invite a duplicate save.
-	after, _ := access.List()
+	after, err := access.List()
+	if err != nil {
+		return Caller{}, nil
+	}
 	masked := access.Masked(secret)
 	var saved Caller
 	for _, row := range after {

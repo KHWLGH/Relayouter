@@ -2,6 +2,7 @@ package connections
 
 import (
 	"context"
+	"reflect"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -170,9 +171,35 @@ func gatewayKeyValue(c *ui.Context, k Caller, sheet *core.Sheet) {
 	})
 }
 
+func (k Caller) matchesGatewayView(view *GatewayView) bool {
+	if view == nil {
+		return false
+	}
+	current, ok := view.Callers[k.ID]
+	return ok && reflect.DeepEqual(current.Key, k.Key)
+}
+
 func (d *Manager) showSecret(k Caller) {
 	s := &core.Sheet{Title: "保存网关密钥"}
+	view := d.Gate.Data
+	awaitingSave := d.Gate.Busy || !k.matchesGatewayView(view)
+	stale := false
 	s.Body = func(c *ui.Context) {
+		if latest := d.Gate.Data; !stale && latest != view {
+			view = latest
+			stale = view != nil && !k.matchesGatewayView(view)
+			// Let the list catch up with this save. Later rotations can
+			// preserve both ID and mask, so retire reads on every refresh.
+			read := *gatewayKeySlot(c)
+			if read != nil && read.target.sheet == s && (stale || !awaitingSave) {
+				read.Close()
+			}
+			awaitingSave = awaitingSave && view == nil
+		}
+		if stale {
+			widgets.Paragraph(c, "网关密钥已变更或删除，请在网关密钥页重新查看。")
+			return
+		}
 		widgets.KeyValue(c, "应用", k.Name)
 		widgets.KeyValue(c, "密钥", k.Masked)
 		d.gatewayCopyButton(c, k, s)

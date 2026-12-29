@@ -1,6 +1,7 @@
 package connections
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -162,6 +163,122 @@ func TestGatewayKeyFormAndRotation(t *testing.T) {
 	}
 	if _, ok := access.Authenticate(first); ok {
 		t.Fatal("old credential still worked")
+	}
+}
+
+func TestGatewayKeyResultRefresh(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
+	const secret = "synthetic-saved-0001"
+	const replacement = "synthetic-next-0001"
+	for _, action := range []string{"rotate", "remove", "edit", "pending-copy", "same-mask"} {
+		t.Run(action, func(t *testing.T) {
+			if err := access.Restore([]access.Key{{ID: "saved", Name: "Device", Secret: secret}}); err != nil {
+				t.Fatal("cannot set up isolated gateway key")
+			}
+			k := gatewayKeyRow(t, "saved")
+			h := &gatewayKeyHost{}
+			d := &Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context(), Section: "Gateway", Sub: "网关密钥"}}
+			d.keyMenu.Selected = k.ID
+			d.Gate.Busy = true
+			d.Gate.Data = &GatewayView{Callers: map[string]Caller{}}
+			if action == "rotate" {
+				old := k
+				old.Masked = access.Masked("synthetic-old-0000")
+				d.Gate.Data.Callers[k.ID] = old
+			}
+			d.showSecret(k)
+			var active *gatewayCopy
+			tt := ui.NewTester(func(c *ui.Context) {
+				c.SetTheme(widgets.WindowTheme)
+				ui.Column(c).FillWidth().Children(func() { h.sheet.Body(c) })
+				active = *gatewayKeySlot(c)
+			}, 458, 420)
+			tt.SetWindowActive(true)
+			tt.SetFocused(true)
+			revealGatewayKey(t, tt, secret)
+			d.Gate.Data = nil
+			tt.Frame()
+			fresh := k
+			fresh.Spend.Today.Calls++
+			d.Gate.Data = &GatewayView{Callers: map[string]Caller{k.ID: fresh}}
+			d.Gate.Busy = false
+			tt.Frame()
+			if !tt.HasText(secret) || !tt.HasText("复制完整密钥") || active == nil {
+				t.Fatal("the normal post-save refresh interrupted access to the saved key")
+			}
+			read := active
+			next := &GatewayView{Callers: map[string]Caller{}}
+			var pending context.Context
+			switch action {
+			case "rotate":
+				fresh.Masked = access.Masked("synthetic-new-0002")
+				next.Callers[k.ID] = fresh
+			case "same-mask":
+				if _, err := k.update("rotate-key", access.Change{Secret: replacement}); err != nil {
+					t.Fatal("cannot rotate isolated key")
+				}
+				next.Callers[k.ID] = gatewayKeyRow(t, k.ID)
+				if next.Callers[k.ID].Masked != k.Masked {
+					t.Fatal("expected identical masks across the rotation")
+				}
+			case "edit":
+				fresh.Off = true
+				next.Callers[k.ID] = fresh
+			case "pending-copy":
+				// Hold an unfinished copy without sending a value to the clipboard.
+				read.cancel()
+				pending, read.cancel = context.WithCancel(t.Context())
+				defer read.cancel()
+				read.pending = make(chan string)
+				read.value, read.reveal = "", false
+			}
+			d.Gate.Data = next
+			tt.Frame()
+			if pending != nil && pending.Err() == nil {
+				t.Fatal("removing the saved key did not cancel the pending copy")
+			}
+			if read.cancel != nil || read.pending != nil || read.value != "" || tt.HasText(secret) {
+				t.Fatal("a changed or removed key retained its previous read")
+			}
+			if action == "same-mask" {
+				revealGatewayKey(t, tt, replacement)
+				return
+			}
+			if tt.HasText("复制完整密钥") || !tt.HasText("请在网关密钥页重新查看") {
+				t.Fatal("obsolete key actions should be replaced by a refresh hint")
+			}
+			d.Gate.Data = &GatewayView{Callers: map[string]Caller{k.ID: k}}
+			tt.Frame()
+			if tt.HasText(secret) || tt.HasText("查看密钥明文") {
+				t.Fatal("an obsolete result became usable again")
+			}
+		})
+	}
+}
+
+func TestGatewayKeyMissingReadback(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	for _, rotate := range []*Caller{nil, {Key: access.Key{ID: "rotating", Name: "Device"}}} {
+		h := &gatewayKeyHost{}
+		d := &Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context(), Section: "Gateway", Sub: "网关密钥"}}
+		d.keyMenu = core.Collection{Selected: "previous", Search: "Device", Revealed: "previous"}
+		d.gatewayKeyForm(rotate)
+		// A committed save with no identifiable redacted row returns Caller{}.
+		form := h.sheet
+		form.Dismiss()
+		h.sheet = nil
+		form.Success("")
+		want := "previous"
+		if rotate != nil {
+			want = rotate.ID
+		}
+		if d.keyMenu.Selected != want || d.keyMenu.Search != "Device" || rotate == nil && d.keyMenu.Revealed != "previous" {
+			t.Errorf("missing readback lost the menu state for %s", want)
+		}
+		if h.sheet != nil || d.Notice != "密钥已保存，请刷新列表后复制" {
+			t.Fatal("missing readback should report success and request a refresh")
+		}
 	}
 }
 
