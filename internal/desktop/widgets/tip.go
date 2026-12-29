@@ -14,6 +14,22 @@ type tipRest struct {
 	x, y   float32
 }
 
+func restFor(target ui.Element) *tipRest {
+	return ui.Local(target, "relayouter.tip", func() tipRest { return tipRest{} })
+}
+
+// Charts only calculate the value under the cursor. Register the anchor
+// before entry as MyGo picks its tooltip from the preceding frame, and
+// discard the last point's timestamp as soon as the pointer leaves.
+func ChartPointer(c *ui.Context, chart ui.Element) (float32, float32, bool) {
+	x, y, over := chart.PointerPosition()
+	if !over {
+		restFor(chart).since = time.Time{}
+		ui.TooltipBase(c, chart, func(tip ui.Element) { tip.Size(0, 0) })
+	}
+	return x, y, over
+}
+
 // MyGo selects the innermost target, handles dismissal and suppresses
 // tips behind menus. Its toolbar grace period would otherwise skip the
 // delay on the next row. Keep a separate rest time for each target.
@@ -22,7 +38,7 @@ func Tip(c *ui.Context, target ui.Element, text string) ui.Element {
 		return target
 	}
 	target.Description(text)
-	rest := ui.Local(target, "relayouter.tip", func() tipRest { return tipRest{} })
+	rest := restFor(target)
 	over := target.Hovered()
 	var x, y float32
 	if over || target.IsDisabled() {

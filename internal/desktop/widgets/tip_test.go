@@ -8,6 +8,37 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestTipAfterMovingWithinChart(t *testing.T) {
+	LoadDesign()
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(WindowTheme)
+		chart := ui.Box(c.Key("chart")).Size(240, 100)
+		if _, _, over := ChartPointer(c, chart); over {
+			Tip(c, chart, "chart details")
+		}
+	}, 400, 300)
+	tt.Move(70, 50)
+	tt.Advance(time.Second)
+	if !tt.HasText("chart details") {
+		t.Fatal("missing chart tooltip")
+	}
+	tt.Move(120, 40)
+	if tt.HasText("chart details") {
+		t.Fatal("moving across the chart should restart the delay")
+	}
+	tt.Advance(time.Second)
+	tt.Move(300, 200)
+	tt.Move(120, 40)
+	tt.Advance(TipDelay - time.Millisecond)
+	if tt.HasText("chart details") {
+		t.Fatal("reentering the chart should restart the delay")
+	}
+	tt.Advance(2 * time.Millisecond)
+	if !tt.HasText("chart details") {
+		t.Fatal("reentering the chart lost its tooltip")
+	}
+}
+
 func TestTipFollowsScrolledTarget(t *testing.T) {
 	LoadDesign()
 	for _, zoom := range []float32{.8, 1, 1.25, 1.5} {

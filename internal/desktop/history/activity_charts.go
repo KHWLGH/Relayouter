@@ -122,7 +122,7 @@ func (d *Browser) sessionChart(c *ui.Context, x *sessionstats.SessionActivity) {
 	_, clientH := c.Size()
 	height := max(124, min(190, clientH*.22))
 	b := ui.Box(c.Key("每日活动图")).Label("每日活动图").FillWidth().Height(height)
-	mx, _, hover := b.PointerPosition()
+	mx, _, hover := widgets.ChartPointer(c, b)
 	idx := -1
 	if hover && b.Bounds().W > 0 {
 		idx = int(float32(n) * mx / b.Bounds().W)
@@ -191,7 +191,7 @@ func (d *Browser) activityCalendar(c *ui.Context, days []sessionstats.DayTotal, 
 		cols := ((int(first.Weekday())+6)%7 + n + 6) / 7
 		draw := func(b ui.Element) {
 			b.Label("每日活动图").Height(height)
-			mx, my, over := b.PointerPosition()
+			mx, my, over := widgets.ChartPointer(c, b)
 			hot := -1
 			if over && b.Bounds().W > 0 {
 				hot = widgets.NewWeekGrid(first, n, b.Bounds().W, height, true).Index(mx, my)
@@ -289,7 +289,7 @@ func (d *Browser) sessionAgentHours(c *ui.Context, x *sessionstats.SessionActivi
 				}).Height(26).FillWidth().Gap(10).Children(func() {
 					widgets.Tip(c, widgets.Label(c, agent.Name, 13, widgets.Ink).Width(94), agent.Name)
 					b := widgets.Flex(ui.Box(c)).Height(20)
-					if mx, _, hover := b.PointerPosition(); hover {
+					if mx, _, hover := widgets.ChartPointer(c, b); hover {
 						h := min(23, max(0, int(mx/max(1, b.Bounds().W)*24)))
 						widgets.Tip(c, b, fmt.Sprintf("%s   %02d:00   %s", agent.Name, h, widgets.FormatDuration(hours[h])))
 					}
@@ -333,7 +333,7 @@ func (d *Browser) sessionHours(c *ui.Context, x *sessionstats.SessionActivity) {
 		widgets.Label(c, fmt.Sprintf("最活跃  %s %02d:00  ·  %s", week[busiest/24], busiest%24, widgets.FormatDuration(peak)), 13, widgets.Body)
 	})
 	b := ui.Box(c.Key("活跃热图")).FillWidth().Height(176).MarginBottom(15)
-	mx, my, hover := b.PointerPosition()
+	mx, my, hover := widgets.ChartPointer(c, b)
 	if hover && mx >= 45 && my < 147 {
 		h := min(23, int((mx-45)/max(1, b.Bounds().W-45)*24))
 		day := min(6, int(my/21))
@@ -750,7 +750,7 @@ func toolWeeks(c *ui.Context, t sessions.ToolUse) {
 		}
 	})
 	b := ui.Box(c.Key("每周工具调用")).FillWidth().Height(105).MarginBottom(10)
-	mx, _, over := b.PointerPosition()
+	mx, _, over := widgets.ChartPointer(c, b)
 	at := -1
 	if over {
 		at = max(0, min(len(weeks)-1, int(mx/max(1, b.Bounds().W)*float32(len(weeks)))))

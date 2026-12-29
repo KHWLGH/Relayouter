@@ -238,7 +238,7 @@ func (d *Inspector) contextSpark(c *ui.Context, s *ContextSession, key string, w
 	}
 	name := "窗口趋势 " + key
 	b := ui.Box(c.Key(name)).Label(name).Size(width, 36)
-	mx, _, hover := b.PointerPosition()
+	mx, _, hover := widgets.ChartPointer(c, b)
 	relative := (mx - 3) / max(1, b.Bounds().W-6)
 	i := max(0, min(len(s.Points)-1, int(math.Round(float64(relative)*float64(len(s.Points)-1)))))
 	pt := s.Points[i]
@@ -287,7 +287,7 @@ func (d *Inspector) contextTimeline(c *ui.Context, s *ContextSession, id int64) 
 	}
 	pts := s.Points
 	b := ui.Box(c.Key("请求时间线")).Label("请求时间线").FillWidth().Height(60)
-	mx, _, hover := b.PointerPosition()
+	mx, _, hover := widgets.ChartPointer(c, b)
 	at := min(n-1, max(0, int(mx/max(1, b.Bounds().W)*float32(n))))
 	point := pts[at]
 	if hover {
@@ -577,7 +577,7 @@ func (d *Inspector) windowParts(c *ui.Context, r RequestPrompt, focus *promptHig
 	ui.Row(c).FillWidth().Gap(27).Border(1, widgets.Line).Background(widgets.Soft).Radius(5).Padding(16, 18).AlignItems(ui.Center).Children(func() {
 		grid := ui.Box(c.Key("上下文分布")).Label("上下文分布").Size(edge, edge)
 		cells, tiles, useMap := d.PromptLayout.Cells, d.PromptLayout.Tiles, d.Options.ContextMap
-		mx, my, hover := grid.PointerPosition()
+		mx, my, hover := widgets.ChartPointer(c, grid)
 		if hover && grid.Bounds().W > 0 && grid.Bounds().H > 0 {
 			x, y := mx/grid.Bounds().W, my/grid.Bounds().H
 			var cell promptCell
@@ -613,8 +613,8 @@ func (d *Inspector) windowParts(c *ui.Context, r RequestPrompt, focus *promptHig
 				}
 				if b.Hovered() {
 					*focus = promptHighlight{promptCell{kind: v.Kind, item: -1}, true}
-					widgets.Tip(c, b, partTip(p, v, -1))
 				}
+				widgets.Tip(c, b, partTip(p, v, -1))
 				if focus.active && v.Kind == focus.kind {
 					b.Background(widgets.Shade)
 				}

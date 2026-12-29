@@ -279,7 +279,7 @@ func (d *Inspector) tuneReplay(c *ui.Context, id string, a TuneAdvice, v *tune.C
 		low = min(low, pt.Cost)
 	}
 	b := ui.Box(c.Key("窗口回放")).FillWidth().Height(90).MarginY(8)
-	mx, _, hover := b.PointerPosition()
+	mx, _, hover := widgets.ChartPointer(c, b)
 	n := len(v.Curve)
 	ix := max(0, min(n-1, int(mx/max(1, b.Bounds().W)*float32(n))))
 	if hover {

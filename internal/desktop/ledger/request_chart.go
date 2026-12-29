@@ -198,7 +198,7 @@ func (d *Explorer) requestCanvas(c *ui.Context, plot *stats.RequestPlot, metric 
 		values[i] = binValue(b, metric)
 	}
 	canvas := ui.Box(c.Key("请求分析图")).Label("请求分析图").FillWidth().Height(height).Shrink(0)
-	mx, my, over := canvas.PointerPosition()
+	mx, my, over := widgets.ChartPointer(c, canvas)
 	idx := -1
 	w := canvas.Bounds().W
 	if over && w > 0 {

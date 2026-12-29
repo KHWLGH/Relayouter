@@ -651,7 +651,7 @@ func (d *Explorer) stack(c *ui.Context, p *stats.Page, height float32) {
 		peak = max(peak, d.CountTokens(v.Tokens, v.Input, v.Output))
 	}
 	b := ui.Box(c.Key("Token 分布")).Label("Token 分布").FillWidth().Height(height)
-	mx, _, hover := b.PointerPosition()
+	mx, _, hover := widgets.ChartPointer(c, b)
 	n := len(p.Series)
 	index := max(0, min(n-1, int((mx-56)/max(1, b.Bounds().W-64)*float32(n))))
 	v := p.Series[index]
@@ -803,13 +803,21 @@ func (d *Explorer) trend(c *ui.Context, page *stats.Page, height float32) {
 	}
 	steps := max(1, n-1)
 	e := ui.Box(c.Key("trend")).Label("对比趋势").FillWidth().Height(height)
-	mx, _, hover := e.PointerPosition()
+	mx, _, hover := widgets.ChartPointer(c, e)
 	width := max(1, e.Bounds().W-inset-20)
 	index := min(n-1, max(0, int(math.Round(float64((mx-inset)/width*float32(steps))))))
 	point := page.Series[index]
 	hover = hover && mx >= inset-6 && !point.At.After(page.Updated)
 	if hover {
-		e.Cursor(ui.CursorPointer).OnClick(func() { d.openBucket(page, point.At) })
+		label := "无读数"
+		if TrendAvailable(metric, point) {
+			label = widgets.TrendLabel(metric, d.trendValue(metric, point))
+		}
+		text := point.At.Format(layout) + "   " + label
+		if index < len(prior) {
+			text += "   上期 " + widgets.TrendLabel(metric, d.trendValue(metric, prior[index]))
+		}
+		widgets.Tip(c, e.Cursor(ui.CursorPointer), text).OnClick(func() { d.openBucket(page, point.At) })
 	}
 	e.Draw(func(p *ui.Painter, r ui.Rect) {
 		left, right, top, bottom := r.X+inset, r.X+r.W-20, r.Y+16, r.Y+r.H-26
@@ -876,26 +884,12 @@ func (d *Explorer) trend(c *ui.Context, page *stats.Page, height float32) {
 			return
 		}
 		x, y := xAt(index), top
-		label := "无读数"
 		if TrendAvailable(metric, point) {
 			y = yAt(point)
-			label = widgets.TrendLabel(metric, d.trendValue(metric, point))
 			p.Fill(ui.Rect{X: x - 4, Y: y - 4, W: 8, H: 8}, widgets.Ink, 4)
 		}
 		for yy := y; yy < bottom; yy += 5 {
 			p.Line(x, yy, x, yy+2, 1, widgets.Ink)
 		}
-		text := point.At.Format(layout) + "   " + label
-		if index < len(prior) {
-			text += "   上期 " + widgets.TrendLabel(metric, d.trendValue(metric, prior[index]))
-		}
-		w, _ := p.MeasureText(0, ui.Span{Text: text, Size: 13})
-		w += 24
-		bx, by := max(left, min(right-w, x-w/2)), max(r.Y, y-36)
-		if by+29 >= y-4 && y+34 <= bottom {
-			by = y + 7
-		}
-		p.Fill(ui.Rect{X: bx, Y: by, W: w, H: 29}, widgets.Ink, 3)
-		p.Text(bx+12, by+6, text, 13, widgets.Reverse)
 	})
 }

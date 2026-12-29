@@ -125,9 +125,7 @@ func (d *Dashboard) cardCurve(c *ui.Context, q provider.SubscriptionQuota, v quo
 			widgets.Flex(ui.Row(c)).AlignItems(ui.Center).Gap(7).Children(func() {
 				for i, l := range v.Lines {
 					b := widgets.Flex(widgets.Action(c, "趋势窗口 "+key+" "+l.Name, func() { d.SelectCurve(key, l.Name) })).Height(30).Gap(5).Justify(ui.Start)
-					if b.Hovered() {
-						widgets.Tip(c, b, legend(l))
-					}
+					widgets.Tip(c, b, legend(l))
 					b.Children(func() {
 						ui.Box(c).Size(12, 3).Background(curveColor(i)).Shrink(0)
 						caption := widgets.Flex(widgets.Label(c, l.Name, 13, widgets.Ink))
@@ -198,7 +196,7 @@ func (d *Dashboard) cardCurve(c *ui.Context, q provider.SubscriptionQuota, v quo
 	if d.Options.QuotaTable || d.ZoomCurve == key {
 		left = 44
 	}
-	mx, _, over := chart.PointerPosition()
+	mx, _, over := widgets.ChartPointer(c, chart)
 	when := span.To
 	if over {
 		at := max(0, min(1, (mx-left)/max(1, chart.Bounds().W-left)))
@@ -413,7 +411,7 @@ func (d *Dashboard) balanceCurve(c *ui.Context, key string, t *provider.BalanceT
 		return
 	}
 	box := d.curveBox(c, key).MarginY(10)
-	if x, _, over := box.PointerPosition(); over {
+	if x, _, over := widgets.ChartPointer(c, box); over {
 		near := points[0].At.Add(time.Duration(float64(span) * float64(x/max(1, box.Bounds().W))))
 		i := min(len(points)-1, sort.Search(len(points), func(i int) bool { return !points[i].At.Before(near) }))
 		if i > 0 && near.Sub(points[i-1].At) < points[i].At.Sub(near) {
