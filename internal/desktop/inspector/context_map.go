@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/gateway"
@@ -107,28 +108,33 @@ func tileAt(tiles []promptTile, x, y float32) promptCell {
 }
 
 func paintMap(p *ui.Painter, b ui.Rect, tiles []promptTile, focus promptHighlight) {
+	// A grouped tile only represents the items without their own tile.
+	hasItem := focus.active && focus.item >= 0 && slices.ContainsFunc(tiles, func(t promptTile) bool {
+		return t.promptCell == focus.promptCell
+	})
 	for _, tile := range tiles {
 		t := tile.rect
-		rect := ui.Rect{X: b.X + t.X*b.W, Y: b.Y + t.Y*b.H, W: max(0, t.W*b.W-2), H: max(0, t.H*b.H-2)}
-		if rect.W == 0 || rect.H == 0 {
+		w, h := t.W*b.W, t.H*b.H
+		inset := min(1, min(w, h)*.1)
+		rect := ui.Rect{X: b.X + t.X*b.W + inset, Y: b.Y + t.Y*b.H + inset, W: w - 2*inset, H: h - 2*inset}
+		emphasis := focus.emphasis(tile.promptCell)
+		if hasItem && tile.item < 0 {
+			emphasis = mutedPart
+		}
+		paintPart(p, rect, tile.kind, emphasis)
+		name := partNames[tile.kind]
+		labelWidth := float32(utf8.RuneCountInString(name)) * 12
+		if name == "" || rect.W < labelWidth+14 || rect.H < 24 || emphasis == mutedPart {
 			continue
 		}
-		color := partColor(tile.kind)
-		if !focus.matches(tile.promptCell) {
-			color = widgets.Ink.Alpha(.055)
+		text := widgets.Reverse
+		if tile.kind == "" {
+			text = widgets.Ink
 		}
-		p.Fill(rect, color, 2)
-		if focus.active && focus.matches(tile.promptCell) {
-			p.Stroke(rect, widgets.Ink, 2, 1.6)
+		if promptStyles[tile.kind].pattern != solidPart {
+			p.Fill(ui.Rect{X: rect.X + 4, Y: rect.Y + 3, W: labelWidth + 6, H: 18}, partColor(p, tile.kind), 2)
 		}
-		if rect.W >= 72 && rect.H >= 24 && focus.matches(tile.promptCell) {
-			text := widgets.Ink
-			switch tile.kind {
-			case gateway.PartSystem, gateway.PartTools, gateway.PartSkills:
-				text = widgets.Reverse
-			}
-			p.Text(rect.X+8, rect.Y+5, partNames[tile.kind], 12, text)
-		}
+		p.Text(rect.X+7, rect.Y+5, name, 12, text)
 	}
 }
 
@@ -207,16 +213,16 @@ func promptEntry(it gateway.PromptItem) gateway.PromptEntry {
 
 func (d *Inspector) promptContents(c *ui.Context, r RequestPrompt, focus *promptHighlight) {
 	kinds, rows := d.PromptLayout.kinds, d.PromptLayout.Visible
-	if len(kinds) == 1 {
+	if len(kinds) == 1 || len(rows) == 0 {
 		return
 	}
 	widgets.Rule(c)
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(18).PaddingY(12).Children(func() {
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).PaddingY(12).Children(func() {
 		ui.Row(c).Gap(10).Shrink(0).AlignItems(ui.Center).Children(func() {
 			widgets.Heading(c, "内容明细")
 			widgets.Label(c, widgets.Number(len(rows)), 14, widgets.Body)
 		})
-		widgets.Flex(ui.Row(c)).Justify(ui.End).Wrap().Gap(4).Children(func() {
+		widgets.Flex(ui.Row(c)).Justify(ui.End).Wrap().Gap(2).Children(func() {
 			for _, k := range kinds {
 				widgets.TabControl(c, "筛选内容 "+k.Name, k.Name, d.ContentsKind == k.Value, func() {
 					d.ContentsKind = k.Value
@@ -226,6 +232,8 @@ func (d *Inspector) promptContents(c *ui.Context, r RequestPrompt, focus *prompt
 		})
 	})
 	limit := max(8, d.contentsLimit)
+	meterWidth := min(146, max(64, d.ContentWidth*.16))
+	valueWidth := max(70, float32(len(widgets.Number(rows[0].Tokens())))*9)
 	for _, v := range rows[:min(len(rows), limit)] {
 		it := v.Part.Items[v.index]
 		name := promptItemName(promptEntry(it))
@@ -233,20 +241,18 @@ func (d *Inspector) promptContents(c *ui.Context, r RequestPrompt, focus *prompt
 			name += fmt.Sprintf(" × %d", it.N)
 		}
 		key := fmt.Sprintf("查看内容 %s %d", v.Part.Kind, v.index)
-		b := widgets.Action(c, key, func() { d.openPromptItem(r.Point, *v.Part, v.index) }).FillWidth().Height(44).Gap(13)
+		b := widgets.Action(c, key, func() { d.openPromptItem(r.Point, *v.Part, v.index) }).FillWidth().Height(40).Gap(8).PaddingLeft(8)
 		cell := promptCell{v.Part.Kind, v.index}
-		if b.Hovered() {
-			*focus = promptHighlight{cell, true}
-		}
-		if focus.active && focus.matches(cell) {
-			b.Background(widgets.Shade)
-		}
+		linkPromptRow(b, cell, focus)
 		b.Children(func() {
-			ui.Box(c).Size(10, 10).Background(partColor(v.Part.Kind))
-			widgets.Label(c, widgets.Fallback(partNames[v.Part.Kind], v.Part.Kind), 13, widgets.Body).Width(68)
+			partSwatch(c, v.Part.Kind)
+			widgets.Label(c, widgets.Fallback(partNames[v.Part.Kind], v.Part.Kind), 13, widgets.Body).Width(60).Shrink(0)
 			widgets.Tip(c, widgets.Flex(widgets.Label(c, name, 14, widgets.Ink)), name)
-			ui.Column(c).Width(112).Children(func() { widgets.Meter(c, float64(it.Tokens)/float64(max(1, rows[0].Tokens())), 4) })
-			widgets.Label(c, widgets.Number(it.Tokens), 14, widgets.Ink).Font(widgets.Tokens.Font.Mo).Width(85).TextAlign(ui.End)
+			ui.Box(c).Size(meterWidth, 8).Shrink(0).Background(widgets.Shade).Radius(2).Draw(func(p *ui.Painter, rect ui.Rect) {
+				rect.W *= float32(it.Tokens) / float32(max(1, rows[0].Tokens()))
+				paintPart(p, rect, cell.kind, normalPart)
+			})
+			widgets.Label(c, widgets.Number(it.Tokens), 14, widgets.Ink).Font(widgets.Tokens.Font.Mo).Width(valueWidth).Shrink(0).TextAlign(ui.End)
 			widgets.Icon(c, "next", 14, widgets.Body)
 		})
 	}

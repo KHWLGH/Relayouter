@@ -386,7 +386,7 @@ func (r *PromptReader) render(c *ui.Context, d *Inspector) {
 					})
 				}
 				view := current.Data
-				ui.Scroll(c.Key("正文" + strconv.FormatBool(r.Reply))).TrackScroll(scroll).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
+				widgets.Scroll(c.Key("正文" + strconv.FormatBool(r.Reply))).TrackScroll(scroll).Children(func() {
 					ui.Column(c).FillWidth().Shrink(0).PaddingY(15).Children(func() {
 						if view.cut {
 							widgets.Paragraph(c, "只保留了回复的开头。")
@@ -414,7 +414,7 @@ func (r *PromptReader) entries(c *ui.Context, d *Inspector) {
 			widgets.Empty(c, "没有匹配的片段")
 			return
 		}
-		ui.List(c.Key("提示片段"), &r.list, len(indices), func(j int) {
+		widgets.List(c.Key("提示片段"), &r.list, len(indices), func(j int) {
 			i := indices[j]
 			item := r.Items[i]
 			name := promptItemName(item)
@@ -436,6 +436,6 @@ func (r *PromptReader) entries(c *ui.Context, d *Inspector) {
 					widgets.Label(c, widgets.ShortNum(item.Tokens)+" Token", 13, widgets.Body)
 				})
 			})
-		}).FillWidth().Grow(1).Basis(0).MinHeight(0)
+		})
 	})
 }

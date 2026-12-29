@@ -47,57 +47,45 @@ var contextFactNotes = map[string]string{
 	"窗口":    "这个 Agent 使用过的模型中最大的上下文窗口",
 }
 
-func partColor(kind string) ui.Color {
-	switch kind {
-	case "system":
-		return widgets.Ink
-	case "tools":
-		return widgets.Ink.Alpha(.84)
-	case "skills":
-		return widgets.Ink.Alpha(.7)
-	case "memory":
-		return widgets.Ink.Alpha(.57)
-	case "files":
-		return widgets.Ink.Alpha(.47)
-	case "results":
-		return widgets.Ink.Alpha(.37)
-	case "chat":
-		return widgets.Ink.Alpha(.28)
-	case "upstream":
-		return widgets.Ink.Alpha(.19)
-	default:
-		return widgets.Shade
-	}
-}
-
 func promptShares(c *ui.Context, shares map[string]float64) {
 	if len(shares) == 0 {
 		return
 	}
+	bar := ui.Box(c.Key("提示词占比")).Label("提示词占比").FillWidth().Height(12).MarginTop(9)
+	mx, _, over := bar.PointerPosition()
+	width := bar.Bounds().W
+	var focus promptHighlight
+	var end float32
 	var notes []string
 	for _, kind := range promptKinds {
 		if share := shares[kind]; share > 0 {
 			notes = append(notes, partNames[kind]+" "+widgets.Pct(share))
+			end += float32(share) * width
+			if over && !focus.active && mx < end {
+				focus = promptHighlight{promptCategory(kind), true}
+			}
 		}
 	}
 	tip := strings.Join(notes, "   ·   ")
-	widgets.Tip(c, ui.Box(c).FillWidth().Height(10).MarginTop(9), tip).Draw(func(p *ui.Painter, r ui.Rect) {
+	widgets.Tip(c, bar, tip).Draw(func(p *ui.Painter, r ui.Rect) {
 		x := r.X
 		for _, kind := range promptKinds {
 			w := float32(shares[kind]) * r.W
 			if w > 0 {
-				p.Fill(ui.Rect{X: x, Y: r.Y, W: max(1, w-2), H: r.H}, partColor(kind), 1)
+				paintPart(p, ui.Rect{X: x, Y: r.Y, W: max(1, w-2), H: r.H}, kind, focus.emphasis(promptCategory(kind)))
 				x += w
 			}
 		}
 	})
-	widgets.Tip(c, ui.Row(c).FillWidth().Wrap().Gap(15).PaddingY(10), tip).Children(func() {
+	widgets.Tip(c, ui.Row(c).FillWidth().Wrap().Gap(4).PaddingY(8), tip).Children(func() {
 		for _, kind := range promptKinds {
 			if shares[kind] < .01 {
 				continue
 			}
-			ui.Row(c).Gap(6).Shrink(0).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Size(9, 9).Background(partColor(kind))
+			row := ui.Row(c.Key("占比 " + kind)).Gap(6).PaddingX(8).Height(26).Shrink(0).AlignItems(ui.Center)
+			linkPromptRow(row, promptCategory(kind), &focus)
+			row.Children(func() {
+				partSwatch(c, kind)
 				widgets.Label(c, partNames[kind]+" "+widgets.Pct(shares[kind]), 13, widgets.Body)
 			})
 		}
@@ -109,15 +97,19 @@ type promptCell struct {
 	item int
 }
 
+func promptCategory(kind string) promptCell {
+	return promptCell{kind: kind, item: -1}
+}
+
+func (cell promptCell) opens() bool {
+	return cell.kind != "" && cell.kind != gateway.PartUpstream
+}
+
 // An empty kind is the free space in a real window. A separate flag
 // distinguishes hovering that area from having no selection.
 type promptHighlight struct {
 	promptCell
 	active bool
-}
-
-func (f promptHighlight) matches(cell promptCell) bool {
-	return !f.active || f.kind == cell.kind && (f.item < 0 || cell.item < 0 || f.item == cell.item)
 }
 
 func partTip(p *gateway.Prompt, part gateway.PromptPart, index int) string {
@@ -155,6 +147,9 @@ const gridCount = gridSide * gridSide
 // one visible cell, taken from the larger components when possible.
 func promptCells(prompt *gateway.Prompt) [gridCount]promptCell {
 	var cells [gridCount]promptCell
+	for i := range cells {
+		cells[i].item = -1
+	}
 	if prompt == nil || prompt.Tokens <= 0 {
 		return cells
 	}
@@ -215,7 +210,7 @@ func promptCells(prompt *gateway.Prompt) [gridCount]promptCell {
 		}
 		item, start := 0, 0
 		for n := 0; n < p.count; n++ {
-			cell := promptCell{kind: p.part.Kind, item: -1}
+			cell := promptCategory(p.part.Kind)
 			if len(items) > 0 {
 				mid := (float64(n) + .5) * float64(itemTotal) / float64(p.count)
 				for item+1 < len(items) && float64(start+items[item].Tokens) < mid {
@@ -565,100 +560,115 @@ func (d *Inspector) promptWindow(c *ui.Context, r RequestPrompt, s *ContextSessi
 }
 
 func (d *Inspector) windowParts(c *ui.Context, r RequestPrompt, focus *promptHighlight) {
-	p := r.Prompt
-	if len(p.Parts) == 0 {
+	if len(r.Prompt.Parts) == 0 {
 		widgets.KeyValue(c, "提示词构成", "路由未保存分类")
 		return
 	}
-	parts := d.PromptLayout.parts
-	_, h := c.Size()
-	edge := min(float32(250), max(195, h*.365))
-	lineHeight := min(float32(39), max(32, h*.055))
-	ui.Row(c).FillWidth().Gap(27).Border(1, widgets.Line).Background(widgets.Soft).Radius(5).Padding(16, 18).AlignItems(ui.Center).Children(func() {
-		grid := ui.Box(c.Key("上下文分布")).Label("上下文分布").Size(edge, edge)
-		cells, tiles, useMap := d.PromptLayout.Cells, d.PromptLayout.Tiles, d.Options.ContextMap
-		mx, my, hover := widgets.ChartPointer(c, grid)
-		if hover && grid.Bounds().W > 0 && grid.Bounds().H > 0 {
-			x, y := mx/grid.Bounds().W, my/grid.Bounds().H
-			var cell promptCell
-			if useMap {
-				cell = tileAt(tiles, x, y)
-			} else {
-				col := min(gridSide-1, max(0, int(x*gridSide)))
-				row := min(gridSide-1, max(0, int(y*gridSide)))
-				cell = cells[row*gridSide+col]
-			}
-			*focus = promptHighlight{cell, true}
-			for _, v := range parts {
-				if v.Kind != cell.kind {
-					continue
-				}
-				widgets.Tip(c, grid, partTip(p, v, cell.item))
-				if v.Kind != "" && v.Kind != gateway.PartUpstream {
-					grid.Cursor(ui.CursorPointer).OnClick(func() { d.openPromptItem(r.Point, v, cell.item) })
-				}
-				break
-			}
+	width, h := c.Size()
+	if d.ContentWidth > 0 {
+		width = d.ContentWidth
+	}
+	// Whole steps keep the gutters even across all twenty columns.
+	step := float32(math.Round(float64(h) / 55))
+	edge := gridSide * min(12, max(10, step))
+	lineHeight := min(float32(38), max(29, h*.055))
+	card := ui.Row(c).FillWidth().Gap(24).Border(1, widgets.Line).Background(widgets.Soft).Radius(5).Padding(14, 16).AlignItems(ui.Center)
+	if width < 600 {
+		edge = 200
+		card.Gap(14).Padding(12)
+	}
+	if width < 490 {
+		card.Column()
+	}
+	card.Children(func() {
+		d.promptChart(c, r, edge, focus)
+		legend := ui.Column(c)
+		if width < 490 {
+			legend.FillWidth()
+		} else {
+			widgets.Flex(legend)
 		}
-		widgets.Flex(ui.Column(c)).Children(func() {
-			for _, v := range parts {
-				if v.Tokens <= 0 {
-					continue
-				}
-				b := ui.Row(c.Key("组成 " + v.Kind)).FillWidth().Height(lineHeight).Gap(11).AlignItems(ui.Center).PaddingX(6)
-				name := widgets.Fallback(partNames[v.Kind], v.Kind)
-				b.Label(name)
-				if v.Kind != "" && v.Kind != gateway.PartUpstream {
-					b.Cursor(ui.CursorPointer).OnClick(func() { d.openPromptPart(r.Point, v) })
-				}
-				if b.Hovered() {
-					*focus = promptHighlight{promptCell{kind: v.Kind, item: -1}, true}
-				}
-				widgets.Tip(c, b, partTip(p, v, -1))
-				if focus.active && v.Kind == focus.kind {
-					b.Background(widgets.Shade)
-				}
-				b.Children(func() {
-					ui.Box(c).Size(11, 11).Background(partColor(v.Kind))
-					widgets.Flex(widgets.Label(c, name, 14, widgets.Ink))
-					widgets.Label(c, widgets.Number(v.Tokens), 14, widgets.Ink).Font(widgets.Tokens.Font.Mo)
-					if p.Window > 0 {
-						widgets.Label(c, widgets.Pct(float64(v.Tokens)/float64(p.Window)), 13, widgets.Body).Width(65).TextAlign(ui.End)
-					}
-					if v.Kind != "" && v.Kind != gateway.PartUpstream {
-						widgets.Icon(c, "next", 14, widgets.Body)
-					} else {
-						ui.Box(c).Size(14, 14)
-					}
-				})
-			}
-		})
-		grid.Draw(func(paint *ui.Painter, b ui.Rect) {
-			if useMap {
-				paintMap(paint, b, tiles, *focus)
-				return
-			}
-			step := b.W / gridSide
-			var stripes ui.Path
-			for i, cell := range cells {
-				x, y := b.X+float32(i%gridSide)*step, b.Y+float32(i/gridSide)*step
-				color := partColor(cell.kind)
-				if !focus.matches(cell) {
-					color = widgets.Ink.Alpha(.055)
-				} else if focus.active && cell.kind == "" {
-					color = widgets.Ink.Alpha(.25)
-				}
-				sz := step - 2
-				if cell.kind == gateway.PartResults && focus.matches(cell) {
-					for j := float32(0); j < sz-2; j += 3 {
-						stripes.MoveTo(x+j, y+sz)
-						stripes.LineTo(x+j+2.5, y)
-					}
-				} else {
-					paint.Fill(ui.Rect{X: x, Y: y, W: sz, H: sz}, color, .6)
+		legend.Children(func() {
+			for _, part := range d.PromptLayout.parts {
+				if part.Tokens > 0 {
+					d.promptLegendRow(c, r, part, lineHeight, focus)
 				}
 			}
-			paint.StrokePath(&stripes, 1, partColor(gateway.PartResults))
 		})
 	})
+}
+
+func (d *Inspector) promptChart(c *ui.Context, r RequestPrompt, edge float32, focus *promptHighlight) {
+	grid := ui.Box(c.Key("上下文分布")).Label("上下文分布").Size(edge, edge).Shrink(0)
+	cells, tiles, useMap := d.PromptLayout.Cells, d.PromptLayout.Tiles, d.Options.ContextMap
+	grid.Draw(func(p *ui.Painter, b ui.Rect) {
+		if useMap {
+			paintMap(p, b, tiles, *focus)
+		} else {
+			paintGrid(p, b, cells, *focus)
+		}
+	})
+	mx, my, hover := widgets.ChartPointer(c, grid)
+	b := grid.Bounds()
+	if !hover || b.W <= 0 || b.H <= 0 {
+		return
+	}
+	x, y := mx/b.W, my/b.H
+	var cell promptCell
+	if useMap {
+		cell = tileAt(tiles, x, y)
+	} else {
+		col := min(gridSide-1, max(0, int(x*gridSide)))
+		row := min(gridSide-1, max(0, int(y*gridSide)))
+		cell = cells[row*gridSide+col]
+	}
+	*focus = promptHighlight{cell, true}
+	for _, part := range d.PromptLayout.parts {
+		if part.Kind != cell.kind {
+			continue
+		}
+		widgets.Tip(c, grid, partTip(r.Prompt, part, cell.item))
+		if cell.opens() {
+			grid.Cursor(ui.CursorPointer).OnClick(func() { d.openPromptItem(r.Point, part, cell.item) })
+		}
+		return
+	}
+}
+
+func (d *Inspector) promptLegendRow(c *ui.Context, r RequestPrompt, part gateway.PromptPart, height float32, focus *promptHighlight) {
+	cell := promptCategory(part.Kind)
+	name := widgets.Fallback(partNames[part.Kind], part.Kind)
+	row := ui.Row(c.Key("组成 " + part.Kind)).Label(name).FillWidth().Height(height).Gap(8).PaddingX(8).AlignItems(ui.Center)
+	if cell.opens() {
+		row.Cursor(ui.CursorPointer).OnClick(func() { d.openPromptPart(r.Point, part) })
+	}
+	linkPromptRow(row, cell, focus)
+	widgets.Tip(c, row, partTip(r.Prompt, part, -1))
+	row.Children(func() {
+		partSwatch(c, part.Kind)
+		widgets.Flex(widgets.Label(c, name, 14, widgets.Ink))
+		widgets.Label(c, widgets.Number(part.Tokens), 14, widgets.Ink).Font(widgets.Tokens.Font.Mo).Shrink(0)
+		if r.Prompt.Window > 0 {
+			share := float64(part.Tokens) / float64(r.Prompt.Window)
+			widgets.Label(c, widgets.Pct(share), 13, widgets.Body).Font(widgets.Tokens.Font.Mo).Width(58).Shrink(0).TextAlign(ui.End)
+		}
+		if cell.opens() {
+			widgets.Icon(c, "next", 14, widgets.Body)
+		} else {
+			ui.Box(c).Size(14, 14).Shrink(0)
+		}
+	})
+}
+
+func paintGrid(p *ui.Painter, b ui.Rect, cells *[gridCount]promptCell, focus promptHighlight) {
+	// A small item can fall between cell midpoints. Keep its category
+	// visible without changing the exact item linked to the ranking.
+	if focus.active && focus.item >= 0 && !slices.Contains(cells[:], focus.promptCell) {
+		focus.item = -1
+	}
+	step := b.W / gridSide
+	for i, cell := range cells {
+		x, y := b.X+float32(i%gridSide)*step, b.Y+float32(i/gridSide)*step
+		paintPart(p, ui.Rect{X: x + 1, Y: y + 1, W: step - 2, H: step - 2}, cell.kind, focus.emphasis(cell))
+	}
 }
