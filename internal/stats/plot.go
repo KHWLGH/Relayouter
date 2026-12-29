@@ -119,6 +119,11 @@ func (plot *RequestPlot) prepare(p *Page, loc *time.Location) {
 // series for a whole period, and let SQLite group other filters in the
 // same read transaction as the summary. No raw log files are opened.
 func (x *Index) ReadPlot(ctx context.Context, spec PlotSpec) (*RequestPlot, error) {
+	if spec.Query.Label != "" && spec.Query.labelMembers == "" {
+		if err := spec.Query.resolveLabel(); err != nil {
+			return nil, err
+		}
+	}
 	tx, err := x.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err

@@ -282,6 +282,9 @@ func TestUpgradeRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := x.db.Exec(`DROP INDEX measure_pair; DROP INDEX measure_time;
+        DROP INDEX by_computer;
+        ALTER TABLE facts DROP COLUMN computer;
+        ALTER TABLE facts DROP COLUMN label_session;
         ALTER TABLE facts DROP COLUMN tokens; ALTER TABLE facts DROP COLUMN usd;
         ALTER TABLE facts DROP COLUMN has_input;
         ALTER TABLE facts DROP COLUMN answer;
@@ -299,7 +302,7 @@ func TestUpgradeRollback(t *testing.T) {
 		t.Fatal("upgrade bypassed row migration")
 	}
 	var migrated bool
-	err = x.db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('facts') WHERE name IN ('tokens','tps','answer'))").Scan(&migrated)
+	err = x.db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('facts') WHERE name IN ('tokens','tps','answer','computer','label_session'))").Scan(&migrated)
 	if err != nil || migrated {
 		t.Fatal("failed upgrade changed the schema", err)
 	}

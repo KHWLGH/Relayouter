@@ -13,11 +13,19 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // SaveCSV streams every matching row, in list order, from one revision.
 // The temporary file is private until the cursor and permission checks pass.
 func (x *Index) SaveCSV(ctx context.Context, q Query, path string) (int, error) {
+	if q.Label != "" && q.labelMembers == "" {
+		if err := q.resolveLabel(); err != nil {
+			return 0, err
+		}
+	}
+	zone := settings.Location()
 	tx, err := x.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return 0, err
@@ -67,7 +75,7 @@ func (x *Index) SaveCSV(ctx context.Context, q Query, path string) (int, error) 
 		if r.Priced {
 			cost = strconv.FormatFloat(r.Cost, 'f', 8, 64)
 		}
-		if err = w.Write([]string{r.At.Format(time.RFC3339Nano), csvText(r.Source), csvText(r.Agent), csvText(r.Model), csvText(r.Provider), csvText(r.Kind), r.Status,
+		if err = w.Write([]string{r.At.In(zone).Format(time.RFC3339Nano), csvText(r.Source), csvText(r.Agent), csvText(r.Model), csvText(r.Provider), csvText(r.Kind), r.Status,
 			strconv.Itoa(r.Code), strconv.Itoa(r.Input), strconv.Itoa(r.Output), strconv.Itoa(r.Reasoning), strconv.Itoa(r.Read), strconv.Itoa(r.Write),
 			strconv.FormatInt(r.TTFT, 10), strconv.FormatInt(r.Duration, 10), cost}); err != nil {
 			return 0, err

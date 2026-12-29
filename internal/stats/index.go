@@ -38,7 +38,8 @@ CREATE TABLE IF NOT EXISTS facts(
     session TEXT, caller TEXT, upstream_key TEXT, route_id INTEGER, purpose TEXT, masked INTEGER, detail BLOB NOT NULL,
     tokens INTEGER, usd REAL, has_input INTEGER, account TEXT, remote INTEGER, failed_try INTEGER,
     answer TEXT, unpriced INTEGER, ttft INTEGER, tps REAL, up_bytes INTEGER, down_bytes INTEGER,
-    cache_read INTEGER, cache_write INTEGER, cache_known INTEGER, reasoning INTEGER
+    cache_read INTEGER, cache_write INTEGER, cache_known INTEGER, reasoning INTEGER,
+    computer TEXT, label_session TEXT
 );
 CREATE INDEX IF NOT EXISTS by_day ON facts(day);
 CREATE INDEX IF NOT EXISTS by_provider ON facts(provider,ts DESC,id);
@@ -374,7 +375,19 @@ func ensureMeasures(ctx context.Context, tx *sql.Tx) error {
 			return err
 		}
 	}
+	var hasComputer bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pragma_table_info('facts') WHERE name='computer')").Scan(&hasComputer); err != nil {
+		return err
+	}
+	if !hasComputer {
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE facts ADD COLUMN computer TEXT;
+			ALTER TABLE facts ADD COLUMN label_session TEXT;
+			UPDATE daily SET digest=X'';`); err != nil {
+			return err
+		}
+	}
 	_, err := tx.ExecContext(ctx, `
+		CREATE INDEX IF NOT EXISTS by_computer ON facts(computer,ts DESC,id) WHERE computer!='';
 		CREATE INDEX IF NOT EXISTS by_failed_try ON facts(ts DESC,id) WHERE failed_try=1;
 		CREATE INDEX IF NOT EXISTS by_through ON facts(ts DESC,id) WHERE source IN ('through','reported');
 		CREATE INDEX IF NOT EXISTS by_account ON facts(account,ts DESC,id) WHERE account!='';
@@ -416,8 +429,8 @@ func replaceDays(ctx context.Context, tx *sql.Tx, rows []usage.Row, extra []Requ
 	}
 	insert, err := tx.Prepare(`INSERT INTO facts(day,ts,model,provider,agent,source,outcome,session,caller,
 		upstream_key,route_id,purpose,masked,detail,tokens,usd,has_input,account,remote,failed_try,
-		answer,unpriced,ttft,tps,up_bytes,down_bytes,cache_read,cache_write,cache_known,reasoning)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+		answer,unpriced,ttft,tps,up_bytes,down_bytes,cache_read,cache_write,cache_known,reasoning,computer,label_session)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 	if err != nil {
 		return err
 	}
@@ -527,7 +540,7 @@ func replaceDays(ctx context.Context, tx *sql.Tx, rows []usage.Row, extra []Requ
 			if _, err = insert.ExecContext(ctx, day, r.At.UnixNano(), strings.ToLower(r.Model), r.Provider, r.Agent, r.Source, outcome,
 				r.Session, r.Caller, r.UpstreamKey, r.Route, usage.PurposeOf(r.Kind), r.Masking > 0, detail, tokens, cost, input,
 				r.Account, r.Remote, r.FailedTry, strings.ToLower(answer), unpriced, ttft, r.TPS, r.UpBytes, r.DownBytes,
-				r.Read, r.Write, r.cacheKnown(), r.Reasoning); err != nil {
+				r.Read, r.Write, r.cacheKnown(), r.Reasoning, r.Computer, r.LabelSession); err != nil {
 				return err
 			}
 			progress(1)
@@ -594,6 +607,9 @@ func (p *Page) Current() bool {
 }
 
 func (x *Index) Read(ctx context.Context, q Query) (*Page, error) {
+	if err := q.resolveLabel(); err != nil {
+		return nil, err
+	}
 	tx, err := x.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
@@ -700,7 +716,7 @@ func (q Query) condition(p *Page) (string, []any) {
 				where += " AND caller=''"
 				continue
 			}
-			if (v.col == "model" || v.col == "provider" || v.col == "agent") && strings.Contains(v.value, usage.PickSep) {
+			if (v.col == "model" || v.col == "provider" || v.col == "agent" || v.col == "session") && strings.Contains(v.value, usage.PickSep) {
 				values := strings.Split(v.value, usage.PickSep)
 				where += " AND " + v.col + " IN (?" + strings.Repeat(",?", len(values)-1) + ")"
 				for _, id := range values {
@@ -749,10 +765,18 @@ func (q Query) condition(p *Page) (string, []any) {
 		}
 	}
 	switch q.Computer {
+	case "":
 	case usage.ThisComputer:
 		where += " AND remote=0"
 	case usage.OtherComputers:
 		where += " AND remote=1"
+	default:
+		where += " AND computer=? AND computer!=''"
+		args = append(args, q.Computer)
+	}
+	if q.Label != "" {
+		where += " AND coalesce(nullif(label_session,''),session) IN (SELECT value FROM json_each(?))"
+		args = append(args, q.labelMembers)
 	}
 	if q.Through {
 		where += " AND source IN ('through','reported')"

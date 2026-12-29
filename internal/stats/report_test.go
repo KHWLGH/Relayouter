@@ -129,6 +129,8 @@ func TestCustomReportMatchesFacts(t *testing.T) {
 		{Query{Outcome: "failed"}, func(r usage.Row) bool { return r.FailedTry() }},
 		{Query{Outcome: "retried"}, func(r usage.Row) bool { return r.RetriedRequest() }},
 		{Query{Computer: usage.OtherComputers}, func(r usage.Row) bool { return r.Computer != "" }},
+		{Query{Computer: SessionID("computer", "other")}, func(r usage.Row) bool { return r.Computer == "other" }},
+		{Query{Computer: SessionID("computer", "absent")}, func(r usage.Row) bool { return false }},
 		{Query{Source: usage.SourceGateway, Computer: usage.ThisComputer}, func(r usage.Row) bool { return usage.SourceOf(r) == usage.SourceGateway && r.Computer == "" }},
 		{Query{Through: true}, func(r usage.Row) bool { return through(usage.SourceOf(r)) }},
 		{Query{Account: AccountID("foo", "test@example.com"), Provider: "foo", Caller: SessionID("caller", "secret-caller"), UpstreamKey: SessionID("provider", "secret-upstream")}, func(r usage.Row) bool { return r.Provider == "foo" }},

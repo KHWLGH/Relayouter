@@ -12,8 +12,8 @@ const PageSize = 100
 
 // The page format may change without invalidating the expensive daily
 // projections. When a persisted fact or hour changes, bump both versions.
-const projectionVersion = 15
-const dailyVersion = 12
+const projectionVersion = 16
+const dailyVersion = 13
 
 type Query struct {
 	Period                         usage.Period
@@ -24,6 +24,8 @@ type Query struct {
 	Caller, UpstreamKey, Account   string
 	Through                        bool
 	Computer                       string
+	Label                          string `json:"-"`
+	labelMembers                   string
 	Purpose                        string
 	Route                          int64
 	Masked                         bool
@@ -34,6 +36,12 @@ type Query struct {
 }
 
 func (q Query) Overview() bool { return q == (Query{Period: q.Period}) }
+
+// TimeRange keeps the date selector, filter form and chart selection in
+// sync when drilling into another dimension of a request.
+func (q Query) TimeRange() Query {
+	return Query{Period: q.Period, Since: q.Since, Before: q.Before, Pick: q.Pick}
+}
 
 // Page is also the on-disk projection. Keep account, key, prompt and error
 // strings out of it even when upstream adds new fields to usage.Row.
@@ -127,6 +135,8 @@ type Request struct {
 	CacheUnknown                           bool     `json:",omitempty"`
 	FailedTry                              bool     `json:",omitempty"`
 	Remote                                 bool     `json:",omitempty"`
+	Computer                               string   `json:",omitempty"`
+	LabelSession                           string   `json:",omitempty"`
 	WriteHour                              int      `json:",omitempty"`
 	Credits                                *float64 `json:",omitempty"`
 	Billable                               bool     `json:",omitempty"`
@@ -247,6 +257,12 @@ func (p *rowProjector) request(r usage.Row) Request {
 	if session == "" {
 		session = r.Session
 	}
+	scope, labelID := labelIdentity(r.Agent, session)
+	labelSession := p.opaque(scope, labelID)
+	sessionID := p.opaque(r.Agent, session)
+	if labelSession == sessionID {
+		labelSession = ""
+	}
 	source := usage.SourceOf(r)
 	if r.IsRejected() {
 		source = "rejected"
@@ -272,8 +288,9 @@ func (p *rowProjector) request(r usage.Row) Request {
 	return Request{Account: p.account(r.Provider, r.Account()), CacheUnknown: r.CacheUnknown, WriteHour: r.CacheWrite1h, Credits: r.Credits,
 		TPS: speed, FloorTPS: floor, UpBytes: r.UpBytes, DownBytes: r.DownBytes,
 		FailedTry: r.FailedTry(), Remote: r.Computer != "",
+		Computer: p.opaque("computer", r.Computer), LabelSession: labelSession,
 		Billable:  r.OwnCost != nil || (r.Operation != "" && r.Status > 0 && r.Status < 400 && (r.Operation == "generate_content" || r.Operation == "transcriptions" || r.Operation == "translations" || r.Operation == "speech")),
-		Requested: r.Requested, Served: r.Served, Swapped: r.Swapped, Retried: r.Retried, Endpoint: endpoint, Kind: r.Kind, At: r.Time.Local(), Model: r.Model, Agent: r.Agent, Provider: r.Provider, Code: r.Status, Route: r.RouteID, Session: p.opaque(r.Agent, session),
+		Requested: r.Requested, Served: r.Served, Swapped: r.Swapped, Retried: r.Retried, Endpoint: endpoint, Kind: r.Kind, At: r.Time.Local(), Model: r.Model, Agent: r.Agent, Provider: r.Provider, Code: r.Status, Route: r.RouteID, Session: sessionID,
 		Caller: p.opaque("caller", r.CallerKeyID), UpstreamKey: p.opaque("provider", r.ProviderKeyID),
 		Effort: r.Effort, Wire: r.Wire, Target: r.Upstream, Reason: r.ErrType, Attempt: r.Tries, Reasoning: r.Reasoning,
 		Queued: r.Queued, Masking: r.Masking, FirstText: r.FirstText, Own: r.Own,
