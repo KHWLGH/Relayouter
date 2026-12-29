@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,27 +17,70 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"gopkg.in/yaml.v3"
 )
 
 type ResourceLibrary struct {
-	Menu       []widgets.Item
-	Categories map[string][]Resource
-	Agents     []widgets.Item
-	Targets    map[string][]widgets.Item
-	projects   []*library.Project
-	icons      map[string]string
-	revision   [32]byte
+	Menu        []widgets.Item
+	Categories  map[string][]Resource
+	Agents      []widgets.Item
+	Targets     map[string][]widgets.Item
+	projects    []*library.Project
+	scopeAgents []widgets.NamedValue
+	icons       map[string]string
+	revision    [32]byte
+	dir         string
+	trashError  string
 }
 
 type Resource struct {
 	Name, Note string
 	Agents     []string
+	disabled   bool
+	bundle     string
+	projects   []projectUse
+	written    int
+	subRules   int
+	external   bool
+	trash      *trashInfo
 }
 
 // Magpie's discovery pass also adopts folders and repairs broken links.
 // Reading the saved format keeps navigation free of those side effects.
 func libraryBytes() ([]byte, error) {
 	return edit.Read(filepath.Join(settings.Dir(), "library.json"))
+}
+
+// Skill.Note is a personal annotation. For a local skill without one,
+// read just the SKILL.md header, without following an external skill link.
+func skillDescription(name string) string {
+	if !simpleName(name) {
+		return ""
+	}
+	path := filepath.Join(library.SkillPath(name), "SKILL.md")
+	if fi, err := os.Lstat(path); err != nil || !fi.Mode().IsRegular() {
+		return ""
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, 64<<10))
+	if err != nil {
+		return ""
+	}
+	body := strings.ReplaceAll(string(edit.TrimBOM(data)), "\r\n", "\n")
+	rest, ok := strings.CutPrefix(body, "---\n")
+	if !ok {
+		return ""
+	}
+	header, _, ok := strings.Cut(rest, "\n---")
+	var meta struct{ Description string }
+	if !ok || yaml.Unmarshal([]byte(header), &meta) != nil {
+		return ""
+	}
+	return strings.Join(strings.Fields(meta.Description), " ")
 }
 
 func storedLibrary() (*library.Library, error) {
@@ -53,10 +98,27 @@ func decodeLibrary(data []byte) (*library.Library, error) {
 			return nil, err
 		}
 	}
+	// Magpie dereferences these entries during a sync. Leave a malformed
+	// catalog untouched, including when the damaged row is in another kind.
+	if slices.Contains(saved.Skills, nil) || slices.Contains(saved.MCP, nil) || slices.Contains(saved.Away, nil) ||
+		slices.Contains(saved.Plugins, nil) || slices.Contains(saved.SkillGroups, nil) || slices.Contains(saved.Hooks, nil) ||
+		slices.Contains(saved.Subagents, nil) || slices.Contains(saved.Env, nil) || slices.Contains(saved.Rules, nil) ||
+		slices.Contains(saved.Commands, nil) || slices.ContainsFunc(saved.Projects, func(p *library.Project) bool {
+		return p == nil || slices.Contains(p.Trees, nil)
+	}) {
+		return nil, fmt.Errorf("资源库含有空记录，请先修复资源库")
+	}
+	for _, a := range saved.Applied {
+		if a == nil {
+			return nil, fmt.Errorf("资源库含有空的同步记录，请先修复资源库")
+		}
+	}
 	return saved, nil
 }
 
 func ReadLibrary(ctx context.Context) (*ResourceLibrary, error) {
+	trashMu.Lock()
+	defer trashMu.Unlock()
 	data, err := libraryBytes()
 	if err != nil {
 		return nil, err
@@ -65,7 +127,7 @@ func ReadLibrary(ctx context.Context) (*ResourceLibrary, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &ResourceLibrary{revision: sha256.Sum256(data), icons: map[string]string{}, Categories: map[string][]Resource{}, Targets: map[string][]widgets.Item{}}
+	out := &ResourceLibrary{dir: settings.Dir(), revision: sha256.Sum256(data), icons: map[string]string{}, Categories: map[string][]Resource{}, Targets: map[string][]widgets.Item{}}
 	hidden := settings.Ref().AgentsHidden
 	for _, t := range library.Targets() {
 		if t.Gone || t.Agent == nil {
@@ -84,60 +146,88 @@ func ReadLibrary(ctx context.Context) (*ResourceLibrary, error) {
 		if t.MCP != nil {
 			out.Targets["MCP 服务"] = append(out.Targets["MCP 服务"], agent)
 		}
+		if t.Instructions != "" && slices.Contains(saved.Instructions.Agents, agent.ID) {
+			out.Targets["指令集"] = append(out.Targets["指令集"], agent)
+		}
+		if library.GivesEnv(t.Agent) {
+			out.Targets["环境变量"] = append(out.Targets["环境变量"], agent)
+		}
 	}
-	add := func(kind, name, note string, agents []string) {
-		out.Categories[kind] = append(out.Categories[kind], Resource{name, note, agents})
+	out.projects = saved.Projects
+	add := func(kind string, row Resource) {
+		for _, id := range row.Agents {
+			if recorded(saved.Applied[id], kind, row.Name) {
+				row.written++
+			}
+		}
+		if slices.Contains(projectKinds, kind) {
+			fromPlugin := row.bundle != "" && slices.ContainsFunc(saved.Plugins, func(b *library.Plugin) bool {
+				return b.Name == row.bundle && !b.Off && pluginHas(b, kind, row.Name)
+			})
+			for _, p := range saved.Projects {
+				use := projectAssignment(p, kind, row.Name)
+				if fromPlugin {
+					for _, id := range p.Plugins[row.bundle] {
+						if projectSupports(kind, id) {
+							use.ViaPlugin = append(use.ViaPlugin, id)
+						}
+					}
+				}
+				if use.assigned() {
+					row.projects = append(row.projects, use)
+				}
+			}
+		}
+		out.Categories[kind] = append(out.Categories[kind], row)
 	}
 	for _, v := range saved.Skills {
-		if v != nil {
-			add("技能", v.Name, v.Note, v.Agents)
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
+		r := Resource{Name: v.Name, Note: v.Note, Agents: v.Agents, disabled: v.OffHere, bundle: v.Bundle, external: linkedSkill(v.Name)}
+		if r.Note == "" && !r.external {
+			r.Note = skillDescription(v.Name)
+		}
+		add("技能", r)
 	}
 	for _, v := range saved.MCP {
-		if v != nil {
-			add("MCP 服务", v.Name, v.Transport, v.Agents)
+		agents := v.Agents
+		if v.Hidden {
+			agents = v.Paused
 		}
+		add("MCP 服务", Resource{Name: v.Name, Note: v.Transport, Agents: agents, disabled: v.Hidden, bundle: v.Bundle})
 	}
 	for _, v := range saved.Commands {
-		if v != nil {
-			add("命令", v.Name, v.Description, v.Agents)
-		}
+		add("命令", Resource{Name: v.Name, Note: v.Description, Agents: v.Agents})
 	}
 	for _, v := range saved.Rules {
-		if v != nil {
-			add("规则", v.Name, strings.Join(v.Paths, ", "), v.Agents)
-		}
+		add("规则", Resource{Name: v.Name, Note: strings.Join(v.Paths, ", "), Agents: v.Agents})
 	}
 	for _, v := range saved.Hooks {
-		if v != nil {
-			add("Hooks", v.Name, v.Event, v.Agents)
-		}
+		add("Hooks", Resource{Name: v.Name, Note: v.Event, Agents: v.Agents, bundle: v.Bundle})
 	}
 	for _, v := range saved.Subagents {
-		if v != nil {
-			add("子 Agent", v.Name, v.Description, v.Agents)
-		}
+		add("子 Agent", Resource{Name: v.Name, Note: v.Description, Agents: v.Agents, external: v.File != "", bundle: v.Bundle})
 	}
 	for _, v := range saved.Env {
-		if v != nil {
-			add("环境变量", v.Name, "已隐藏变量值", v.Agents)
-		}
+		add("环境变量", Resource{Name: v.Name, Note: "已隐藏变量值", Agents: v.Agents})
 	}
 	for _, v := range saved.Plugins {
-		if v != nil {
-			add("插件", v.Name, v.Version, v.Agents)
-		}
+		add("插件", Resource{Name: v.Name, Note: v.Version, Agents: v.Agents, disabled: v.Off})
 	}
 	for _, v := range saved.Projects {
-		if v != nil {
-			out.projects = append(out.projects, v)
-			add("项目", filepath.Base(v.Dir), v.Dir, nil)
-		}
+		add("项目", Resource{Name: filepath.Base(v.Dir), Note: v.Dir, Agents: projectAgents(v)})
 	}
+	normalizeSets(&saved.Instructions)
 	for _, s := range saved.Instructions.Sets {
-		add("指令集", s.Name, s.ID, s.Agents)
+		add("指令集", Resource{
+			Name: widgets.Fallback(s.Name, "默认指令集"), Note: s.ID, Agents: setAgents(s, saved.Instructions.Agents),
+			disabled: !s.On, subRules: len(s.Subs), external: s.File != "",
+		})
 	}
-	for _, kind := range []string{"技能", "指令集", "MCP 服务", "项目", "子 Agent", "命令", "规则", "Hooks", "环境变量", "插件"} {
+	out.readTrash(ctx)
+	out.indexAgents()
+	for _, kind := range []string{"技能", "指令集", "MCP 服务", trashKind, "项目", "子 Agent", "命令", "规则", "Hooks", "环境变量", "插件"} {
 		note := widgets.Number(len(out.Categories[kind]))
 		out.Menu = append(out.Menu, widgets.Item{ID: kind, Name: kind, Note: note})
 	}
@@ -151,9 +241,14 @@ func (d *Library) OpenResourceKind(kind string) {
 
 func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 	d.ResourceMenu.CategoryIcons = true
-	d.Split(c, &d.ResourceMenu, "资源类型", lib.Menu, d.OpenResourceKind, func(kind string) {
+	d.Split(c, &d.ResourceMenu, "资源类型", d.menuCounts(lib), d.OpenResourceKind, func(kind string) {
 		items := lib.Categories[kind]
-		widgets.TitleRow(c, kind, fmt.Sprintf("本机资源   /   %d 项", len(items)), func() {
+		shown := d.filtered(kind, lib, items)
+		summary := fmt.Sprintf("本机资源   /   %d 项", len(shown))
+		if kind == trashKind {
+			summary = fmt.Sprintf("仅保存在本机   /   %d 项", len(shown))
+		}
+		widgets.TitleRow(c, kind, summary, func() {
 			switch kind {
 			case "技能":
 				widgets.IconButton(c, "plus", "新建技能", false, func() { d.newSkill(lib) })
@@ -161,6 +256,7 @@ func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 			case "MCP 服务":
 				widgets.IconButton(c, "plus", "添加服务", true, func() { d.editServer("") })
 			case "指令集":
+				widgets.IconButton(c, "plus", "新建指令集", false, d.newInstructionSet)
 				widgets.IconButton(c, "edit", "编辑共享指令", true, func() { d.editInstructions("") })
 			case "项目":
 				widgets.IconButton(c, "folder", "添加项目", true, func() {
@@ -178,45 +274,57 @@ func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 			}
 		})
 		widgets.Rule(c)
-		filter := ""
-		widgets.Row(c, 51).Gap(8).Children(func() {
+		widgets.Row(c, 43).Gap(6).Children(func() {
 			search := widgets.Tip(c, widgets.Flex(widgets.SearchField(c, "本机资源查询", &d.ResourceQuery, "搜索"+kind+"或 Agent")), "搜索资源   Ctrl F")
 			if d.FocusResource {
 				d.FocusResource = false
 				search.Focus()
 			}
-			if kind != "项目" {
+			if kind != "项目" && kind != trashKind {
 				widgets.ChoiceBar(c, "资源分配", d.resourceFilter, resourceFilters, false, func(value string) { d.resourceFilter = value })
-				filter = d.resourceFilter
 			}
 		})
-		shown := items
-		if d.ResourceQuery != "" || filter != "" {
-			shown = nil
-			for _, v := range items {
-				if filter == "assigned" && len(v.Agents) == 0 || filter == "free" && len(v.Agents) > 0 {
-					continue
-				}
-				if lib.matches(v, d.ResourceQuery) {
-					shown = append(shown, v)
-				}
-			}
+		d.scopeBar(c, lib)
+		if kind == trashKind && lib.trashError != "" {
+			widgets.Paragraph(c, lib.trashError)
 		}
 		if len(shown) == 0 {
-			widgets.Empty(c, "暂无匹配的"+kind)
-			if len(items) > 0 {
-				widgets.IconButton(c, "close", "清除筛选", false, func() { d.ResourceQuery, d.resourceFilter = "", "" })
+			if kind == trashKind && lib.trashError != "" {
+				return
+			}
+			if kind == trashKind && len(items) == 0 {
+				widgets.Empty(c, "回收站为空")
+			} else {
+				widgets.Empty(c, "暂无匹配的"+kind)
+			}
+			if d.filteredView() {
+				widgets.IconButton(c, "close", "清除筛选", false, func() { d.SetAgentFilter("") })
 			} else if kind == "技能" || kind == "MCP 服务" {
 				widgets.IconButton(c, "folder", "发现本机资源", false, d.Discover)
 			}
 			return
 		}
-		room := d.DetailWidth() - 220
+		room := d.DetailWidth() - 300
 		if kind == "MCP 服务" {
 			room -= 35
 		}
-		quick := quickTargets(lib.Targets[kind], room)
-		ui.List(c.Key(filter).Key(d.ResourceQuery), nil, len(shown), func(i int) {
+		var quick []widgets.Item
+		if (kind == "技能" || kind == "MCP 服务") && d.projectFilter == "" {
+			targets := lib.Targets[kind]
+			if d.AgentFilter != "" {
+				i := slices.IndexFunc(targets, func(a widgets.Item) bool { return a.ID == d.AgentFilter })
+				if i >= 0 {
+					quick = targets[i : i+1]
+				}
+			} else {
+				quick = quickTargets(targets, room)
+			}
+		}
+		ui.List(c.Key(kind).Key(d.resourceFilter).Key(d.ResourceQuery).Key(d.AgentFilter).Key(d.projectFilter), nil, len(shown), func(i int) {
+			if kind == trashKind {
+				d.trashRow(c, lib, shown[i])
+				return
+			}
 			d.resourceRow(c, lib, kind, shown[i], quick)
 		}).FillWidth().MinHeight(0).Basis(0).Grow(1)
 	})
@@ -228,7 +336,12 @@ func (lib *ResourceLibrary) matches(r Resource, query string) bool {
 	if widgets.Matches(query, r.Name, r.Note) {
 		return true
 	}
-	for _, id := range r.Agents {
+	for _, p := range r.projects {
+		if widgets.Matches(query, p.Dir) {
+			return true
+		}
+	}
+	for _, id := range r.allAgents() {
 		if widgets.Matches(query, id) || slices.ContainsFunc(lib.Agents, func(a widgets.Item) bool {
 			return a.ID == id && widgets.Matches(query, a.Name)
 		}) {
@@ -239,6 +352,9 @@ func (lib *ResourceLibrary) matches(r Resource, query string) bool {
 }
 
 func (d *Library) resourceRow(c *ui.Context, lib *ResourceLibrary, kind string, r Resource, quick []widgets.Item) {
+	if r.disabled {
+		quick = nil
+	}
 	edit := func() {
 		switch kind {
 		case "技能":
@@ -265,11 +381,8 @@ func (d *Library) resourceRow(c *ui.Context, lib *ResourceLibrary, kind string, 
 		widgets.Flex(widgets.Action(c, "打开 "+r.Name, edit)).Height(49).Justify(ui.Start).PaddingX(5).Children(func() {
 			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 				widgets.Tip(c, widgets.Label(c, r.Name, 15, widgets.Ink).FontWeight(600), r.Name)
-				note := r.Note
-				if kind != "项目" {
-					note = assignmentNote(kind, r, quick)
-				}
-				widgets.Tip(c, widgets.Label(c, note, 13, widgets.Body), note)
+				note := d.rowNote(kind, r, quick)
+				widgets.Tip(c, widgets.Label(c, note, 13, widgets.Body), r.rowHint(kind, note))
 			})
 		})
 		for _, target := range quick {
@@ -279,11 +392,11 @@ func (d *Library) resourceRow(c *ui.Context, lib *ResourceLibrary, kind string, 
 			widgets.Quick(c, "test", "检查 "+r.Name, func() { d.checkServer(r.Name) })
 		}
 		widgets.Quick(c, "edit", "编辑 "+r.Name, edit)
-		if assignResource[kind] != nil {
+		if assignResource[kind] != nil || kind == "指令集" {
 			widgets.Tip(c, widgets.IconAction(c, "路由组", "分配 "+r.Name, func() { d.manageResource(lib, kind, r) }), "管理 Agent 与项目分配").Disabled(d.Saving || d.Shelf.Busy)
 		}
 		if kind != "指令集" || r.Note != "default" {
-			label := "删除 " + r.Name
+			label := "移入回收站 " + r.Name
 			if kind == "项目" {
 				label = "移除项目 " + r.Name
 			}
@@ -305,7 +418,7 @@ func libraryResult(res *library.Result, err error) error {
 	}
 	if len(res.Problems) > 0 {
 		p := res.Problems[0]
-		return fmt.Errorf("已处理 %d 项，%d 个同步问题。%s %s %s", len(res.Changed), len(res.Problems), p.Agent, p.What, p.Error)
+		return committedIssue(fmt.Sprintf("已保存，%d 个同步问题。%s %s，请检查「同步分配」", len(res.Problems), p.Agent, p.What))
 	}
 	if len(res.Skipped) > 0 {
 		return fmt.Errorf("已跳过 %d 项。%s", len(res.Skipped), res.Skipped[0].Error)
@@ -314,7 +427,44 @@ func libraryResult(res *library.Result, err error) error {
 }
 
 func (d *Library) SyncLibrary() {
-	d.Host.Confirm("同步资源分配", "根据资源库当前分配，更新对应 Agent 的本机配置与项目文件。", "同步", func() error { return libraryResult(library.Sync()) })
+	lib := d.Shelf.Data
+	if lib == nil {
+		return
+	}
+	d.Host.PromptSheet(&core.Sheet{Title: "同步资源分配", Submit: "同步", Body: func(c *ui.Context) {
+		widgets.Paragraph(c, "按整个资源库的当前分配同步本机 Agent 与项目，包括筛选范围外的资源。Magpie 在修改 Agent 配置前保留备份。")
+		widgets.KeyValue(c, "本机 Agent", widgets.Number(len(lib.Agents)))
+		widgets.KeyValue(c, "项目", widgets.Number(len(lib.projects)))
+	}, Apply: func(context.Context) (string, error) {
+		if _, err := lib.current(); err != nil {
+			return "", err
+		}
+		res, err := library.Sync()
+		if err != nil {
+			return "", err
+		}
+		failed := len(library.Failed(res.Problems))
+		lines := []string{fmt.Sprintf("已更新 %d 个 Agent，%d 项写入受阻，%d 项不受支持。", len(res.Changed), failed, len(res.Problems)-failed)}
+		if len(res.Changed) > 0 {
+			lines = append(lines, strings.Join(res.Changed, "、"))
+		}
+		for _, p := range res.Problems {
+			reason := "写入失败"
+			switch {
+			case p.Own:
+				reason = "已有本地资源"
+			case p.Unfit:
+				reason = "此 Agent 不支持"
+			}
+			lines = append(lines, strings.Join([]string{p.Agent, p.What, reason}, " · "))
+		}
+		if res.Backup != "" {
+			lines = append(lines, "本次备份　"+res.Backup)
+		}
+		return strings.Join(lines, "\n"), nil
+	}, Success: func(report string) {
+		d.Host.PromptSheet(&core.Sheet{Title: "同步结果", Body: func(c *ui.Context) { widgets.Paragraph(c, report) }})
+	}})
 }
 
 func (d *Library) Discover() {

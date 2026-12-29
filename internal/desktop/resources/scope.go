@@ -1,0 +1,353 @@
+package resources
+
+import (
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/library"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+)
+
+func (d *Library) ResourceFilters() (project, assignment string) {
+	return d.projectFilter, d.resourceFilter
+}
+
+// SetResourceFilters restores the saved project path and assignment tab
+// after navigation has selected the category and Agent.
+func (d *Library) SetResourceFilters(project, assignment string) {
+	d.projectFilter = project
+	d.resourceFilter = ""
+	if assignment == "assigned" || assignment == "free" {
+		d.resourceFilter = assignment
+	}
+}
+
+// A project can both grant a resource and suppress a global grant. Neither
+// list belongs in the global Agents field when editing or restoring.
+type projectUse struct {
+	Dir         string
+	Agents, Off []string
+	ViaPlugin   []string
+	Worktrees   int
+	Identity    [3]uint32
+}
+
+func (u projectUse) assigned() bool { return len(u.Agents)+len(u.Off)+len(u.ViaPlugin) > 0 }
+
+func (u projectUse) note() string {
+	var parts []string
+	if len(u.Agents) > 0 {
+		parts = append(parts, strings.Join(u.Agents, "、"))
+	}
+	if len(u.ViaPlugin) > 0 {
+		parts = append(parts, "随插件 "+strings.Join(u.ViaPlugin, "、"))
+	}
+	if len(u.Off) > 0 {
+		parts = append(parts, "项目内禁用 "+strings.Join(u.Off, "、"))
+	}
+	if u.assigned() && u.Worktrees > 0 {
+		parts = append(parts, fmt.Sprintf("另有 %d 个工作树", u.Worktrees))
+	}
+	return widgets.Fallback(strings.Join(parts, " · "), "未分配")
+}
+
+var projectKinds = []string{"技能", "MCP 服务", "子 Agent", "Hooks", "插件"}
+
+func pluginHas(b *library.Plugin, kind, name string) bool {
+	switch kind {
+	case "技能":
+		return slices.Contains(b.Skills, name)
+	case "MCP 服务":
+		return slices.Contains(b.MCP, name)
+	case "子 Agent":
+		return slices.Contains(b.Subagents, name)
+	case "Hooks":
+		return slices.Contains(b.Hooks, name)
+	}
+	return false
+}
+
+func projectFields(p *library.Project, kind string) (on, off *map[string][]string) {
+	switch kind {
+	case "技能":
+		return &p.Skills, &p.SkillsOff
+	case "MCP 服务":
+		return &p.Servers, &p.ServersOff
+	case "子 Agent":
+		return &p.Subagents, nil
+	case "Hooks":
+		return &p.Hooks, nil
+	case "插件":
+		return &p.Plugins, nil
+	}
+	return nil, nil
+}
+
+func projectAssignment(p *library.Project, kind, name string) projectUse {
+	u := projectUse{Dir: p.Dir}
+	if !p.MainOnly {
+		u.Worktrees = len(p.Trees)
+	}
+	on, off := projectFields(p, kind)
+	if on != nil {
+		u.Agents = (*on)[name]
+	}
+	if off != nil {
+		u.Off = (*off)[name]
+	}
+	return u
+}
+
+func (r Resource) useIn(dir string) projectUse {
+	for _, use := range r.projects {
+		if use.Dir == dir {
+			return use
+		}
+	}
+	return projectUse{Dir: dir}
+}
+
+func projectAgents(p *library.Project) []string {
+	out := slices.Clone(p.InstrAgents)
+	for _, kind := range projectKinds {
+		on, off := projectFields(p, kind)
+		for _, field := range []*map[string][]string{on, off} {
+			if field != nil {
+				for _, ids := range *field {
+					out = append(out, ids...)
+				}
+			}
+		}
+	}
+	if len(p.ClaudePlugins) > 0 {
+		out = append(out, "claude")
+	}
+	if len(p.Pi) > 0 {
+		out = append(out, "pi")
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func (r Resource) allAgents() []string {
+	if len(r.projects) == 0 {
+		return r.Agents
+	}
+	out := slices.Clone(r.Agents)
+	for _, p := range r.projects {
+		out = append(out, p.Agents...)
+		out = append(out, p.Off...)
+		out = append(out, p.ViaPlugin...)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// Magpie used Active before individual switches. The default set exists
+// even in libraries where it has never been saved explicitly.
+func normalizeSets(in *library.Instructions) {
+	if !slices.ContainsFunc(in.Sets, func(s library.InstrSet) bool { return s.ID == "default" }) {
+		in.Sets = slices.Insert(in.Sets, 0, library.InstrSet{ID: "default"})
+	}
+	if in.Each {
+		return
+	}
+	active := in.Active
+	if !slices.ContainsFunc(in.Sets, func(s library.InstrSet) bool { return s.ID == active }) {
+		active = "default"
+	}
+	for i := range in.Sets {
+		s := &in.Sets[i]
+		s.On, s.Agents, s.Picked = s.ID == active, nil, false
+	}
+	in.Each = true
+}
+
+func setAgents(s library.InstrSet, global []string) []string {
+	if len(s.Agents) == 0 && !s.Picked {
+		return global
+	}
+	return s.Agents
+}
+
+// Applied is Magpie's last write ledger. Router/shared-folder delivery and
+// edits outside the app cannot be inferred from that ledger.
+func recorded(a *library.Applied, kind, name string) bool {
+	if a == nil {
+		return false
+	}
+	var files []library.SubagentFile
+	switch kind {
+	case "技能":
+		return slices.Contains(a.Skills, name)
+	case "MCP 服务":
+		return slices.Contains(a.MCP, name) || slices.Contains(a.Managed, name)
+	case "环境变量":
+		return slices.ContainsFunc(a.Env, func(v library.EnvEntry) bool { return v.Name == name })
+	case "Hooks":
+		return slices.ContainsFunc(a.Hooks, func(v library.HookEntry) bool { return v.Name == name })
+	case "命令":
+		files = a.Commands
+	case "规则":
+		files = a.Rules
+	case "子 Agent":
+		files = a.Subagents
+	}
+	return slices.ContainsFunc(files, func(v library.SubagentFile) bool { return v.Name == name })
+}
+
+func (r Resource) inScope(kind, agent, dir string) bool {
+	if kind == "项目" {
+		return (dir == "" || r.Note == dir) && (agent == "" || slices.Contains(r.Agents, agent))
+	}
+	if dir == "" && (agent == "" || slices.Contains(r.Agents, agent)) {
+		return true
+	}
+	for _, p := range r.projects {
+		if (dir == "" || p.Dir == dir) && (agent == "" || slices.Contains(p.Agents, agent) || slices.Contains(p.Off, agent) || slices.Contains(p.ViaPlugin, agent)) {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *Library) filteredView() bool {
+	return d.resourceFilter != "" || d.ResourceQuery != "" || d.AgentFilter != "" || d.projectFilter != ""
+}
+
+func (d *Library) filtered(kind string, lib *ResourceLibrary, items []Resource) []Resource {
+	if !d.filteredView() {
+		return items
+	}
+	var shown []Resource
+	for _, r := range items {
+		assigned := len(r.Agents)+len(r.projects) > 0
+		if d.resourceFilter == "assigned" && !assigned || d.resourceFilter == "free" && assigned {
+			continue
+		}
+		if r.inScope(kind, d.AgentFilter, d.projectFilter) && lib.matches(r, d.ResourceQuery) {
+			shown = append(shown, r)
+		}
+	}
+	return shown
+}
+
+func (d *Library) menuCounts(lib *ResourceLibrary) []widgets.Item {
+	menu := lib.Menu
+	// Keep the trash reachable without scrolling even for catalogs which
+	// append it after the original categories.
+	if i := slices.IndexFunc(menu, func(item widgets.Item) bool { return item.ID == trashKind }); i > 3 {
+		menu = slices.Clone(menu)
+		trash := menu[i]
+		copy(menu[4:i+1], menu[3:i])
+		menu[3] = trash
+	}
+	if d.AgentFilter == "" && d.projectFilter == "" {
+		return menu
+	}
+	menu = slices.Clone(menu)
+	for i, item := range menu {
+		n := 0
+		for _, r := range lib.Categories[item.ID] {
+			if r.inScope(item.ID, d.AgentFilter, d.projectFilter) {
+				n++
+			}
+		}
+		menu[i].Note = widgets.Number(n)
+	}
+	return menu
+}
+
+// An offline Agent may still have saved assignments or a trash record.
+// It belongs in the filter, but not in the targets for a new assignment.
+func (lib *ResourceLibrary) indexAgents() {
+	seen := map[string]bool{"": true}
+	lib.scopeAgents = []widgets.NamedValue{{Name: "全部 Agent"}}
+	for _, a := range lib.Agents {
+		lib.scopeAgents = append(lib.scopeAgents, widgets.NamedValue{Value: a.ID, Name: a.Name})
+		seen[a.ID] = true
+	}
+	var offline []string
+	for _, rows := range lib.Categories {
+		for _, row := range rows {
+			for _, id := range row.allAgents() {
+				if !seen[id] {
+					offline = append(offline, id)
+					seen[id] = true
+				}
+			}
+		}
+	}
+	slices.Sort(offline)
+	for _, id := range offline {
+		lib.scopeAgents = append(lib.scopeAgents, widgets.NamedValue{Value: id, Name: id + " · 未检测到"})
+	}
+}
+
+func (d *Library) scopeBar(c *ui.Context, lib *ResourceLibrary) {
+	if lib.scopeAgents == nil {
+		lib.indexAgents()
+	}
+	agents := lib.scopeAgents
+	projects := []widgets.NamedValue{{Name: "全部项目"}}
+	for _, p := range lib.projects {
+		projects = append(projects, widgets.NamedValue{Value: p.Dir, Name: filepath.Base(p.Dir) + " · " + p.Dir})
+	}
+	widgets.Row(c, 36).Gap(6).Children(func() {
+		widgets.Flex(widgets.PickValue(c, "按 Agent 筛选", "Agents", widgets.NameOf(agents, d.AgentFilter), d.AgentFilter, agents, func(id string) { d.AgentFilter = id }))
+		if len(projects) > 1 || d.projectFilter != "" {
+			widgets.Flex(widgets.PickValue(c, "按项目筛选", "项目", widgets.NameOf(projects, d.projectFilter), d.projectFilter, projects, func(dir string) { d.projectFilter = dir }))
+		}
+		if d.AgentFilter != "" || d.projectFilter != "" {
+			widgets.Quick(c, "close", "清除查看范围", func() { d.AgentFilter, d.projectFilter = "", "" })
+		}
+	})
+	widgets.Rule(c)
+}
+
+func (d *Library) rowNote(kind string, r Resource, quick []widgets.Item) string {
+	if kind == "项目" {
+		return r.Note
+	}
+	var parts []string
+	if r.disabled {
+		parts = append(parts, "已禁用")
+	}
+	if kind == "技能" && r.Note != "" {
+		return strings.Join(append(parts, r.Note), " · ")
+	}
+	if r.external {
+		parts = append(parts, "外部链接")
+	}
+	if d.projectFilter != "" {
+		parts = append(parts, r.useIn(d.projectFilter).note())
+		return strings.Join(parts, " · ")
+	}
+	if len(r.projects) > 0 {
+		parts = append(parts, fmt.Sprintf("%d 个项目", len(r.projects)))
+	}
+	if r.subRules > 0 {
+		parts = append(parts, fmt.Sprintf("%d 条子规则", r.subRules))
+	}
+	if len(r.projects) == 0 || len(r.Agents) > 0 {
+		parts = append(parts, assignmentNote(kind, r, quick))
+	}
+	return strings.Join(parts, " · ")
+}
+
+func (r Resource) rowHint(kind, note string) string {
+	if kind == "项目" {
+		return note
+	}
+	lines := []string{note}
+	if kind == "技能" && r.Note != "" {
+		lines = append(lines, impact(r))
+	}
+	if !r.disabled && len(r.Agents) > 0 && kind != "指令集" && kind != "插件" {
+		lines = append(lines, fmt.Sprintf("Magpie 直接写入记录 %d/%d", r.written, len(r.Agents)))
+	}
+	return strings.Join(lines, "\n")
+}

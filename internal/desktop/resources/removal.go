@@ -1,63 +1,184 @@
 package resources
 
 import (
-	"crypto/sha256"
+	"context"
 	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
 
-func (d *Library) confirmRemove(lib *ResourceLibrary, kind string, r Resource) {
-	verb, note := "删除", "从资源库和已分配的 Agent 中移除「"+r.Name+"」。"
-	switch kind {
-	case "项目":
-		verb, note = "移除", "将 "+r.Note+" 移出项目列表，保留项目目录和已写入的配置。"
-	case "技能":
-		note += " 技能目录会按 Magpie 的规则备份，外部链接指向的文件会保留。"
-	case "指令集":
-		note += " 此指令集的子规则也将移除。"
-	case "插件":
-		note += " 该操作只处理资源库分配的 Agent 插件。"
+type committedIssue string
+
+func (e committedIssue) Error() string { return string(e) }
+
+// Close the form and reload the catalog after a committed change even if
+// Magpie reported a write problem. Resubmitting removal would be unsafe.
+func changeResult(message string, err error) (string, error) {
+	var issue committedIssue
+	if errors.As(err, &issue) {
+		return issue.Error(), nil
 	}
-	d.Host.Confirm(verb+kind, note, verb, func() error { return lib.remove(kind, r) })
+	return message, err
 }
 
-func (lib *ResourceLibrary) remove(kind string, r Resource) error {
-	// Many Magpie removal operations address a resource by name alone.
-	// A new resource can reuse a deleted one's name while a dialog is open.
-	data, err := libraryBytes()
+func syncCommitted(kind, action string) error {
+	var res *library.Result
+	var err error
+	if kind == "指令集" {
+		res, err = library.SaveInstructions(library.InstructionsChange{})
+	} else {
+		res, err = library.Sync()
+	}
 	if err != nil {
-		return err
+		return committedIssue(action + "，同步中断，请重试「同步分配」")
 	}
-	if sha256.Sum256(data) != lib.revision {
-		return core.ErrChanged
+	if len(res.Problems) > 0 {
+		return committedIssue(fmt.Sprintf("%s，%d 个同步问题，详见「同步分配」", action, len(res.Problems)))
 	}
-	switch kind {
-	case "技能":
-		return libraryResult(library.DeleteSkill(r.Name, true))
-	case "MCP 服务":
-		return libraryResult(library.RemoveServer(r.Name))
-	case "指令集":
-		if r.Note == "" || r.Note == "default" {
-			return errors.New("默认指令集可在编辑器中清空")
+	return nil
+}
+
+func impact(r Resource) string {
+	var lines []string
+	if r.bundle != "" {
+		lines = append(lines, "所属插件　"+r.bundle)
+	}
+	if len(r.Agents) > 0 {
+		lines = append(lines, "全局 Agent　"+strings.Join(r.Agents, "、"))
+	}
+	for _, p := range r.projects {
+		lines = append(lines, "项目　"+p.Dir+" · "+p.note())
+	}
+	if r.subRules > 0 {
+		lines = append(lines, fmt.Sprintf("包含 %d 条子规则及其锁定状态。", r.subRules))
+	}
+	if r.external {
+		lines = append(lines, "外部链接，原文件保留在原位置。")
+	}
+	if r.disabled {
+		lines = append(lines, "当前已禁用。")
+	}
+	if len(lines) == 0 {
+		return "没有 Agent 或项目分配。"
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (lib *ResourceLibrary) removalImpact(kind string, r Resource) string {
+	var lines []string
+	if kind == "插件" {
+		for _, k := range []string{"技能", "MCP 服务", "子 Agent", "Hooks"} {
+			for _, part := range lib.Categories[k] {
+				if part.bundle == r.Name {
+					lines = append(lines, k+"「"+part.Name+"」\n"+impact(part))
+				}
+			}
 		}
-		return libraryResult(library.SaveInstructions(library.InstructionsChange{Remove: r.Note}))
-	case "项目":
-		return libraryResult(library.RemoveProject(r.Note, true))
-	case "子 Agent":
-		return libraryResult(library.RemoveSubagents([]string{r.Name}))
-	case "命令":
-		return libraryResult(library.RemoveCommands([]string{r.Name}))
-	case "规则":
-		return libraryResult(library.RemoveRules([]string{r.Name}))
-	case "Hooks":
-		return libraryResult(library.RemoveHooks([]string{r.Name}))
-	case "环境变量":
-		return libraryResult(library.RemoveEnv(r.Name))
-	case "插件":
-		return libraryResult(library.RemovePlugin(r.Name))
-	default:
-		return errors.New("此资源没有删除操作")
 	}
+	return strings.Join(append([]string{impact(r)}, lines...), "\n")
+}
+
+func (d *Library) confirmRemove(lib *ResourceLibrary, kind string, r Resource) {
+	if kind == "项目" {
+		d.Host.PromptSheet(&core.Sheet{Title: "从列表移除项目", Submit: "移除项目", Body: func(c *ui.Context) {
+			widgets.Paragraph(c, r.Note+"\n仅移出项目列表。项目目录、已写入的配置和文件均保留。")
+		}, Apply: func(context.Context) (string, error) {
+			return changeResult("已从列表移除项目", lib.remove(kind, r))
+		}, Success: func(msg string) {
+			if d.projectFilter == r.Note {
+				d.projectFilter = ""
+			}
+			d.Tell(msg)
+		}})
+		return
+	}
+	text := lib.removalImpact(kind, r)
+	d.Host.PromptSheet(&core.Sheet{Title: "移入回收站", Submit: "移入回收站", Body: func(c *ui.Context) {
+		widgets.Paragraph(c, kind+"「"+r.Name+"」将从整个资源库移除，可在本机回收站恢复。")
+		widgets.Paragraph(c, syncScope(kind))
+		widgets.Paragraph(c, text)
+		if kind == "MCP 服务" || kind == "环境变量" {
+			widgets.Paragraph(c, "配置值随记录由当前 Windows 用户加密保存。")
+		}
+	}, Apply: func(context.Context) (string, error) {
+		return changeResult("已移入回收站，可恢复", lib.remove(kind, r))
+	}, Success: d.Tell})
+}
+
+func syncScope(kind string) string {
+	if kind == "指令集" {
+		return "将同步所有接收指令的 Agent。"
+	}
+	return "将同步整个资源库的分配，包括筛选范围外的 Agent 和项目。"
+}
+
+func (d *Library) trashRow(c *ui.Context, lib *ResourceLibrary, r Resource) {
+	if r.trash == nil {
+		return
+	}
+	c = c.Key(r.trash.ID)
+	restore := func() { d.confirmRestore(lib, r) }
+	note := r.trash.Kind + " · " + r.trash.Removed.Local().Format("2006-01-02 15:04")
+	if r.trash.Purging {
+		note = "清理中断，请继续彻底删除"
+	} else if r.trash.Pending {
+		note = "移入中断，请恢复原文件"
+	}
+	widgets.Row(c, 56).Gap(5).Children(func() {
+		widgets.Flex(widgets.Action(c, "查看回收记录 "+r.Name, restore)).Disabled(r.trash.Purging || d.Saving || d.Shelf.Busy).Height(49).PaddingX(5).Justify(ui.Start).Children(func() {
+			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
+				widgets.Tip(c, widgets.Label(c, r.Name, 15, widgets.Ink).FontWeight(600), r.Name)
+				widgets.Tip(c, widgets.Label(c, note, 13, widgets.Body), note)
+			})
+		})
+		widgets.Button(c, "恢复", false, restore).Disabled(r.trash.Purging || d.Saving || d.Shelf.Busy)
+		widgets.IconButton(c, "trash", "彻底删除", false, func() {
+			text := "永久删除本机回收站中的" + r.trash.Kind + "「" + r.Name + "」及其回收文件。"
+			if r.trash.Parts > 1 {
+				text += fmt.Sprintf("包括 %d 个插件组件。", r.trash.Parts-1)
+			}
+			if r.subRules > 0 {
+				text += fmt.Sprintf("包括 %d 条子规则。", r.subRules)
+			}
+			text += "此操作无法撤销。外部文件与 Magpie 原有备份保留。"
+			d.Host.Confirm("彻底删除", text, "彻底删除", func() error { return lib.purge(r) })
+		}).Label("彻底删除 " + r.Name).Disabled(r.trash.Pending || d.Saving || d.Shelf.Busy)
+	})
+	widgets.Rule(c)
+}
+
+func (d *Library) confirmRestore(lib *ResourceLibrary, r Resource) {
+	withProjects := true
+	d.Host.PromptSheet(&core.Sheet{Title: "恢复" + r.trash.Kind, Submit: "恢复", Body: func(c *ui.Context) {
+		widgets.Paragraph(c, "恢复「"+r.Name+"」及原有启用状态和 Agent 分配。遇到同名资源或文件会停止。")
+		widgets.Paragraph(c, syncScope(r.trash.Kind))
+		widgets.Paragraph(c, impact(r))
+		if r.trash.Parts > 1 {
+			widgets.KeyValue(c, "随插件恢复", fmt.Sprintf("%d 个组件", r.trash.Parts-1))
+		}
+		if len(r.projects) > 0 && !r.trash.Pending {
+			widgets.Checked(c, "恢复项目分配及项目内禁用设置", &withProjects)
+			if !withProjects {
+				widgets.Paragraph(c, "本次仅恢复全局分配，原项目例外也将放弃。")
+			}
+			var missing []string
+			for _, p := range r.projects {
+				if !slices.ContainsFunc(lib.Categories["项目"], func(row Resource) bool { return row.Note == p.Dir }) {
+					missing = append(missing, filepath.Base(p.Dir))
+				}
+			}
+			if len(missing) > 0 {
+				widgets.Paragraph(c, "项目已移出列表，请重新添加或取消勾选。"+strings.Join(missing, "、"))
+			}
+		}
+	}, Apply: func(context.Context) (string, error) {
+		return changeResult("已恢复"+r.trash.Kind, lib.restore(r, withProjects))
+	}, Success: d.Tell})
 }

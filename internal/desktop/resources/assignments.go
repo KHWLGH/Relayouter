@@ -19,8 +19,23 @@ type assignment struct {
 }
 
 func (lib *ResourceLibrary) agentsFor(kind string) []widgets.Item {
-	if kind == "技能" || kind == "MCP 服务" {
+	if kind == "技能" || kind == "MCP 服务" || kind == "指令集" || kind == "环境变量" {
 		return lib.Targets[kind]
+	}
+	var ids []string
+	switch kind {
+	case "命令":
+		ids = library.CommandAgents
+	case "规则":
+		ids = library.RuleAgents
+	case "子 Agent":
+		ids = library.SubagentAgents
+	}
+	if len(ids) > 0 {
+		return slices.DeleteFunc(slices.Clone(lib.Agents), func(a widgets.Item) bool {
+			base, _, _ := strings.Cut(a.ID, "@wsl:")
+			return !slices.Contains(ids, base)
+		})
 	}
 	return lib.Agents
 }
@@ -82,7 +97,7 @@ func agentButton(c *ui.Context, key string, agent widgets.Item, on bool, toggle 
 const targetSize = 30
 
 func quickTargets(agents []widgets.Item, room float32) []widgets.Item {
-	return agents[:min(len(agents), 7, max(0, int(room)/(targetSize+5)))]
+	return agents[:min(len(agents), 7, max(1, int(room)/(targetSize+5)))]
 }
 
 func assignmentNote(kind string, r Resource, quick []widgets.Item) string {
@@ -114,17 +129,17 @@ func (d *Library) quickAssignment(c *ui.Context, kind string, r Resource, agent 
 		d.Host.Change("已更新 "+agent.Name+" 的"+kind, func() error {
 			return setAssignment(kind, r.Name, agent.ID, !on)
 		})
-	}).Size(targetSize, targetSize).Shrink(0).Radius(8).Disabled(d.Saving || d.Shelf.Busy)
+	}).Size(targetSize, targetSize).Shrink(0).Radius(6).Disabled(d.Saving || d.Shelf.Busy)
 	if on {
-		button.Border(1.5, widgets.Ink)
+		button.Border(1, widgets.Ink)
 	} else if !button.Hovered() {
-		button.Opacity(.55).Border(1, widgets.Line)
+		button.Opacity(.55)
 	}
 	widgets.Tip(c, button, label).Children(func() {
-		widgets.Brand(c, agent.ID, icon, 21)
+		widgets.Brand(c, agent.ID, icon, 18)
 		if on {
-			ui.Box(c).Absolute().Right(-2).Bottom(-2).Size(13, 13).Radius(7).Background(widgets.Ink).Center().IgnoreInput(true).Children(func() {
-				widgets.Icon(c, "ok", 10, widgets.Reverse)
+			ui.Box(c).Absolute().Right(-1).Bottom(-1).Size(11, 11).Radius(6).Background(widgets.Ink).Center().IgnoreInput(true).Children(func() {
+				widgets.Icon(c, "ok", 9, widgets.Reverse)
 			})
 		}
 	})
@@ -138,6 +153,13 @@ func setAssignment(kind, name, agent string, on bool) error {
 	case "技能":
 		return libraryResult(library.SomeSkillsAgents(names, ids, on))
 	case "MCP 服务":
+		current, err := storedServer(name)
+		if err != nil {
+			return err
+		}
+		if current.Hidden {
+			return core.ErrChanged
+		}
 		if err := libraryResult(library.SomeServersAgents(names, ids, on)); err != nil {
 			return err
 		}
@@ -162,27 +184,109 @@ var assignResource = map[string]func(string, []string) (*library.Result, error){
 }
 
 func (d *Library) manageResource(lib *ResourceLibrary, kind string, r Resource) {
+	if d.projectFilter != "" {
+		for _, p := range lib.projects {
+			if p.Dir == d.projectFilter {
+				d.assignProject(lib, p, kind, r)
+				return
+			}
+		}
+	}
 	options := assignments(lib.agentsFor(kind), r.Agents)
 	d.Host.PromptSheet(&core.Sheet{Title: r.Name, Submit: "保存分配", Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "资源类型", kind)
-		if r.Note != "" {
+		if r.Note != "" && kind != "指令集" {
 			widgets.Paragraph(c, r.Note)
 		}
+		if kind == "技能" || kind == "MCP 服务" || kind == "插件" || kind == "指令集" {
+			label, note := "禁用", "暂停使用并保留分配"
+			if kind == "技能" {
+				label = "在本机禁用"
+			}
+			if r.disabled {
+				label, note = "启用", "按已保存的分配恢复使用"
+			}
+			widgets.LinkRow(c, label, note, func() { d.confirmEnabled(lib, kind, r) })
+		}
+		if kind == "指令集" {
+			widgets.LinkRow(c, "编辑共享指令", "管理接收指令的 Agent", func() { d.editInstructions("") })
+		}
 		pickAgents(c, options)
-		if (kind == "技能" || kind == "MCP 服务") && len(lib.projects) > 0 {
+		if len(chosenAgents(options)) > 0 {
+			widgets.LinkRow(c, "取消全部分配", "保存后撤下全局分配", func() {
+				for i := range options {
+					options[i].on = false
+				}
+			})
+		}
+		if slices.Contains(projectKinds, kind) && len(lib.projects) > 0 {
 			widgets.SectionLabel(c, "项目分配")
 			for _, p := range lib.projects {
-				widgets.LinkRow(c, filepath.Base(p.Dir), p.Dir, func() { d.assignProject(lib, p, kind, r.Name) })
+				use := r.useIn(p.Dir)
+				widgets.LinkRow(c.Key(p.Dir), filepath.Base(p.Dir), use.note()+" · "+p.Dir, func() { d.assignProject(lib, p, kind, r) })
 			}
 		}
-		widgets.LinkRow(c, "移除"+kind, "从资源库和 Agent 移除", func() { d.confirmRemove(lib, kind, r) })
+		if kind != "指令集" || r.Note != "default" {
+			widgets.LinkRow(c, "移入回收站", "撤下分配，可在本机恢复", func() { d.confirmRemove(lib, kind, r) })
+		}
 	}, Apply: func(context.Context) (string, error) {
+		if _, err := lib.current(); err != nil {
+			return "", err
+		}
+		ids := chosenAgents(options)
+		if kind == "指令集" {
+			return changeResult("已更新指令集分配", lib.assignSet(r.Note, ids))
+		}
+		if kind == "MCP 服务" && r.disabled {
+			server, err := storedServer(r.Name)
+			if err != nil {
+				return "", err
+			}
+			server.Paused = ids
+			return changeResult("已更新禁用期间的分配", libraryResult(library.SaveServer(r.Name, *server)))
+		}
 		save, ok := assignResource[kind]
 		if !ok {
 			return "", fmt.Errorf("此资源没有可编辑的分配")
 		}
-		return "", libraryResult(save(r.Name, chosenAgents(options)))
-	}})
+		return changeResult("已更新分配", libraryResult(save(r.Name, ids)))
+	}, Success: d.Tell})
+}
+
+func (d *Library) confirmEnabled(lib *ResourceLibrary, kind string, r Resource) {
+	verb := "禁用"
+	if r.disabled {
+		verb = "启用"
+	}
+	note := verb + "「" + r.Name + "」，保留资源和原分配。"
+	if kind == "技能" {
+		note += " 此开关仅对本机生效。"
+	}
+	d.Host.PromptSheet(&core.Sheet{Title: verb + kind, Submit: verb, Body: func(c *ui.Context) {
+		widgets.Paragraph(c, note)
+		widgets.Paragraph(c, lib.removalImpact(kind, r))
+	}, Apply: func(context.Context) (string, error) {
+		if _, err := lib.current(); err != nil {
+			return "", err
+		}
+		var err error
+		on := r.disabled
+		switch kind {
+		case "技能":
+			err = libraryResult(library.SkillHere(r.Name, on))
+		case "MCP 服务":
+			err = libraryResult(library.ServerOn(r.Name, on))
+		case "插件":
+			err = libraryResult(library.PluginOn(r.Name, on))
+		case "指令集":
+			change := library.InstructionsChange{On: map[string]bool{r.Note: on}}
+			if on && len(r.Agents) > 0 {
+				change.SetAgents = map[string][]string{r.Note: r.Agents}
+			}
+			err = libraryResult(library.SaveInstructions(change))
+		}
+		return changeResult("已"+verb, err)
+	}, Success: d.Tell})
 }
 
 func (d *Library) project(lib *ResourceLibrary, p *library.Project) {
@@ -190,42 +294,140 @@ func (d *Library) project(lib *ResourceLibrary, p *library.Project) {
 		widgets.Paragraph(c, p.Dir)
 		widgets.LinkRow(c, "项目指令", "编辑此项目的专用指令", func() {
 			content := p.Instr
-			opts := assignments(lib.Agents, p.InstrAgents)
+			opts := assignments(lib.projectTargets("指令集"), p.InstrAgents)
 			d.Host.PromptSheet(&core.Sheet{Title: "项目指令", Body: func(c *ui.Context) {
+				if p.InstrWith != "" {
+					for _, other := range lib.projects {
+						if other != p && other.InstrWith == p.InstrWith {
+							widgets.Paragraph(c, "正文同时更新到 "+other.Dir)
+						}
+					}
+				}
 				widgets.Area(c, "指令正文", &content, 224)
 				pickAgents(c, opts)
 			}, Apply: func(context.Context) (string, error) {
+				if _, err := lib.current(); err != nil {
+					return "", err
+				}
 				ids := chosenAgents(opts)
-				return "", libraryResult(library.ProjectInstructions(p.Dir, library.ProjectInstr{Text: &content, Agents: &ids}))
-			}})
+				return changeResult("已保存项目指令", libraryResult(library.ProjectInstructions(p.Dir, library.ProjectInstr{Text: &content, Agents: &ids})))
+			}, Success: d.Tell})
 		})
-		for _, kind := range []string{"技能", "MCP 服务"} {
+		for _, kind := range projectKinds {
+			if len(lib.Categories[kind]) == 0 {
+				continue
+			}
 			widgets.SectionLabel(c, kind)
 			for _, r := range lib.Categories[kind] {
-				ids := p.Skills[r.Name]
-				if kind == "MCP 服务" {
-					ids = p.Servers[r.Name]
-				}
-				widgets.LinkRow(c.Key(kind+r.Name), r.Name, widgets.Fallback(strings.Join(ids, "、"), "未分配"), func() { d.assignProject(lib, p, kind, r.Name) })
+				use := r.useIn(p.Dir)
+				widgets.LinkRow(c.Key(kind+r.Name), r.Name, use.note(), func() { d.assignProject(lib, p, kind, r) })
 			}
 		}
 	}})
 }
 
-func (d *Library) assignProject(lib *ResourceLibrary, p *library.Project, kind, name string) {
-	ids := p.Skills[name]
-	if kind == "MCP 服务" {
-		ids = p.Servers[name]
+func projectSupports(kind, id string) bool {
+	switch kind {
+	case "技能":
+		return library.ProjectSkillsDir(id) != ""
+	case "MCP 服务":
+		return library.ProjectMCPFile(id) != ""
+	case "子 Agent":
+		return library.ProjectSubagentsDir(id) != ""
+	case "Hooks":
+		return library.ProjectHooksFile(id) != ""
+	case "指令集":
+		return library.ProjectInstrFile(id) != ""
+	case "插件":
+		return library.ProjectSkillsDir(id) != "" || library.ProjectMCPFile(id) != "" || library.ProjectSubagentsDir(id) != "" || library.ProjectHooksFile(id) != ""
 	}
-	opts := assignments(lib.agentsFor(kind), ids)
+	return false
+}
+
+func (lib *ResourceLibrary) projectTargets(kind string) []widgets.Item {
+	return slices.DeleteFunc(slices.Clone(lib.Agents), func(a widgets.Item) bool { return !projectSupports(kind, a.ID) })
+}
+
+func (d *Library) assignProject(lib *ResourceLibrary, p *library.Project, kind string, r Resource) {
+	name := r.Name
+	use := r.useIn(p.Dir)
+	opts := assignments(lib.projectTargets(kind), use.Agents)
 	d.Host.PromptSheet(&core.Sheet{Title: "项目分配", Submit: "应用到项目", Body: func(c *ui.Context) {
 		widgets.KeyValue(c, kind, name)
 		widgets.Paragraph(c, p.Dir)
+		if len(r.Agents) > 0 {
+			widgets.KeyValue(c, "全局分配", strings.Join(r.Agents, "、"))
+		}
+		if len(use.ViaPlugin) > 0 {
+			widgets.KeyValue(c, "随插件 "+r.bundle, strings.Join(use.ViaPlugin, "、"))
+		}
+		if (kind == "技能" || kind == "MCP 服务") && len(r.Agents)+len(use.Off) > 0 {
+			widgets.LinkRow(c, "项目内禁用", widgets.Fallback(strings.Join(use.Off, "、"), "管理全局分配的例外"), func() { d.projectOff(lib, kind, r, use) })
+		}
 		pickAgents(c, opts)
 	}, Apply: func(context.Context) (string, error) {
-		if kind == "技能" {
-			return "", libraryResult(library.ProjectSkill(p.Dir, name, chosenAgents(opts)))
+		if _, err := lib.current(); err != nil {
+			return "", err
 		}
-		return "", libraryResult(library.ProjectServer(p.Dir, name, chosenAgents(opts)))
-	}})
+		ids := chosenAgents(opts)
+		for _, id := range ids {
+			if slices.Contains(use.Off, id) {
+				return "", fmt.Errorf("请先解除 %s 在项目内的禁用", id)
+			}
+		}
+		var err error
+		switch kind {
+		case "技能":
+			err = libraryResult(library.ProjectSkill(p.Dir, name, ids))
+		case "MCP 服务":
+			err = libraryResult(library.ProjectServer(p.Dir, name, ids))
+		case "子 Agent":
+			err = libraryResult(library.ProjectSubagents(p.Dir, []string{name}, ids))
+		case "Hooks":
+			err = libraryResult(library.ProjectHooks(p.Dir, []string{name}, ids))
+		case "插件":
+			err = libraryResult(library.ProjectPlugin(p.Dir, name, ids))
+		default:
+			return "", core.ErrChanged
+		}
+		return changeResult("已更新项目分配", err)
+	}, Success: d.Tell})
+}
+
+func (d *Library) projectOff(lib *ResourceLibrary, kind string, r Resource, use projectUse) {
+	supported := library.ProjectOffAgents()
+	if kind == "技能" {
+		supported = library.ProjectSkillOffAgents()
+	}
+	var targets []widgets.Item
+	for _, id := range supported {
+		if slices.Contains(r.Agents, id) {
+			targets = append(targets, widgets.Item{ID: id, Name: id})
+		}
+	}
+	options := assignments(targets, use.Off)
+	d.Host.PromptSheet(&core.Sheet{Title: "项目内禁用", Submit: "保存例外", Body: func(c *ui.Context) {
+		widgets.Paragraph(c, use.Dir+"\n在此项目内禁用「"+r.Name+"」的全局分配，取消选择即可恢复。")
+		for i := range options {
+			a := &options[i]
+			widgets.Checked(c, "禁用 "+a.agent.Name, &a.on)
+		}
+		if len(options) == 0 {
+			widgets.Empty(c, "当前全局分配不支持项目内禁用")
+		}
+	}, Apply: func(context.Context) (string, error) {
+		if _, err := lib.current(); err != nil {
+			return "", err
+		}
+		ids := chosenAgents(options)
+		for _, id := range ids {
+			if slices.Contains(use.Agents, id) {
+				return "", fmt.Errorf("请先取消 %s 的项目分配", id)
+			}
+		}
+		if kind == "技能" {
+			return changeResult("已更新项目例外", libraryResult(library.ProjectSkillsOff(use.Dir, []string{r.Name}, ids)))
+		}
+		return changeResult("已更新项目例外", libraryResult(library.ProjectServerOff(use.Dir, r.Name, ids)))
+	}, Success: d.Tell})
 }
