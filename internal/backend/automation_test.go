@@ -48,6 +48,7 @@ func TestBackgroundUI(t *testing.T) {
 	// Automation must stay invisible even with the normal window preference.
 	s.OpenInTray = false
 	s.AgentOrder = []string{"codex"}
+	s.RedactModelOff = true
 	if err := settings.Save(s); err != nil {
 		t.Fatal(err)
 	}
@@ -242,8 +243,94 @@ func (ui *automation) checkWorkspaceNavigation(previews string) {
 	ui.find("界面缩放")
 	ui.find("登录系统时启动 Relayouter")
 	ui.snapshot(previews, "background-local-settings.png")
+	ui.press(ui.find("备份与恢复"))
+	ui.find("备份设置")
+	ui.snapshot(previews, "background-backup.png")
+	ui.press(ui.find("运行诊断"))
+	ui.find("检查网关")
+	ui.press(ui.find("隐私与安全"))
+	ui.press(ui.find("网关会话记录"))
+	ui.press(ui.find("保留策略"))
+	ui.find("保存策略")
+	ui.press(ui.find("取消"))
+	ui.checkMasking(previews)
+	ui.search("添加供应商", "添加供应商")
+	ui.find("快捷填写")
+	ui.press(ui.find("提取图标"))
+	ui.find("网站或图片地址")
+	ui.find("从 API 提取")
+	ui.snapshot(previews, "background-provider-icon.png")
+	ui.press(ui.find("请求与认证"))
+	ui.find("添加额外请求头")
+	ui.snapshot(previews, "background-provider-options.png")
+	ui.press(ui.find("取消"))
 	ui.checkResourceTrash(previews)
 	ui.hiddenWindows(1)
+}
+
+func (ui *automation) checkMasking(previews string) {
+	ui.t.Helper()
+	ui.press(ui.find("请求脱敏"))
+	ui.find("自定义规则")
+	ui.press(ui.find("本机脱敏模型"))
+	ui.find("关闭面板")
+	waitUntil(ui.t, "masking models unavailable", func() bool {
+		return slices.ContainsFunc(ui.nodes(), func(n uiNode) bool { return n.Label == "AstrLink Guard" })
+	})
+	ui.snapshot(previews, "background-mask-models.png")
+	ui.press(ui.find("关闭面板"))
+	ui.press(ui.find("启用脱敏"))
+	waitUntil(ui.t, "the empty policy did not enable secret detection", func() bool {
+		s, err := settings.LoadChecked()
+		return err == nil && s.Redact && !s.MaskingOff && ui.element("启用脱敏") != ""
+	})
+	ui.press(ui.find("自定义规则"))
+	ui.press(ui.find("添加规则"))
+	typeIn := func(label, content string) {
+		ui.t.Helper()
+		ui.call("act", map[string]any{"id": ui.find(label), "action": "focus"}, nil)
+		ui.input("text", content)
+	}
+	typeIn("类型标识", "BUILD")
+	typeIn("匹配内容", "demo-local-")
+	ui.snapshot(previews, "background-mask-editor.png")
+	ui.press(ui.find("保存"))
+	waitUntil(ui.t, "custom rule was not saved", func() bool {
+		s, err := settings.LoadChecked()
+		return err == nil && len(s.RedactRules) == 1 && s.RedactRules[0].Kind == "BUILD" &&
+			s.RedactRules[0].Prefix == "demo-local-" && ui.element("启用脱敏") != ""
+	})
+	ui.press(ui.find("查看测试脱敏"))
+	typeIn("待检查文本", "build demo-local-ABCD1234")
+	ui.press(ui.find("预览结果"))
+	waitUntil(ui.t, "local masking preview did not classify the test value", func() bool {
+		return slices.ContainsFunc(ui.nodes(), func(n uiNode) bool { return strings.Contains(n.Label, "替换 1 处") })
+	})
+	ui.snapshot(previews, "background-mask-test.png")
+	ui.press(ui.find("完整检测"))
+	ui.press(ui.find("预览结果"))
+	waitUntil(ui.t, "gateway preview did not use the saved custom rule", func() bool {
+		return slices.ContainsFunc(ui.nodes(), func(n uiNode) bool { return strings.Contains(n.Label, "替换 1 处") })
+	})
+	ui.press(ui.find("查看脱敏记录"))
+	ui.press(ui.find("查看测试脱敏"))
+	ui.find("待检查文本")
+	if ui.element("清空") != "" || ui.element("预览结果") != "" {
+		ui.t.Fatal("sample text survived leaving the local preview")
+	}
+	ui.press(ui.find("查看脱敏规则"))
+	ui.press(ui.find("自定义规则"))
+	ui.press(ui.find("移除规则 1"))
+	ui.press(ui.find("保存"))
+	waitUntil(ui.t, "custom rule still present", func() bool {
+		s, err := settings.LoadChecked()
+		return err == nil && len(s.RedactRules) == 0 && ui.element("启用脱敏") != ""
+	})
+	ui.press(ui.find("启用脱敏"))
+	waitUntil(ui.t, "turning masking off lost the saved choices", func() bool {
+		s, err := settings.LoadChecked()
+		return err == nil && s.MaskingOff && s.Redact && ui.element("启用脱敏") != ""
+	})
 }
 
 func (ui *automation) checkResourceTrash(previews string) {
