@@ -65,6 +65,8 @@ type Explorer struct {
 	InspectFirst      int
 	InspectLast       int
 	OverviewScroll    ui.ScrollState
+	ReduceMotion      bool
+	rain              rainClock
 	overviewLimit     map[string]int
 	Rankings          map[string]overviewOrder
 	OverviewJump      string

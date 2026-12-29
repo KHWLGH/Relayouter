@@ -175,19 +175,7 @@ func (d *Explorer) Banner(c *ui.Context, p *stats.Page) float32 {
 	ui.Box(c).FillWidth().Height(h).Shrink(0).Background(widgets.Sky).Clip().Children(func() {
 		ui.Image(c, widgets.Art).Absolute().Right(0).Top(0).Size(3*h, h).Fit(ui.Cover)
 		ui.Box(c).Absolute().Right(3*h-96).Top(0).Size(97, h).Gradient(widgets.Sky, widgets.Sky.Alpha(0), 90)
-		// Original rain overlay, anchored to the right edge of the artwork.
-		ui.Box(c).Absolute().Right(0).Top(0).Size(720, h).Draw(func(p *ui.Painter, r ui.Rect) {
-			var rain ui.Path
-			for _, v := range [][3]float32{
-				{-714, 89, 23}, {-666, 5, 46}, {-673, 87, 13}, {-590, 14, 8}, {-609, 73, 29},
-				{-628, 171, 44}, {-529, 110, 21}, {-478, 27, 42}, {-470, 169, 33}, {-432, 115, 12},
-				{-375, 152, 33}, {-347, 86, 22}, {-281, 188, 26},
-			} {
-				x, y := r.X+r.W+v[0]*k, r.Y+v[1]*k
-				rain.MoveTo(x, y).LineTo(x-v[2]*k*widgets.Tokens.Decoration.RainSlope, y+v[2]*k)
-			}
-			p.StrokePath(&rain, .85, ui.Hex("#FFFFFF").Alpha(.7))
-		})
+		d.rainOverlay(c)
 		crosses(c)
 		title := widgets.PeriodName(d.Query.Period)
 		switch d.Query.Period {

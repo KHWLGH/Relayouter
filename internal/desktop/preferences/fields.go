@@ -143,7 +143,7 @@ func (d *Editor) chooseSetting(f Preference, value string) {
 	apply := func() error { return saveSetting(f.Key, f.Inline, settingValue(f, value)) }
 	message := "已更新" + f.Title
 	switch f.Key {
-	case "theme", "contrast", "uiFont", "codeFont", "currency", "totalCurrency", "chineseUnits",
+	case "theme", "contrast", "reduceMotion", "uiFont", "codeFont", "currency", "totalCurrency", "chineseUnits",
 		"openInTray", "tray", "trayNoNumber", "trayNoCost", "trayPace", "trayUsageEvery", "trayCurrency":
 		d.Host.ChangeDisplay(f.Key, message, apply)
 	case "dayStart":

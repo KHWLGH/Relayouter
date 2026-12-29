@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -17,6 +18,53 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
+
+func TestBannerMotion(t *testing.T) {
+	widgets.LoadDesign()
+	d := fixture()
+	d.Foreground = true
+	builds := 0
+	tt := ui.NewTester(func(c *ui.Context) {
+		builds++
+		d.view(c)
+	}, defaultWidth, defaultHeight)
+	frame := func() []byte { return bytes.Clone(tt.Image().Pix) }
+	moving := func() bool {
+		t.Helper()
+		before := frame()
+		tt.Advance(180 * time.Millisecond)
+		return !bytes.Equal(before, tt.Image().Pix)
+	}
+	initial := builds
+	if !moving() || builds != initial {
+		t.Fatalf("expected a paint-only rain frame, view builds %d -> %d", initial, builds)
+	}
+	d.pauseMonitor()
+	tt.Frame()
+	if moving() {
+		t.Fatal("rain kept moving while the window was inactive")
+	}
+	d.resumeMonitor()
+	tt.Frame()
+	if !moving() {
+		t.Fatal("rain did not resume with the window")
+	}
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	if moving() {
+		t.Fatal("ignored Windows reduced motion")
+	}
+	d.ReduceMotion = true
+	tt.SetPreferences(ui.Preferences{})
+	if moving() {
+		t.Fatal("ignored the saved reduced motion setting")
+	}
+	d.ReduceMotion = false
+	d.OverviewScroll.Y = 380
+	tt.Frame()
+	if moving() {
+		t.Fatal("rain painted outside the visible banner")
+	}
+}
 
 func TestReplaceLoadingSheet(t *testing.T) {
 	d := newDesktop()

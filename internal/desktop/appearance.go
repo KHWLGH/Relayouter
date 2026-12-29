@@ -14,6 +14,7 @@ type appearance struct {
 
 func (d *desktop) loadAppearance(s *settings.Settings) {
 	old := d.appearance
+	d.ReduceMotion = s.ReduceMotion
 	d.ThemeMode = s.Theme
 	d.appearance = appearance{contrast: s.Contrast, onTop: s.OnTop}
 	if s.UIFont != nil {

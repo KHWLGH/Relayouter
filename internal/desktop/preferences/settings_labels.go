@@ -9,7 +9,7 @@ var SettingLabels = map[string]struct{ Category, Title string }{
 	"contrast":           {"通用", "对比度"},
 	"accent":             {"Magpie", "强调色"},
 	"colorblind":         {"Magpie", "色觉模式"},
-	"reduceMotion":       {"Magpie", "减少动态效果"},
+	"reduceMotion":       {"通用", "减少动态效果"},
 	"noBird":             {"Magpie", "隐藏加载动画"},
 	"noSavings":          {"Magpie", "隐藏节省费用"},
 	"lang":               {"Magpie", "语言"},

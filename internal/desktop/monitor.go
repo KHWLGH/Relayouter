@@ -101,6 +101,9 @@ func (d *desktop) pauseMonitor() {
 
 func (d *desktop) resumeMonitor() {
 	d.Foreground = true
+	if d.Win != nil {
+		d.Win.Invalidate()
+	}
 	d.startMonitor(true)
 }
 
