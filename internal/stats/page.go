@@ -12,8 +12,8 @@ const PageSize = 100
 
 // The page format may change without invalidating the expensive daily
 // projections. When a persisted fact or hour changes, bump both versions.
-const projectionVersion = 16
-const dailyVersion = 13
+const projectionVersion = 17
+const dailyVersion = 14
 
 type Query struct {
 	Period                         usage.Period
@@ -27,6 +27,7 @@ type Query struct {
 	Label                          string `json:"-"`
 	labelMembers                   string
 	Purpose                        string
+	MCPServer, MCPTool             string `json:",omitempty"`
 	Route                          int64
 	Masked                         bool
 	Since, Before                  int64
@@ -68,6 +69,9 @@ type Page struct {
 	Keys                        map[string]KeyUse
 	Purposes                    []string
 	Rows                        []Request
+	Tools                       []usage.ToolCalls `json:"-"`
+	ToolFailures                int               `json:"-"`
+	toolsAt                     time.Time
 }
 
 type KeyUse struct {
@@ -143,6 +147,7 @@ type Request struct {
 	Caller, UpstreamKey                    string
 	Effort, Wire, Target, Reason, Kind     string
 	Requested, Served, Endpoint            string
+	MCPServer                              string `json:",omitempty"`
 	Retried                                int64
 	Swapped                                bool
 	Attempt, Reasoning                     int
@@ -250,9 +255,6 @@ func (p *rowProjector) account(provider, user string) string {
 
 func (p *rowProjector) request(r usage.Row) Request {
 	r.Model = p.model(r.Model)
-	r.Requested = p.model(r.Requested)
-	r.Served = p.model(r.Served)
-	r.Wire = p.model(r.Wire)
 	session := r.NativeSession
 	if session == "" {
 		session = r.Session
@@ -273,6 +275,12 @@ func (p *rowProjector) request(r usage.Row) Request {
 			source = r.Record.Source
 		}
 	}
+	if source == usage.SourceMCP {
+		return p.mcpRequest(&r, sessionID, labelSession)
+	}
+	r.Requested = p.model(r.Requested)
+	r.Served = p.model(r.Served)
+	r.Wire = p.model(r.Wire)
 	endpoint, _, _ := strings.Cut(r.Endpoint, "?")
 	var speed, floor float64
 	if r.Answered() && r.TTFT > 0 {

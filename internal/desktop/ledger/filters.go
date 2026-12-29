@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -82,6 +83,12 @@ var purposeNames = map[string]string{
 
 func FilterDescription(q stats.Query) string {
 	var parts []string
+	if q.MCPServer != "" {
+		parts = append(parts, "服务器 "+mcpServerName(q.MCPServer))
+	}
+	if q.MCPTool != "" {
+		parts = append(parts, "工具 "+mcpToolName(q.MCPTool))
+	}
 	if q.Rank.By != "" {
 		parts = append(parts, rankDescription(q.Rank))
 	}
@@ -238,6 +245,9 @@ func (d *Explorer) extraFilters(c *ui.Context, f *filterForm, p *stats.Page) {
 		choices = append(choices, widgets.NamedValue{Value: v, Name: purposeLabel(v)})
 	}
 	widgets.NamedChoice(c, "用途", &q.Purpose, choices)
+	if d.adjustedFilters(*q).PicksMCP() || q.Purpose == "" && q.Source == "" && !q.Through && slices.Contains(p.Purposes, usage.PurposeOf(usage.KindMCP)) {
+		d.mcpFilters(c, f)
+	}
 	widgets.NamedChoice(c, "用量指标", &q.Measure, requestMeasures)
 	d.deviceAndLabelFilters(c, q)
 	if keys := d.callerChoices(p.Callers, q.Caller); len(keys) > 0 {
@@ -271,7 +281,13 @@ func (d *Explorer) extraFilters(c *ui.Context, f *filterForm, p *stats.Page) {
 }
 
 func (d *Explorer) ApplyFilters() {
-	f := &d.Filters
+	if q, ok := d.Filters.query(); ok {
+		d.FilterRequests(q)
+	}
+}
+
+func (f *filterForm) query() (stats.Query, bool) {
+	f.issue = ""
 	q := f.Extra
 	q.Offset, q.Since, q.Before = 0, 0, 0
 	if f.window != "" && f.Period == f.window {
@@ -287,8 +303,7 @@ func (d *Explorer) ApplyFilters() {
 			original := RangeForm(f.Extra, time.Now().In(f.From.Location()))
 			if f.Timed == original.Timed && f.From.Equal(original.From) && f.To.Equal(original.To) {
 				q.Since, q.Before = f.Extra.Since, f.Extra.Before
-				d.FilterRequests(q)
-				return
+				return q, true
 			}
 		}
 		start, end := f.From.Truncate(time.Minute), f.To.Truncate(time.Minute)
@@ -298,7 +313,7 @@ func (d *Explorer) ApplyFilters() {
 		}
 		if !end.After(start) || start.Year() < 1678 || end.Year() > 2261 {
 			f.issue = "请选择有效的起止日期，截止时间需晚于开始时间。"
-			return
+			return stats.Query{}, false
 		}
 		if q.Period.IsRange() {
 			layout := time.DateOnly
@@ -308,27 +323,36 @@ func (d *Explorer) ApplyFilters() {
 			period, ok := usage.RangeOf(f.From.Format(layout), f.To.Format(layout))
 			if !ok {
 				f.issue = "请检查日期与截止时间"
-				return
+				return stats.Query{}, false
 			}
 			q.Period = period
 		} else {
 			q.Since, q.Before, q.Period = start.UnixNano(), end.UnixNano(), usage.All
 		}
 	}
-	d.FilterRequests(q)
+	return q, true
 }
 
 func (d *Explorer) exportRequests() {
-	if d.Index == nil || d.exporting {
+	d.exportCSV(d.Query, false)
+}
+
+func (d *Explorer) exportCSV(q stats.Query, tools bool) {
+	if d.Index == nil || d.Win == nil || d.exporting {
 		return
 	}
-	q, idx := d.Query, d.Index
+	title, prefix, unit := "导出筛选范围内的全部请求", "Relayouter-", " 条请求"
+	save := d.Index.SaveCSV
+	if tools {
+		title, prefix, unit = "导出 MCP 工具统计", "Relayouter-MCP-", " 条工具统计"
+		save = d.Index.SaveMCPCSV
+	}
 	d.exporting = true
 	go func() {
-		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: d.Win, Title: "导出筛选范围内的全部请求", DefaultPath: "Relayouter-" + time.Now().Format("20060102-1504") + ".csv", Filters: []mygo.FileFilter{{Name: "CSV 文件", Extensions: []string{"csv"}}}})
+		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: d.Win, Title: title, DefaultPath: prefix + time.Now().Format("20060102-1504") + ".csv", Filters: []mygo.FileFilter{{Name: "CSV 文件", Extensions: []string{"csv"}}}})
 		count := 0
 		if path != "" && err == nil {
-			count, err = idx.SaveCSV(d.Ctx, q, path)
+			count, err = save(d.Ctx, q, path)
 		}
 		if d.Ctx.Err() != nil {
 			return
@@ -338,7 +362,7 @@ func (d *Explorer) exportRequests() {
 			if err != nil {
 				d.Tell(core.ErrorText(err))
 			} else if path != "" {
-				d.Tell("已导出 " + widgets.Number(count) + " 条请求至 " + filepath.Base(path))
+				d.Tell("已导出 " + widgets.Number(count) + unit + "至 " + filepath.Base(path))
 			}
 		})
 	}()
@@ -349,7 +373,13 @@ func (d *Explorer) inspectTiming(r stats.Request) {
 	d.Host.PromptSheet(&core.Sheet{Title: "请求诊断", Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "时间", r.At.In(widgets.DisplayZone()).Format("2006-01-02 15:04:05.000"))
 		widgets.KeyValue(c, "状态", r.Status)
-		for _, v := range [][2]string{{"错误类型", r.Reason}, {"请求模型", r.Requested}, {"路由模型", r.Model}, {"上游模型名", r.Wire}, {"应答模型", r.Served}, {"推理强度", r.Effort}, {"上游服务", r.Target}, {"协议路径", r.Endpoint}} {
+		if r.Source == usage.SourceMCP {
+			widgets.KeyValue(c, "MCP 服务器", mcpServerName(r.MCPServer))
+			widgets.KeyValue(c, "MCP 工具", mcpToolName(r.Requested))
+		} else if r.Requested != "" {
+			widgets.KeyValue(c, "请求模型", r.Requested)
+		}
+		for _, v := range [][2]string{{"错误类型", r.Reason}, {"路由模型", r.Model}, {"上游模型名", r.Wire}, {"应答模型", r.Served}, {"推理强度", r.Effort}, {"上游服务", r.Target}, {"协议路径", r.Endpoint}} {
 			if v[1] != "" {
 				widgets.KeyValue(c, v[0], v[1])
 			}

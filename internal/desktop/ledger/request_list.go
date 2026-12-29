@@ -67,6 +67,8 @@ func (d *Explorer) requestCells(c *ui.Context, request *stats.Request, selected 
 		clockWidth = 83
 	}
 	stamp, model, provider := "时间", "模型", "供应商"
+	mcp := d.Query.PicksMCP()
+	tool, server := "工具", "服务器"
 	tokens, first, duration, cost := "Tokens", "首字", "耗时", "费用"
 	identity := func(label, id, icon string, width float32) {
 		if request == nil || id == "" {
@@ -86,6 +88,11 @@ func (d *Explorer) requestCells(c *ui.Context, request *stats.Request, selected 
 		}
 		model, provider = widgets.Display(r.Model), widgets.Display(r.Provider)
 		tokens = widgets.Number(r.Input + r.Output + r.Read + r.Write)
+		if mcp {
+			tool, server = mcpToolName(r.Requested), mcpServerName(r.MCPServer)
+		} else if r.Source == usage.SourceMCP {
+			model, tokens = "MCP · "+mcpLabel(*r), "—"
+		}
 		duration = widgets.Seconds(r.Duration)
 		if d.ContentWidth >= 810 {
 			first = widgets.Seconds(r.TTFT)
@@ -96,9 +103,18 @@ func (d *Explorer) requestCells(c *ui.Context, request *stats.Request, selected 
 	}
 	ui.Row(c).Fill().AlignItems(ui.Center).Gap(7).PaddingX(4).Children(func() {
 		cell(stamp, clockWidth, false)
-		t := cell(model, 0, false)
+		var name ui.Element
+		if mcp {
+			name = cell(tool, 0, false).Grow(1.3)
+			cell(server, 0, false)
+			if d.ContentWidth >= 700 {
+				cell(model, 0, false)
+			}
+		} else {
+			name = cell(model, 0, false)
+		}
 		if selected {
-			t.FontWeight(650)
+			name.FontWeight(650)
 		}
 		if d.ContentWidth >= 930 {
 			label, id := "Agent", ""
@@ -112,13 +128,17 @@ func (d *Explorer) requestCells(c *ui.Context, request *stats.Request, selected 
 		if request != nil {
 			id = request.Provider
 		}
-		identity(provider, id, d.ProviderIcons[id], min(148, d.ContentWidth*.15))
-		cell(tokens, min(102, d.ContentWidth*.135), true)
-		if d.ContentWidth >= 810 {
-			cell(first, 68, true)
+		if !mcp || d.ContentWidth >= 810 {
+			identity(provider, id, d.ProviderIcons[id], min(148, d.ContentWidth*.15))
+		}
+		if !mcp {
+			cell(tokens, min(102, d.ContentWidth*.135), true)
+			if d.ContentWidth >= 810 {
+				cell(first, 68, true)
+			}
 		}
 		cell(duration, 62, true)
-		if d.ContentWidth >= 700 {
+		if !mcp && d.ContentWidth >= 700 {
 			cell(cost, 88, true)
 		}
 		ui.Row(c).Width(84).AlignItems(ui.Center).Justify(ui.End).Children(func() {
@@ -186,7 +206,7 @@ func (d *Explorer) rowMenu(m *ui.Menu, i int, r stats.Request) {
 		d.Selected = i
 		d.Host.OpenRoute(r)
 	}
-	if !r.Remote && r.Session != "" && m.Item("阅读会话").Chosen() {
+	if d.canReadSession(r) && m.Item("阅读会话").Chosen() {
 		d.Selected = i
 		d.Host.OpenConversation(r.Session)
 	}
@@ -237,11 +257,15 @@ func (d *Explorer) TogglePeek() {
 func (d *Explorer) peekBar(c *ui.Context, r stats.Request) {
 	ui.Column(c).FillWidth().Background(widgets.Soft).Padding(5, 10).Shrink(0).Children(func() {
 		widgets.Row(c, 30).Gap(7).Children(func() {
-			widgets.Tip(c, widgets.Flex(widgets.Heading(c, widgets.Display(r.Model))), r.Model)
+			title := widgets.Display(r.Model)
+			if r.Source == usage.SourceMCP {
+				title = mcpLabel(r)
+			}
+			widgets.Tip(c, widgets.Flex(widgets.Heading(c, title)), title)
 			if !r.Remote && r.Route > 0 {
 				widgets.Button(c, "路由", false, func() { d.Host.OpenRoute(r) })
 			}
-			if !r.Remote && r.Session != "" {
+			if d.canReadSession(r) {
 				widgets.Button(c, "阅读会话", false, func() { d.Host.OpenConversation(r.Session) })
 			}
 			if !r.Remote && (r.Route > 0 || r.Session != "") {
@@ -256,6 +280,12 @@ func (d *Explorer) peekBar(c *ui.Context, r stats.Request) {
 		}
 		widgets.Row(c, 26).Gap(12).Children(func() {
 			widgets.Tip(c, widgets.Flex(widgets.Label(c, widgets.Display(r.Agent), 13, widgets.Body)), r.Agent)
+			if r.Source == usage.SourceMCP {
+				widgets.Tip(c, widgets.Flex(widgets.Label(c, widgets.Display(r.Model), 13, widgets.Body)), r.Model)
+				widgets.Label(c, "耗时  "+widgets.Seconds(r.Duration), 13, widgets.Ink)
+				d.requestStatus(c, r)
+				return
+			}
 			for _, field := range []struct{ label, value string }{
 				{"首字", widgets.Seconds(r.TTFT)}, {"输入", widgets.ShortNum(r.Input)}, {"输出", widgets.ShortNum(r.Output)}, {"费用", requestCost(r)},
 			} {

@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS facts(
     tokens INTEGER, usd REAL, has_input INTEGER, account TEXT, remote INTEGER, failed_try INTEGER,
     answer TEXT, unpriced INTEGER, ttft INTEGER, tps REAL, up_bytes INTEGER, down_bytes INTEGER,
     cache_read INTEGER, cache_write INTEGER, cache_known INTEGER, reasoning INTEGER,
-    computer TEXT, label_session TEXT
+    computer TEXT, label_session TEXT, mcp_server TEXT, mcp_tool TEXT
 );
 CREATE INDEX IF NOT EXISTS by_day ON facts(day);
 CREATE INDEX IF NOT EXISTS by_provider ON facts(provider,ts DESC,id);
@@ -386,7 +386,19 @@ func ensureMeasures(ctx context.Context, tx *sql.Tx) error {
 			return err
 		}
 	}
+	var hasMCP bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pragma_table_info('facts') WHERE name='mcp_server')").Scan(&hasMCP); err != nil {
+		return err
+	}
+	if !hasMCP {
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE facts ADD COLUMN mcp_server TEXT;
+			ALTER TABLE facts ADD COLUMN mcp_tool TEXT;
+			UPDATE daily SET digest=X'';`); err != nil {
+			return err
+		}
+	}
 	_, err := tx.ExecContext(ctx, `
+		CREATE INDEX IF NOT EXISTS by_mcp ON facts(ts DESC,id,mcp_server,mcp_tool,failed_try,purpose,source) WHERE mcp_server IS NOT NULL;
 		CREATE INDEX IF NOT EXISTS by_computer ON facts(computer,ts DESC,id) WHERE computer!='';
 		CREATE INDEX IF NOT EXISTS by_failed_try ON facts(ts DESC,id) WHERE failed_try=1;
 		CREATE INDEX IF NOT EXISTS by_through ON facts(ts DESC,id) WHERE source IN ('through','reported');
@@ -429,8 +441,8 @@ func replaceDays(ctx context.Context, tx *sql.Tx, rows []usage.Row, extra []Requ
 	}
 	insert, err := tx.Prepare(`INSERT INTO facts(day,ts,model,provider,agent,source,outcome,session,caller,
 		upstream_key,route_id,purpose,masked,detail,tokens,usd,has_input,account,remote,failed_try,
-		answer,unpriced,ttft,tps,up_bytes,down_bytes,cache_read,cache_write,cache_known,reasoning,computer,label_session)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+		answer,unpriced,ttft,tps,up_bytes,down_bytes,cache_read,cache_write,cache_known,reasoning,computer,label_session,mcp_server,mcp_tool)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 	if err != nil {
 		return err
 	}
@@ -536,11 +548,15 @@ func replaceDays(ctx context.Context, tx *sql.Tx, rows []usage.Row, extra []Requ
 			if r.timed() {
 				ttft = r.TTFT
 			}
+			var server, tool any
+			if r.Source == usage.SourceMCP {
+				server, tool = r.MCPServer, r.Requested
+			}
 			detail := encoded.Bytes()[starts[i] : starts[i+1]-1] // omit Encoder's newline
 			if _, err = insert.ExecContext(ctx, day, r.At.UnixNano(), strings.ToLower(r.Model), r.Provider, r.Agent, r.Source, outcome,
 				r.Session, r.Caller, r.UpstreamKey, r.Route, usage.PurposeOf(r.Kind), r.Masking > 0, detail, tokens, cost, input,
 				r.Account, r.Remote, r.FailedTry, strings.ToLower(answer), unpriced, ttft, r.TPS, r.UpBytes, r.DownBytes,
-				r.Read, r.Write, r.cacheKnown(), r.Reasoning, r.Computer, r.LabelSession); err != nil {
+				r.Read, r.Write, r.cacheKnown(), r.Reasoning, r.Computer, r.LabelSession, server, tool); err != nil {
 				return err
 			}
 			progress(1)
@@ -646,8 +662,13 @@ func (x *Index) Read(ctx context.Context, q Query) (*Page, error) {
 			return &p, nil
 		}
 	} else if !q0.Overview() {
-		if first := x.cached(generation, q0); first != nil && first.From == summary.From {
+		if first := x.cached(generation, q0); first != nil && first.From == summary.From && !first.rollingExpired() {
 			p.Total, p.Selection = first.Total, first.Selection
+			p.Tools, p.ToolFailures, p.toolsAt = first.Tools, first.ToolFailures, first.toolsAt
+		} else if q.PicksMCP() {
+			if err := p.readMCPTools(ctx, tx, where, args); err != nil {
+				return nil, err
+			}
 		} else if err := tx.QueryRowContext(ctx, `SELECT count(*),count(tokens) FILTER(WHERE outcome!='attempt'),
 			coalesce(sum(tokens),0),total(usd) FROM facts`+where, args...).Scan(&p.Total, &p.Selection.Calls, &p.Selection.Tokens, &p.Selection.Cost); err != nil {
 			return nil, err
@@ -731,6 +752,18 @@ func (q Query) condition(p *Page) (string, []any) {
 			args = append(args, v.value)
 		}
 	}
+	if q.PicksMCP() {
+		where += " AND mcp_server IS NOT NULL"
+		for _, f := range []struct{ col, value string }{{"mcp_server", q.MCPServer}, {"mcp_tool", q.MCPTool}} {
+			if f.value != "" {
+				where += " AND " + f.col + "=?"
+				if f.value == UnnamedMCP {
+					f.value = ""
+				}
+				args = append(args, f.value)
+			}
+		}
+	}
 	switch q.Outcome {
 	case "failed":
 		where += " AND failed_try=1"
@@ -797,9 +830,9 @@ func (q Query) condition(p *Page) (string, []any) {
 		args = append(args, q.Before)
 	}
 	if search := strings.TrimSpace(q.Search); search != "" {
-		where += " AND (instr(model,?) OR instr(lower(provider),?) OR instr(lower(agent),?))"
+		where += " AND (instr(model,?) OR instr(lower(provider),?) OR instr(lower(agent),?) OR instr(lower(mcp_server),?) OR instr(lower(mcp_tool),?))"
 		term := strings.ToLower(search)
-		args = append(args, term, term, term)
+		args = append(args, term, term, term, term, term)
 	}
 	return where, args
 }

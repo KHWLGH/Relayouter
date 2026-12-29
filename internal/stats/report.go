@@ -368,6 +368,10 @@ func (x *Index) rangeSummary(ctx context.Context, tx *sql.Tx, generation int64, 
 
 // A one-minute rolling cache lives independently of the immutable ledger.
 func (p *Page) rollingExpired() bool {
+	// An open period's per-day rate changes even without a new call.
+	if !p.toolsAt.IsZero() && time.Since(p.toolsAt) >= time.Minute {
+		return true
+	}
 	d := p.Query.Period.Last()
 	if d <= 0 {
 		return false

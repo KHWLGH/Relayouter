@@ -12,16 +12,27 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
-// A filter or page change replaces this result rather than adding an
-// entry to the navigation stack for every control the user touched.
-func (d *Explorer) FilterRequests(q stats.Query) {
+func (d *Explorer) adjustedFilters(q stats.Query) stats.Query {
 	if d.Query.Model != q.Model && d.Query.Answer == q.Answer {
 		q.Answer = ""
+	}
+	if q.Purpose != d.Query.Purpose && q.Purpose != usage.PurposeOf(usage.KindMCP) {
+		q.MCPServer, q.MCPTool = "", ""
+		if q.Purpose != "" && q.Source == usage.SourceMCP {
+			q.Source = ""
+		}
 	}
 	if q.Period != d.Query.Period || q.Since != d.Query.Since || q.Before != d.Query.Before {
 		q.Pick = stats.Span{}
 		q.Rank = stats.RankPick{}
 	}
+	return q
+}
+
+// A filter or page change replaces this result rather than adding an
+// entry to the navigation stack for every control the user touched.
+func (d *Explorer) FilterRequests(q stats.Query) {
+	q = d.adjustedFilters(q)
 	if d.RequestJump {
 		d.keepManualFilters(q)
 	}
@@ -58,6 +69,8 @@ func (d *Explorer) keepManualFilters(q stats.Query) {
 		{prev.Account, q.Account, &last.Query.Account},
 		{prev.Caller, q.Caller, &last.Query.Caller},
 		{prev.Purpose, q.Purpose, &last.Query.Purpose},
+		{prev.MCPServer, q.MCPServer, &last.Query.MCPServer},
+		{prev.MCPTool, q.MCPTool, &last.Query.MCPTool},
 		{prev.Computer, q.Computer, &last.Query.Computer},
 		{prev.Label, q.Label, &last.Query.Label},
 	} {
@@ -126,6 +139,12 @@ func (d *Explorer) quickFilters(c *ui.Context, p *stats.Page) {
 		}
 		widgets.SelectValue(c, "来源", source, src, func(value string) {
 			q := d.Query
+			if value != usage.SourceMCP && (value != "" || q.Source == usage.SourceMCP) {
+				q.MCPServer, q.MCPTool = "", ""
+				if q.Purpose == usage.PurposeOf(usage.KindMCP) && value != "" {
+					q.Purpose = ""
+				}
+			}
 			q.Source = value
 			q.Through = false
 			if value == "scoped" {
@@ -136,7 +155,7 @@ func (d *Explorer) quickFilters(c *ui.Context, p *stats.Page) {
 			d.FilterRequests(q)
 		}).Width(103).MinWidth(0).Height(30)
 		term := d.Query.Search
-		search := widgets.Tip(c, widgets.Flex(widgets.SearchField(c, "search", &term, "搜索请求")).Grow(1.25).Label("搜索请求"), "搜索模型、供应商或 Agent   Ctrl + F").OnChange(func() { d.SearchRequests(term) }).OnSubmit(d.Host.Read)
+		search := widgets.Tip(c, widgets.Flex(widgets.SearchField(c, "search", &term, "搜索请求")).Grow(1.25).Label("搜索请求"), "搜索模型、供应商、Agent、MCP 服务器或工具   Ctrl + F").OnChange(func() { d.SearchRequests(term) }).OnSubmit(d.Host.Read)
 		if d.FocusLedgerSearch {
 			d.FocusRequestList = false
 			search.Focus()
@@ -151,12 +170,14 @@ func (d *Explorer) quickFilters(c *ui.Context, p *stats.Page) {
 	filter.Offset = 0
 	if !filter.Overview() {
 		widgets.Row(c, 33).Gap(8).Children(func() {
-			if p.Query == d.Query {
+			if p.Query != d.Query {
+				widgets.Label(c, "正在查询…", 13, widgets.Body)
+			} else if d.Query.PicksMCP() {
+				d.mcpSummary(c, p)
+			} else {
 				v := p.Selection
 				vendor := widgets.RankedVendor(d.Query.Provider, d.Query.Rank)
 				widgets.Tip(c, widgets.Label(c, fmt.Sprintf("%s 次请求    /    %s Token    /    %s", widgets.Number(v.Calls), widgets.Number(v.Tokens), widgets.Money(v.Cost, vendor, 4)), 13, widgets.Ink), "当前筛选范围内的全部用量\n"+widgets.CostDetails(v.Cost, vendor)).MinWidth(0)
-			} else {
-				widgets.Label(c, "正在查询…", 13, widgets.Body)
 			}
 			if d.Query.Pick.Active() || d.Query.Rank.By != "" {
 				ui.Spacer(c)
@@ -180,6 +201,11 @@ func (d *Explorer) quickFilters(c *ui.Context, p *stats.Page) {
 				widgets.Tip(c, widgets.Flex(widgets.Label(c, description, 13, widgets.Body)).TextAlign(ui.End), description)
 				widgets.Action(c, "清除附加条件", func() {
 					q := d.Query
+					if q.MCPServer != "" || q.MCPTool != "" {
+						q.MCPServer, q.MCPTool, q.Offset = "", "", 0
+						d.FilterRequests(q)
+						return
+					}
 					d.FilterRequests(stats.Query{Period: q.Period, Outcome: q.Outcome, Search: q.Search, Source: q.Source, Through: q.Through, Model: q.Model, Provider: q.Provider, Agent: q.Agent})
 				}).Padding(5).Children(func() { widgets.Label(c, "移除 ×", 13, widgets.Ink) })
 			}
@@ -199,6 +225,9 @@ func (d *Explorer) Records(c *ui.Context, width float32) {
 	small := width < 665
 	widgets.Row(c, 39).Gap(min(6, max(3, (width-510)/20))).Children(func() {
 		for _, t := range outcomes {
+			if d.Query.PicksMCP() && t.id != "" && t.id != "success" && t.id != "failed" && t.id != d.Query.Outcome {
+				continue
+			}
 			b := widgets.TabControl(c, t.name, t.name, d.Query.Outcome == t.id, func() { q := d.Query; q.Outcome = t.id; q.Offset = 0; d.FilterRequests(q) })
 			if small {
 				b.PaddingX(4)
@@ -240,7 +269,7 @@ func (d *Explorer) Records(c *ui.Context, width float32) {
 			start++
 		}
 		widgets.Label(c, fmt.Sprintf("%s – %s   /   %s", widgets.Number(start), widgets.Number(p.Query.Offset+len(p.Rows)), widgets.Number(p.Total)), 14, widgets.Body)
-		ui.Spacer(c)
+		d.trafficStatus(c)
 		widgets.Tip(c, widgets.Segment(c, "请求速览", "速览", d.RequestPeek, d.TogglePeek).Disabled(!canPeek), "速览所选请求   空格").KeepFocus()
 		if width >= 590 {
 			widgets.Label(c, "Space", 11, widgets.Body).Font(widgets.Tokens.Font.Mo).MarginRight(10)
@@ -337,6 +366,9 @@ func (d *Explorer) LeaveRequest() {
 }
 
 func SameRequest(a, b stats.Request) bool {
+	if a.Source == usage.SourceMCP && (a.MCPServer != b.MCPServer || a.Requested != b.Requested) {
+		return false
+	}
 	return a.Route == b.Route && a.At.Equal(b.At) && a.Agent == b.Agent && a.Model == b.Model &&
 		a.Provider == b.Provider && a.Source == b.Source && a.Attempt == b.Attempt && a.Session == b.Session && a.Computer == b.Computer
 }
@@ -358,6 +390,10 @@ func (d *Explorer) MoveInspector(delta int) {
 	d.Inspected = &d.Page.Rows[d.Selected]
 }
 
+func (d *Explorer) canReadSession(r stats.Request) bool {
+	return !d.DisabledPages.Sessions && !r.Remote && r.Session != ""
+}
+
 func (d *Explorer) requestInspector(c *ui.Context, r stats.Request) {
 	widgets.Row(c, 43).Gap(8).Children(func() {
 		for i, v := range []string{"上一条", "下一条"} {
@@ -372,9 +408,9 @@ func (d *Explorer) requestInspector(c *ui.Context, r stats.Request) {
 				q.Computer = r.Computer
 				d.Host.Requests(q)
 			})
-			if !r.Remote {
-				widgets.Button(c, "阅读会话", false, func() { d.Host.OpenConversation(r.Session) })
-			}
+		}
+		if d.canReadSession(r) {
+			widgets.Button(c, "阅读会话", false, func() { d.Host.OpenConversation(r.Session) })
 		}
 		if !r.Remote && (r.Route > 0 || r.Session != "") {
 			widgets.Button(c, "上下文", true, func() { d.Host.OpenRequestContext(r) })
@@ -402,7 +438,9 @@ func (d *Explorer) detail(c *ui.Context, r stats.Request) {
 			widgets.Icon(c, "next", 14, widgets.Body)
 		})
 	})
-	if r.Kind != "" {
+	if r.Source == usage.SourceMCP {
+		d.mcpDetail(c, r)
+	} else if r.Kind != "" {
 		widgets.KeyValue(c, "请求用途", purposeLabel(usage.PurposeOf(r.Kind)))
 	}
 	for _, target := range []struct{ name, value string }{{"模型", r.Model}, {"供应商", r.Provider}, {"Agent", r.Agent}} {
@@ -442,6 +480,16 @@ func (d *Explorer) detail(c *ui.Context, r stats.Request) {
 	} else if r.Remote {
 		widgets.KeyValue(c, "请求正文", "请在来源设备上查看")
 	}
+	if r.Source == usage.SourceMCP {
+		widgets.KeyValue(c, "工具耗时", widgets.Seconds(r.Duration))
+		widgets.KeyValue(c, "费用", requestCost(r))
+	} else {
+		d.requestTokens(c, r)
+	}
+	d.relatedRequests(c, r)
+}
+
+func (d *Explorer) requestTokens(c *ui.Context, r stats.Request) {
 	widgets.KeyValue(c, "首字 / 总耗时", widgets.Seconds(r.TTFT)+"   /   "+widgets.Seconds(r.Duration))
 	widgets.Rule(c)
 	widgets.Row(c, 43).Children(func() {
@@ -463,6 +511,9 @@ func (d *Explorer) detail(c *ui.Context, r stats.Request) {
 	if r.Code == 429 {
 		widgets.Label(c, "上游请求频率受限", 14, widgets.Body).MarginTop(8)
 	}
+}
+
+func (d *Explorer) relatedRequests(c *ui.Context, r stats.Request) {
 	if r.Caller != "" {
 		name := d.groupName("网关密钥", stats.Group{ID: r.Caller})
 		widgets.LinkRow(c, "同一网关密钥", name, func() {
