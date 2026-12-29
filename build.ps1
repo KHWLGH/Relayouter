@@ -30,7 +30,8 @@ try {
     }
 
     if ($Task -in 'Background', 'Smoke') {
-        Invoke-Go test -trimpath -tags nogui -count=1 -run '^Test(BannerMotion|Tray.*|SwitchInTray|RefreshDuringSelection|Command.*)$' ./internal/desktop ./internal/desktop/tray
+        $backgroundTests = '^Test(BannerMotion|Tray.*|SwitchInTray|RefreshDuringSelection|Command.*|Agent.*|ProviderAgentAccess|KeyScope.*)$'
+        Invoke-Go test -trimpath -tags nogui -count=1 -run $backgroundTests ./internal/desktop ./internal/desktop/tray ./internal/desktop/connections
     }
 
     if ($Task -eq 'Background') {

@@ -31,7 +31,6 @@ func TestLiveGatewayPort(t *testing.T) {
 	route := provider.CodexAppRoute
 	provider.CodexAppRoute = nil
 	t.Cleanup(func() { provider.CodexAppRoute = route })
-	t.Setenv("HOME", root)
 	t.Setenv("XDG_RUNTIME_DIR", root)
 	t.Setenv("MAGPIE_ADDR", "")
 	first, err := freePort(0, false)

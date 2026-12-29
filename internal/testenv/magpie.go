@@ -30,10 +30,11 @@ func IsolateAccounts(t *testing.T) string {
 	t.Helper()
 	IsolateMagpie(t)
 	root := t.TempDir()
-	for _, key := range []string{"USERPROFILE", "APPDATA", "LOCALAPPDATA", "CODEX_HOME", "CLAUDE_CONFIG_DIR"} {
+	for _, key := range []string{"USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA", "CODEX_HOME", "CLAUDE_CONFIG_DIR"} {
 		t.Setenv(key, root)
 	}
 	t.Setenv("MAGPIE_NO_KEYCHAIN", "1")
+	t.Setenv("RELAYOUTER_NO_CODEX_RESTART", "1")
 	t.Setenv("PATH", filepath.Join(os.Getenv("SystemRoot"), "System32"))
 	return root
 }
