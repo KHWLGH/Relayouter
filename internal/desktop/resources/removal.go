@@ -101,7 +101,11 @@ func (d *Library) confirmRemove(lib *ResourceLibrary, kind string, r Resource) {
 	}
 	text := lib.removalImpact(kind, r)
 	d.Host.PromptSheet(&core.Sheet{Title: "移入回收站", Submit: "移入回收站", Body: func(c *ui.Context) {
-		widgets.Paragraph(c, kind+"「"+r.Name+"」将从整个资源库移除，可在本机回收站恢复。")
+		if kind == "插件" {
+			widgets.Paragraph(c, "将移除"+r.kindLabel(kind)+"「"+r.Name+"」及其组件。可在「资源库 → 回收站」一起恢复。")
+		} else {
+			widgets.Paragraph(c, kind+"「"+r.Name+"」将从整个资源库移除，可在本机回收站恢复。")
+		}
 		widgets.Paragraph(c, syncScope(kind))
 		widgets.Paragraph(c, text)
 		if kind == "MCP 服务" || kind == "环境变量" {
@@ -125,7 +129,10 @@ func (d *Library) trashRow(c *ui.Context, lib *ResourceLibrary, r Resource) {
 	}
 	c = c.Key(r.trash.ID)
 	restore := func() { d.confirmRestore(lib, r) }
-	note := r.trash.Kind + " · " + r.trash.Removed.Local().Format("2006-01-02 15:04")
+	note := r.trash.Removed.Local().Format("2006-01-02 15:04")
+	if r.trash.Parts > 1 {
+		note += fmt.Sprintf(" · %d 个组件", r.trash.Parts-1)
+	}
 	if r.trash.Purging {
 		note = "清理中断，请继续彻底删除"
 	} else if r.trash.Pending {
@@ -140,7 +147,7 @@ func (d *Library) trashRow(c *ui.Context, lib *ResourceLibrary, r Resource) {
 		})
 		widgets.Button(c, "恢复", false, restore).Disabled(r.trash.Purging || d.Saving || d.Shelf.Busy)
 		widgets.IconButton(c, "trash", "彻底删除", false, func() {
-			text := "永久删除本机回收站中的" + r.trash.Kind + "「" + r.Name + "」及其回收文件。"
+			text := "永久删除本机回收站中的" + r.kindLabel(r.trash.Kind) + "「" + r.Name + "」及其回收文件。"
 			if r.trash.Parts > 1 {
 				text += fmt.Sprintf("包括 %d 个插件组件。", r.trash.Parts-1)
 			}
@@ -156,7 +163,7 @@ func (d *Library) trashRow(c *ui.Context, lib *ResourceLibrary, r Resource) {
 
 func (d *Library) confirmRestore(lib *ResourceLibrary, r Resource) {
 	withProjects := true
-	d.Host.PromptSheet(&core.Sheet{Title: "恢复" + r.trash.Kind, Submit: "恢复", Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Title: "恢复" + r.kindLabel(r.trash.Kind), Submit: "恢复", Body: func(c *ui.Context) {
 		widgets.Paragraph(c, "恢复「"+r.Name+"」及原有启用状态和 Agent 分配。遇到同名资源或文件会停止。")
 		widgets.Paragraph(c, syncScope(r.trash.Kind))
 		widgets.Paragraph(c, impact(r))
@@ -179,6 +186,6 @@ func (d *Library) confirmRestore(lib *ResourceLibrary, r Resource) {
 			}
 		}
 	}, Apply: func(context.Context) (string, error) {
-		return changeResult("已恢复"+r.trash.Kind, lib.restore(r, withProjects))
+		return changeResult("已恢复"+r.kindLabel(r.trash.Kind), lib.restore(r, withProjects))
 	}, Success: d.Tell})
 }

@@ -63,7 +63,7 @@ func TestBackgroundUI(t *testing.T) {
 	upstream := automationRelay(t, addr)
 	const socket = "ui.sock"
 	t.Setenv("MYGO_AUTOMATION", socket)
-	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
 	defer cancel()
 	cmd := launchDesktop(t, ctx, exe, true)
 	var conn net.Conn
@@ -360,15 +360,55 @@ func (ui *automation) checkResourceTrash(previews string) {
 		_, err := os.Stat(path)
 		return os.IsNotExist(err) && ui.element("同步分配") != ""
 	})
+	// Use two inert packages in the disposable profile to exercise type
+	// selection and recovery in the actual window, including the Pi case
+	// where a package has skills but no executable extension.
+	for _, pkg := range []struct{ kind, id, manifest, metadata string }{
+		{"Claude 插件", "review-tools", ".claude-plugin/plugin.json", `{"name":"review-tools","version":"1.0.0"}`},
+		{"Pi 包", "notes-kit", "package.json", `{"name":"notes-kit","version":"1.0.0","pi":{"skills":["./skills"]}}`},
+	} {
+		root := ui.t.TempDir()
+		if err := edit.WritePrivate(filepath.Join(root, pkg.manifest), []byte(pkg.metadata)); err != nil {
+			ui.t.Fatal(err)
+		}
+		if err := edit.WritePrivate(filepath.Join(root, "skills", pkg.id, "SKILL.md"), []byte("---\nname: "+pkg.id+"\ndescription: demo\n---\n# Demo")); err != nil {
+			ui.t.Fatal(err)
+		}
+		ui.search(pkg.kind, pkg.kind)
+		ui.press(ui.find("安装 " + pkg.kind))
+		ui.call("act", map[string]any{"id": ui.find("输入插件包来源"), "action": "focus"}, nil)
+		ui.input("text", root)
+		ui.press(ui.find("读取插件包"))
+		ui.find("取消")
+		waitUntil(ui.t, "package preview did not open", func() bool { return ui.element("读取插件包") == "" && ui.element("取消") != "" })
+		ui.press(ui.find("安装 " + pkg.kind))
+		ui.press(ui.find("移入回收站 " + pkg.id))
+		ui.press(ui.find("移入回收站"))
+		waitUntil(ui.t, "package still listed", func() bool { return ui.element("同步分配") != "" && ui.element("移入回收站 "+pkg.id) == "" })
+	}
 	ui.search("资源回收站", "资源回收站")
 	ui.find("彻底删除 " + name)
+	ui.find("回收站类型 Claude 插件")
+	ui.find("回收站类型 Pi 包")
 	ui.snapshot(previews, "background-resource-trash.png")
+	ui.press(ui.find("回收站类型 Pi 包"))
+	ui.find("查看回收记录 notes-kit")
+	if ui.element("查看回收记录 review-tools") != "" || ui.element("清空回收站") != "" {
+		ui.t.Fatal("mixed trash categories")
+	}
+	ui.snapshot(previews, "background-trash-pi.png")
+	ui.press(ui.find("回收站类型 技能"))
 	ui.press(ui.find("查看回收记录 " + name))
 	ui.press(ui.find("恢复"))
 	waitUntil(ui.t, "restored skill file changed", func() bool {
 		restored, err := os.ReadFile(path)
-		return err == nil && bytes.Equal(restored, original) && ui.element("同步分配") != ""
+		return err == nil && bytes.Equal(restored, original) && ui.element("查看回收记录 "+name) == "" && ui.element("返回资源库") != ""
 	})
+	ui.press(ui.find("回收站类型 全部"))
+	ui.find("查看回收记录 review-tools")
+	ui.find("查看回收记录 notes-kit")
+	ui.press(ui.find("返回资源库"))
+	ui.find("安装 Pi 包")
 	ui.press(ui.find("选择 技能"))
 	ui.find("分配 " + name)
 	ui.snapshot(previews, "background-resource-restored.png")

@@ -99,18 +99,15 @@ func TestSettingsLegacyChoices(t *testing.T) {
 	if err := setAccountDiscovery(false, true); err != nil || settings.AccountDiscoveryOff() {
 		t.Fatal("failed to restore account discovery", err)
 	}
+	t.Setenv("MAGPIE_NO_ACCOUNTS", "1")
 	widgets.LoadDesign()
 	host := &maskFormHost{t: t}
 	d := Editor{Host: host, Runtime: &core.Runtime{Ctx: t.Context()}}
 	d.editPreference(Preference{Key: "searcherThen", Title: "备用搜索模型"})
 	tt := ui.NewTester(func(c *ui.Context) { ui.Column(c).Fill().Children(func() { host.form.Body(c) }) }, 458, 450)
-	label, ok := tt.Find("每行一项")
-	if !ok {
-		t.Fatal("missing search fallback editor")
+	if err := tt.Click("移除备用搜索模型 example/old"); err != nil {
+		t.Fatal(err)
 	}
-	tt.ClickAt(label.X+12, label.Y+label.H+28)
-	tt.Key(ui.Cmd, ui.KeyA)
-	tt.Key(0, ui.KeyBackspace)
 	if _, err := host.form.Apply(t.Context()); err != nil || len(settings.Load().SearcherThen) > 0 {
 		t.Fatal("cleared search fallbacks returned after save", err)
 	}

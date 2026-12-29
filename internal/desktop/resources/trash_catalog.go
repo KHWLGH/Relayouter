@@ -18,12 +18,13 @@ const trashKind = "回收站"
 // Keep only the removed records. A restore merges them into the current
 // library. It must never replay an old library.json or its Applied ledger.
 type trashRecord struct {
-	ID       string
-	Removed  time.Time
-	Before   [32]byte
-	Parts    []trashPart
-	Files    []trashFile
-	filename string
+	ID         string
+	Removed    time.Time
+	Before     [32]byte
+	Parts      []trashPart
+	BundleKind string `json:",omitempty"`
+	Files      []trashFile
+	filename   string
 }
 
 type trashPart struct {

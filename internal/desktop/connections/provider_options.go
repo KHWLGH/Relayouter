@@ -100,8 +100,8 @@ func newProviderOptions(p *provider.Provider) providerOptions {
 	proxies := settings.Ref().Proxies
 	o.proxyDigests = make(map[string][sha256.Size]byte, len(proxies))
 	for _, proxy := range proxies {
-		label := redact.Scrub(proxy.Name)
-		if strings.ContainsAny(label, "@/\\") || containsCredential(p, label) {
+		label := proxyDisplayName(proxy)
+		if label == "" || containsCredential(p, label) {
 			label = "已保存代理"
 		}
 		ref := settings.ProxyRef(proxy.ID)

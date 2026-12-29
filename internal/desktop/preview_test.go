@@ -169,12 +169,14 @@ func fixture() *desktop {
 	lib := &resources.ResourceLibrary{Categories: map[string][]resources.Resource{}, Agents: []widgets.Item{{ID: "Codex", Name: "Codex", Note: ""}, {ID: "Claude Code", Name: "Claude Code", Note: ""}}}
 	lib.Agents = append(lib.Agents, widgets.Item{ID: "agy", Name: "Antigravity CLI"}, widgets.Item{ID: "gemini", Name: "Gemini CLI"}, widgets.Item{ID: "opencode", Name: "OpenCode"})
 	lib.Targets = map[string][]widgets.Item{"技能": lib.Agents, "MCP 服务": lib.Agents}
-	for i, k := range []string{"技能", "指令集", "MCP 服务", "回收站", "记忆", "项目", "子 Agent", "命令", "规则", "Hooks", "环境变量", "插件"} {
-		lib.Menu = append(lib.Menu, widgets.Item{ID: k, Name: k, Note: widgets.Number([]int{4, 2, 3, 0, 0, 1, 2, 0, 0, 0, 0, 0}[i])})
+	for i, k := range []string{"技能", "指令集", "MCP 服务", "记忆", "Claude 插件", "Pi 包", "项目", "子 Agent", "命令", "规则", "Hooks", "环境变量"} {
+		lib.Menu = append(lib.Menu, widgets.Item{ID: k, Name: k, Note: widgets.Number([]int{4, 2, 3, 0, 1, 1, 1, 2, 0, 0, 0, 0}[i])})
 	}
 	for i, name := range []string{"代码审查", "工作日志", "文档索引", "测试报告"} {
 		lib.Categories["技能"] = append(lib.Categories["技能"], resources.Resource{Name: name, Note: []string{"检查变更并给出审查意见", "整理每日工作进度", "搜索项目技术文档", "生成本机测试报告"}[i], Agents: [][]string{{"Codex", "Claude Code"}, {"Claude Code"}, {"Codex"}, nil}[i]})
 	}
+	lib.Categories["Claude 插件"] = []resources.Resource{{Name: "团队开发工具", Note: "1.4.2", Agents: []string{"Claude Code"}}}
+	lib.Categories["Pi 包"] = []resources.Resource{{Name: "项目笔记", Note: "2.1.0", Agents: []string{"pi"}}}
 	d.Shelf.Data = lib
 	d.Works.Data = &resources.ArtCollection{
 		Items: []widgets.Item{{ID: "1", Name: "用量趋势对照", Note: "已置顶   /   Relayouter"}, {ID: "2", Name: "请求时间分布", Note: "本机   /   今天"}},
@@ -475,6 +477,14 @@ func TestPreview(t *testing.T) {
 	for _, item := range []struct{ name, section, sub string }{
 		{"usage", "01-Usage", ""}, {"requests", "02-Requests", ""}, {"agents", "Agents", ""}, {"providers", "03-Providers", ""}, {"groups", "03-Providers", "路由组"}, {"gateway", "Gateway", ""}, {"keys", "Gateway", "网关密钥"}, {"library", "Library", ""}, {"sessions", "Sessions", ""}, {"works", "Artifacts", ""}, {"trace", "02-Requests", "请求路由"}, {"masks", "02-Requests", "脱敏记录"}, {"preferences", "Advanced", "Magpie 设置"},
 	} {
+		if item.name == "library" {
+			d.Section = "Library"
+			d.OpenResourceKind("Claude 插件")
+			render("library-claude", defaultWidth, defaultHeight)
+			d.OpenResourceKind("Pi 包")
+			render("library-pi", minWidth, minHeight)
+			d.OpenResourceKind("技能")
+		}
 		d.Section, d.Sub = item.section, item.sub
 		render(item.name, defaultWidth, defaultHeight)
 		if item.name == "agents" || item.name == "providers" {

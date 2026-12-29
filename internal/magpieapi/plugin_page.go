@@ -55,14 +55,43 @@ func (p PluginPage) SupportsProvider(id string) bool {
 }
 
 func (c Client) PluginPages(ctx context.Context) ([]PluginPage, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	allowed, err := c.pageAccess()
+	if err != nil {
+		return nil, err
+	}
 	var pages, panels []PluginPage
 	if err := c.Call(ctx, "plugin-pages", nil, nil, &pages); err != nil {
 		return nil, err
 	}
-	if err := c.Call(ctx, "plugin-panels", nil, nil, &panels); err != nil {
-		return pages, err
+	if err = c.Call(ctx, "plugin-panels", nil, nil, &panels); err == nil {
+		pages = append(pages, panels...)
 	}
-	return append(pages, panels...), nil
+	if allowed != nil {
+		pages = slices.DeleteFunc(pages, func(p PluginPage) bool { return !allowed[p.Spec] })
+	}
+	return pages, err
+}
+
+// Magpie's display routes use Load, which can return a partially decoded
+// list. Validate local access separately, including for already open pages.
+func (c Client) pageAccess() (map[string]bool, error) {
+	if c.Handler != nil {
+		return nil, nil // injected handlers have their own catalog
+	}
+	list, err := plugin.LoadChecked()
+	if err != nil {
+		return nil, err
+	}
+	allowed := make(map[string]bool, len(list.Plugins))
+	flagged := plugin.Flagged()
+	for _, entry := range list.Plugins {
+		_, blocked := flagged[entry.Spec]
+		allowed[entry.Spec] = !entry.Off && !blocked
+	}
+	return allowed, nil
 }
 
 //go:embed plugin_page.html
@@ -136,8 +165,13 @@ func (c Client) Frame(ctx context.Context, old PluginPage, dark bool, subject ma
 		}
 		if c.Handler == nil {
 			window, only := plugin.Window(plugin.Target(p.Spec))
-			f.hosted = window != nil && !only
-			if f.hosted && p.Slot == "" && window.Page != nil && window.Page.Service != nil {
+			if window == nil {
+				break
+			}
+			// Window's second result concerns main/exports. A separate
+			// magpie.hooks runs in Bun but cannot grant a service origin.
+			f.hosted = !only || window.Hooks
+			if !only && p.Slot == "" && window.Page != nil && window.Page.Service != nil {
 				f.serviceOrigin = pageServiceOrigin(p.Spec, window.Page.Service)
 			}
 		}
@@ -182,6 +216,8 @@ func pageServiceOrigin(spec string, service *plugin.ServiceSpec) string {
 }
 
 func (f *PluginFrame) Page() PluginPage { return f.page }
+
+func (f *PluginFrame) NeedsBun() bool { return f.hosted }
 
 // The launcher's hello precedes its location.replace. Some services use
 // bare postMessage calls and never load Magpie's bridge. Observe their
@@ -413,6 +449,11 @@ func (f *PluginFrame) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	allowed, err := f.client.pageAccess()
+	if err != nil || allowed != nil && !allowed[f.page.Spec] {
+		http.NotFound(w, r)
+		return
+	}
 	host := r.URL.Host + "." + r.URL.Scheme + ".localhost"
 	origin := r.Header.Get("Origin")
 	switch {
@@ -550,8 +591,10 @@ func (f *PluginFrame) bridge(w http.ResponseWriter, r *http.Request) {
 			input["options"] = call.Params.Options
 		}
 	case "read":
-		if !slices.Contains(f.page.Reads, call.Params.Name) {
-			http.Error(w, "插件未声明此读取权限", 403)
+		if !slices.Contains(plugin.PageReads, call.Params.Name) || !slices.Contains(f.page.Reads, call.Params.Name) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, `{"error":"插件页面没有此读取权限","code":"permission_denied"}`)
 			return
 		}
 		endpoint = "plugin-pages/read"

@@ -169,6 +169,7 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 	if len(cat.Items) == 0 {
 		widgets.Empty(c, "从预设选择供应商，或接入自定义 API 地址")
 		widgets.Button(c, "添加第一家供应商", true, d.AddProvider)
+		widgets.Button(c, "代理管理", false, d.manageProxies).Disabled(d.Saving || d.Providers.Busy)
 		return
 	}
 	d.ProviderMenu.Mark = func(id string) string { return cat.Sources[id].Icon }
@@ -331,6 +332,8 @@ func (d *Manager) credentials(c *ui.Context, p ProviderInfo, credentials string)
 			}
 			widgets.PickValue(c, "其他路由策略", "路由组", title, p.routing, widgets.Routes[:10], choose).Width(width).Disabled(busy)
 		})
+		widgets.Rule(c)
+		d.providerRule(c, "switch", "代理管理", "命名代理与代理组", "管理所有供应商共用的代理和故障切换组", d.manageProxies)
 		widgets.Rule(c)
 		d.agentAccessRow(c, p)
 		widgets.Rule(c)

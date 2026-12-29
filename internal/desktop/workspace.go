@@ -106,7 +106,7 @@ func (d *desktop) FetchSection(force bool) {
 	case "Gateway":
 		core.LoadData(d.Runtime, &d.Gate, force, connections.ReadGateway)
 	case "Library":
-		if d.Sub != "" && d.ResourceMenu.Selected != d.Sub {
+		if d.Sub != "" && d.Sub != "回收站" && d.ResourceMenu.Selected != d.Sub {
 			d.OpenResourceKind(d.Sub)
 		}
 		core.LoadData(d.Runtime, &d.Shelf, force, resources.ReadLibrary)
@@ -181,7 +181,13 @@ func (d *desktop) workspaceActions(c *ui.Context) {
 			d.PluginActions(c, "sessions", "", "")
 			d.BookActions(c)
 		case "Library":
+			if d.Sub == "回收站" {
+				widgets.Tip(c, widgets.IconButton(c, "prev", "返回资源库", false, d.leaveResourceTrash), "返回资源库   Esc")
+				d.ResourceTrashActions(c)
+				break
+			}
 			d.PluginActions(c, "library", "", "")
+			widgets.IconButton(c, "trash", "回收站", false, func() { d.Visit("Library", "回收站") })
 			widgets.IconButton(c, "folder", "扫描本机资源", false, d.Discover).Disabled(d.Shelf.Busy || d.Saving)
 			widgets.IconButton(c, "switch", "同步分配", true, d.SyncLibrary).Disabled(d.Shelf.Data == nil || d.Shelf.Busy || d.Saving)
 		case "Artifacts":
@@ -194,6 +200,14 @@ func (d *desktop) workspaceActions(c *ui.Context) {
 		}
 		widgets.Tip(c, widgets.Action(c, "刷新当前页面", d.Reload).Size(38, 38), "刷新   F5").Children(func() { widgets.Icon(c, "refresh", 18, widgets.Body) })
 	})
+}
+
+func (d *desktop) leaveResourceTrash() {
+	if n := len(d.Previous); n > 0 && d.Previous[n-1].Section == "Library" {
+		d.Back(false)
+		return
+	}
+	d.Visit("Library", d.ResourceMenu.Selected)
 }
 
 func (d *desktop) workView(c *ui.Context) {

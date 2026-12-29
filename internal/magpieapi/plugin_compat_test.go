@@ -2,6 +2,7 @@ package magpieapi
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -137,6 +138,97 @@ func TestPluginFrameIsolation(t *testing.T) {
 	page.Key = "another"
 	if _, err := Local.Frame(t.Context(), page, false, nil, nil); err == nil {
 		t.Fatal("forged page accepted")
+	}
+}
+
+func TestPluginReadPermissions(t *testing.T) {
+	f := testPluginFrame(t)
+	defer f.Close()
+	read := func(name string) *httptest.ResponseRecorder {
+		return bridgeRequest(f, `{"method":"read","params":{"name":"`+name+`"}}`)
+	}
+	for _, name := range []string{"usage:day", plugin.SkillsRead, "unknown:read"} {
+		reply := read(name)
+		var issue struct{ Code string }
+		if reply.Code != http.StatusForbidden || json.Unmarshal(reply.Body.Bytes(), &issue) != nil || issue.Code != "permission_denied" {
+			t.Fatal("missing permission error", name, reply.Code, reply.Body.String())
+		}
+	}
+	manifest := filepath.Join(f.Page().Spec, "package.json")
+	// A page issued before a manifest change must also pass Magpie's
+	// current permission check. New permissions require reopening it.
+	if err := os.WriteFile(manifest, []byte(`{"name":"test-page","magpie":{"page":{"file":"index.html"},"permissions":["usage:day"]}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"providers:list", "usage:day"} {
+		if out := read(name); out.Code != http.StatusForbidden {
+			t.Fatal("stale page used a changed permission", name, out.Code)
+		}
+	}
+	if out := bridgeRequest(f, `{"method":"options.get"}`); out.Code != http.StatusOK {
+		t.Fatal("permission denial disabled options", out.Code)
+	}
+	if f.NeedsBun() || plugin.Running() {
+		t.Fatal("page-only plugin required a host")
+	}
+}
+
+func TestPluginPageAccessChanges(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	const spec = "local-panel@1.0.0"
+	write := func(path, data string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const list = `{"plugins":[{"spec":"local-panel@1.0.0"}]}`
+	write(plugin.ListPath(), list)
+	write(filepath.Join(plugin.Target(spec), "package.json"), `{"name":"local-panel","version":"1.0.0","magpie":{
+		"page":{"file":"index.html"},"panels":[{"slot":"settings","file":"index.html"}]}}`)
+	write(filepath.Join(plugin.Target(spec), "index.html"), "<p>Local</p>")
+	pages, err := Local.PluginPages(t.Context())
+	if err != nil || len(pages) != 2 {
+		t.Fatal("missing fixture", err)
+	}
+	f, err := Local.Frame(t.Context(), pages[0], false, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	checkBlocked := func(wantErr error) {
+		t.Helper()
+		if current, err := Local.PluginPages(t.Context()); !errors.Is(err, wantErr) || len(current) != 0 {
+			t.Fatal("unexpected catalog", current, err)
+		}
+		if _, err := Local.Frame(t.Context(), pages[1], false, nil, nil); err == nil {
+			t.Fatal("stale panel reopened")
+		}
+		if out := bridgeRequest(f, `{"method":"options.get"}`); out.Code != http.StatusNotFound {
+			t.Fatal("revoked frame kept access", out.Code)
+		}
+		for _, path := range []string{"/", f.Page().URL, f.folder + "_magpie/bridge.js"} {
+			out := httptest.NewRecorder()
+			f.ServeHTTP(out, httptest.NewRequest("GET", "relaypage://probe"+path, nil))
+			if out.Code != http.StatusNotFound {
+				t.Fatal("revoked resource still available", path, out.Code)
+			}
+		}
+	}
+	write(plugin.ListPath(), `{"plugins":[{"spec":"local-panel@1.0.0","off":"invalid"}]}`)
+	checkBlocked(plugin.ErrListUnreadable)
+	write(plugin.ListPath(), `{"plugins":[{"spec":"local-panel@1.0.0","off":true}]}`)
+	checkBlocked(nil)
+	write(plugin.ListPath(), list)
+	flags := filepath.Join(filepath.Dir(plugin.ListPath()), "plugin-malware.json")
+	write(flags, `{"flagged":[{"package":"local-panel","version":"1.0.0","id":"test"}]}`)
+	checkBlocked(nil)
+	write(flags, `{"flagged":[]}`)
+	if current, err := Local.PluginPages(t.Context()); err != nil || len(current) != 2 {
+		t.Fatal("catalog did not recover", err)
 	}
 }
 

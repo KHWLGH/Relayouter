@@ -80,6 +80,11 @@ func (d *Editor) LoadPluginPages(force bool) {
 			}
 			if err == nil {
 				d.reconcilePluginViews(pages)
+			} else if errors.Is(err, plugin.ErrListUnreadable) {
+				// LoadData normally keeps the previous catalog on failure.
+				// Here its routes and keepAlive views may have been revoked.
+				d.PluginPages.Data = nil
+				d.reconcilePluginViews(nil)
 			}
 		})
 		return &pages, err
@@ -151,9 +156,17 @@ func (d *Editor) OpenPlugin(p magpieapi.PluginPage, subject, action map[string]a
 		if err != nil {
 			return nil, err
 		}
+		// Reused pages have no new load event after a host retry. Read
+		// the latest diagnostic off the UI thread while preparing them.
+		hostWarning := pluginHostWarning(frame)
 		var v *pluginView
 		s := &core.Sheet{Title: frame.Page().Label(), Width: 1280}
-		s.Opened = func() { v = d.showPlugin(frame) }
+		s.Opened = func() {
+			v = d.showPlugin(frame)
+			if v.frame != frame {
+				v.warning = hostWarning
+			}
+		}
 		s.Dismiss = func() {
 			if v == nil {
 				frame.Close()
@@ -270,7 +283,7 @@ func (d *Editor) showPlugin(frame *magpieapi.PluginFrame) *pluginView {
 		})
 	}
 	frame.LoadChanged = func() {
-		hostIssue := pluginLoadError(frame.LastHostLoad())
+		hostIssue := pluginHostWarning(frame)
 		d.Win.Update(func() { d.pluginLoadChanged(v, hostIssue) })
 	}
 	opts := mygo.PageOptions{Untrusted: true, Session: mygo.NewEphemeralSession()}
@@ -327,6 +340,19 @@ func (d *Editor) watchPluginLoad(v *pluginView) {
 	v.opening = timer
 }
 
+func pluginHostWarning(frame *magpieapi.PluginFrame) string {
+	if !frame.NeedsBun() {
+		return ""
+	}
+	if issue := pluginBunIssue(); issue != "" {
+		return issue
+	}
+	if issue := pluginLoadError(frame.LastHostLoad()); issue != "" {
+		return "上次宿主报告　" + issue
+	}
+	return ""
+}
+
 func (d *Editor) pluginLoadChanged(v *pluginView, hostIssue string) {
 	if d.pluginViews[v.key()] != v {
 		return
@@ -334,7 +360,7 @@ func (d *Editor) pluginLoadChanged(v *pluginView, hostIssue string) {
 	load := v.frame.LoadState()
 	v.warning = load.Timeout
 	if hostIssue != "" {
-		v.warning = strings.TrimSpace(v.warning + "　上次宿主报告　" + hostIssue)
+		v.warning = strings.TrimSpace(v.warning + "　" + hostIssue)
 	}
 	switch {
 	case load.Failure != "":

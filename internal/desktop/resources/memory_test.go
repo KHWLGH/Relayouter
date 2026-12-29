@@ -198,7 +198,7 @@ func TestMemoryMinimumSize(t *testing.T) {
 		c.SetTheme(widgets.WindowTheme)
 		ui.Column(c).Fill().PaddingX(12).PaddingTop(117).Children(func() { d.LibraryView(c, lib) })
 	}, 560, 420)
-	for _, label := range []string{"检查更新", "新建技能", "安装技能", "选择 回收站", "选择 记忆", "新建记忆", "记忆详情 " + m.ID, "编辑记忆 " + m.ID, "归档", "记忆状态 待审核", "记忆状态 已归档"} {
+	for _, label := range []string{"检查更新", "新建技能", "安装技能", "选择 记忆", "新建记忆", "记忆详情 " + m.ID, "编辑记忆 " + m.ID, "归档", "记忆状态 待审核", "记忆状态 已归档"} {
 		r, ok := tt.Find(label)
 		if !ok || r.X < 0 || r.Y < 117 || r.X+r.W > 560 || r.Y+r.H > 420 {
 			t.Fatalf("%s outside viewport: %v %v", label, ok, r)

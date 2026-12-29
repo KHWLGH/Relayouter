@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -45,6 +46,129 @@ func detectServer(t *testing.T, handle http.HandlerFunc) string {
 }
 
 const detectChatReply = `{"id":"fixture","object":"chat.completion","choices":[{"message":{"role":"assistant","content":"hi"}}]}`
+
+func TestProviderDetectWholeEndpoints(t *testing.T) {
+	var calls atomic.Int32
+	base := detectServer(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Method != http.MethodPost || r.URL.RawQuery != "" {
+			t.Error("unexpected lookup or query")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/chat/completions":
+			fmt.Fprint(w, detectChatReply)
+		case "/openai/v1/responses":
+			if r.Header.Get("Authorization") != "Bearer synthetic-first" {
+				t.Error("missing OpenAI authorization")
+			}
+			fmt.Fprint(w, `{"object":"response","status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"hi"}]}]}`)
+		case "/relay/v1/messages":
+			if r.Header.Get("Anthropic-Version") == "" || r.Header.Get("X-Api-Key") != "synthetic-first" {
+				t.Error("missing Anthropic headers")
+			}
+			fmt.Fprint(w, `{"type":"message","role":"assistant","content":[{"type":"text","text":"hi"}]}`)
+		case "/v1beta/models/gemini-fixture:generateContent":
+			if r.Header.Get("X-Goog-Api-Key") != "synthetic-first" {
+				t.Error("missing Gemini authorization")
+			}
+			fmt.Fprint(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"hi"}]},"finishReason":"STOP"}]}`)
+		default:
+			t.Errorf("unexpected request path %s", r.URL.Path)
+			http.Error(w, "fixture", http.StatusBadRequest)
+		}
+	})
+	v := newProviderEditor(&provider.Provider{})
+	v.adding, v.key, v.baseAPI = true, "synthetic-first", "gemini"
+	v.field("gemini").text = base + "/v1beta/models/old:generateContent"
+	v.field("responses").text = base + "/openai/v1/responses"
+	v.field("anthropic").text = base + "/relay/v1/messages"
+	// The one Gemini model is outside the batch limit. Automatic detection
+	// still issues just one request per API.
+	var ids []string
+	for i := range provider.DetectMax {
+		ids = append(ids, fmt.Sprintf("sample-%d", i))
+	}
+	ids = append(ids, "gemini-fixture")
+	v.modelIDs = strings.Join(ids, ",")
+	draft := v.detectDraft()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := draft.detect(ctx, "", false); !errors.Is(err, context.Canceled) || calls.Load() != 0 {
+		t.Fatal("canceled detection should not contact the server")
+	}
+	report, err := draft.detect(t.Context(), "", false)
+	if err != nil || len(report.apis) != 4 || calls.Load() != 4 || report.note != "" ||
+		slices.ContainsFunc(report.apis, func(r detectedAPI) bool { return !r.ok }) {
+		t.Fatalf("unexpected protocol results %v %v", report, err)
+	}
+	if err := v.adoptDetected(draft, report.apis); err != nil || v.baseAPI != "gemini" ||
+		v.field("chat").text != base+"/v1" || v.field("responses").text != base+"/openai/v1" ||
+		v.field("anthropic").text != base+"/relay" || v.field("gemini").text != base+"/v1beta" {
+		t.Fatal("adoption did not retain the four normalized bases", err)
+	}
+}
+
+func TestProviderDetectDeadlineStatus(t *testing.T) {
+	var result provider.Detection
+	result.Base, result.Model = "https://example.invalid/v1", "fixture"
+	result.Error = "not asked: out of time"
+	if detectStatus(result) != "未发出" {
+		t.Fatal("queued model counted as a failed request")
+	}
+	result.Status, result.Error = 200, "no answer in 12s"
+	if detectStatus(result) != "超时" {
+		t.Fatal("stream timed out after HTTP headers arrived")
+	}
+	result.Status, result.Error = 403, "upstream context deadline exceeded"
+	if detectStatus(result) != "失败 403" {
+		t.Fatal("vendor message masked the actual HTTP status")
+	}
+}
+
+func TestProviderDetectStreamOnly(t *testing.T) {
+	var streamed atomic.Int32
+	base := detectServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/responses" {
+			http.Error(w, "unsupported", http.StatusForbidden)
+			return
+		}
+		var req struct {
+			Model  string
+			Stream bool
+		}
+		if json.NewDecoder(r.Body).Decode(&req) != nil {
+			t.Error("invalid request body")
+			return
+		}
+		if !req.Stream {
+			t.Error("expected a streaming Responses probe")
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprint(w, `{"error":{"message":"Stream must be set to true"}}`)
+			return
+		}
+		streamed.Add(1)
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprintln(w, `data: {"type":"response.created"}`)
+		fmt.Fprintln(w)
+		if req.Model == "broken" {
+			fmt.Fprintln(w, `data: {"type":"response.failed","response":{"error":{"message":"private-fixture-error"}}}`)
+		} else {
+			fmt.Fprintln(w, `data: {"type":"response.output_text.delta","delta":"hello"}`)
+		}
+		fmt.Fprintln(w)
+	})
+	v := newProviderEditor(&provider.Provider{})
+	v.adding, v.key, v.field("chat").text = true, "fixture-stream-key", base
+	report, err := v.detectDraft().detect(t.Context(), "broken,working", true)
+	if err != nil || streamed.Load() != 2 || len(report.models) != 2 || len(report.apis) != 4 {
+		t.Fatal("expected one streaming probe per model", streamed.Load(), err)
+	}
+	if report.models[0].status[1] != "响应无效" || report.models[1].status[1] != "通过" ||
+		!report.apis[1].selected || report.apis[1].model != "working" || strings.Contains(fmt.Sprint(report), "private-fixture-error") {
+		t.Fatal("a failed SSE event was confused with an HTTP success")
+	}
+}
 
 func TestProviderDetectSaved(t *testing.T) {
 	base := detectServer(t, func(w http.ResponseWriter, r *http.Request) {

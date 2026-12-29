@@ -422,6 +422,34 @@ func TestAgentResourceNavigation(t *testing.T) {
 	}
 }
 
+func TestAgentBundleNavigation(t *testing.T) {
+	widgets.LoadDesign()
+	d := fixture()
+	tt := ui.NewTester(d.view, 560, 420)
+	tt.Frame()
+	clickOn(t, tt, "插件")
+	if tt.HasText("Agent 插件包") || !tt.HasText("插件市场") {
+		t.Fatal(tt.Texts())
+	}
+	clickOn(t, tt, "资源库")
+	for _, pair := range []struct{ kind, want, other string }{{"Claude 插件", "团队开发工具", "项目笔记"}, {"Pi 包", "项目笔记", "团队开发工具"}} {
+		clickOn(t, tt, "选择 "+pair.kind)
+		if !tt.HasText(pair.want) || tt.HasText(pair.other) || tt.HasText("插件市场") {
+			t.Fatal(pair.kind, tt.Texts())
+		}
+		clickOn(t, tt, "安装 "+pair.kind)
+		if d.Dialog == nil || d.Dialog.Title != "安装 "+pair.kind {
+			t.Fatal("source missing", pair.kind)
+		}
+		clickOn(t, tt, "关闭面板")
+	}
+	clickOn(t, tt, "回收站")
+	clickOn(t, tt, "返回资源库")
+	if d.ResourceMenu.Selected != "Pi 包" || !tt.HasText("项目笔记") {
+		t.Fatal("lost selected package category")
+	}
+}
+
 func TestPluginWindowLayout(t *testing.T) {
 	widgets.LoadDesign()
 	for _, layout := range []struct {
@@ -459,7 +487,7 @@ func TestPluginWindowLayout(t *testing.T) {
 			}
 			return prev
 		}
-		header := row("筛选插件 全部插件", "筛选插件 已安装", "筛选插件 页面与面板", "筛选插件 内置", "筛选插件 已停用", "刷新当前页面")
+		header := row("筛选插件 应用插件", "筛选插件 已安装", "筛选插件 页面与面板", "筛选插件 内置", "筛选插件 已停用", "刷新当前页面")
 		toolbar := row("搜索插件", "安装插件", "插件市场")
 		if toolbar.Y < header.Y+header.H {
 			t.Fatal("plugin filters overlap actions", layout)
@@ -744,6 +772,39 @@ func TestConnectionShortcuts(t *testing.T) {
 	}
 }
 
+func TestResourceTrashNavigation(t *testing.T) {
+	widgets.LoadDesign()
+	d := fixture()
+	d.Visit("Library", "技能")
+	tt := ui.NewTester(d.view, minWidth, minHeight)
+	if tt.HasText("选择 回收站") || tt.HasText("选择 插件") {
+		t.Fatal("non-resource categories in the list")
+	}
+	d.SetAgentFilter("Codex")
+	d.ResourceQuery = "审查"
+	tt.Frame()
+	clickOn(t, tt, "回收站")
+	if !tt.HasText("回收站为空") || tt.HasText("同步分配") || tt.HasText("选择 技能") || d.ResourceQuery != "" || d.AgentFilter != "" {
+		t.Fatal("trash must be independent of the library", tt.Texts())
+	}
+	tt.Key(ui.Cmd, ui.KeyF)
+	tt.Type("keyword")
+	tt.Key(0, ui.KeyEscape)
+	if d.Sub != "回收站" || d.ResourceQuery != "" {
+		t.Fatal("first Escape should clear trash search")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if d.Sub != "技能" || d.AgentFilter != "Codex" || d.ResourceQuery != "审查" {
+		t.Fatal("lost library selection on return")
+	}
+	d.Back(true)
+	tt.Frame()
+	clickOn(t, tt, "返回资源库")
+	if !tt.HasText("代码审查") || tt.HasText("测试报告") {
+		t.Fatal("failed to restore filtered list")
+	}
+}
+
 func TestLibraryShortcuts(t *testing.T) {
 	widgets.LoadDesign()
 	for _, width := range []int{minWidth, defaultWidth, 1440} {
@@ -912,6 +973,12 @@ func TestCommandCatalog(t *testing.T) {
 	open("Claude Code")
 	if d.Section != "Agents" || !tt.HasText("查看会话") {
 		t.Fatal("did not open the Agent")
+	}
+	for _, kind := range []string{"Claude 插件", "Pi 包"} {
+		open(kind)
+		if d.Section != "Library" || d.Sub != kind || d.ResourceMenu.Selected != kind {
+			t.Fatal("wrong package shortcut", kind)
+		}
 	}
 	d.Phrase, d.SessionAgent = "old search", "Other"
 	open("首次打开优化")

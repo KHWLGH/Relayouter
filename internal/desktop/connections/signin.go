@@ -171,6 +171,9 @@ func (t signInTarget) checkMethod(pp plugin.Provider, method int) error {
 }
 
 func (d *Manager) pluginStep(ctx context.Context, t signInTarget, pp plugin.Provider, method int, answers map[string]string) (*core.Sheet, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if err := t.checkMethod(pp, method); err != nil {
 		return nil, err
 	}
@@ -179,11 +182,16 @@ func (d *Manager) pluginStep(ctx context.Context, t signInTarget, pp plugin.Prov
 		return nil, err
 	}
 	if q == nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		if pp.Methods[method].Type == "api" {
 			return d.pluginKey(t, pp, method, answers), nil
 		}
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
+		// NextPrompt can wait on the plugin host. Recheck the selected
+		// method before starting the OAuth flow.
+		if err := t.checkMethod(pp, method); err != nil {
+			return nil, err
 		}
 		st, err := provider.StartPluginSignInWith(pp.ID, method, answers, t.options())
 		if err != nil {

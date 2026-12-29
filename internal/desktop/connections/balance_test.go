@@ -229,6 +229,162 @@ func TestBalanceGuards(t *testing.T) {
 	}
 }
 
+func TestBalancePanelEndpoints(t *testing.T) {
+	const key = "fixture-primary-key"
+	for _, tc := range []struct {
+		name, keyPath, accountPath, token, auth, keyBody, accountBody string
+	}{
+		{"new-api", "/api/usage/token", "/api/user/self", "fixture-access", "fixture-access",
+			`{"success":true,"data":{"unlimited_quota":true,"total_available":-5,"user_quota":{"total_available":500000,"subscription_available":750000}}}`,
+			`{"success":true,"data":{"quota":4000000}}`},
+		{"sub2api", "/v1/usage", "/api/v1/user/profile", "eyJfixture.payload.signature", "Bearer eyJfixture.payload.signature",
+			`{"remaining":2.5}`, `{"data":{"balance":8}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var hits atomic.Int32
+			base := detectServer(t, func(w http.ResponseWriter, r *http.Request) {
+				hits.Add(1)
+				if r.Method != http.MethodGet {
+					t.Error("account query inherited an unrelated POST")
+				}
+				switch r.URL.Path {
+				case tc.keyPath:
+					if r.Header.Get("Authorization") != "Bearer "+key {
+						t.Error("key query lost bearer authorization")
+					}
+					fmt.Fprint(w, tc.keyBody)
+				case tc.accountPath:
+					if r.Header.Get("Authorization") != tc.auth || tc.name == "new-api" && r.Header.Get(provider.NewAPIUserHeader) != "123" {
+						t.Error("incorrect account headers")
+					}
+					fmt.Fprint(w, tc.accountBody)
+				default:
+					t.Error("unexpected panel request")
+				}
+			})
+			p := provider.Provider{ID: tc.name, Name: "Panel", Chat: base + "/v1", Key: key,
+				BalanceURL: base + tc.keyPath, BalanceMethod: "POST", BalancePath: "$old"}
+			if tc.name == "new-api" {
+				p.Headers = map[string]string{provider.NewAPIUserHeader: "123"}
+			}
+			if err := provider.Save(p); err != nil {
+				t.Fatal(err)
+			}
+			before := balanceProvider(t, p.ID)
+			d := Manager{Runtime: &core.Runtime{}}
+			s, err := d.balanceQuerySheet(t.Context(), before)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tt := balanceTester(s)
+			if err := tt.Click("输入余额令牌"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Type(tc.token)
+			if _, err = s.Apply(t.Context()); err == nil || !strings.Contains(err.Error(), tc.accountPath) || hits.Load() != 0 {
+				t.Fatal("saved incompatible token and endpoint")
+			}
+			if err := tt.Click("改用账号余额接口"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = s.Apply(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			account := balanceProvider(t, p.ID)
+			if account.BalanceURL != base+tc.accountPath || account.BalancePath != "" || account.BalanceMethod != "" || account.Key != key {
+				t.Fatal("switch did not use the panel's default field and method")
+			}
+			v, err := balanceDraftOf(account)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := v.test(t.Context(), account); err != nil || got != "$8.00" {
+				t.Fatal("account balance", got, err)
+			}
+			v.clear = true
+			if got, err := v.test(t.Context(), account); err != nil || got != "$2.50" || hits.Load() != 2 {
+				t.Fatal("key fallback", got, err)
+			}
+			v.address, v.clear, v.token = p.BalanceURL, false, "Bearer "+key
+			if _, err := v.resolve(account); err != nil {
+				t.Fatal("primary key mistaken for an account token", err)
+			}
+		})
+	}
+}
+
+func TestBalanceInterruptedAndRefused(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var hits atomic.Int32
+	base := detectServer(t, func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		switch r.URL.Path {
+		case "/cancel":
+			cancel()
+			select {
+			case <-r.Context().Done():
+			case <-time.After(3 * time.Second):
+				t.Error("canceled balance read still running")
+			}
+		case "/refused":
+			w.WriteHeader(http.StatusUnauthorized)
+			fmt.Fprint(w, `{"message":"private-reply-429"}`)
+		case "/user":
+			fmt.Fprint(w, `{"success":false,"message":"New-Api-User missing private-reply"}`)
+		case "/limit":
+			w.Header().Set("Retry-After", "30")
+			w.WriteHeader(http.StatusTooManyRequests)
+		case "/changed":
+			p, err := provider.Find("stale-balance")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			p.Key = "replacement-key"
+			if err := provider.Save(*p); err != nil {
+				t.Error(err)
+			}
+			fmt.Fprint(w, `{"balance":25}`)
+		default:
+			t.Error("unexpected request")
+		}
+	})
+	p := provider.Provider{ID: "stale-balance", Name: "Fixture", Key: "fixture-primary", Chat: base + "/v1"}
+	if err := provider.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	before := balanceProvider(t, p.ID)
+	v, err := balanceDraftOf(before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.field, v.address = "$balance", base+"/%66ixture-primary"
+	if _, err := v.resolve(before); err == nil {
+		t.Fatal("accepted encoded credential in the address")
+	}
+	v.address = base + "/cancel"
+	if got, err := v.test(ctx, before); got != "" || !errors.Is(err, context.Canceled) {
+		t.Fatal("cancellation lost", err)
+	}
+	for _, tc := range []struct{ path, want string }{
+		{"/refused", "拒绝访问"}, {"/user", "用户 ID"}, {"/limit", "限流"}, {"/limit", "限流"},
+	} {
+		v.address = base + tc.path
+		got, err := v.test(t.Context(), before)
+		if got != "" || err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "private-reply") {
+			t.Fatal("unsafe or misleading refusal", tc.path, err)
+		}
+	}
+	if hits.Load() != 4 {
+		t.Fatal("ignored retry delay")
+	}
+	v.address = base + "/changed"
+	if got, err := v.test(t.Context(), before); got != "" || !errors.Is(err, core.ErrChanged) {
+		t.Fatal("published a reading for a superseded key", err)
+	}
+}
+
 func TestBalanceAccount(t *testing.T) {
 	testenv.IsolateAccounts(t)
 	const token = "account-for-this-key"

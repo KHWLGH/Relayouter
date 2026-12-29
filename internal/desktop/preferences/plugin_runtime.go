@@ -3,6 +3,10 @@ package preferences
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"reflect"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -65,58 +69,138 @@ func pluginLoadError(item plugin.Loaded) string {
 	return core.ErrorText(errors.New(problem))
 }
 
+// HasBun accepts any nonempty override. Check its location without
+// executing it (BunInUse probes the configured binary) or downloading Bun.
+func pluginBunIssue() string {
+	if override := os.Getenv("MAGPIE_BUN"); override != "" {
+		if _, err := exec.LookPath(override); err != nil {
+			return "找不到 MAGPIE_BUN 指定的可执行文件，请检查路径后重试"
+		}
+	} else if !plugin.HasBun() {
+		return "本机缺少 Bun 运行时，请配置 MAGPIE_BUN 后重试"
+	}
+	return ""
+}
+
 // Only the explicit action in the installed plugin sheet may start Bun.
 func readHostPlugins(ctx context.Context) ([]plugin.Loaded, error) {
-	if !plugin.Running() && !plugin.HasBun() {
-		return nil, errors.New("本机缺少可用的 Bun 运行时")
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if issue := pluginBunIssue(); issue != "" && !plugin.Running() {
+		return nil, errors.New(issue)
 	}
 	return plugin.Plugins(ctx)
 }
 
-func (i *pluginInfo) checkRuntime(ctx context.Context, load func(context.Context) ([]plugin.Loaded, error)) (*string, error) {
-	p := i.installed
-	e, err := p.entry()
+type pluginRuntimeReport struct {
+	status, hooks, skills string
+	failed                bool
+}
+
+func (i *pluginInfo) runtimeEntry(ctx context.Context) (plugin.Entry, error) {
+	if err := ctx.Err(); err != nil {
+		return plugin.Entry{}, err
+	}
+	e, err := i.installed.entry()
 	if err != nil {
-		return nil, err
+		return plugin.Entry{}, err
 	}
 	if advisory, _ := pluginAdvisory(e, plugin.Flagged()); advisory != "" {
-		return nil, errors.New(advisory)
+		return plugin.Entry{}, errors.New(advisory)
 	}
-	if e.Off || plugin.InMagpieOnly(plugin.Target(e.Spec)) || plugin.Installed(e.Spec) != i.version {
-		return nil, core.ErrChanged
+	dir := plugin.Target(e.Spec)
+	if e.Off || !i.hosted || plugin.InMagpieOnly(dir) || plugin.Installed(e.Spec) != i.version || plugin.Gateway(dir) != i.hookFile {
+		return plugin.Entry{}, core.ErrChanged
 	}
-	if err := ctx.Err(); err != nil {
+	return e, ctx.Err()
+}
+
+func (i *pluginInfo) checkRuntime(ctx context.Context, load func(context.Context) ([]plugin.Loaded, error)) (*pluginRuntimeReport, error) {
+	entry, err := i.runtimeEntry(ctx)
+	if err != nil {
 		return nil, err
 	}
 	loaded, err := load(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := p.entry(); err != nil {
-		return nil, err
-	}
-	if plugin.Installed(p.id) != i.version {
-		return nil, core.ErrChanged
-	}
 	for _, item := range loaded {
-		if item.Spec == p.id {
-			status := widgets.Fallback(pluginLoadError(item), "宿主已加载此插件")
-			return &status, nil
+		if item.Spec != entry.Spec {
+			continue
 		}
+		report := &pluginRuntimeReport{status: pluginLoadError(item)}
+		report.failed = report.status != ""
+		if !report.failed {
+			report.status = "宿主已加载此插件"
+			if i.hookFile != "" {
+				report.hooks = pluginHookStatus(plugin.GatewayStates(ctx), entry.Spec)
+			}
+			if item.ReadsSkills {
+				report.skills = "工具可读取当前 Agent 的技能"
+			} else if i.requestsSkills {
+				report.skills = "宿主未授予工具技能读取权限"
+			}
+		}
+		current, err := i.runtimeEntry(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !reflect.DeepEqual(entry.Options, current.Options) {
+			return nil, core.ErrChanged
+		}
+		return report, nil
 	}
 	return nil, errors.New("宿主未返回此插件的加载结果")
+}
+
+func pluginHookStatus(states map[string]plugin.GatewayState, spec string) string {
+	state, ok := states[spec]
+	if !ok {
+		return "宿主未返回此钩子的状态"
+	}
+	if state.Calls == 0 {
+		return "已加载，尚无请求记录"
+	}
+	outcome := map[string]string{
+		"ready": "成功", "empty": "无内容", "skipped": "已跳过", "unbound": "未绑定",
+		"unauthorized": "未授权", "unavailable": "不可用", "invalid": "无效结果",
+		"timeout": "超时", "cancelled": "已取消", "error": "出错",
+	}[state.LastOutcome]
+	return fmt.Sprintf("调用 %d 次，失败 %d 次 · 最近结果 %s", state.Calls, state.Failures, widgets.Fallback(outcome, "未知"))
+}
+
+// Plugins returns the running host's original load results. Recheck the
+// failure before retiring a shared host, and only on an explicit retry.
+func (i *pluginInfo) inspectRuntime(ctx context.Context, retry bool) (*pluginRuntimeReport, error) {
+	report, err := i.checkRuntime(ctx, readHostPlugins)
+	if err != nil || !retry || !report.failed {
+		return report, err
+	}
+	if issue := pluginBunIssue(); issue != "" {
+		return nil, errors.New(issue)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	plugin.RestartFor(i.installed.id)
+	return i.checkRuntime(ctx, readHostPlugins)
 }
 
 func (detail *pluginDetail) runtimeBody(c *ui.Context, d *Editor) {
 	info := detail.info.Data
 	if detail.canCheck {
+		retry := detail.runtime.Issue == "" && detail.runtime.Data != nil && detail.runtime.Data.failed
 		widgets.Row(c, 42).Gap(10).Children(func() {
-			widgets.IconButton(c, "test", "检查运行状态", false, func() {
-				core.LoadData(d.Runtime, &detail.runtime, true, func(ctx context.Context) (*string, error) {
-					return info.checkRuntime(ctx, readHostPlugins)
+			label, hint := "检查运行状态", "必要时会启动插件宿主"
+			if retry {
+				label, hint = "重新加载插件", "将重启共享的 Bun 宿主"
+			}
+			widgets.IconButton(c, "test", label, false, func() {
+				core.LoadData(d.Runtime, &detail.runtime, true, func(ctx context.Context) (*pluginRuntimeReport, error) {
+					return info.inspectRuntime(ctx, retry)
 				})
 			}).Disabled(detail.runtime.Busy || d.Saving)
-			hint := "必要时会启动插件宿主"
 			if detail.runtime.Busy {
 				hint = "正在检查…"
 			}
@@ -129,8 +213,20 @@ func (detail *pluginDetail) runtimeBody(c *ui.Context, d *Editor) {
 	case detail.runtime.Issue != "":
 		pluginFact(c, "检查失败", detail.runtime.Issue)
 	case detail.runtime.Data != nil:
-		pluginFact(c, "运行状态", *detail.runtime.Data)
-	case info.installed.lastError != "":
-		pluginFact(c, "上次加载", info.installed.lastError)
+		report := detail.runtime.Data
+		pluginFact(c, "运行状态", report.status)
+		if report.hooks != "" {
+			pluginFact(c, "请求钩子", report.hooks)
+		}
+		if report.skills != "" {
+			pluginFact(c, "工具权限", report.skills)
+		}
+	default:
+		if detail.canCheck && info.bunIssue != "" {
+			pluginFact(c, "运行环境", info.bunIssue)
+		}
+		if info.installed.lastError != "" {
+			pluginFact(c, "上次加载", info.installed.lastError)
+		}
 	}
 }

@@ -246,7 +246,7 @@ func TestPluginRuntimeReports(t *testing.T) {
 		status, err := info.checkRuntime(t.Context(), func(context.Context) ([]plugin.Loaded, error) {
 			return []plugin.Loaded{{Spec: "probe@1.0.0", Error: "wrong version"}, test.item}, nil
 		})
-		if err != nil || status == nil || !strings.Contains(*status, test.want) {
+		if err != nil || status == nil || !strings.Contains(status.status, test.want) {
 			t.Fatal("unexpected load result", test.want, status, err)
 		}
 	}
@@ -268,6 +268,75 @@ func TestPluginRuntimeReports(t *testing.T) {
 	}
 	if len(cachedPluginRuntime().lastErrors) != 0 {
 		t.Fatal("trusted an obsolete host report")
+	}
+}
+
+func TestPluginHookPageDiagnostics(t *testing.T) {
+	d, host := isolatedPluginEditor(t)
+	t.Setenv("MAGPIE_BUN", "")
+	dir := t.TempDir()
+	writePluginFixture(t, filepath.Join(dir, "package.json"), `{"name":"hook-page","magpie":{
+		"page":{"file":"index.html","service":{"port":3457}},"hooks":"hook.ts",
+		"permissions":["providers:list","skills:read","unknown:read","unknown:read"]
+	}}`)
+	writePluginFixture(t, filepath.Join(dir, "index.html"), "<p>Local</p>")
+	writePluginFixture(t, filepath.Join(dir, "hook.ts"), "export function onRequest() {}")
+	entry := plugin.Entry{Spec: dir}
+	writePluginJSON(t, plugin.ListPath(), plugin.List{Plugins: []plugin.Entry{entry}})
+	info, err := readPluginInfo(dir, true)
+	if err != nil || !info.hosted || info.hookFile == "" || !info.requestsSkills ||
+		!slices.Equal(info.unsupported, []string{"unknown:read"}) || !slices.Equal(info.window.Reads, []string{"providers:list"}) {
+		t.Fatalf("wrong host or permissions: %+v %v", info, err)
+	}
+	d.pluginInfo(*info.installed)
+	sheet := ui.NewTester(host.sheet.Body, 480, 850)
+	for _, want := range []string{"检查运行状态", "请求钩子需要 Bun", "本机缺少 Bun", "工具权限声明", "不支持的权限", "unknown:read"} {
+		if !sheet.HasText(want) {
+			t.Fatal("missing diagnostic", want, sheet.Texts())
+		}
+	}
+	pages, err := magpieapi.Local.PluginPages(t.Context())
+	if err != nil || len(pages) != 1 {
+		t.Fatal("a hook must not hide its static page", err)
+	}
+	frame, err := magpieapi.Local.Frame(t.Context(), pages[0], false, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer frame.Close()
+	if !frame.NeedsBun() || frame.ServicePreload() != "" || !strings.Contains(pluginHostWarning(frame), "缺少 Bun") {
+		t.Fatal("hook lost its diagnostic or gained access to a service")
+	}
+	if _, err := info.inspectRuntime(t.Context(), false); err == nil || !strings.Contains(err.Error(), "缺少 Bun") {
+		t.Fatal("missing runtime did not fail locally", err)
+	}
+	t.Setenv("MAGPIE_BUN", filepath.Join(dir, "missing.exe"))
+	if _, err := info.inspectRuntime(t.Context(), true); err == nil || !strings.Contains(err.Error(), "MAGPIE_BUN") || plugin.Running() {
+		t.Fatal("an invalid override was treated as a usable runtime", err)
+	}
+	result, err := info.checkRuntime(t.Context(), func(context.Context) ([]plugin.Loaded, error) {
+		return []plugin.Loaded{{Spec: dir}}, nil
+	})
+	if err != nil || result.failed || !strings.Contains(result.skills, "未授予") || !strings.Contains(result.hooks, "未返回") {
+		t.Fatal("manifest claims were treated as live permissions or activity", result, err)
+	}
+	states := map[string]plugin.GatewayState{dir: {Calls: 3, Failures: 1, LastOutcome: "timeout"}}
+	if got := pluginHookStatus(states, dir); got != "调用 3 次，失败 1 次 · 最近结果 超时" {
+		t.Fatal(got)
+	}
+	result, err = info.checkRuntime(t.Context(), func(context.Context) ([]plugin.Loaded, error) {
+		return []plugin.Loaded{{Spec: dir, ReadsSkills: true}}, nil
+	})
+	if err != nil || !strings.Contains(result.skills, "工具可读取") {
+		t.Fatal("missed the host's skills permission", result, err)
+	}
+	_, err = info.checkRuntime(t.Context(), func(context.Context) ([]plugin.Loaded, error) {
+		entry.Options = map[string]any{"changed": true}
+		writePluginJSON(t, plugin.ListPath(), plugin.List{Plugins: []plugin.Entry{entry}})
+		return []plugin.Loaded{{Spec: dir}}, nil
+	})
+	if !errors.Is(err, core.ErrChanged) {
+		t.Fatal("stale runtime result was accepted", err)
 	}
 }
 

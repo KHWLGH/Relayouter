@@ -184,21 +184,28 @@ var assignResource = map[string]func(string, []string) (*library.Result, error){
 }
 
 func (d *Library) manageResource(lib *ResourceLibrary, kind string, r Resource) {
-	if d.projectFilter != "" {
+	if d.Section == "Library" && d.projectFilter != "" && slices.Contains(projectKinds, kind) {
 		for _, p := range lib.projects {
 			if p.Dir == d.projectFilter {
 				d.assignProject(lib, p, kind, r)
 				return
 			}
 		}
+		d.Tell("项目已移除，请刷新并重新选择项目")
+		return
 	}
 	options := assignments(lib.agentsFor(kind), r.Agents)
 	d.Host.PromptSheet(&core.Sheet{Title: r.Name, Submit: "保存分配", Body: func(c *ui.Context) {
-		widgets.KeyValue(c, "资源类型", kind)
+		widgets.KeyValue(c, "资源类型", r.kindLabel(kind))
+		if kind == "插件" {
+			widgets.Paragraph(c, "更改插件包的全局分配会覆盖其组件的单独分配。")
+		}
+		selected := chosenAgents(options)
+		changed := !sameAgents(selected, r.Agents)
 		if r.Note != "" && kind != "指令集" {
 			widgets.Paragraph(c, r.Note)
 		}
-		if kind == "技能" || kind == "MCP 服务" || kind == "插件" || kind == "指令集" {
+		if !changed && (kind == "技能" || kind == "MCP 服务" || kind == "插件" || kind == "指令集") {
 			label, note := "禁用", "暂停使用并保留分配"
 			if kind == "技能" {
 				label = "在本机禁用"
@@ -208,16 +215,21 @@ func (d *Library) manageResource(lib *ResourceLibrary, kind string, r Resource) 
 			}
 			widgets.LinkRow(c, label, note, func() { d.confirmEnabled(lib, kind, r) })
 		}
-		if kind == "指令集" {
+		if !changed && kind == "指令集" {
 			widgets.LinkRow(c, "编辑共享指令", "管理接收指令的 Agent", func() { d.editInstructions("") })
 		}
 		pickAgents(c, options)
-		if len(chosenAgents(options)) > 0 {
+		if len(selected) > 0 {
 			widgets.LinkRow(c, "取消全部分配", "保存后撤下全局分配", func() {
 				for i := range options {
 					options[i].on = false
 				}
 			})
+		}
+		if changed {
+			widgets.LinkRow(c, "撤销选择", "恢复上次保存的全局分配", func() { options = assignments(lib.agentsFor(kind), r.Agents) })
+			widgets.Paragraph(c, "请先保存或撤销选择，再进行其他操作。")
+			return
 		}
 		if slices.Contains(projectKinds, kind) && len(lib.projects) > 0 {
 			widgets.SectionLabel(c, "项目分配")
@@ -234,6 +246,9 @@ func (d *Library) manageResource(lib *ResourceLibrary, kind string, r Resource) 
 			return "", err
 		}
 		ids := chosenAgents(options)
+		if sameAgents(ids, r.Agents) && kind != "指令集" {
+			return "分配未修改", nil
+		}
 		if kind == "指令集" {
 			return changeResult("已更新指令集分配", lib.assignSet(r.Note, ids))
 		}
@@ -262,7 +277,7 @@ func (d *Library) confirmEnabled(lib *ResourceLibrary, kind string, r Resource) 
 	if kind == "技能" {
 		note += " 此开关仅对本机生效。"
 	}
-	d.Host.PromptSheet(&core.Sheet{Title: verb + kind, Submit: verb, Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Title: verb + r.kindLabel(kind), Submit: verb, Body: func(c *ui.Context) {
 		widgets.Paragraph(c, note)
 		widgets.Paragraph(c, lib.removalImpact(kind, r))
 	}, Apply: func(context.Context) (string, error) {
@@ -313,14 +328,18 @@ func (d *Library) project(lib *ResourceLibrary, p *library.Project) {
 				return changeResult("已保存项目指令", libraryResult(library.ProjectInstructions(p.Dir, library.ProjectInstr{Text: &content, Agents: &ids})))
 			}, Success: d.Tell})
 		})
-		for _, kind := range projectKinds {
-			if len(lib.Categories[kind]) == 0 {
+		for _, kind := range libraryKinds {
+			if !slices.Contains(projectKinds, kind) && !isBundleKind(kind) || len(lib.Categories[kind]) == 0 {
 				continue
 			}
 			widgets.SectionLabel(c, kind)
 			for _, r := range lib.Categories[kind] {
 				use := r.useIn(p.Dir)
-				widgets.LinkRow(c.Key(kind+r.Name), r.Name, use.note(), func() { d.assignProject(lib, p, kind, r) })
+				key := kind
+				if isBundleKind(kind) {
+					key = "插件"
+				}
+				widgets.LinkRow(c.Key(kind+r.Name), r.Name, use.note(), func() { d.assignProject(lib, p, key, r) })
 			}
 		}
 	}})
@@ -353,7 +372,7 @@ func (d *Library) assignProject(lib *ResourceLibrary, p *library.Project, kind s
 	use := r.useIn(p.Dir)
 	opts := assignments(lib.projectTargets(kind), use.Agents)
 	d.Host.PromptSheet(&core.Sheet{Title: "项目分配", Submit: "应用到项目", Body: func(c *ui.Context) {
-		widgets.KeyValue(c, kind, name)
+		widgets.KeyValue(c, r.kindLabel(kind), name)
 		widgets.Paragraph(c, p.Dir)
 		if len(r.Agents) > 0 {
 			widgets.KeyValue(c, "全局分配", strings.Join(r.Agents, "、"))
@@ -361,7 +380,7 @@ func (d *Library) assignProject(lib *ResourceLibrary, p *library.Project, kind s
 		if len(use.ViaPlugin) > 0 {
 			widgets.KeyValue(c, "随插件 "+r.bundle, strings.Join(use.ViaPlugin, "、"))
 		}
-		if (kind == "技能" || kind == "MCP 服务") && len(r.Agents)+len(use.Off) > 0 {
+		if (kind == "技能" || kind == "MCP 服务") && len(r.Agents)+len(use.Off) > 0 && sameAgents(chosenAgents(opts), use.Agents) {
 			widgets.LinkRow(c, "项目内禁用", widgets.Fallback(strings.Join(use.Off, "、"), "管理全局分配的例外"), func() { d.projectOff(lib, kind, r, use) })
 		}
 		pickAgents(c, opts)

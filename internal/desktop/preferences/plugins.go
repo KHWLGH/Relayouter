@@ -205,7 +205,7 @@ func (p extension) toggle(ctx context.Context) error {
 
 func (d *Editor) PluginTabs(c *ui.Context) {
 	for _, tab := range []string{"", "已安装", "页面与面板", "内置", "已停用"} {
-		name := widgets.Fallback(tab, "全部插件")
+		name := widgets.Fallback(tab, "应用插件")
 		widgets.TabControl(c, "筛选插件 "+name, name, d.pluginScope == tab, func() {
 			d.pluginScope = tab
 		})
@@ -327,7 +327,7 @@ func (d *Editor) pluginList(c *ui.Context, v *Configuration, query string) {
 	for _, p := range v.plugins {
 		item := pluginListing{extension: p}
 		// A package may have the same name as an internal component.
-		if !p.builtin && p.enabled {
+		if !p.builtin && p.enabled && !p.flagged {
 			item.page, item.panels = pages[p.id], panels[p.id]
 		}
 		if !item.visibleIn(d.pluginScope) || !item.matches(query) {

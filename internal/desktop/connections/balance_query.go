@@ -35,6 +35,11 @@ func (d *Manager) balanceQuerySheet(ctx context.Context, before *provider.Provid
 	s := &core.Sheet{Title: "余额查询", Submit: submit, Transient: true}
 	s.Apply = func(ctx context.Context) (string, error) { return v.save(ctx, before) }
 	s.Success = d.balanceSaved(before.ID, !before.Off)
+	defaults := *before
+	defaults.BalanceURL, defaults.BalancePath = "", ""
+	eligible, missing := provider.BalanceProbeState(defaults)
+	defaults.NoBalanceProbe = false
+	found, field, _ := provider.BalanceFound(defaults)
 	var tested balanceDraft
 	var result, issue string
 	var checking context.Context
@@ -67,17 +72,14 @@ func (d *Manager) balanceQuerySheet(ctx context.Context, before *provider.Provid
 				}
 				checking = nil
 				result, issue = value, core.ErrorText(err)
+				if draft.address == "" && draft.probe && eligible {
+					_, missing = provider.BalanceProbeState(defaults)
+					found, field, _ = provider.BalanceFound(defaults)
+				}
 			})
 		}(checking, cancel, tested)
 	}
 	custom := customBalance(*before)
-	defaults := *before
-	defaults.BalanceURL, defaults.BalancePath = "", ""
-	eligible, missing := provider.BalanceProbeState(defaults)
-	found, field, _ := provider.BalanceFound(defaults)
-	if !core.PublicEndpoint(found) || containsCredential(before, found) {
-		found = ""
-	}
 	manual := before.TakesOwnBalance()
 	canToken := provider.TakesBalanceToken(defaults)
 	s.Body = func(c *ui.Context) {
@@ -93,7 +95,7 @@ func (d *Manager) balanceQuerySheet(ctx context.Context, before *provider.Provid
 		widgets.Rule(c)
 		target := balanceDestination(before, v.address)
 		auth := "首选密钥"
-		if !v.clear && (v.token != "" || before.BalanceToken != "") {
+		if v.usesBalanceToken(before) {
 			auth = "余额令牌"
 		}
 		widgets.Row(c, 44).Gap(8).Children(func() {
@@ -117,14 +119,30 @@ func (d *Manager) balanceQuerySheet(ctx context.Context, before *provider.Provid
 		named := strings.TrimSpace(v.address) != ""
 		if !named && eligible {
 			widgets.SwitchRow(c, "自动识别中转站的余额接口", v.probe, false, func(on bool) { v.probe = on })
-			if v.probe && found != "" {
-				widgets.LinkRow(c, "使用已发现的接口", found, func() { v.address, v.field = found, field })
+			if v.probe && found != "" && editableAddress(before, found) {
+				widgets.LinkRow(c, "使用已发现的接口", found, func() { v.address, v.field, v.method = found, field, "GET" })
 			} else if v.probe && missing {
 				widgets.Paragraph(c, "上次未发现余额接口，点击测试可重新识别。")
 			}
 		}
 		if named || canToken || before.BalanceToken != "" || v.token != "" {
 			v.tokenInput(c, before.BalanceToken != "", "留空使用 API Key")
+		}
+		if named && v.usesBalanceToken(before) {
+			if path := balanceAccountPath(v.address); path != "" && target != "" {
+				widgets.LinkRow(c, "改用账号余额接口", path, func() {
+					v.address, v.field, v.method = target+path, "", "GET"
+					s.Issue = ""
+				})
+			}
+		} else if named {
+			// Removing the token can switch the actual request to the
+			// panel's key endpoint while keeping the saved account URL.
+			q := *before
+			q.BalanceURL, q.BalanceToken = strings.TrimSpace(v.address), ""
+			if actual, _ := provider.BalanceQuery(q); actual != q.BalanceURL && editableAddress(before, actual) {
+				widgets.KeyValue(c, "密钥查询接口", actual)
+			}
 		}
 		widgets.Row(c, 49).Gap(8).Children(func() {
 			widgets.Label(c, "最短间隔", 14, widgets.Body)

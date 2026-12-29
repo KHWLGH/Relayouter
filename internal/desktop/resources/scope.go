@@ -12,6 +12,9 @@ import (
 )
 
 func (d *Library) ResourceFilters() (project, assignment string) {
+	if d.Sub == trashKind {
+		return "", d.resourceFilter
+	}
 	if d.ResourceMenu.Selected == memoryKind && d.memoryScope != "" {
 		return d.projectFilter, d.resourceFilter + "|" + d.memoryScope
 	}
@@ -22,7 +25,14 @@ func (d *Library) ResourceFilters() (project, assignment string) {
 // after navigation has selected the category and Agent.
 func (d *Library) SetResourceFilters(project, assignment string) {
 	d.projectFilter = project
+	if !supportsProjectFilter(d.ResourceMenu.Selected) {
+		d.projectFilter = ""
+	}
 	d.resourceFilter, d.memoryScope = "", ""
+	if d.Sub == trashKind {
+		d.resourceFilter = assignment
+		return
+	}
 	if d.ResourceMenu.Selected == memoryKind {
 		d.resourceFilter, d.memoryScope, _ = strings.Cut(assignment, "|")
 		return
@@ -62,6 +72,10 @@ func (u projectUse) note() string {
 }
 
 var projectKinds = []string{"技能", "MCP 服务", "子 Agent", "Hooks", "插件"}
+
+func supportsProjectFilter(kind string) bool {
+	return kind == "项目" || kind == memoryKind || isBundleKind(kind) || slices.Contains(projectKinds, kind)
+}
 
 func pluginHas(b *library.Plugin, kind, name string) bool {
 	switch kind {
@@ -231,11 +245,17 @@ func (d *Library) filtered(kind string, lib *ResourceLibrary, items []Resource) 
 	}
 	var shown []Resource
 	for _, r := range items {
-		assigned := len(r.Agents)+len(r.projects) > 0
-		if d.resourceFilter == "assigned" && !assigned || d.resourceFilter == "free" && assigned {
-			continue
+		inScope := r.inScope(kind, d.AgentFilter, d.projectFilter)
+		// With a scope, an assignment elsewhere must not hide a resource
+		// the selected Agent or project has yet to receive.
+		assigned := inScope && len(r.Agents)+len(r.projects) > 0
+		switch d.resourceFilter {
+		case "free":
+			inScope = !assigned
+		case "assigned":
+			inScope = assigned
 		}
-		if r.inScope(kind, d.AgentFilter, d.projectFilter) && lib.matches(r, d.ResourceQuery) {
+		if inScope && lib.matches(r, d.ResourceQuery) {
 			shown = append(shown, r)
 		}
 	}
@@ -244,14 +264,6 @@ func (d *Library) filtered(kind string, lib *ResourceLibrary, items []Resource) 
 
 func (d *Library) menuCounts(lib *ResourceLibrary) []widgets.Item {
 	menu := lib.Menu
-	// Keep the trash reachable without scrolling even for catalogs which
-	// append it after the original categories.
-	if i := slices.IndexFunc(menu, func(item widgets.Item) bool { return item.ID == trashKind }); i > 3 {
-		menu = slices.Clone(menu)
-		trash := menu[i]
-		copy(menu[4:i+1], menu[3:i])
-		menu[3] = trash
-	}
 	if d.AgentFilter == "" && d.projectFilter == "" && lib.memories.Data == nil {
 		return menu
 	}
@@ -263,12 +275,16 @@ func (d *Library) menuCounts(lib *ResourceLibrary) []widgets.Item {
 			}
 			continue
 		}
-		if d.AgentFilter == "" && d.projectFilter == "" {
+		project := d.projectFilter
+		if !supportsProjectFilter(item.ID) {
+			project = ""
+		}
+		if d.AgentFilter == "" && project == "" {
 			continue
 		}
 		n := 0
 		for _, r := range lib.Categories[item.ID] {
-			if r.inScope(item.ID, d.AgentFilter, d.projectFilter) {
+			if r.inScope(item.ID, d.AgentFilter, project) {
 				n++
 			}
 		}
@@ -303,7 +319,7 @@ func (lib *ResourceLibrary) indexAgents() {
 	}
 }
 
-func (d *Library) scopeBar(c *ui.Context, lib *ResourceLibrary) {
+func (d *Library) scopeBar(c *ui.Context, lib *ResourceLibrary, kind string) {
 	if lib.scopeAgents == nil {
 		lib.indexAgents()
 	}
@@ -314,7 +330,7 @@ func (d *Library) scopeBar(c *ui.Context, lib *ResourceLibrary) {
 	}
 	widgets.Row(c, 36).Gap(6).Children(func() {
 		widgets.Flex(widgets.PickValue(c, "按 Agent 筛选", "Agents", widgets.NameOf(agents, d.AgentFilter), d.AgentFilter, agents, func(id string) { d.AgentFilter = id }))
-		if len(projects) > 1 || d.projectFilter != "" {
+		if supportsProjectFilter(kind) && (len(projects) > 1 || d.projectFilter != "") {
 			widgets.Flex(widgets.PickValue(c, "按项目筛选", "项目", widgets.NameOf(projects, d.projectFilter), d.projectFilter, projects, func(dir string) { d.projectFilter = dir }))
 		}
 		if d.AgentFilter != "" || d.projectFilter != "" {
@@ -332,14 +348,19 @@ func (d *Library) rowNote(kind string, r Resource, quick []widgets.Item) string 
 	if r.disabled {
 		parts = append(parts, "已禁用")
 	}
-	if kind == "技能" && r.Note != "" {
-		return strings.Join(append(parts, r.Note), " · ")
-	}
 	if r.external {
 		parts = append(parts, "外部链接")
 	}
 	if d.projectFilter != "" {
-		parts = append(parts, r.useIn(d.projectFilter).note())
+		use := r.useIn(d.projectFilter)
+		if d.AgentFilter != "" && !r.inScope(kind, d.AgentFilter, d.projectFilter) {
+			parts = append(parts, "未分配给 "+d.AgentFilter)
+		} else {
+			parts = append(parts, use.note())
+		}
+		if kind == "技能" && r.Note != "" {
+			parts = append(parts, r.Note)
+		}
 		return strings.Join(parts, " · ")
 	}
 	if len(r.projects) > 0 {
@@ -348,7 +369,9 @@ func (d *Library) rowNote(kind string, r Resource, quick []widgets.Item) string 
 	if r.subRules > 0 {
 		parts = append(parts, fmt.Sprintf("%d 条子规则", r.subRules))
 	}
-	if len(r.projects) == 0 || len(r.Agents) > 0 {
+	if kind == "技能" && r.Note != "" {
+		parts = append(parts, r.Note)
+	} else if len(r.projects) == 0 || len(r.Agents) > 0 {
 		parts = append(parts, assignmentNote(kind, r, quick))
 	}
 	return strings.Join(parts, " · ")

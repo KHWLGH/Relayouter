@@ -3,6 +3,8 @@ package connections
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -159,17 +161,136 @@ func TestBrowserCallbackRecovery(t *testing.T) {
 	if failed.State != "failed" || openSignInPage(failed, "", false) {
 		t.Fatal("failed authorization should offer retry")
 	}
+	// The refusal arrived before the prepared sheet reached the window.
+	host := &authorizationHost{}
+	d := Manager{Runtime: &core.Runtime{}, Host: host}
+	host.form = d.authorization(t.Context(), target, st)
+	host.form.Opened()
+	if host.form.SubmitLocal == nil || host.form.Submit != "重新登录" || !balanceTester(host.form).HasText("授权请求被拒绝") {
+		t.Fatal("the first frame still offered a refused authorization")
+	}
+	host.form.Dismiss()
 	next := start()
 	if next.ID == st.ID {
 		t.Fatal("a retry must create an independent flow")
 	}
-	d := Manager{Runtime: &core.Runtime{}}
+	if currentSignIn(st.ID).State != "canceled" {
+		t.Fatal("a replaced login still appears active")
+	}
 	form := d.authorization(t.Context(), target, next)
 	form.Dismiss()
 	var canceled provider.SignInState
 	watchSignIn(ctx, next, func(s provider.SignInState) { canceled = s })
 	if canceled.State != "canceled" {
 		t.Fatal("dismissing the editor left the callback active")
+	}
+}
+
+type authorizationHost struct {
+	Host
+	form                   *core.Sheet
+	invalidated, refreshed bool
+}
+
+func (h *authorizationHost) Showing(s *core.Sheet) bool { return h.form == s }
+func (h *authorizationHost) PromptSheet(s *core.Sheet) {
+	h.form.Dismiss()
+	h.form = s
+}
+func (h *authorizationHost) InvalidateRelated()      { h.invalidated = true }
+func (h *authorizationHost) FetchSection(force bool) { h.refreshed = force }
+
+// This transport has no network fallback. The OAuth exchange ends in
+// memory before any profile lookup or credential storage can take place.
+type refusedExchange struct{ calls int }
+
+func (f *refusedExchange) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Body != nil {
+		defer r.Body.Close()
+	}
+	if r.Method != http.MethodPost || r.URL.Path != "/token" || r.Header.Get("Content-Type") != "application/x-www-form-urlencoded" {
+		return nil, errors.New("unexpected OAuth request")
+	}
+	f.calls++
+	w := httptest.NewRecorder()
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusBadRequest)
+	w.WriteString(`{"error":"invalid_grant","error_description":"invalid_grant for private-fixture-code"}`)
+	return w.Result(), nil
+}
+
+func TestAuthorizationRefusedExchange(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	fixture := &refusedExchange{}
+	original := http.DefaultClient
+	http.DefaultClient = &http.Client{Transport: fixture}
+	t.Cleanup(func() { http.DefaultClient = original })
+	target := signInTarget{id: "gemini", name: "Gemini CLI"}
+	st, err := provider.StartSignInWith(target.id, provider.SignInOptions{Away: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer provider.CancelSignIn(st.ID)
+	u, err := url.Parse(st.URL)
+	if err != nil {
+		t.Fatal("invalid sign-in link")
+	}
+	callback := u.Query().Get("redirect_uri") + "?state=" + url.QueryEscape(u.Query().Get("state")) + "&code=private-fixture-code"
+	if err := provider.SubmitSignInCallback(st.ID, callback); err == nil || fixture.calls != 1 {
+		t.Fatal("expected one in-memory exchange and a refusal")
+	}
+	failed := currentSignIn(st.ID)
+	if failed.State != "failed" || !failed.AfterPage {
+		t.Fatal("expected a failure after browser authorization")
+	}
+	host := &authorizationHost{}
+	d := Manager{Runtime: &core.Runtime{}, Host: host}
+	host.form = d.authorization(t.Context(), target, failed)
+	defer host.form.Dismiss()
+	host.form.Opened()
+	tt := balanceTester(host.form)
+	if !tt.HasText("授权码无效") || tt.HasText("private-fixture-code") || host.form.SubmitLocal == nil || host.refreshed {
+		t.Fatal("unexpected result after a refused token exchange")
+	}
+}
+
+func TestAuthorizationTerminalAndPluginStates(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	host := &authorizationHost{}
+	d := Manager{Runtime: &core.Runtime{Section: "03-Providers"}, Host: host}
+	target := signInTarget{id: "fixture", name: "Example", user: "renew@test.invalid", plugin: true}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := d.pluginStep(ctx, target, plugin.Provider{}, 0, nil); !errors.Is(err, context.Canceled) {
+		t.Fatal("dismissed prompt attempted to continue plugin login")
+	}
+	st := provider.SignInState{ID: "fixture-synchronous", State: "done", Agent: "plugin-fixture", User: "different@test.invalid"}
+	host.form = d.authorization(t.Context(), target, st)
+	host.form.Opened()
+	if host.form != nil || !host.invalidated || !host.refreshed || d.ProviderMenu.Selected != st.Agent ||
+		!strings.Contains(d.Notice, "另一个账号") || strings.Contains(d.Notice, "@") {
+		t.Fatal("synchronous plugin success lost its provider or renewal notice")
+	}
+	st = provider.SignInState{State: "waiting", Opened: true, URL: "https://example.invalid/first", Code: "ABCD-1234"}
+	if openSignInPage(st, "", false) {
+		t.Fatal("a CLI-opened login was opened twice")
+	}
+	st.Opened = false
+	if !openSignInPage(st, "https://example.invalid/previous", false) {
+		t.Fatal("missed a plugin's second page")
+	}
+	for _, secret := range []string{st.Code, st.URL, "private-fixture-code"} {
+		if issue := signInIssue("rejected "+secret, "private-fixture-code", st); issue == "" || strings.Contains(issue, secret) {
+			t.Fatal("plugin refusal exposed a login value")
+		}
+	}
+	st.State, st.Error, st.AfterPage = "failed", "expired_token", true
+	host.form = d.authorization(t.Context(), target, st)
+	defer host.form.Dismiss()
+	host.form.Opened()
+	tt := balanceTester(host.form)
+	if !tt.HasText("授权已超时") || !tt.HasText("换取账号凭据时失败") || tt.HasText(st.Code) || host.form.SubmitLocal == nil {
+		t.Fatal("expired exchange did not offer a fresh login")
 	}
 }
 

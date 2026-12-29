@@ -52,6 +52,43 @@ func openSignInPage(st provider.SignInState, previous string, linkOnly bool) boo
 	return st.State == "waiting" && !st.Opened && !linkOnly && st.URL != previous && loginHost(st.URL) != ""
 }
 
+func currentSignIn(id string) provider.SignInState {
+	if st, ok := provider.SignInStatus(id); ok {
+		return st
+	}
+	// Another login can replace the previous session entirely.
+	return provider.SignInState{ID: id, State: "canceled"}
+}
+
+// A plugin can quote the pasted code or callback in a refusal. Keep the
+// diagnostic when safe, without echoing the password field in plain text.
+func signInIssue(message, input string, st provider.SignInState) string {
+	switch strings.ToLower(strings.TrimSpace(message)) {
+	case "access_denied", "authorization_declined":
+		return "授权请求被拒绝，请重新登录"
+	case "expired_token", "the sign-in timed out; start it again":
+		return "授权已超时，请重新登录"
+	}
+	// The token endpoint's error_description can include the submitted
+	// code on its own, even when the browser delivered the callback.
+	if refusal, ok := strings.CutPrefix(message, "the sign-in was refused ("); ok {
+		switch {
+		case strings.HasPrefix(refusal, "429)"):
+			return "授权请求过于频繁，请稍后重新登录"
+		case strings.Contains(refusal, "invalid_grant"):
+			return "授权码无效或已过期，请重新登录"
+		default:
+			return "授权服务器拒绝了请求，请重新登录"
+		}
+	}
+	for _, secret := range []string{strings.TrimSpace(input), st.URL, st.Code} {
+		if secret != "" && strings.Contains(message, secret) {
+			return "授权信息未被接受，请核对后重试"
+		}
+	}
+	return core.ErrorText(errors.New(message))
+}
+
 // The first status may already be terminal (a failed installer or a
 // plugin completing synchronously). Only observe pending authorizations.
 func watchSignIn(ctx context.Context, initial provider.SignInState, changed func(provider.SignInState)) {
@@ -66,9 +103,9 @@ func watchSignIn(ctx context.Context, initial provider.SignInState, changed func
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			next, ok := provider.SignInStatus(initial.ID)
-			if !ok {
-				next = provider.SignInState{ID: initial.ID, State: "canceled"}
+			next := currentSignIn(initial.ID)
+			if ctx.Err() != nil {
+				return
 			}
 			if next != last {
 				changed(next)
@@ -94,15 +131,25 @@ func (d *Manager) authorization(parent context.Context, target signInTarget, ini
 		if !d.Host.Showing(form) || ctx.Err() != nil {
 			return
 		}
-		if openSignInPage(next, st.URL, settings.Ref().SignInLinkOnly) {
+		previous := ""
+		if st.State == "waiting" {
+			previous = st.URL
+		}
+		if openSignInPage(next, previous, settings.Ref().SignInLinkOnly) {
 			d.openLoginURL(next.URL)
+		}
+		if next.Error != "" {
+			next.Error = signInIssue(next.Error, callback, next)
+		}
+		// A plugin can return another page after the first callback.
+		if previous != next.URL || signInComplete(next) {
+			callback, form.Issue = "", ""
 		}
 		st = next
 		if !signInComplete(st) {
 			return
 		}
 		sending = false
-		callback, form.Issue = "", ""
 		if st.State == "done" {
 			d.Host.PromptSheet(nil)
 			d.signedIn(target, st)
@@ -112,11 +159,17 @@ func (d *Manager) authorization(parent context.Context, target signInTarget, ini
 		form.SubmitLocal = func() { d.startSignIn(target) }
 	}
 	form.Opened = func() {
-		present(initial)
-		if signInComplete(initial) {
+		// The browser or a plugin may have finished while Prepare was
+		// waiting for the UI thread. Never open an obsolete login URL.
+		first := initial
+		if !signInComplete(first) {
+			first = currentSignIn(first.ID)
+		}
+		present(first)
+		if ctx.Err() != nil || signInComplete(first) {
 			return
 		}
-		go watchSignIn(ctx, initial, func(next provider.SignInState) {
+		go watchSignIn(ctx, first, func(next provider.SignInState) {
 			d.Win.Update(func() { present(next) })
 		})
 	}
@@ -127,18 +180,22 @@ func (d *Manager) authorization(parent context.Context, target signInTarget, ini
 		}
 		sending = true
 		form.Issue = ""
+		page := st.URL
 		go func() {
 			err := provider.SubmitSignInCallback(initial.ID, raw)
 			if ctx.Err() != nil {
 				return
 			}
 			d.Win.Update(func() {
-				if !d.Host.Showing(form) || signInComplete(st) {
+				if ctx.Err() != nil || !d.Host.Showing(form) || signInComplete(st) {
 					return
 				}
 				sending = false
+				if st.URL != page {
+					return
+				}
 				if err != nil {
-					form.Issue = core.ErrorText(err)
+					form.Issue = signInIssue(err.Error(), raw, st)
 				} else {
 					callback = ""
 				}
@@ -164,7 +221,7 @@ func (d *Manager) authorization(parent context.Context, target signInTarget, ini
 				reason = "授权失败，请重新登录"
 			}
 			if st.Error != "" {
-				reason = core.ErrorText(errors.New(st.Error))
+				reason = st.Error
 			}
 			widgets.Paragraph(c, reason)
 		case "waiting":
@@ -244,7 +301,7 @@ func (d *Manager) signedIn(target signInTarget, st provider.SignInState) {
 		message = "登录了另一个账号，原账号仍需授权"
 	}
 	if st.Error != "" {
-		message += "   ·   " + core.ErrorText(errors.New(st.Error))
+		message += "   ·   " + st.Error
 	}
 	d.Tell(message)
 	d.Host.InvalidateRelated()

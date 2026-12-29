@@ -126,6 +126,7 @@
   // a delayed save cannot be overtaken by an options.get from this view.
   const writeInterval = 1025
   const saveFailure = "未能保存插件选项　"
+  const readDenied = "插件页面没有读取权限　"
   let optionsTail = Promise.resolve()
   let nextWrite = 0
   function optionsCall(method, params) {
@@ -197,10 +198,11 @@
           setBusy(params?.busy === true)
           break
         case "error": {
-          // Magpie can report the same save rejection back with just the
-          // message. It has already been shown as a recoverable warning.
+          // Magpie reports unhandled rejections with just their message.
+          // A denied optional read must leave the rest of the page usable.
           const message = String(params?.message || "请检查插件版本").slice(0, 500)
-          if (!message.startsWith(saveFailure)) showError("插件运行出错　" + message)
+          if (message.startsWith(readDenied)) showError(message, true)
+          else if (!message.startsWith(saveFailure)) showError("插件运行出错　" + message)
           break
         }
         case "plugin.open":
@@ -252,6 +254,13 @@
           throw new Error("暂不支持此插件操作　" + method)
       }
     } catch (error) {
+      if (method === "read" && error.status === 403) {
+        // Both the frame and Magpie recheck reads. The manifest can
+        // change while this document is open.
+        const name = typeof params?.name === "string" ? params.name.slice(0, 100) : ""
+        send({id, error:readDenied + name, code:"permission_denied"})
+        return
+      }
       const message = method === "options.set" ? saveFailure + error.message : error.message
       if (method === "options.set" && !failed) showError(message.slice(0, 500), true)
       send({id, error:message, code:error.code})

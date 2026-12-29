@@ -68,6 +68,7 @@ func TestPluginWebView(t *testing.T) {
 	t.Setenv("MYGO_AUTOMATION", "")
 	t.Setenv("MYGO_GENERATE", "")
 	t.Setenv("MAGPIE_ADDR", "127.0.0.1:3456")
+	t.Setenv("MAGPIE_BUN", "")
 	t.Setenv("MAGPIE_PLUGIN_MARKET", "off")
 	if samples := os.Getenv("RELAYOUTER_MAGPIE_TESTDATA"); samples != "" {
 		copyPublicPlugins(t, samples, root)
@@ -131,6 +132,11 @@ func TestPluginWebView(t *testing.T) {
 				return
 			}
 			if (opts.initial !== 42 || !Array.isArray(await magpie.read("providers:list"))) return
+			const denied = magpie.read("usage:summary")
+			try { await denied; return } catch (reason) {
+				if (reason.code !== "permission_denied" || !reason.message.includes("usage:summary")) return
+				dispatchEvent(new PromiseRejectionEvent("unhandledrejection", {promise:denied, reason}))
+			}
 			const limited = magpie.options.set({probeLimit:true})
 			try { await limited; return } catch (reason) {
 				if (reason.code !== "options_rate_limited") return
@@ -139,7 +145,6 @@ func TestPluginWebView(t *testing.T) {
 				dispatchEvent(new PromiseRejectionEvent("unhandledrejection", {promise:limited, reason}))
 			}
 			if ((await magpie.options.get()).initial !== 42) return
-			try { await magpie.read("usage:summary"); return } catch {}
 			try { await magpie.openPlugin("sample"); return } catch {}
 			const asset = await new Promise(resolve => {
 				addEventListener("message", e => {

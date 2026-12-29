@@ -275,6 +275,10 @@ func (d *Editor) editPreference(field Preference) {
 		d.Host.EditGlobalFallbacks()
 		return
 	}
+	if key == "searcherThen" {
+		d.editSearchModels(field)
+		return
+	}
 	if key == settings.ClockCodexWarm || key == settings.ClockClaudeWarm {
 		d.editWarmupTimes(field)
 		return

@@ -38,7 +38,7 @@ func balanceDraftOf(p *provider.Provider) (balanceDraft, error) {
 	if !supportsBalance(*p) {
 		return balanceDraft{}, core.ErrChanged
 	}
-	if !core.PublicEndpoint(p.BalanceURL) || containsCredential(p, p.BalanceURL) {
+	if !editableAddress(p, p.BalanceURL) || containsCredential(p, p.BalancePath) {
 		return balanceDraft{}, errors.New("余额地址包含私有参数，请在原配置中编辑")
 	}
 	return balanceDraft{
@@ -76,21 +76,59 @@ func balanceOrigin(raw string) string {
 	return u.Scheme + "://" + strings.ToLower(u.Host)
 }
 
-// Re-resolve just before both testing and saving. Another window can have
-// changed which credentials would be sent while this form was open.
-func (v balanceDraft) resolve(before *provider.Provider) (*provider.Provider, error) {
+// These panel queries take an API key. Their corresponding account
+// endpoints take a token. Only switch endpoints on an explicit edit.
+func balanceAccountPath(address string) string {
+	u, err := url.Parse(strings.TrimSpace(address))
+	if err != nil {
+		return ""
+	}
+	switch strings.TrimRight(u.Path, "/") {
+	case "/api/usage/token":
+		return "/api/user/self"
+	case "/v1/usage":
+		return "/api/v1/user/profile"
+	}
+	return ""
+}
+
+// Magpie treats the primary key pasted in the token box as a key read,
+// including when pasted with the Authorization scheme.
+func (v balanceDraft) usesBalanceToken(before *provider.Provider) bool {
+	if v.clear {
+		return false
+	}
+	token := strings.TrimSpace(widgets.Fallback(strings.TrimSpace(v.token), before.BalanceToken))
+	if scheme, value, ok := strings.Cut(token, " "); ok && strings.EqualFold(scheme, "Bearer") {
+		token = strings.TrimSpace(value)
+	}
+	return token != "" && token != strings.TrimSpace(before.Key)
+}
+
+// Re-resolve before testing or saving and before publishing a reading.
+// Another window can change the query or the account while it is open.
+func currentBalanceProvider(before *provider.Provider) (*provider.Provider, error) {
 	p, err := provider.Find(before.ID)
 	if err != nil {
 		return nil, err
 	}
 	if p.ID != before.ID || !supportsBalance(*p) || p.Preset != before.Preset || p.Off != before.Off ||
 		addresses(p) != addresses(before) || p.Key != before.Key || !slices.Equal(p.Keys, before.Keys) ||
+		p.KeyPlan != before.KeyPlan || p.Proxy != before.Proxy || !maps.Equal(p.AccountProxies, before.AccountProxies) ||
 		!maps.Equal(p.Headers, before.Headers) || !maps.Equal(p.KeyBalanceAuth, before.KeyBalanceAuth) ||
 		!reflect.DeepEqual(p.QuotaGroups, before.QuotaGroups) ||
 		p.BalanceToken != before.BalanceToken || p.BalanceURL != before.BalanceURL ||
 		p.BalancePath != before.BalancePath || p.BalanceMethod != before.BalanceMethod ||
 		p.BalanceEvery != before.BalanceEvery || p.NoBalanceProbe != before.NoBalanceProbe {
 		return nil, core.ErrChanged
+	}
+	return p, nil
+}
+
+func (v balanceDraft) resolve(before *provider.Provider) (*provider.Provider, error) {
+	p, err := currentBalanceProvider(before)
+	if err != nil {
+		return nil, err
 	}
 	n, err := strconv.Atoi(strings.TrimSpace(v.minutes))
 	if err != nil || n < 0 || n > provider.MaxBalanceEvery {
@@ -111,8 +149,11 @@ func (v balanceDraft) resolve(before *provider.Provider) (*provider.Provider, er
 		return p, nil
 	}
 	addr := strings.TrimSpace(v.address)
-	if !core.PublicEndpoint(addr) || containsCredential(before, addr) || containsCredential(p, addr) {
+	if !editableAddress(before, addr) || !editableAddress(p, addr) {
 		return nil, errors.New("请填写有效的 HTTP 或 HTTPS 地址，密钥和令牌使用独立输入框")
+	}
+	if path := balanceAccountPath(addr); path != "" && v.usesBalanceToken(before) {
+		return nil, fmt.Errorf("此接口只接受 API Key，请改用 %s 查询账号余额，或清除余额令牌", path)
 	}
 	oldOrigin, newOrigin := balanceDestination(before, before.BalanceURL), balanceDestination(before, addr)
 	if oldOrigin != newOrigin {
@@ -134,6 +175,9 @@ func (v balanceDraft) resolve(before *provider.Provider) (*provider.Provider, er
 			return nil, errors.New("请选择 GET 或 POST")
 		}
 		p.BalancePath = strings.TrimSpace(v.field)
+		if containsCredential(before, p.BalancePath) || containsCredential(p, p.BalancePath) {
+			return nil, errors.New("余额字段中含有凭据，请检查字段表达式")
+		}
 	}
 	return p, nil
 }
@@ -166,6 +210,9 @@ func (v balanceDraft) save(ctx context.Context, before *provider.Provider) (stri
 }
 
 func (v balanceDraft) test(ctx context.Context, before *provider.Provider) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	p, err := v.resolve(before)
 	if err != nil {
 		return "", err
@@ -182,18 +229,27 @@ func (v balanceDraft) test(ctx context.Context, before *provider.Provider) (stri
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	amount, ok, groups, err := provider.BalanceWithGroups(ctx, *p)
-	switch {
-	case ctx.Err() == context.Canceled:
+	switch ctx.Err() {
+	case context.Canceled:
 		return "", context.Canceled
-	case ctx.Err() == context.DeadlineExceeded:
+	case context.DeadlineExceeded:
 		return "", errors.New("查询超时，请检查接口地址和网络")
+	}
+	if _, changed := currentBalanceProvider(before); changed != nil {
+		return "", changed
+	}
+	switch {
 	case err != nil:
 		// Relay errors can contain the raw response body or headers.
 		msg := err.Error()
 		switch {
-		case strings.Contains(msg, "429"):
+		case strings.HasPrefix(msg, "429 "), strings.HasPrefix(msg, "not read yet:"):
 			return "", errors.New("接口正在限流，请稍后再试")
-		case strings.HasPrefix(msg, "401") || strings.HasPrefix(msg, "403"):
+		case strings.Contains(strings.ToLower(msg), "new-api-user"):
+			return "", errors.New("请核对 New API 用户 ID，可在密钥的独立余额账号中填写令牌和用户编号")
+		case strings.HasPrefix(msg, "this key has no quota of its own"):
+			return "", errors.New("此密钥没有单独额度，请在站点启用用户额度查询，或设置独立余额账号")
+		case strings.HasPrefix(msg, "401 ") || strings.HasPrefix(msg, "403 "):
 			return "", errors.New("接口拒绝访问，请检查密钥或余额令牌")
 		default:
 			return "", errors.New("查询失败，请检查请求方式、余额字段和凭据")

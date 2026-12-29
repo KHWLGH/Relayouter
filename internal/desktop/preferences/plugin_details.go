@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -20,7 +22,7 @@ type pluginDetail struct {
 	info     core.Dataset[pluginInfo]
 	readme   core.Dataset[plugin.Page]
 	canCheck bool
-	runtime  core.Dataset[string]
+	runtime  core.Dataset[pluginRuntimeReport]
 }
 
 type pluginInfo struct {
@@ -28,6 +30,9 @@ type pluginInfo struct {
 	version, publisher, description string
 	window                          *plugin.WindowSpec
 	hosted                          bool
+	hookFile, bunIssue              string
+	requestsSkills                  bool
+	unsupported                     []string
 }
 
 func readPluginInfo(name string, exact bool) (*pluginInfo, error) {
@@ -47,8 +52,13 @@ func readPluginInfo(name string, exact bool) (*pluginInfo, error) {
 		info.installed = &p
 		info.version = plugin.Installed(e.Spec)
 		dir := plugin.Target(e.Spec)
-		w, only := plugin.Window(dir)
-		info.window, info.hosted = w, w != nil && !only
+		info.window, _ = plugin.Window(dir)
+		info.hosted = !plugin.InMagpieOnly(dir)
+		info.hookFile = plugin.Gateway(dir)
+		if info.hosted {
+			info.bunIssue = pluginBunIssue()
+		}
+		info.readPermissions(dir)
 		_, summary, descriptions := plugin.PackageAbout(dir)
 		info.description = widgets.Fallback(descriptions["zh"], summary)
 		return info, nil
@@ -63,6 +73,30 @@ func readPluginInfo(name string, exact bool) (*pluginInfo, error) {
 		info.version, info.publisher, info.description = npm.Version, npm.Publisher, npm.Description
 	}
 	return info, nil
+}
+
+// Only Window.Reads grants page reads. The raw list explains declarations
+// Magpie ignored and the separate permission for a loaded tool.
+func (i *pluginInfo) readPermissions(dir string) {
+	file, ok := plugin.FileIn(dir, "package.json")
+	if !ok {
+		return
+	}
+	var pkg struct {
+		Magpie struct{ Permissions []string }
+	}
+	data, err := os.ReadFile(file)
+	if err != nil || json.Unmarshal(data, &pkg) != nil {
+		return
+	}
+	for _, name := range pkg.Magpie.Permissions {
+		switch {
+		case name == plugin.SkillsRead:
+			i.requestsSkills = true
+		case !slices.Contains(plugin.PageReads, name) && !slices.Contains(i.unsupported, name):
+			i.unsupported = append(i.unsupported, name)
+		}
+	}
 }
 
 func pluginMatchesLink(spec, name string) bool {
@@ -221,10 +255,25 @@ func (i *pluginInfo) render(c *ui.Context) {
 			}
 			pluginFact(c, menu, widgets.Fallback(a.Titles["zh"], widgets.Fallback(a.Title, i.installed.pageTitle)))
 		}
-		pluginFact(c, "页面读取权限", widgets.Fallback(strings.Join(w.Reads, "、"), "无"))
-		if w.Hooks || i.hosted {
-			widgets.Paragraph(c, "此插件还会在页面沙箱外运行本机代码，可访问本机文件。")
+		reads := widgets.Fallback(strings.Join(w.Reads, "、"), "无")
+		if !i.installed.enabled || i.installed.flagged {
+			reads = "页面已停用 · 声明 " + reads
 		}
+		pluginFact(c, "页面读取权限", reads)
+	}
+	if i.requestsSkills {
+		pluginFact(c, "工具权限声明", plugin.SkillsRead+" · 仅适用于宿主加载的工具")
+	}
+	if len(i.unsupported) > 0 {
+		pluginFact(c, "不支持的权限", strings.Join(i.unsupported, "、"))
+	}
+	if i.hosted {
+		part := "插件宿主"
+		if i.hookFile != "" {
+			part = "请求钩子"
+		}
+		pluginFact(c, "运行依赖", part+"需要 Bun")
+		widgets.Paragraph(c, "此插件会在页面沙箱外运行本机代码，可访问本机文件。")
 	}
 }
 
@@ -269,7 +318,7 @@ func (d *Editor) pluginInfo(p extension) {
 		}
 		detail := &pluginDetail{name: p.id}
 		detail.info.Data = info
-		detail.canCheck = info.installed.enabled && info.installed.advisory == "" && !plugin.InMagpieOnly(plugin.Target(p.id))
+		detail.canCheck = info.installed.enabled && info.installed.advisory == "" && info.hosted
 		return &core.Sheet{Title: "插件详情", Body: func(c *ui.Context) {
 			detail.installedBody(c, d)
 		}, Dismiss: func() {

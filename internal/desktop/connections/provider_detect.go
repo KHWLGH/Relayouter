@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"reflect"
 	"slices"
 	"strings"
@@ -61,8 +62,8 @@ func (v *providerEditor) detectAddress(api, base string) (string, error) {
 		return "", nil
 	}
 	raw := provider.WithScheme(f.text, "https")
-	if api != "models" && api != "decide" && (raw == "" || raw == base) {
-		raw = provider.DetectBase(base, provider.Protocol(api))
+	if raw == "" && api != "models" && api != "decide" {
+		raw = base
 	}
 	if raw == "" {
 		return "", nil
@@ -84,7 +85,22 @@ func (v *providerEditor) detectAddress(api, base string) (string, error) {
 			trusted = primaryURL(saved, v.initialAPI())
 		}
 	}
-	if origin := balanceOrigin(trusted); origin == "" || origin != balanceOrigin(raw) {
+	// Validate the original input before trimming any method or model.
+	// A full Gemini URL needs trimming before deriving sibling APIs.
+	switch {
+	case api == "models" || api == "decide":
+		// The models URL is exact and DetectDecide handles its own suffix.
+	case raw == base:
+		raw = providerBase(provider.GeminiBase(raw), api)
+	case api == "gemini":
+		raw = provider.GeminiBase(raw)
+	case setupAPI("", raw, "") == api:
+		raw = providerBase(raw, api)
+	}
+	from, err := url.Parse(trusted)
+	to, parseErr := url.Parse(raw)
+	if err != nil || parseErr != nil || from.User != nil || from.Scheme != to.Scheme ||
+		!provider.SameOrigin(from.Scheme, from.Host, to.Scheme, to.Host) {
 		return "", errors.New("探测地址跨站，请检查协议、主机和端口，或另建供应商")
 	}
 	return raw, nil
@@ -160,17 +176,28 @@ func detectStatus(r provider.Detection) string {
 		return "已跳过"
 	case r.OK:
 		return "通过"
-	case r.Status > 0:
+	case r.Status >= 300:
 		return fmt.Sprintf("失败 %d", r.Status)
+	case r.Error == "not asked: out of time":
+		return "未发出"
+	case strings.HasPrefix(r.Error, "no answer in "), strings.Contains(r.Error, "context deadline exceeded"):
+		return "超时"
+	case r.Status >= 200:
+		return "响应无效"
 	case r.Model == "":
 		return "无模型"
+	case strings.HasPrefix(r.Error, "no key"):
+		return "密钥限制"
 	default:
 		return "失败"
 	}
 }
 
 func (v *providerEditor) detect(ctx context.Context, typed string, each bool) (detectReport, error) {
-	if !v.canDetect() || ctx.Err() != nil || !v.detectCurrent() {
+	if err := ctx.Err(); err != nil {
+		return detectReport{}, err
+	}
+	if !v.canDetect() || !v.detectCurrent() {
 		return detectReport{}, core.ErrChanged
 	}
 	ids := widgets.SplitList(typed)
@@ -198,7 +225,9 @@ func (v *providerEditor) detect(ctx context.Context, typed string, each bool) (d
 		return detectReport{}, errors.New("请先填写模型 ID，多个用逗号分隔")
 	}
 	var report detectReport
-	if len(ids) > provider.DetectMax {
+	// Only batch detection is capped. Automatic selection picks one
+	// model per protocol from the entire list, even for a large catalog.
+	if each && len(ids) > provider.DetectMax {
 		report.note = fmt.Sprintf("共 %d 个模型，仅使用前 %d 个", len(ids), provider.DetectMax)
 		ids = ids[:provider.DetectMax]
 	}
@@ -227,11 +256,18 @@ func (v *providerEditor) detect(ctx context.Context, typed string, each bool) (d
 	default:
 		sum, err = p.Detect(timed, "", model, ids...)
 	}
-	if ctx.Err() != nil || !v.detectCurrent() {
+	if ctx.Err() != nil {
+		return detectReport{}, ctx.Err()
+	}
+	if !v.detectCurrent() {
 		return detectReport{}, core.ErrChanged
 	}
 	if err != nil {
 		return detectReport{}, errors.New("探测失败，请检查地址和模型")
+	}
+	// DetectModels returns completed rows even when its own budget expires.
+	if timed.Err() != nil {
+		report.note = strings.TrimSpace(report.note + " 探测超时，请检查地址或减少探测模型后重试")
 	}
 	// Retain no vendor error, account, response or credential in the panel.
 	for _, r := range sum {

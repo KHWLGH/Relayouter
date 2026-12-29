@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -94,7 +95,7 @@ func (d *desktop) here() core.Location {
 		loc.ResourceProject, loc.ResourceStatus = d.ResourceFilters()
 		loc.ResourceCategory = d.ResourceMenu.Search
 		if loc.Sub == "" {
-			loc.Sub = d.ResourceMenu.Selected
+			loc.Sub = widgets.Fallback(d.ResourceMenu.Selected, "技能")
 		}
 	}
 	if d.Section == "Advanced" && d.Sub != "插件" {
@@ -120,6 +121,12 @@ func (d *desktop) rememberRequests(cur core.Location) {
 }
 
 func (d *desktop) Navigate(to core.Location) {
+	if to.Section == "Library" && to.Sub == "插件" {
+		to.Sub = "Claude 插件"
+		if strings.HasPrefix(to.ResourceAgent, "pi@") || to.ResourceAgent == "pi" {
+			to.Sub = "Pi 包"
+		}
+	}
 	if d.DisabledPages.Hides(to.Section, to.Sub) {
 		d.Tell("此页面已停用，可在「插件」中重新启用")
 		return
@@ -388,7 +395,15 @@ func (d *desktop) shortcuts(c *ui.Context) {
 			d.FocusResource = true
 		}
 		if c.Shortcut(0, ui.KeyEscape) {
-			d.ResourceQuery = ""
+			switch {
+			case d.ResourceQuery != "":
+				d.ResourceQuery = ""
+			case d.Sub == "回收站":
+				d.leaveResourceTrash()
+			default:
+				d.ResourceMenu.Search = ""
+			}
+			return
 		}
 	}
 	if d.Section == "Artifacts" {

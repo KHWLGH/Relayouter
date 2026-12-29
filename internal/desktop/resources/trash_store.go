@@ -114,6 +114,19 @@ func loadRecord(id string) (*trashRecord, [32]byte, error) {
 func (e *trashRecord) row(hash [32]byte) (Resource, error) {
 	info := &trashInfo{ID: e.ID, Kind: e.Parts[0].Kind, Removed: e.Removed, Hash: hash, Parts: len(e.Parts), Purging: e.filename == purgingFile}
 	r := Resource{Note: info.Kind, trash: info}
+	if info.Kind == "插件" {
+		r.bundleKind = e.BundleKind
+		if !isBundleKind(r.bundleKind) {
+			// Older recycle records stored only the Magpie definition. Its
+			// first file is the package folder, moved with its manifests.
+			var p library.Plugin
+			if err := json.Unmarshal(e.Parts[0].Definition, &p); err != nil {
+				return Resource{}, err
+			}
+			r.bundleKind = bundleFormat(filepath.Join(trashDir(), e.ID, "file-0"), len(p.Extensions), len(p.Commands))
+		}
+		r.Note = r.bundleKind
+	}
 	for i, p := range e.Parts {
 		var header struct {
 			Name, File, Bundle               string
@@ -272,7 +285,7 @@ func (lib *ResourceLibrary) remove(kind string, r Resource) error {
 	if err != nil {
 		return err
 	}
-	e := &trashRecord{ID: rand.Text(), Removed: time.Now(), Before: lib.revision, Parts: selectedParts(saved, kind, r)}
+	e := &trashRecord{ID: rand.Text(), Removed: time.Now(), Before: lib.revision, BundleKind: r.bundleKind, Parts: selectedParts(saved, kind, r)}
 	next, err := e.apply(saved, raw, false, true)
 	if err != nil {
 		return err

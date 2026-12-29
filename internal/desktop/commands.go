@@ -131,6 +131,8 @@ func (d *desktop) matchingCommands() []command {
 				d.Visit("Library", "记忆")
 				d.NewMemory()
 			}},
+			command{title: "Claude 插件", note: "资源库 · Claude Code", icon: "Claude 插件", run: func() { d.Visit("Library", "Claude 插件") }},
+			command{title: "Pi 包", note: "资源库 · Pi packages", icon: "Pi 包", run: func() { d.Visit("Library", "Pi 包") }},
 			command{title: "导出技能", note: "资源库 · ZIP", icon: "技能", run: d.ExportSkill},
 			command{title: "检查技能更新", note: "资源库 · 技能", icon: "技能", run: func() {
 				d.Visit("Library", "技能")

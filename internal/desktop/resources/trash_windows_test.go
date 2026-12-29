@@ -332,12 +332,13 @@ func TestTrashMinimumSize(t *testing.T) {
 	lib.Categories[trashKind] = []Resource{{Name: "example", trash: &trashInfo{ID: "example", Kind: "技能", Removed: time.Now()}}}
 	host := &recycleDialog{}
 	d := &Library{Host: host, Runtime: &core.Runtime{ContentWidth: 536}}
+	d.Sub = trashKind
 	view := func(c *ui.Context) {
 		c.SetTheme(widgets.WindowTheme)
 		ui.Column(c).Fill().PaddingX(12).PaddingTop(117).Children(func() { d.LibraryView(c, lib) })
 	}
 	tt := ui.NewTester(view, 560, 420)
-	for _, label := range []string{"选择 回收站", "恢复", "彻底删除 example"} {
+	for _, label := range []string{"恢复", "彻底删除 example"} {
 		rect, ok := tt.Find(label)
 		if !ok || rect.X < 0 || rect.Y < 117 || rect.X+rect.W > 560 || rect.Y+rect.H > 420 {
 			t.Fatalf("%s outside viewport: %v %v", label, ok, rect)
@@ -345,7 +346,7 @@ func TestTrashMinimumSize(t *testing.T) {
 		if err := tt.Click(label); err != nil {
 			t.Fatal(err)
 		}
-		if label != "选择 回收站" && (host.sheet == nil || host.sheet.Apply == nil || host.sheet.Submit != map[string]string{"恢复": "恢复", "彻底删除 example": "彻底删除"}[label]) {
+		if host.sheet == nil || host.sheet.Apply == nil || host.sheet.Submit != map[string]string{"恢复": "恢复", "彻底删除 example": "彻底删除"}[label] {
 			t.Fatal("missing confirmation", label)
 		}
 	}
@@ -361,6 +362,14 @@ func TestAgentScopeAndHistory(t *testing.T) {
 	if len(d.filtered("技能", lib, lib.Categories["技能"])) != 0 {
 		t.Fatal("matched profile or unrelated project")
 	}
+	d.SetResourceFilters("A", "free")
+	if len(d.filtered("技能", lib, lib.Categories["技能"])) != 1 {
+		t.Fatal("assignment outside selected scope hid available skill")
+	}
+	d.SetResourceFilters("B", "free")
+	if len(d.filtered("技能", lib, lib.Categories["技能"])) != 0 {
+		t.Fatal("existing project exception offered as a new assignment")
+	}
 	d.SetResourceFilters("B", "assigned")
 	if len(d.filtered("技能", lib, lib.Categories["技能"])) != 1 {
 		t.Fatal("project exception missing")
@@ -371,6 +380,11 @@ func TestAgentScopeAndHistory(t *testing.T) {
 	d.OpenResourceKind("MCP 服务")
 	if d.AgentFilter != "codex" {
 		t.Fatal("lost Agent")
+	}
+	d.OpenResourceKind("环境变量")
+	d.SetResourceFilters("B", "free")
+	if d.projectFilter != "" || len(d.filtered("环境变量", lib, []Resource{{Name: "key"}})) != 1 {
+		t.Fatal("project filter leaked to a global-only category")
 	}
 	d.SetAgentFilter("")
 	if d.filteredView() {
@@ -529,14 +543,14 @@ func TestTrashPluginAndRelatedResources(t *testing.T) {
 	if !onlyRow(t, lib, "技能").inScope("技能", "claude", p.Dir) {
 		t.Fatal("project does not show its plugin's skills")
 	}
-	if err := lib.remove("插件", onlyRow(t, lib, "插件")); err != nil {
+	if err := lib.remove("插件", onlyRow(t, lib, otherBundleKind)); err != nil {
 		t.Fatal(err)
 	}
 	lib = readCatalog(t)
 	if len(lib.projects[0].Plugins) != 0 || onlyRow(t, lib, trashKind).trash.Parts != 5 {
 		t.Fatal("incomplete bundle removal")
 	}
-	for _, k := range []string{"插件", "技能", "MCP 服务", "Hooks", "子 Agent"} {
+	for _, k := range []string{otherBundleKind, "技能", "MCP 服务", "Hooks", "子 Agent"} {
 		if len(lib.Categories[k]) != 0 {
 			t.Fatal("left active bundle part", k)
 		}
@@ -613,6 +627,55 @@ func TestTrashInterruptedMove(t *testing.T) {
 	lib = readCatalog(t)
 	if len(lib.Categories[trashKind]) != 0 || len(lib.Categories["指令集"]) != 2 {
 		t.Fatal("duplicated recovered definition")
+	}
+}
+
+func TestTrashClearConfirmedEntries(t *testing.T) {
+	isolateResources(t)
+	widgets.LoadDesign()
+	writeCatalog(t, &library.Library{Rules: []*library.Rule{{Name: "one", Body: "first"}, {Name: "two", Body: "second"}}})
+	lib := readCatalog(t)
+	if err := lib.remove("规则", lib.Categories["规则"][0]); err != nil {
+		t.Fatal(err)
+	}
+	lib = readCatalog(t)
+	host := &recycleDialog{}
+	d := &Library{Runtime: &core.Runtime{}, Host: host}
+	d.Sub = trashKind
+	d.Shelf.Data = lib
+	tt := ui.NewTester(d.ResourceTrashActions, 536, 46)
+	if err := tt.Click("清空回收站"); err != nil {
+		t.Fatal(err)
+	}
+	if host.sheet == nil || host.sheet.Submit != "永久删除" {
+		t.Fatal("missing empty trash confirmation")
+	}
+	if err := lib.remove("规则", onlyRow(t, lib, "规则")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := host.sheet.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("accepted stale confirmation", err)
+	}
+	lib = readCatalog(t)
+	if len(lib.Categories[trashKind]) != 2 {
+		t.Fatal("unexpected deletion")
+	}
+	d.Shelf.Data = lib
+	d.ResourceQuery = "one"
+	tt.Frame()
+	if _, ok := tt.Find("清空回收站"); ok {
+		t.Fatal("offered to clear hidden records")
+	}
+	d.ResourceQuery = ""
+	tt.Frame()
+	if err := tt.Click("清空回收站"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := host.sheet.Apply(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(readCatalog(t).Categories[trashKind]) != 0 {
+		t.Fatal("trash not emptied")
 	}
 }
 

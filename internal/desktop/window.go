@@ -297,7 +297,9 @@ func (d *desktop) header(c *ui.Context, width float32) {
 				continue
 			}
 			title := item.name
-			if d.Section == "Sessions" && d.Sub != "" {
+			if d.Section == "Library" && d.Sub == "回收站" {
+				title = "资源回收站"
+			} else if d.Section == "Sessions" && d.Sub != "" {
 				title = d.Sub
 			}
 			widgets.Label(c, title, widgets.Tokens.Type.Title, widgets.Ink).LetterSpacing(-.7).FontWeight(740)
