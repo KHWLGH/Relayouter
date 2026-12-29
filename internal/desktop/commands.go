@@ -80,6 +80,7 @@ func (d *desktop) matchingCommands() []command {
 	var hints []command
 	for _, v := range []command{
 		{"切换模型", "Agent 与推理强度", "model", d.chooseModel},
+		{"全局备用模型", "上游故障转交顺序", "路由组", d.EditGlobalFallbacks},
 		{"查找会话窗口", "上下文", "Sessions", func() {
 			d.Navigate(core.Location{Section: "01-Usage", Tab: "上下文", Query: d.Base()})
 			d.ContextJump = "会话窗口"

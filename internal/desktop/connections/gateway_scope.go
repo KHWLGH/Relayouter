@@ -71,11 +71,9 @@ func scopeCatalog(ctx context.Context, accounts, reveal bool) ([]widgets.Item, e
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
-			source := "路由组"
-			if entry.Group == "" {
-				source = entry.Provider.Shown()
-			}
-			items = append(items, widgets.Item{ID: entry.ID, Name: widgets.Fallback(entry.Name, entry.ID), Note: source + "   /   " + entry.ID})
+			item := catalogItem(entry)
+			item.Note += "   /   " + item.ID
+			items = append(items, item)
 		}
 	}
 	for _, p := range provider.All() {
@@ -344,15 +342,8 @@ func (e *keyScope) view(c *ui.Context) {
 	}).FillWidth().Height(min(float32(len(e.filtered))*50, max(100, height-302)))
 }
 
-func scopeLabel(c *ui.Context, item widgets.Item) {
-	widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
-		widgets.Label(c, item.Name, 14, widgets.Ink).FontWeight(600).Tooltip(item.Name)
-		widgets.Label(c, item.Note, 12, widgets.Body).Tooltip(item.Note)
-	})
-}
-
 func (e *keyScope) accountRow(c *ui.Context, item widgets.Item) {
-	scopeLabel(c, item)
+	catalogLabel(c, item)
 	exclude := excludeAccount(item.ID)
 	modes := []widgets.NamedValue{{Name: "默认"}, {Value: item.ID, Name: "指定"}, {Value: exclude, Name: "排除"}}
 	current := ""
@@ -379,5 +370,5 @@ func (e *keyScope) modelRow(c *ui.Context, item widgets.Item) {
 	}
 	on := checked
 	ui.Checkbox(c.Key(item.ID), &on, "").Label("授权模型 " + item.ID).OnChange(toggle)
-	widgets.Flex(widgets.Action(c, "切换授权模型 "+item.ID, toggle)).Height(45).Children(func() { scopeLabel(c, item) })
+	widgets.Flex(widgets.Action(c, "切换授权模型 "+item.ID, toggle)).Height(45).Children(func() { catalogLabel(c, item) })
 }

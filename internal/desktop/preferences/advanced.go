@@ -339,6 +339,10 @@ func (d *Editor) inlineSetting(c *ui.Context, f Preference) {
 
 func (d *Editor) editPreference(field Preference) {
 	key := field.Key
+	if key == "fallback" {
+		d.Host.EditGlobalFallbacks()
+		return
+	}
 	d.Host.Prepare(field.Title, func(context.Context) (*core.Sheet, error) {
 		current, err := settings.LoadChecked()
 		if err != nil {

@@ -43,14 +43,7 @@ func (d *Manager) agentAccessRow(c *ui.Context, p ProviderInfo) {
 	if p.assignedAgents > 0 {
 		summary += fmt.Sprintf("   /   已分配 %d 个", p.assignedAgents)
 	}
-	widgets.Action(c, "可用 Agent", func() { d.editProviderAccess(p) }).
-		FillWidth().Height(45).PaddingX(5).Gap(8).Disabled(d.Saving || d.Providers.Busy).
-		Tooltip("选择可用的 Agent，分配上游密钥或订阅账号").Children(func() {
-		widgets.Icon(c, "Agents", 15, widgets.Body)
-		widgets.Label(c, "可用 Agent", 14, widgets.Ink)
-		widgets.Flex(widgets.Label(c, summary, 13, widgets.Body)).TextAlign(ui.End)
-		widgets.Icon(c, "next", 15, widgets.Body)
-	})
+	d.providerRule(c, "Agents", "可用 Agent", summary, "选择可用的 Agent，分配上游密钥或订阅账号", func() { d.editProviderAccess(p) })
 }
 
 func (d *Manager) editProviderAccess(p ProviderInfo) {

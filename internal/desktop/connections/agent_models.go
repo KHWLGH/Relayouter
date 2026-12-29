@@ -51,13 +51,9 @@ func readAgentModels(ctx context.Context, id string) (*agentModelList, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		source := "路由组"
-		if e.Group == "" {
-			source = e.Provider.Shown()
-		}
 		list.order[i] = i
 		list.models[i] = agentModel{
-			Item:     widgets.Item{ID: e.ID, Name: widgets.Fallback(e.Name, e.ID), Note: source},
+			Item:     catalogItem(e),
 			selected: !off(e.ID), locked: global[e.ID],
 		}
 		if list.models[i].selected && !list.models[i].locked {

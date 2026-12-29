@@ -9,6 +9,7 @@ type Host interface {
 	core.DialogHost
 	ChangeAfter(message string, apply func() error, after func())
 	ChangeDisplay(key, message string, apply func() error)
+	EditGlobalFallbacks()
 	TraySettings(c *ui.Context)
 	TrayCloseControl(c *ui.Context)
 	FetchTrayCards()

@@ -12,6 +12,21 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
 
+func catalogItem(e provider.Entry) widgets.Item {
+	source := "路由组"
+	if e.Group == "" {
+		source = e.Provider.Shown()
+	}
+	return widgets.Item{ID: e.ID, Name: widgets.Fallback(e.Name, e.ID), Note: source}
+}
+
+func catalogLabel(c *ui.Context, item widgets.Item) {
+	widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
+		widgets.Label(c, item.Name, 14, widgets.Ink).FontWeight(600).Tooltip(item.Name)
+		widgets.Label(c, item.Note, 12, widgets.Body).Tooltip(item.Note)
+	})
+}
+
 func providerMode(p *provider.Provider) string {
 	switch {
 	case p.ServesNone():

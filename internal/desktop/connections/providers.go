@@ -36,6 +36,7 @@ type ProviderInfo struct {
 	keyLimits                      map[string]provider.SpendCap
 	budgetCount                    int
 	allowedAgents, assignedAgents  int
+	fallbacks, globalFallbacks     int
 	accounts                       []provider.Login
 	Models                         []widgets.Item
 	picks, patterns                []string
@@ -63,6 +64,8 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 		}
 		info := ProviderInfo{ID: p.ID, Name: p.Shown(), Host: p.Host(), routing: p.Routing, off: p.Off, Ready: p.On()}
 		info.allowedAgents, info.assignedAgents = len(p.OnlyAgents), len(p.AgentAccounts)
+		info.fallbacks = len(p.Fallback)
+		info.globalFallbacks = len(provider.Fallbacks(p)) - info.fallbacks
 		info.offUntil = p.OffUntilAt()
 		if p.Account != nil {
 			info.readAccounts(&p)
@@ -259,6 +262,17 @@ func (d *Manager) credentialWidth() float32 {
 	return min(512, d.DetailWidth()*.48)
 }
 
+func (d *Manager) providerRule(c *ui.Context, icon, title, summary, tip string, edit func()) {
+	widgets.Action(c, title, edit).
+		FillWidth().Height(45).PaddingX(5).Gap(8).Disabled(d.Saving || d.Providers.Busy).
+		Tooltip(tip).Children(func() {
+		widgets.Icon(c, icon, 15, widgets.Body)
+		widgets.Label(c, title, 14, widgets.Ink)
+		widgets.Flex(widgets.Label(c, summary, 13, widgets.Body)).TextAlign(ui.End)
+		widgets.Icon(c, "next", 15, widgets.Body)
+	})
+}
+
 func (d *Manager) credentials(c *ui.Context, p ProviderInfo, credentials string) {
 	if p.login != "" {
 		widgets.Row(c, 46).Gap(7).Children(func() {
@@ -333,6 +347,8 @@ func (d *Manager) credentials(c *ui.Context, p ProviderInfo, credentials string)
 		})
 		widgets.Rule(c)
 		d.agentAccessRow(c, p)
+		widgets.Rule(c)
+		d.fallbackRow(c, p)
 		widgets.Rule(c)
 		d.showUsage(c, p.ID, false, d.credentialWidth())
 	})

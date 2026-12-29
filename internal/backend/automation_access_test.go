@@ -18,11 +18,13 @@ import (
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 type testRelay struct {
 	address string
 	hits    atomic.Int32
+	limited atomic.Int32
 }
 
 // Report which credential actually arrived at the upstream. Count even
@@ -33,13 +35,28 @@ func automationRelay(t *testing.T, addr string) *testRelay {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		relay.hits.Add(1)
 		var input struct{ Model string }
-		key := map[string]string{"Bearer sample-key": "primary", "Bearer sample-secondary": "work"}[r.Header.Get("Authorization")]
-		if r.URL.Path != "/v1/chat/completions" || key == "" ||
-			json.NewDecoder(r.Body).Decode(&input) != nil || (input.Model != "demo" && input.Model != "other") {
+		if r.URL.Path != "/v1/chat/completions" || json.NewDecoder(r.Body).Decode(&input) != nil {
 			http.NotFound(w, r)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
+		key := map[string]string{
+			"Bearer sample-key": "primary", "Bearer sample-secondary": "work",
+			"Bearer sample-limited": "limited", "Bearer sample-reserve": "backup",
+		}[r.Header.Get("Authorization")]
+		switch {
+		case key == "limited" && input.Model == "retry":
+			relay.limited.Add(1)
+			w.Header().Set("Retry-After", "60")
+			w.WriteHeader(http.StatusTooManyRequests)
+			io.WriteString(w, `{"error":{"message":"Rate limit reached for requests","type":"requests","code":"rate_limit_exceeded"}}`)
+			return
+		case key == "backup" && input.Model == "standby":
+		case (key == "primary" || key == "work") && (input.Model == "demo" || input.Model == "other"):
+		default:
+			http.NotFound(w, r)
+			return
+		}
 		fmt.Fprintf(w, `{"id":"test","object":"chat.completion","model":%q,"choices":[{"index":0,"message":{"role":"assistant","content":"served %s via %s"},"finish_reason":"stop"}],"usage":{"prompt_tokens":14,"completion_tokens":2,"total_tokens":16}}`, input.Model, input.Model, key)
 	}))
 	t.Cleanup(upstream.Close)
@@ -55,7 +72,12 @@ func automationRelay(t *testing.T, addr string) *testRelay {
 
 func (r *testRelay) ask(t *testing.T, caller, token, model, want string) {
 	t.Helper()
-	body := fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":"hi"}]}`, "localtest/"+model)
+	r.checkRoute(t, caller, token, "localtest/"+model, model, want, 1)
+}
+
+func (r *testRelay) checkRoute(t *testing.T, caller, token, requested, model, want string, attempts int) {
+	t.Helper()
+	body := fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":"hi"}]}`, requested)
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+r.address+"/v1/chat/completions", strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
@@ -75,10 +97,10 @@ func (r *testRelay) ask(t *testing.T, caller, token, model, want string) {
 		if err != nil || res.StatusCode != http.StatusForbidden || calls != 0 {
 			t.Fatalf("blocked %s: HTTP %d, %d upstream calls, %v, %.300s", caller, res.StatusCode, calls, err, data)
 		}
-	} else if err != nil || res.StatusCode != http.StatusOK || calls != 1 || !bytes.Contains(data, []byte("served "+model+" via "+want)) {
+	} else if err != nil || res.StatusCode != http.StatusOK || int(calls) != attempts || !bytes.Contains(data, []byte("served "+model+" via "+want)) {
 		t.Fatalf("%s expected %s: HTTP %d, %d upstream calls, %v, %.300s", caller, want, res.StatusCode, calls, err, data)
 	}
-	t.Logf("%s %s: HTTP %d, upstream requests %d, key %q", caller, model, res.StatusCode, calls, want)
+	t.Logf("%s %s: HTTP %d, upstream requests %d, model %q, key %q", caller, requested, res.StatusCode, calls, model, want)
 }
 
 func (ui *automation) checkProviderAccess(previews string, relay *testRelay) {
@@ -114,6 +136,8 @@ func (ui *automation) checkProviderAccess(previews string, relay *testRelay) {
 	save(true, work)
 	ask("codex", "work")
 	ask("claude", "")
+	ui.checkFallbacks(previews, relay)
+	ask("claude", "")
 	ui.press(ui.find("可用 Agent"))
 	ui.press(ui.find("使用范围 全部 Agent"))
 	save(false, work)
@@ -124,6 +148,81 @@ func (ui *automation) checkProviderAccess(previews string, relay *testRelay) {
 	ui.press(ui.find("选择分配凭据 codex "))
 	save(false, "")
 	ask("codex", "primary")
+}
+
+// The source currently serves only Codex. Reuse the mock server but give
+// every fallback a distinct key and model so the response proves the route.
+func (ui *automation) checkFallbacks(previews string, relay *testRelay) {
+	t := ui.t
+	t.Helper()
+	source, err := provider.Find("localtest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []provider.Provider{
+		{ID: "spare", Name: "Reserve", Chat: source.Chat, Key: "sample-reserve", Models: []string{"standby"}, NoBalanceProbe: true},
+		{ID: "limited", Name: "Rate Limited", Chat: source.Chat, Key: "sample-limited", Models: []string{"retry"}, NoBalanceProbe: true},
+	} {
+		if err := provider.Save(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save := func(order ...string) {
+		t.Helper()
+		ui.press(ui.find("保存"))
+		waitUntil(t, "provider fallback order did not persist", func() bool {
+			p, err := provider.Find("localtest")
+			return err == nil && slices.Equal(p.Fallback, order) && !p.ServesAgent("claude")
+		})
+		ui.find("备用模型")
+	}
+	const first, last = "limited/retry", "spare/standby"
+	ui.press(ui.find("备用模型"))
+	ui.press(ui.find("添加备用模型"))
+	ui.press(ui.find("选择添加备用模型 " + last))
+	save(last)
+	relay.checkRoute(t, "claude", gateway.TokenFor("claude"), "localtest/demo", "standby", "backup", 1)
+	relay.ask(t, "codex", gateway.TokenFor("codex"), "demo", "work")
+	ui.press(ui.find("备用模型"))
+	ui.press(ui.find("添加备用模型"))
+	ui.press(ui.find("选择添加备用模型 " + first))
+	ui.press(ui.find("备用模型移到首位 " + first))
+	ui.snapshot(previews, "background-fallbacks.png")
+	save(first, last)
+	relay.checkRoute(t, "claude", gateway.TokenFor("claude"), "localtest/demo", "standby", "backup", 2)
+	if relay.limited.Load() != 1 {
+		t.Fatal("rate-limited provider was not tried once")
+	}
+	ui.press(ui.find("备用模型"))
+	ui.press(ui.find("移除备用模型 " + first))
+	ui.press(ui.find("移除备用模型 " + last))
+	save()
+	relay.ask(t, "claude", gateway.TokenFor("claude"), "demo", "")
+	for _, enable := range []bool{true, false} {
+		ui.search("全局备用模型", "全局备用模型")
+		var want []string
+		if enable {
+			ui.press(ui.find("添加备用模型"))
+			ui.press(ui.find("选择添加备用模型 " + last))
+			want = []string{last}
+		} else {
+			ui.press(ui.find("移除备用模型 " + last))
+		}
+		ui.press(ui.find("保存"))
+		waitUntil(t, "global fallback order did not persist", func() bool {
+			return slices.Equal(settings.Ref().Fallback, want)
+		})
+		ui.find("备用模型")
+		if enable {
+			relay.checkRoute(t, "claude", gateway.TokenFor("claude"), "localtest/demo", "standby", "backup", 1)
+		}
+	}
+	for _, id := range []string{"limited", "spare"} {
+		if err := provider.Delete(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ui.hiddenWindows(1)
 }
 
 func (ui *automation) checkKeyScope(previews string, relay *testRelay) {
