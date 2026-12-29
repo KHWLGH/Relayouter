@@ -277,6 +277,21 @@ func TestBalanceAccount(t *testing.T) {
 	}
 }
 
+type localBalanceHost struct {
+	Host
+	cached, queried bool
+}
+
+func (*localBalanceHost) InvalidateRelated() {}
+func (*localBalanceHost) FetchSection(bool)  {}
+func (h *localBalanceHost) FetchQuota(ask bool, one *provider.SubscriptionQuota) {
+	if ask || one != nil {
+		h.queried = true
+	} else {
+		h.cached = true
+	}
+}
+
 func TestKeyBalance(t *testing.T) {
 	if dir := os.Getenv("RELAYOUTER_ESTIMATE_PROFILE"); dir != "" {
 		if settings.Dir() != dir {
@@ -306,7 +321,8 @@ func TestKeyBalance(t *testing.T) {
 		return b
 	}
 	b := load()
-	d := Manager{Runtime: &core.Runtime{}}
+	host := &localBalanceHost{}
+	d := Manager{Runtime: &core.Runtime{}, Host: host}
 	sheet := d.keyBalanceSheet(b)
 	tt := balanceTester(sheet)
 	if err := tt.Click("输入基础余额"); err != nil {
@@ -316,8 +332,13 @@ func TestKeyBalance(t *testing.T) {
 	if err := tt.Click("自动重置 每月"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sheet.Apply(t.Context()); err != nil {
+	message, err := sheet.Apply(t.Context())
+	if err != nil {
 		t.Fatal(err)
+	}
+	sheet.Success(message)
+	if !host.cached || host.queried {
+		t.Fatal("manual entry should recompute the local estimate only")
 	}
 	if _, err := sheet.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
 		t.Fatal("accepted stale edit", err)
@@ -379,6 +400,13 @@ func TestKeyBalance(t *testing.T) {
 		t.Fatal(err)
 	}
 	b = load()
+	if len(b.before.Expiring) != 0 {
+		t.Fatal("removed grant is still included")
+	}
+	if _, err := v.save(t.Context(), b); err != nil {
+		t.Fatal(err)
+	}
+	b = load()
 	v = b.draft()
 	v.amount, v.currency = "150", "cny"
 	if _, err := v.save(t.Context(), b); err != nil {
@@ -388,10 +416,30 @@ func TestKeyBalance(t *testing.T) {
 	if b.before.CNY == nil || *b.before.CNY != 150 || len(b.before.Expiring) > 0 {
 		t.Fatal("yuan calibration failed")
 	}
+	// A new live balance API takes precedence on every key. Only the
+	// manually calibrated key still has a saved amount to inspect.
+	live := balanceProvider(t, p.ID)
+	live.BalanceURL = "http://127.0.0.1:1/balance"
+	live.Keys = []provider.KeyAccount{{Key: "synthetic-second-key"}}
+	if err := provider.Save(*live); err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := ReadProviders(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := catalog.Sources[p.ID]
+	if info.OwnBalance || !info.showKeyBalance(b.key.ID) || info.showKeyBalance(provider.KeyID(live.Keys[0].Key)) {
+		t.Fatal("saved amount leaked to a different key")
+	}
+	b = load()
+	if b.available || !b.exists {
+		t.Fatal("expected the saved estimate to be read-only")
+	}
 	if _, err := b.update(t.Context(), func(id, key string) error { return provider.SetKeyOwnBalance(id, key, nil) }); err != nil {
 		t.Fatal(err)
 	}
-	if load().exists {
+	if _, ok := balanceProvider(t, p.ID).KeyOwnBalance(b.key.ID); ok {
 		t.Fatal("manual amount not removed")
 	}
 	for _, q := range allowance.Load(t.Context(), nil, false, nil).Cards {

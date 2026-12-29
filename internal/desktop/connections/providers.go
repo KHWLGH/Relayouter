@@ -31,6 +31,7 @@ type ProviderInfo struct {
 	Keys                           []provider.KeyInfo
 	BalanceQuery, OwnBalance       bool
 	KeyBalanceAuth                 bool
+	savedBalances                  map[string]provider.OwnBalance
 	accounts                       []provider.Login
 	Models                         []widgets.Item
 	picks, patterns                []string
@@ -62,8 +63,9 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 		} else {
 			info.Keys = p.KeyList()
 			info.BalanceQuery = supportsBalance(p)
-			info.OwnBalance = p.TakesOwnBalance() || len(p.KeyOwnBalances) > 0
-			info.KeyBalanceAuth = provider.TakesKeyBalanceAuth(p) || len(p.KeyBalanceAuth) > 0
+			info.OwnBalance = p.TakesOwnBalance()
+			info.savedBalances = p.KeyOwnBalances
+			info.KeyBalanceAuth = provider.TakesKeyBalanceAuth(p)
 		}
 		models := p.Available()
 		info.picks = p.PicksOf(models)

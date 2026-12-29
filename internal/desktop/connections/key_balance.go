@@ -25,6 +25,13 @@ type keyBalance struct {
 	available bool
 }
 
+// A relay can acquire a balance endpoint after just one key was calibrated.
+// Keep that key's saved estimate accessible for removal.
+func (p ProviderInfo) showKeyBalance(id string) bool {
+	_, saved := p.savedBalances[strings.ToLower(id)]
+	return p.OwnBalance || saved
+}
+
 func readKeyBalance(p ProviderInfo, key provider.KeyInfo) (*keyBalance, error) {
 	live, err := currentKey(p, key)
 	if err != nil {
@@ -151,11 +158,8 @@ func (d *Manager) editKeyBalance(p ProviderInfo, key provider.KeyInfo) {
 
 func (d *Manager) keyBalanceSheet(b *keyBalance) *core.Sheet {
 	v := b.draft()
-	s := &core.Sheet{Title: "手动余额", Submit: "保存并刷新", Transient: true}
-	if b.info.off || !b.key.On {
-		s.Submit = "保存"
-	}
-	s.Success = d.balanceSaved(b.info.ID, !b.info.off && b.key.On)
+	s := &core.Sheet{Title: "手动余额", Submit: "保存", Transient: true}
+	s.Success = d.balanceSaved(b.info.ID, false)
 	if b.available {
 		s.Apply = func(ctx context.Context) (string, error) { return v.save(ctx, b) }
 	}
@@ -282,5 +286,5 @@ func (d *Manager) removeBalance(b *keyBalance, grant *provider.Expiring) {
 				}
 				return provider.SetKeyOwnBalance(id, key, nil)
 			})
-		}, Success: d.balanceSaved(b.info.ID, !b.info.off && b.key.On)})
+		}, Success: d.balanceSaved(b.info.ID, false)})
 }

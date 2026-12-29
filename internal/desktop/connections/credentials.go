@@ -94,7 +94,7 @@ func (d *Manager) upstreamRow(c *ui.Context, p ProviderInfo, k provider.KeyInfo,
 			if m.Item("编辑密钥").Chosen() {
 				d.manageKey(p, k)
 			}
-			if p.OwnBalance && m.Item("手动余额").Chosen() {
+			if p.showKeyBalance(k.ID) && m.Item("手动余额").Chosen() {
 				d.editKeyBalance(p, k)
 			}
 			if m.Item("替换密钥").Chosen() {
@@ -200,15 +200,19 @@ func (d *Manager) manageKey(p ProviderInfo, k provider.KeyInfo) {
 			}
 		}
 		widgets.SectionLabel(c, "密钥管理")
-		if p.KeyBalanceAuth {
+		if p.KeyBalanceAuth || k.BalanceAuth != nil {
 			note := "使用供应商默认设置"
 			if k.BalanceAuth != nil {
 				note = "已设置独立查询令牌"
 			}
 			widgets.LinkRow(c, "独立余额账号", note, func() { d.editBalanceAuth(p, k) })
 		}
-		if p.OwnBalance {
-			widgets.LinkRow(c, "手动余额", "校准金额、重置周期与赠款", func() { d.editKeyBalance(p, k) })
+		if p.showKeyBalance(k.ID) {
+			note := "查看或移除已保存的金额"
+			if p.OwnBalance {
+				note = "校准金额、重置周期与赠款"
+			}
+			widgets.LinkRow(c, "手动余额", note, func() { d.editKeyBalance(p, k) })
 		}
 		widgets.LinkRow(c, "移除密钥", "从此供应商中删除", func() {
 			d.Host.Confirm("移除密钥", "从 "+p.Name+" 移除 "+widgets.Fallback(k.Name, k.Masked)+"。", "移除", func() error {

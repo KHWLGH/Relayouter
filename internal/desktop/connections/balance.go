@@ -211,14 +211,16 @@ func (v balanceDraft) test(ctx context.Context, before *provider.Provider) (stri
 	return redact.Scrub(amount), nil
 }
 
-// Only refresh the edited provider. Invalidate before queueing the read
-// so the general post-save refresh cannot discard it.
-func (d *Manager) balanceSaved(id string, enabled bool) func(string) {
+// Manual edits need only the local usage log. Query changes can request
+// a fresh reading from the edited provider after invalidation.
+func (d *Manager) balanceSaved(id string, query bool) func(string) {
 	return func(message string) {
 		d.Host.InvalidateRelated()
 		d.Host.FetchSection(true)
-		if enabled {
+		if query {
 			d.Host.FetchQuota(true, &provider.SubscriptionQuota{Provider: id})
+		} else {
+			d.Host.FetchQuota(false, nil)
 		}
 		d.Tell(message)
 	}
