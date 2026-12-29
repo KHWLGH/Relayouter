@@ -206,7 +206,7 @@ func TestAgentChoice(t *testing.T) {
 		},
 		Rewire: func(v string) error { writes++; value = v; return nil },
 	}}}
-	options := agentChoices(a.Picks(a.Fields[0], a.Values()))
+	options := agentChoices(a.Picks(a.Fields[0], a.Values()), nil)
 	if options[0].Name == options[1].Name {
 		t.Fatal("duplicate model labels")
 	}
@@ -217,6 +217,35 @@ func TestAgentChoice(t *testing.T) {
 	}
 	if err := saveAgentChoice(a, state, field, "first"); !errors.Is(err, core.ErrChanged) || writes != 1 {
 		t.Fatal("stale model selection accepted")
+	}
+}
+
+func TestAgentDefaults(t *testing.T) {
+	testenv.IsolateMagpie(t)
+	a := &agent.Agent{ID: "claude#work"}
+	choices := []agent.Option{{Value: "relay/fast", Ref: "relay/fast"}}
+	f := agent.Field{Key: "haiku", Options: func(map[string]string) []agent.Option { return choices }}
+	picks := agentPicks(a, f, nil)
+	if len(picks) != 2 || picks[0].Value != "" || picks[0].Label != "跟随主模型" || picks[1].Value != choices[0].Value {
+		t.Fatal("missing tier reset or changed provider models")
+	}
+	f.Key = "model"
+	if picks := agentPicks(a, f, nil); len(picks) != 1 || picks[0].Value == "" {
+		t.Fatal("offered to clear the main model and disconnect the Agent")
+	}
+	a.ID, f.Key = "codex", "effort"
+	choices = []agent.Option{{Takes: "medium"}, {Value: "high"}}
+	if picks := agentPicks(a, f, nil); len(picks) != 2 || picks[0].Takes != "medium" {
+		t.Fatal("duplicate or lost the catalog's own effort default")
+	}
+	a.ID, f.Key = "codex@wsl:Ubuntu", "subagent_model"
+	choices = nil
+	if picks := agentPicks(a, f, nil); len(picks) != 2 || picks[0].Value != "" || picks[1].Value != provider.CodexSubagentLead {
+		t.Fatal("explicit subagent route cannot be reset with its provider offline")
+	}
+	a.ID = "plugin"
+	if len(agentPicks(a, f, nil)) != 0 {
+		t.Fatal("offered Codex-only values to a plugin")
 	}
 }
 

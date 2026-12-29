@@ -92,30 +92,12 @@ func ReadAgents(ctx context.Context) (*AgentCatalog, error) {
 				continue
 			}
 			v := values[f.Key]
-			picks := a.Picks(f, values)
-			info.Choices[f.Key] = agentChoices(picks)
+			picks := agentPicks(a, f, values)
+			info.Choices[f.Key] = agentChoices(picks, agentValueNames[a.ListsFor()+"/"+f.Key])
 			if quickField(f.Key, picks) {
 				info.Options[f.Key] = picks
 			}
-			name := widgets.Fallback(f.Label, f.Key)
-			switch strings.ToLower(f.Key) {
-			case "model":
-				name = "主模型"
-			case "effort", "reasoning_effort":
-				name = "推理强度"
-			case "subagent":
-				name = "子 Agent 默认模型"
-			case "subagent_model":
-				name = "子 Agent 模型"
-			case "subagent_effort":
-				name = "子 Agent 推理强度"
-			case "compact_model":
-				name = "压缩模型"
-			case "advisor":
-				name = "顾问模型"
-			case "small":
-				name = "轻量模型"
-			}
+			name := widgets.Fallback(agentFieldNames[strings.ToLower(f.Key)], widgets.Fallback(f.Label, f.Key))
 			field := widgets.Item{ID: f.Key, Name: name, Note: v}
 			info.Fields = append(info.Fields, field)
 			out.AddTargets(a.ID, field, picks)
@@ -142,7 +124,8 @@ func quickField(key string, options []agent.Option) bool {
 		return false
 	}
 	switch key {
-	case "model", "effort", "reasoning_effort", "small", "subagent", "subagent_model", "subagent_effort", "compact_model", "advisor", "opus", "sonnet", "haiku":
+	case "model", "effort", "reasoning_effort", "small", "subagent", "subagent_model", "subagent_effort", "compact_model", "advisor",
+		"opus", "sonnet", "haiku", "opus_effort", "sonnet_effort", "haiku_effort", "memories":
 		return true
 	}
 	return slices.ContainsFunc(options, func(o agent.Option) bool { return o.Ref != "" })
@@ -193,7 +176,7 @@ func saveAgentChoice(updated *agent.Agent, a AgentInfo, f widgets.Item, value st
 			return core.ErrChanged
 		}
 	}
-	if cur[f.ID] != f.Note || !slices.ContainsFunc(updated.Picks(*field, cur), func(o agent.Option) bool { return o.Value == value }) {
+	if cur[f.ID] != f.Note || !slices.ContainsFunc(agentPicks(updated, *field, cur), func(o agent.Option) bool { return o.Value == value }) {
 		return core.ErrChanged
 	}
 	return updated.Pick(f.ID, value)
@@ -215,11 +198,14 @@ func (a AgentInfo) moveFirst() error {
 	})
 }
 
-func agentChoices(options []agent.Option) []widgets.NamedValue {
+func agentChoices(options []agent.Option, names map[string]string) []widgets.NamedValue {
 	out := make([]widgets.NamedValue, 0, len(options))
 	labels := make(map[string]bool, len(options))
 	for i, v := range options {
 		name := widgets.Fallback(v.Label, widgets.Fallback(v.Value, "默认"))
+		if translated := names[v.Value]; translated != "" {
+			name = translated
+		}
 		if v.Group != "" {
 			name = v.Group + "  /  " + name
 		}

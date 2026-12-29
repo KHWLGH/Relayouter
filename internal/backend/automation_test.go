@@ -58,7 +58,7 @@ func TestBackgroundUI(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"id":"test","object":"chat.completion","model":%q,"choices":[{"index":0,"message":{"role":"assistant","content":"served %s"},"finish_reason":"stop"}]}`, input.Model, input.Model)
+		fmt.Fprintf(w, `{"id":"test","object":"chat.completion","model":%q,"choices":[{"index":0,"message":{"role":"assistant","content":"served %s"},"finish_reason":"stop"}],"usage":{"prompt_tokens":14,"completion_tokens":2,"total_tokens":16}}`, input.Model, input.Model)
 	}))
 	defer upstream.Close()
 	if err := provider.Save(provider.Provider{
@@ -118,7 +118,8 @@ func TestBackgroundUI(t *testing.T) {
 	ui.find("断开接入")
 	ui.hiddenWindows(1)
 	ui.snapshot(previews, "background-codex.png")
-	checkCodexRoute(t, config, addr, "codex-auto-review", "demo")
+	checkCodexRoute(t, config, addr, "guardian", "codex-auto-review", "demo")
+	ui.checkSubagentRoutes(config, addr, previews)
 
 	// The palette and the tray's native menu open the same MyGo flyout.
 	// Address its own surface explicitly while both windows are hidden.
@@ -142,8 +143,10 @@ func TestBackgroundUI(t *testing.T) {
 	if !gatewayAlive(addr, cmd.Process.Pid) {
 		t.Fatal("switching from the hidden tray lost the gateway")
 	}
-	checkCodexRoute(t, config, addr, "codex-auto-review", "other")
-	checkCodexRoute(t, config, addr, "localtest/demo", "demo")
+	checkCodexRoute(t, config, addr, "guardian", "codex-auto-review", "other")
+	checkCodexRoute(t, config, addr, "", "localtest/demo", "demo")
+	ui.checkTrayEffort(config)
+	ui.hiddenWindows(2)
 	t.Log("hidden and unfocused: Codex switched to localtest/demo in Providers and localtest/other in the tray")
 	ui.window = main
 	// Settle the main window after closing the palette.
@@ -161,12 +164,66 @@ func TestBackgroundUI(t *testing.T) {
 	}
 }
 
-// Codex's auto-review uses a name outside the provider's catalog. Exercise
-// the endpoint written by the UI and check what reached the upstream.
-func checkCodexRoute(t *testing.T, config, addr, asked, want string) {
+func (ui *automation) checkSubagentRoutes(config, addr, previews string) {
+	t := ui.t
+	t.Helper()
+	set := func(value string) {
+		t.Helper()
+		ui.press(ui.find("子 Agent 路由模型"))
+		ui.press(ui.find("选择子 Agent 路由模型 " + value))
+		waitUntil(t, "subagent routing did not persist: "+value, func() bool {
+			current, err := settings.LoadChecked()
+			return err == nil && current.CodexSubagentModel == value
+		})
+		ui.find("子 Agent 路由模型")
+	}
+	set("localtest/other")
+	checkCodexRoute(t, config, addr, "collab_spawn", "localtest/demo", "other")
+	ui.search("请求路由", "请求路由")
+	ui.find("复制目标模型")
+	waitUntil(t, "the live inspector did not show the subagent decision", func() bool {
+		nodes := ui.nodes()
+		return slices.ContainsFunc(nodes, func(n uiNode) bool { return n.Label == "改用 localtest/other" }) &&
+			slices.ContainsFunc(nodes, func(n uiNode) bool { return n.Label == "使用子 Agent 指定模型" })
+	})
+	ui.hiddenWindows(1)
+	ui.snapshot(previews, "background-route.png")
+	ui.search("codex", "Codex")
+	set(provider.CodexSubagentLead)
+	checkCodexRoute(t, config, addr, "", "localtest/demo", "demo")
+	checkCodexRoute(t, config, addr, "collab_spawn", "localtest/other", "demo")
+	set("")
+	checkCodexRoute(t, config, addr, "collab_spawn", "localtest/other", "other")
+}
+
+func (ui *automation) checkTrayEffort(config string) {
+	t := ui.t
+	t.Helper()
+	ui.press(ui.find("推理强度 codex"))
+	ui.press(ui.find("使用 high"))
+	ui.find("返回快速面板")
+	waitUntil(t, "effort not applied from the hidden tray", func() bool {
+		v, _ := edit.GetTOMLTop(config, "model_reasoning_effort")
+		return v == "high"
+	})
+	ui.press(ui.find("推理强度 codex"))
+	ui.find("使用 high")
+	ui.input("text", "默认")
+	ui.input("key", "Enter")
+	ui.find("返回快速面板")
+	waitUntil(t, "effort reset lost the model or kept the override", func() bool {
+		v, _ := edit.GetTOMLTop(config, "model_reasoning_effort")
+		model, _ := edit.GetTOMLTop(config, "model")
+		return v == "" && model == "localtest/other"
+	})
+}
+
+// Use the same endpoint and bearer token that the UI wrote for Codex.
+// Each worker starts a new thread: a resumed worker stays on its old model.
+func checkCodexRoute(t *testing.T, config, addr, kind, asked, want string) {
 	t.Helper()
 	table, err := edit.GetTOMLTable(config, "model_providers.magpie")
-	if err != nil || table["base_url"] != "http://"+addr+"/v1" {
+	if err != nil || table["base_url"] != "http://"+addr+"/v1" || table["wire_api"] != "responses" || table["experimental_bearer_token"] == "" {
 		t.Fatalf("Codex does not point at the isolated gateway: %v", err)
 	}
 	body := fmt.Sprintf(`{"model":%q,"input":"check","stream":false}`, asked)
@@ -175,10 +232,14 @@ func checkCodexRoute(t *testing.T, config, addr, asked, want string) {
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+gateway.TokenFor("codex"))
+	req.Header.Set("Authorization", "Bearer "+table["experimental_bearer_token"])
 	req.Header.Set("User-Agent", "codex_cli_rs/0.160.0")
-	if asked == "codex-auto-review" {
-		req.Header.Set("x-openai-subagent", "guardian")
+	if kind == "" {
+		req.Header.Set("session_id", "lead-1")
+	} else {
+		req.Header.Set("x-openai-subagent", kind)
+		req.Header.Set("x-codex-parent-thread-id", "lead-1")
+		req.Header.Set("session_id", fmt.Sprintf("worker-%d", time.Now().UnixNano()))
 	}
 	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 10 * time.Second}
 	res, err := client.Do(req)
@@ -190,7 +251,21 @@ func checkCodexRoute(t *testing.T, config, addr, asked, want string) {
 	if err != nil || res.StatusCode != http.StatusOK || !bytes.Contains(reply, []byte("served "+want)) {
 		t.Fatalf("Codex %s expected %s: HTTP %d, %v, %.300s", asked, want, res.StatusCode, err, reply)
 	}
-	t.Logf("Codex %s reached %s", asked, want)
+	if kind == "collab_spawn" && asked != "localtest/"+want {
+		waitUntil(t, "missing Codex subagent decision in the live route", func() bool {
+			state, ok := gateway.OwnerTrace(t.Context(), 0, 0)
+			for _, r := range state.Routes {
+				if r.Done && r.Model == asked && r.Subagent.Moved() && r.Subagent.To == "localtest/"+want {
+					return ok && r.Subagent.Asked == asked && r.Status == http.StatusOK
+				}
+			}
+			return false
+		})
+	}
+	if kind == "" {
+		kind = "main"
+	}
+	t.Logf("Codex %s %s reached %s", kind, asked, want)
 }
 
 type automation struct {
@@ -259,19 +334,24 @@ func (ui *automation) hiddenWindows(count int) []windowInfo {
 	return state.Windows
 }
 
+type uiNode struct {
+	ID, Label, Role string
+	States          []string
+}
+
 // Windows can defer paint while hidden. Capture builds that frame
 // before querying its accessibility tree, including after input.
-func (ui *automation) element(label string) string {
+func (ui *automation) nodes() []uiNode {
 	ui.t.Helper()
 	ui.call("capture", nil, nil)
-	var tree struct {
-		Nodes []struct {
-			ID, Label, Role string
-			States          []string
-		}
-	}
+	var tree struct{ Nodes []uiNode }
 	ui.call("tree", nil, &tree)
-	for _, node := range tree.Nodes {
+	return tree.Nodes
+}
+
+func (ui *automation) element(label string) string {
+	ui.t.Helper()
+	for _, node := range ui.nodes() {
 		if node.Label == label && (node.Role == "button" || node.Role == "textField") && !slices.Contains(node.States, "disabled") {
 			return node.ID
 		}
@@ -312,6 +392,11 @@ func (ui *automation) search(query, title string) {
 func (ui *automation) snapshot(previews, name string) {
 	t := ui.t
 	t.Helper()
+	if previews != "" && !t.Failed() {
+		waitUntil(t, "save notice did not clear", func() bool {
+			return !slices.ContainsFunc(ui.nodes(), func(n uiNode) bool { return strings.HasPrefix(n.Label, "已更新 Codex") })
+		})
+	}
 	var frame struct {
 		PNG           []byte
 		Width, Height int
