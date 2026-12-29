@@ -8,15 +8,20 @@ import (
 	"encoding/json"
 	"fmt"
 	"image/png"
+	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -44,8 +49,19 @@ func TestBackgroundUI(t *testing.T) {
 	if err := settings.Save(s); err != nil {
 		t.Fatal(err)
 	}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var input struct{ Model string }
+		if r.URL.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer sample-key" ||
+			json.NewDecoder(r.Body).Decode(&input) != nil || (input.Model != "demo" && input.Model != "other") {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"id":"test","object":"chat.completion","model":%q,"choices":[{"index":0,"message":{"role":"assistant","content":"served %s"},"finish_reason":"stop"}]}`, input.Model, input.Model)
+	}))
+	defer upstream.Close()
 	if err := provider.Save(provider.Provider{
-		ID: "localtest", Name: "Local", Chat: "http://127.0.0.1:1/v1", Key: "sample-key",
+		ID: "localtest", Name: "Local", Chat: upstream.URL + "/v1", Key: "sample-key",
 		Models: []string{"demo", "other"}, NoBalanceProbe: true,
 	}); err != nil {
 		t.Fatal(err)
@@ -101,6 +117,7 @@ func TestBackgroundUI(t *testing.T) {
 	ui.find("断开接入")
 	ui.hiddenWindows(1)
 	ui.snapshot(previews, "background-codex.png")
+	checkCodexRoute(t, config, addr, "codex-auto-review", "demo")
 
 	// The palette and the tray's native menu open the same MyGo flyout.
 	// Address its own surface explicitly while both windows are hidden.
@@ -124,6 +141,8 @@ func TestBackgroundUI(t *testing.T) {
 	if !gatewayAlive(addr, cmd.Process.Pid) {
 		t.Fatal("switching from the hidden tray lost the gateway")
 	}
+	checkCodexRoute(t, config, addr, "codex-auto-review", "other")
+	checkCodexRoute(t, config, addr, "localtest/demo", "demo")
 	t.Log("hidden and unfocused: Codex switched to localtest/demo in Providers and localtest/other in the tray")
 	ui.window = main
 	// Settle the main window after closing the palette.
@@ -139,6 +158,38 @@ func TestBackgroundUI(t *testing.T) {
 		gateway.Close()
 		t.Fatal("listener still open after quitting")
 	}
+}
+
+// Codex's auto-review uses a name outside the provider's catalog. Exercise
+// the endpoint written by the UI and check what reached the upstream.
+func checkCodexRoute(t *testing.T, config, addr, asked, want string) {
+	t.Helper()
+	table, err := edit.GetTOMLTable(config, "model_providers.magpie")
+	if err != nil || table["base_url"] != "http://"+addr+"/v1" {
+		t.Fatalf("Codex does not point at the isolated gateway: %v", err)
+	}
+	body := fmt.Sprintf(`{"model":%q,"input":"check","stream":false}`, asked)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, table["base_url"]+"/responses", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+gateway.TokenFor("codex"))
+	req.Header.Set("User-Agent", "codex_cli_rs/0.160.0")
+	if asked == "codex-auto-review" {
+		req.Header.Set("x-openai-subagent", "guardian")
+	}
+	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 10 * time.Second}
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	reply, err := io.ReadAll(res.Body)
+	if err != nil || res.StatusCode != http.StatusOK || !bytes.Contains(reply, []byte("served "+want)) {
+		t.Fatalf("Codex %s expected %s: HTTP %d, %v, %.300s", asked, want, res.StatusCode, err, reply)
+	}
+	t.Logf("Codex %s reached %s", asked, want)
 }
 
 type automation struct {

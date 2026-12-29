@@ -479,6 +479,43 @@ func checkForwarding(t *testing.T, root, addr string, owner int) {
 	if err := provider.SetTokenBudget("localtest", limit.Period, nil); err != nil {
 		t.Fatal(err)
 	}
+	checkClaudeTier(t, root, addr, client)
+}
+
+// The production binary must use Claude Code's configured tier, including
+// requests that name the original model by its full vendor ID.
+func checkClaudeTier(t *testing.T, root, addr string, client http.Client) {
+	t.Helper()
+	config := fmt.Sprintf(`{"env":{"ANTHROPIC_BASE_URL":"http://%s","ANTHROPIC_DEFAULT_HAIKU_MODEL":"localtest/demo"}}`, addr)
+	if err := os.WriteFile(filepath.Join(root, "settings.json"), []byte(config), 0600); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"model":"claude-haiku-4-5","max_tokens":10,"messages":[{"role":"user","content":"ping"}]}`
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+addr+"/v1/messages", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "claude-cli/2.1.287")
+	req.Header.Set("x-api-key", gateway.TokenFor("claude"))
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	reply, err := io.ReadAll(res.Body)
+	if err != nil || res.StatusCode != http.StatusOK || !bytes.Contains(reply, []byte("relay-ok")) {
+		t.Fatalf("Claude Code tier returned HTTP %d: %v, %.300s", res.StatusCode, err, reply)
+	}
+	waitUntil(t, "missing Claude Code tier in gateway trace", func() bool {
+		state, ok := gateway.OwnerTrace(t.Context(), 0, 0)
+		for _, r := range state.Routes {
+			if r.Done && r.Agent == "claude" && r.Model == "claude-haiku-4-5" && r.Moved != nil {
+				return ok && r.Moved.Why == "claude-tier" && r.Moved.To == "localtest/demo" && r.Status == http.StatusOK
+			}
+		}
+		return false
+	})
 }
 
 // Compare the terminal trace delta and the persisted call log by route

@@ -61,6 +61,24 @@ func Initialize() {
 	gateway.Window = true
 	gateway.TellOwner()
 	catalog.Changed = agent.SyncCatalogSoon
+	// The desktop starts gateway.Server directly. Mirror the Agent routing
+	// hooks normally installed by cli.Main before the first request.
+	gateway.StandIn = agent.StandIn
+	gateway.SetToGroup = agent.SetToGroup
+	gateway.ClassifierStandIn = agent.ClassifierStandIn
+	gateway.ClaudeCalled = agent.ClaudeCalled
+	gateway.ClaudeSubagent = agent.ClaudeSubagent
+	gateway.DesktopListCheck = agent.SyncCatalogSoon
+	gateway.DesktopListApplied = agent.DesktopListApplied
+	gateway.CodexOwnOnly = agent.CodexOwnOnly
+	gateway.CodexSideModel = agent.CodexSideModel
+	gateway.CodexModelNow = agent.CodexModelNow
+	gateway.CodexSideSet = agent.CodexSideSet
+	agent.CodexDesktopList = gateway.CodexDesktopCatalog
+	gateway.CodexDesktopChanged = agent.SyncCatalogSoon
+	gateway.DoctorAgents, gateway.DoctorAgentModels = agent.Doctor, agent.DoctorModels
+	gateway.HubSearchOff = agent.HubSearchOff
+	gateway.HubFindsFrom = agent.HubFindsFrom
 	netproxy.Install()
 }
 
