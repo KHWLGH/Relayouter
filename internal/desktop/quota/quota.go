@@ -542,6 +542,52 @@ func (d *Dashboard) quotaCards(c *ui.Context, cards []provider.SubscriptionQuota
 	d.quotaGrid(c, singles, width)
 }
 
+type cardLayout struct {
+	errorRow bool
+	heights  []float32
+}
+
+const (
+	meterHeight     = 78
+	meterNoteHeight = 19
+	meterGap        = 4
+)
+
+// Optional notes belong to their meter. Reserve the same space at that
+// position on adjacent cards so each following reading starts in line.
+func (d *Dashboard) measureCards(groups [][]provider.SubscriptionQuota) cardLayout {
+	var layout cardLayout
+	now := time.Now()
+	for _, group := range groups {
+		q := group[0]
+		if d.Options.FoldCards != d.Options.CardFolds[allowance.CardID(q)] {
+			continue
+		}
+		if (q.Error != "" || q.ReadError != "") && len(q.Windows) > 0 {
+			layout.errorRow = true
+		}
+		index := 0
+		for _, w := range q.Windows {
+			if w.ModelsOff {
+				continue
+			}
+			if index == len(layout.heights) {
+				layout.heights = append(layout.heights, 0)
+			}
+			h := float32(meterHeight)
+			if w.HeldBy != "" {
+				h += meterNoteHeight + meterGap
+			}
+			if w.CanPace && WindowElapsed(w, now) >= 0 {
+				h += meterNoteHeight + meterGap
+			}
+			layout.heights[index] = max(layout.heights[index], h)
+			index++
+		}
+	}
+	return layout
+}
+
 func (d *Dashboard) quotaGrid(c *ui.Context, groups [][]provider.SubscriptionQuota, width float32) {
 	columns := 2
 	if width >= 1090 {
@@ -551,6 +597,7 @@ func (d *Dashboard) quotaGrid(c *ui.Context, groups [][]provider.SubscriptionQuo
 		columns = 1
 	}
 	for start := 0; start < len(groups); start += columns {
+		layout := d.measureCards(groups[start:min(start+columns, len(groups))])
 		ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(12).MarginBottom(12).Children(func() {
 			for i := start; i < start+columns; i++ {
 				if i >= len(groups) {
@@ -568,16 +615,18 @@ func (d *Dashboard) quotaGrid(c *ui.Context, groups [][]provider.SubscriptionQuo
 				}
 				card.Children(func() {
 					for j, q := range group {
+						sizes := &layout
 						if j > 0 {
 							widgets.Rule(c)
 							ui.Box(c).Height(12)
+							sizes = &cardLayout{}
 						}
 						part := ui.Column(c.Key(allowance.CardID(q))).FillWidth().PopoverMenu(d.cardMenu(q))
 						if j == len(group)-1 {
 							part.Grow(1)
 						}
 						d.jumpToCard(part, q)
-						part.Children(func() { d.quotaCard(c, q, false) })
+						part.Children(func() { d.quotaCard(c, q, sizes) })
 					}
 				})
 			}
@@ -597,7 +646,9 @@ func (d *Dashboard) quotaRefreshButton(c *ui.Context, q provider.SubscriptionQuo
 	widgets.Tip(c, widgets.Action(c, "刷新额度 "+key, func() { d.FetchQuota(true, &q) }).Disabled(status != "").Size(32, 32), tip).Children(func() { widgets.Icon(c, "refresh", 16, color) })
 }
 
-func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, expandedRow bool) {
+// A nil layout is a table detail, whose readings are already in columns.
+func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, layout *cardLayout) {
+	expandedRow := layout == nil
 	key := allowance.CardID(q)
 	if !expandedRow {
 		closed := d.Options.FoldCards != d.Options.CardFolds[key]
@@ -632,23 +683,30 @@ func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, expan
 			}
 		})
 	}
-	if msg := widgets.Fallback(q.Error, q.ReadError); msg != "" {
-		if !d.Options.RevealAccounts {
+	if msg := widgets.Fallback(q.Error, q.ReadError); msg != "" || layout != nil && layout.errorRow {
+		if msg != "" && !d.Options.RevealAccounts {
 			msg = "上次读取失败，请检查账号或重新查询"
 		}
-		widgets.Tip(c, widgets.Label(c, msg, 13, widgets.Body), msg).MarginY(5)
+		widgets.Row(c, 29).Children(func() {
+			widgets.Tip(c, widgets.Flex(widgets.Label(c, msg, 13, widgets.Body)), msg)
+		})
 	}
 	if len(q.Windows) == 0 && q.Balance == "" && q.Error == "" {
 		widgets.Label(c, "暂无可用读数", 14, widgets.Body).MarginY(13)
 	}
 	if !expandedRow {
+		index := 0
 		for _, w := range q.Windows {
 			if w.ModelsOff {
 				continue
 			}
 			name := w.LineName()
 			canPick := v.history != nil && v.history.lines[name] != nil || d.Options.QuotaRange == "off" && !w.Unlimited && !w.Text && w.Balance == nil
-			b := ui.Column(c.Key(key + name)).FillWidth().Gap(4).PaddingY(7).MinHeight(77)
+			b := ui.Column(c.Key(key + name)).FillWidth().Gap(meterGap).PaddingY(7).MinHeight(meterHeight)
+			if index < len(layout.heights) {
+				b.MinHeight(layout.heights[index])
+			}
+			index++
 			if canPick {
 				widgets.Tip(c, b.Cursor(ui.CursorPointer).OnClick(func() {
 					d.selectQuotaWindow(key, name, d.Options.QuotaRange != "off")
@@ -804,10 +862,11 @@ func (d *Dashboard) windowMeter(c *ui.Context, key string, w provider.QuotaWindo
 		})
 	}
 	if w.HeldBy != "" {
-		widgets.Label(c, "受限于 "+w.HeldBy, 13, widgets.Body)
+		note := "受限于 " + w.HeldBy
+		widgets.Tip(c, widgets.Label(c, note, 13, widgets.Body).Height(meterNoteHeight), note)
 	}
 	if w.CanPace && elapsed >= 0 && share >= 0 {
-		widgets.Label(c, fmt.Sprintf("周期已过 %.0f%%  ·  已用 %.1f%%", elapsed, w.Used), 13, widgets.Body)
+		widgets.Label(c, fmt.Sprintf("周期已过 %.0f%%  ·  已用 %.1f%%", elapsed, w.Used), 13, widgets.Body).Height(meterNoteHeight)
 	}
 }
 

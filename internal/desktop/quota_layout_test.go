@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -27,6 +28,23 @@ func TestMixedQuotaCards(t *testing.T) {
 		right, found := tt.Find(second)
 		if !ok || !found || left.Y != right.Y || left.X+left.W >= right.X {
 			t.Fatalf("%s: %v vs %v", prefix, left, right)
+		}
+	}
+}
+
+func TestQuotaMeterAlignmentWithAdditionalDetails(t *testing.T) {
+	widgets.LoadDesign()
+	d := fixture()
+	d.Tab = "额度"
+	d.Quotas[0].Windows[0].HeldBy = "额外限制"
+	d.Quotas[0].Windows[0].CanPace = true
+	d.Quotas[1].ReadError = "上次更新失败"
+	tt := ui.NewTester(d.view, 887, 850)
+	for _, field := range []string{"切换额度口径 %s 5 小时", "切换额度口径 %s 每周", "额度图 %s", "额度明细 %s"} {
+		left, ok := tt.Find(fmt.Sprintf(field, allowance.CardID(d.Quotas[0])))
+		right, found := tt.Find(fmt.Sprintf(field, allowance.CardID(d.Quotas[1])))
+		if !ok || !found || left.Y != right.Y {
+			t.Errorf("%s: %v vs %v", field, left, right)
 		}
 	}
 }

@@ -370,7 +370,7 @@ func (d *Dashboard) tableAccount(c *ui.Context, item allowance.QuotaRow, columns
 		})
 	})
 	if open {
-		ui.Column(c.Key("展开 "+key)).FillWidth().Padding(10, 20).Background(widgets.Soft).Children(func() { d.quotaCard(c, q, true) })
+		ui.Column(c.Key("展开 "+key)).FillWidth().Padding(10, 20).Background(widgets.Soft).Children(func() { d.quotaCard(c, q, nil) })
 	}
 }
 
