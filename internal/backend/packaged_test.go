@@ -8,13 +8,13 @@ import (
 	"encoding/json"
 	"hash/fnv"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unsafe"
@@ -27,7 +27,12 @@ import (
 
 func waitUntil(t *testing.T, label string, check func() bool) {
 	t.Helper()
-	until := time.Now().Add(15 * time.Second)
+	waitFor(t, 15*time.Second, label, check)
+}
+
+func waitFor(t *testing.T, timeout time.Duration, label string, check func() bool) {
+	t.Helper()
+	until := time.Now().Add(timeout)
 	for time.Now().Before(until) {
 		if check() {
 			return
@@ -52,12 +57,17 @@ func TestPackagedDesktop(t *testing.T) {
 	if err := os.WriteFile(codex, []byte("model = \"before\"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	ln, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	ln.Close()
+	// Occupy the address until the desktop has checked the owner both
+	// before and after its failed bind. The same process must recover.
+	var probes atomic.Int32
+	occupied := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" && r.Method == http.MethodGet {
+			probes.Add(1)
+		}
+		http.NotFound(w, r)
+	}))
+	defer occupied.Close()
+	addr := occupied.Listener.Addr().String()
 	t.Setenv("MAGPIE_ADDR", addr)
 	initial := settings.Defaults()
 	initial.AgentOrder = []string{"codex"}
@@ -65,7 +75,7 @@ func TestPackagedDesktop(t *testing.T) {
 	if err := settings.Save(initial); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 48*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 85*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe)
 	cmd.Dir = root
@@ -98,7 +108,9 @@ func TestPackagedDesktop(t *testing.T) {
 		return json.NewDecoder(res.Body).Decode(&status) == nil && status.Name == "magpie" &&
 			status.PID == cmd.Process.Pid && status.Window && status.Version != "" && status.Version != "dev"
 	}
-	waitUntil(t, "no embedded Magpie listener", alive)
+	waitFor(t, 25*time.Second, "gateway did not identify the occupied address", func() bool { return probes.Load() >= 2 })
+	occupied.Close()
+	waitFor(t, 30*time.Second, "no embedded Magpie listener after releasing the port", alive)
 	if data, err := os.ReadFile(filepath.Join(root, "magpie", "plugins.yml")); err != nil || !bytes.Contains(data, []byte("preset: all")) {
 		t.Fatalf("built-in plugins missing: %v", err)
 	}

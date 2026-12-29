@@ -3,6 +3,7 @@ package connections
 import (
 	"context"
 	"fmt"
+	"os"
 	"strconv"
 	"time"
 
@@ -64,8 +65,14 @@ func (d *Manager) GatewayPage(c *ui.Context, g *GatewayView) {
 	}
 	widgets.ScrollPage(c, "gateway", func() {
 		d.gatewaySummary(c, g)
-		if d.GatewayFailure != "" {
+		if d.GatewayFailure != "" && !g.Served.Running {
 			widgets.Paragraph(c, d.GatewayFailure)
+			if d.GatewayRetrying {
+				widgets.Row(c, 39).Gap(10).Children(func() {
+					widgets.Flex(widgets.Label(c, "每 15 秒检查一次，端口释放后自动启动", 13, widgets.Body))
+					widgets.Button(c, "取消重试", false, d.Host.StopGateway).Disabled(d.GatewayBusy || d.Saving)
+				})
+			}
 		}
 		d.endpoints(c, g)
 		widgets.Row(c, 50).Gap(8).Children(func() {
@@ -140,6 +147,8 @@ func (d *Manager) gatewaySummary(c *ui.Context, g *GatewayView) {
 		state = "内置网关运行中"
 	case g.Served.Running:
 		state = "外部网关运行中"
+	case d.GatewayFailure != "":
+		state = "网关启动失败"
 	}
 	widgets.Row(c, 68).Gap(11).Children(func() {
 		ui.Box(c).Size(38, 38).Radius(10).Background(widgets.Ink).Center().Children(func() {
@@ -156,14 +165,29 @@ func (d *Manager) gatewaySummary(c *ui.Context, g *GatewayView) {
 			}
 			widgets.Label(c, details, 12, widgets.Body).Tooltip(details)
 		})
-		if g.Counted {
+		if g.Counted && g.Served.Running {
 			widgets.Label(c, fmt.Sprintf("进行中  %d", g.busy), 13, widgets.Body)
+		}
+		switch {
+		case os.Getenv("MAGPIE_ADDR") != "":
+			widgets.Quick(c, "details", "网关地址来源", func() { d.Tell("地址由 MAGPIE_ADDR 环境变量指定") }).Tooltip("地址由 MAGPIE_ADDR 环境变量指定")
+		case !g.Served.Running || d.Running != nil:
+			change := func() { d.editGatewayPort(g) }
+			if d.ContentWidth > 700 || d.GatewayFailure != "" {
+				widgets.IconButton(c, "edit", "更改端口", false, change).Disabled(d.GatewayBusy || d.Saving)
+			} else {
+				widgets.Quick(c, "edit", "更改端口", change).Disabled(d.GatewayBusy || d.Saving)
+			}
 		}
 		widgets.Quick(c, "请求路由", "查看请求路由", func() { d.Host.Visit("02-Requests", "请求路由") })
 		if d.Running != nil {
-			widgets.IconButton(c, "stop", "停止网关", false, d.Host.StopGateway).Disabled(d.GatewayBusy)
+			widgets.IconButton(c, "stop", "停止网关", false, d.Host.StopGateway).Disabled(d.GatewayBusy || d.Saving)
 		} else if !g.Served.Running {
-			widgets.IconButton(c, "start", "启动网关", true, d.Host.StartGateway).Disabled(d.GatewayBusy)
+			start := "启动网关"
+			if d.GatewayFailure != "" {
+				start = "立即重试"
+			}
+			widgets.IconButton(c, "start", start, true, d.Host.StartGateway).Disabled(d.GatewayBusy || d.Saving)
 		}
 	})
 }

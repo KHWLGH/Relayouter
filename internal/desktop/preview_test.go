@@ -435,6 +435,16 @@ func TestPreview(t *testing.T) {
 		if item.name == "providers" {
 			render("providers-1280", 1280, 720)
 		}
+		if item.name == "gateway" {
+			g := d.Gate.Data
+			was := g.Served
+			g.Served = gateway.Served{}
+			d.GatewayFailure, d.GatewayRetrying = "端口 9000 正由另一个应用使用", true
+			render("gateway-busy", defaultWidth, defaultHeight)
+			render("gateway-busy-small", minWidth, minHeight)
+			d.GatewayFailure, d.GatewayRetrying = "", false
+			g.Served = was
+		}
 		if item.name == "requests" {
 			render("requests-client", 887, 593)
 			render("requests-660x460", 660, 460)

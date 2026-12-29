@@ -49,10 +49,19 @@ func (d *desktop) boot() {
 	}()
 }
 
-func (d *desktop) StartGateway() { d.runGateway(true) }
+func (d *desktop) StartGateway() {
+	if !d.Saving {
+		d.runGateway(true)
+	}
+}
 
 func (d *desktop) StopGateway() {
-	if d.Running == nil || d.GatewayBusy {
+	if d.Saving || d.GatewayBusy {
+		return
+	}
+	if d.Running == nil {
+		d.GatewayRetrying = false
+		d.updateTray()
 		return
 	}
 	d.GatewayBusy = true
@@ -61,8 +70,11 @@ func (d *desktop) StopGateway() {
 }
 
 func (d *desktop) gatewayError(err error) {
-	d.GatewayFailure = core.ErrorText(err)
-	d.Tell("网关启动失败   ·   " + d.GatewayFailure)
+	msg := core.ErrorText(backend.GatewayError(err))
+	if d.GatewayFailure != msg {
+		d.Tell("网关启动失败   ·   " + msg)
+	}
+	d.GatewayFailure = msg
 	d.updateTray()
 }
 
@@ -83,8 +95,7 @@ func (d *desktop) runGateway(start bool) {
 		return
 	}
 	d.GatewayBusy = true
-	if start {
-		d.GatewayFailure = ""
+	if start && !d.GatewayRetrying {
 		d.updateTray()
 	}
 	ctx, stop := context.WithCancel(d.Ctx)
@@ -99,6 +110,7 @@ func (d *desktop) runGateway(start bool) {
 					return
 				}
 				d.externalGateway = false
+				d.GatewayRetrying, d.GatewayFailure = false, ""
 				d.Running = &core.LocalGateway{Server: server, Stop: stop}
 				d.gatewayChanged()
 			})
@@ -109,25 +121,43 @@ func (d *desktop) runGateway(start bool) {
 			}
 			d.externalGateway = external
 			d.Running = nil
-			d.gatewayChanged()
-			if external {
-				// Only watch while another process owns the port. As in
-				// Magpie, recheck after 15s and honor a pause or manual stop.
-				time.AfterFunc(15*time.Second, func() {
-					if d.Ctx.Err() != nil {
-						return
-					}
-					allowed := backend.AutoStartAllowed()
-					d.Win.Update(func() {
-						if d.gatewayDone == done {
-							d.runGateway(allowed && !d.manualGateway)
-						}
-					})
-				})
-			}
+			d.GatewayRetrying = backend.PortConflict(err) && !d.manualGateway
 			if err != nil && !errors.Is(err, context.Canceled) {
 				d.gatewayError(err)
+			} else {
+				d.GatewayFailure = ""
+			}
+			d.gatewayChanged()
+			if external || d.GatewayRetrying {
+				d.checkGatewayLater(done)
 			}
 		})
 	}()
+}
+
+// A check belongs only to its originating attempt. Manual start, stop and
+// port edits replace or cancel it before the timer can take the port.
+func (d *desktop) checkGatewayLater(done chan struct{}) {
+	time.AfterFunc(15*time.Second, func() {
+		if d.Ctx.Err() != nil {
+			return
+		}
+		allowed := backend.AutoStartAllowed()
+		d.Win.Update(func() {
+			if d.gatewayDone != done || d.Ctx.Err() != nil || !d.externalGateway && !d.GatewayRetrying {
+				return
+			}
+			if d.Saving {
+				d.checkGatewayLater(done)
+				return
+			}
+			start := allowed && !d.manualGateway
+			if !start && d.GatewayRetrying {
+				d.GatewayRetrying = false
+				d.updateTray()
+				return
+			}
+			d.runGateway(start)
+		})
+	})
 }

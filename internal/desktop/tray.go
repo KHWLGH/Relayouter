@@ -56,6 +56,8 @@ func (d *desktop) gatewayStatus() string {
 		return "内置网关运行中"
 	case d.externalGateway:
 		return "其他进程正在提供网关"
+	case d.GatewayRetrying:
+		return "等待网关端口释放"
 	case d.GatewayFailure != "":
 		return "网关启动失败"
 	default:

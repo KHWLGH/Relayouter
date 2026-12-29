@@ -38,6 +38,7 @@ type Manager struct {
 	Gate                      core.Dataset[GatewayView]
 	GatewayFailure            string
 	GatewayBusy               bool
+	GatewayRetrying           bool
 	agentMenu                 core.Collection
 	keyMenu                   core.Collection
 	modelQuery                string

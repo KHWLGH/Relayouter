@@ -35,6 +35,7 @@ try {
 
     if ($Task -in 'Smoke', 'Release') {
         Invoke-Go test -trimpath -tags 'nogui,smoke' -count=1 ./internal/indexworker ./internal/backend
+        Invoke-Go test -trimpath -tags 'nogui,smoke' -count=1 -run '^TestLiveGatewayPort$' ./internal/desktop/connections
     }
 } finally {
     Pop-Location
