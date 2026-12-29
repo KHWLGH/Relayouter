@@ -209,6 +209,7 @@ func (d *Manager) accountRow(c *ui.Context, p ProviderInfo, a provider.Login, na
 			}).Disabled(busy)
 		}
 		widgets.Quick(c, "edit", "设置账号别名", func() { d.renameAccount(p, a) }).Disabled(busy)
+		widgets.Quick(c, "trash", "移除账号 "+name, func() { d.confirmAccountRemoval(p, a, name) }).Disabled(busy)
 		on := enabled
 		widgets.Tip(c, ui.Switch(c.Key("登录"), &on).Label("启用账号 "+name), widgets.SwitchText(enabled)+"账号").Disabled(busy).OnChange(func() {
 			d.Host.Change("已"+widgets.SwitchText(enabled)+"账号", func() error { return p.setAccount(a, !enabled, 0) })
@@ -274,19 +275,21 @@ func (d *Manager) accountDetails(p ProviderInfo, a provider.Login) {
 			})
 		}
 		widgets.LinkRow(c, "账号别名", widgets.Fallback(p.aliases[a.User], "设置显示名称"), func() { d.renameAccount(p, a) })
-		widgets.LinkRow(c, "移除账号", name, func() {
-			consequence := "此账号将退出网关路由，并清除本地保存的登录凭据。"
-			if a.Own {
-				consequence = "此账号将从网关路由和订阅列表中隐藏。"
-			} else if p.login == provider.ChatGPTAPIID {
-				consequence = "将清除本机的登录凭据，并向供应商申请撤销该授权。"
-			}
-			d.Host.Confirm("移除账号", "从 "+p.Name+" 移除 "+name+"。"+consequence, "移除", func() error {
-				if err := p.checkAccount(a); err != nil {
-					return err
-				}
-				return provider.ForgetLogin(p.login, a.User)
-			})
-		})
+		widgets.LinkRow(c, "移除账号", name, func() { d.confirmAccountRemoval(p, a, name) })
 	}})
+}
+
+func (d *Manager) confirmAccountRemoval(p ProviderInfo, a provider.Login, name string) {
+	consequence := "此账号将退出网关路由，并清除本地保存的登录凭据。"
+	if a.Own {
+		consequence = "此账号将从网关路由和订阅列表中隐藏。"
+	} else if p.login == provider.ChatGPTAPIID {
+		consequence = "将清除本机的登录凭据，并向供应商申请撤销该授权。"
+	}
+	d.Host.Confirm("移除账号", "从 "+p.Name+" 移除 "+name+"。"+consequence, "移除", func() error {
+		if err := p.checkAccount(a); err != nil {
+			return err
+		}
+		return provider.ForgetLogin(p.login, a.User)
+	})
 }

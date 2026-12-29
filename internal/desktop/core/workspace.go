@@ -90,6 +90,7 @@ type Collection struct {
 	Selected, Search string
 	FocusSearch      bool
 	CategoryIcons    bool
+	Mark             func(string) string
 	Lists            ui.ListState
 	Revealed         string
 }
@@ -164,7 +165,9 @@ func (d *Runtime) splitPane(c *ui.Context, menu *Collection, title string, width
 				e := filtered[i]
 				active := chosen == e.ID
 				height := float32(49)
-				if menu.CategoryIcons {
+				if menu.Mark != nil {
+					height = 54
+				} else if menu.CategoryIcons {
 					height = 36
 				}
 				b := widgets.Action(c, "选择 "+e.ID, func() {
@@ -173,6 +176,10 @@ func (d *Runtime) splitPane(c *ui.Context, menu *Collection, title string, width
 						selectRow(e.ID)
 					}
 				}).FillWidth().Height(height).PaddingX(9).Gap(6)
+				if menu.Mark != nil {
+					connectorRow(c, b, e, menu.Mark(e.ID), active)
+					return
+				}
 				if active {
 					b.Background(widgets.Shade)
 				}
@@ -202,6 +209,23 @@ func (d *Runtime) splitPane(c *ui.Context, menu *Collection, title string, width
 			detail(chosen)
 		})
 	})
+}
+
+func connectorRow(c *ui.Context, b ui.Element, item widgets.Item, mark string, active bool) {
+	ink, muted := widgets.Ink, widgets.Body
+	if active {
+		b.Background(widgets.Ink)
+		ink, muted = widgets.Reverse, widgets.Reverse.Alpha(.75)
+	}
+	b.Gap(9).PaddingX(8).Radius(9).Children(func() {
+		widgets.Brand(c, item.ID, mark, 25)
+		widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
+			widgets.Tip(c, widgets.Label(c, item.Name, 14, ink).FontWeight(650), item.Name)
+			note := strings.ReplaceAll(item.Note, "   /   ", " · ")
+			widgets.Tip(c, widgets.Label(c, note, 12, muted), note)
+		})
+	})
+	ui.Box(c).Height(4)
 }
 
 // DialogHost is implemented by the desktop so all pages share the same

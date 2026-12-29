@@ -26,13 +26,18 @@ func (d *Manager) AgentView(c *ui.Context, catalog *AgentCatalog) {
 		widgets.Button(c, "重新检测", false, d.Host.Reload)
 		return
 	}
+	d.agentMenu.Mark = func(id string) string { return catalog.Agents[id].Icon }
 	d.Split(c, &d.agentMenu, "本机 Agent", catalog.Items, nil, func(id string) {
 		a := catalog.Agents[id]
 		state, wire := "未接入", "接入网关"
 		if a.Connected {
 			state, wire = "已接入", "断开接入"
 		}
-		widgets.TitleRow(c, a.Name, "本机   /   "+state, func() {
+		if a.Hidden {
+			state += " · 已隐藏"
+		}
+		compact := d.DetailWidth() < 540
+		identityBar(c, a.ID, a.Icon, a.Name, state, func() {
 			d.Host.PluginActions(c, "agent", a.ID, a.Name)
 			if len(a.Options) != 0 && (len(catalog.Quick) == 0 || catalog.Quick[0] != id) {
 				tip := "移到 Agent 列表和托盘首位"
@@ -45,17 +50,15 @@ func (d *Manager) AgentView(c *ui.Context, catalog *AgentCatalog) {
 				}).Disabled(d.Saving || d.Agents.Busy)
 			}
 			editList := func() { d.editAgentModels(a) }
-			if d.DetailWidth() >= 430 {
-				widgets.IconButton(c, "model", "模型列表", false, editList).Disabled(d.Saving || d.Agents.Busy)
+			identityAction(c, compact, "model", "模型列表", editList).Disabled(d.Saving || d.Agents.Busy)
+			identityAction(c, compact, "03-Providers", wire, func() { d.wireAgent(a) })
+			open := func() { d.Host.OpenAgentHistory(id) }
+			if d.DetailWidth() < 395 {
+				widgets.Quick(c, "Sessions", "查看会话", open)
 			} else {
-				widgets.Quick(c, "model", "模型列表", editList).Disabled(d.Saving || d.Agents.Busy)
+				widgets.IconButton(c, "Sessions", "查看会话", true, open)
 			}
-			widgets.IconButton(c, "03-Providers", wire, false, func() { d.wireAgent(a) })
-			widgets.IconButton(c, "Sessions", "查看会话", true, func() {
-				d.Host.OpenAgentHistory(id)
-			})
 		})
-		widgets.Rule(c)
 		model := slices.IndexFunc(a.Fields, func(f widgets.Item) bool { return f.ID == "model" })
 		width := d.DetailWidth()
 		if width < parallelModelsWidth || model < 0 || len(a.Choices["model"]) < 2 {
@@ -82,13 +85,15 @@ func (d *Manager) agentSettings(c *ui.Context, a AgentInfo, fields []widgets.Ite
 			widgets.KeyValue(c, "模型选择", "在 Agent 内设置")
 		}
 		d.showUsage(c, a.ID, true, width)
-		widgets.Row(c, 54).Gap(6).Children(func() {
+		widgets.Row(c, 54).Gap(4).Children(func() {
 			for _, link := range []struct{ icon, title, section, sub string }{
 				{"技能", "技能", "Library", "技能"}, {"MCP 服务", "MCP 服务", "Library", "MCP 服务"},
 				{"Gateway", "网关", "Gateway", ""}, {"请求路由", "请求路由", "02-Requests", "请求路由"},
 			} {
 				widgets.Flex(widgets.Action(c, link.title, func() { d.Host.Visit(link.section, link.sub) })).Height(32).Gap(5).Background(widgets.Soft).Children(func() {
-					widgets.Icon(c, link.icon, 15, widgets.Body)
+					if width > 385 || link.title != "请求路由" {
+						widgets.Icon(c, link.icon, 15, widgets.Body)
+					}
 					widgets.Label(c, link.title, 13, widgets.Ink)
 				})
 			}
@@ -154,9 +159,8 @@ func (d *Manager) showUsage(c *ui.Context, id string, byAgent bool, width float3
 			groups = d.Page.Providers
 		}
 	}
-	widgets.Row(c, 55).Gap(12).Children(func() {
-		widgets.Heading(c, "用量")
-		widgets.Label(c, widgets.Periods[q.Period], 14, widgets.Body)
+	widgets.Row(c, 45).Gap(8).Children(func() {
+		widgets.Heading(c, widgets.Periods[q.Period]+"用量")
 		ui.Spacer(c)
 		if byAgent {
 			widgets.IconButton(c, "02-Requests", "查看请求", false, func() { d.Host.Requests(q) })
@@ -164,26 +168,31 @@ func (d *Manager) showUsage(c *ui.Context, id string, byAgent bool, width float3
 			widgets.Quick(c, "额度", "查看供应商额度", func() { d.Host.OpenProviderQuota(id) })
 		}
 	})
-	widgets.Rule(c)
 	for _, g := range groups {
 		if g.ID != id {
 			continue
 		}
-		size := float32(18)
-		if width < 410 {
-			size = 15
-		}
-		widgets.Row(c, 72).Gap(6).Children(func() {
-			for _, v := range [][2]string{
-				{"请求次数", widgets.Number(g.Calls)}, {"Token", widgets.ShortNum(g.Tokens)},
-				{"平均首字", widgets.Seconds(g.TTFT)}, {"首字 P95", widgets.Seconds(g.P95)}, {"估算费用", widgets.Money(g.Cost, g.Provider, -1)},
-			} {
-				widgets.Flex(ui.Column(c)).Gap(8).Children(func() {
-					widgets.Label(c, v[0], 14, widgets.Body)
-					widgets.Tip(c, widgets.Label(c, v[1], size, widgets.Ink).FontWeight(600), v[1])
+		widgets.Row(c, 70).PaddingX(12).Gap(8).Background(widgets.Soft).Radius(9).Children(func() {
+			values := [][2]string{{"请求次数", widgets.Number(g.Calls)}, {"Token", widgets.ShortNum(g.Tokens)}, {"估算费用", widgets.Money(g.Cost, g.Provider, -1)}}
+			if width >= 480 {
+				values = append(values, [2]string{"平均首字", widgets.Seconds(g.TTFT)}, [2]string{"首字 P95", widgets.Seconds(g.P95)})
+			}
+			for _, v := range values {
+				widgets.Flex(ui.Column(c)).Gap(5).Children(func() {
+					widgets.Label(c, v[0], 12, widgets.Body)
+					widgets.Tip(c, widgets.Label(c, v[1], 18, widgets.Ink).FontWeight(660), v[1])
 				})
 			}
 		})
+		if width < 480 {
+			widgets.Row(c, 33).Gap(8).Children(func() {
+				widgets.Label(c, "平均首字", 12, widgets.Body)
+				widgets.Label(c, widgets.Seconds(g.TTFT), 13, widgets.Ink)
+				ui.Spacer(c)
+				widgets.Label(c, "首字 P95", 12, widgets.Body)
+				widgets.Label(c, widgets.Seconds(g.P95), 13, widgets.Ink)
+			})
+		}
 		if len(g.Recent) > 0 {
 			d.recentStrip(c, g, q)
 		}
@@ -216,7 +225,7 @@ func (d *Manager) wireAgent(a AgentInfo) {
 func (d *Manager) agentFields(c *ui.Context, a AgentInfo, all []widgets.Item, width float32) {
 	for n := 0; n < len(all); n += 2 {
 		fields := all[n:min(n+2, len(all))]
-		widgets.Row(c, 75).Gap(12).Children(func() {
+		widgets.Row(c, 70).Gap(12).Children(func() {
 			for _, f := range fields {
 				options := a.Choices[f.ID]
 				widgets.Flex(ui.Column(c.Key(f.ID))).Gap(5).Children(func() {

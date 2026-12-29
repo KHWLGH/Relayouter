@@ -147,8 +147,16 @@ func (d *Manager) upstreamRow(c *ui.Context, p ProviderInfo, k provider.KeyInfo,
 		} else {
 			widgets.Label(c, "已停用", 13, widgets.Body).Width(62).TextAlign(ui.Center)
 		}
-		widgets.Quick(c, "switch", "替换密钥", func() { d.replaceKey(p, k) })
+		if d.credentialWidth() >= 435 {
+			widgets.Quick(c, "switch", "替换密钥", func() { d.replaceKey(p, k) })
+		}
 		widgets.Quick(c, "edit", "编辑密钥", func() { d.manageKey(p, k) })
+		remove := widgets.IconAction(c, "trash", "移除密钥 "+name, func() { d.confirmKeyRemoval(p, k) })
+		if canPause {
+			widgets.Tip(c, remove.Disabled(d.Saving || d.Providers.Busy), "移除密钥 "+name)
+		} else {
+			widgets.Tip(c, remove.Disabled(true), "仅剩一把可用密钥，请先启用其他密钥或删除供应商")
+		}
 		enabled()
 	})
 	widgets.Rule(c)
@@ -264,13 +272,19 @@ func (d *Manager) manageKey(p ProviderInfo, k provider.KeyInfo) {
 				widgets.KeyValue(c, "预估费用", fmt.Sprintf("$%.4f", u.Cost))
 			}
 		}
-		widgets.LinkRow(c, "移除密钥", "从此供应商中删除", func() {
-			d.Host.Confirm("移除密钥", "从 "+p.Name+" 移除 "+widgets.Fallback(k.Name, k.Masked)+"。", "移除", func() error {
-				if _, err := currentKey(p, k); err != nil {
-					return err
-				}
-				return provider.RemoveKey(p.ID, k.ID)
-			})
-		})
+		if p.canPauseKey(k) {
+			widgets.LinkRow(c, "移除密钥", "从此供应商中删除", func() { d.confirmKeyRemoval(p, k) })
+		} else {
+			widgets.KeyValue(c, "移除密钥", "请先启用其他密钥")
+		}
 	}, Apply: func(context.Context) (string, error) { return "", saveKeyDetails(p, k, name, weight, proto) }})
+}
+
+func (d *Manager) confirmKeyRemoval(p ProviderInfo, k provider.KeyInfo) {
+	d.Host.Confirm("移除密钥", "从 "+p.Name+" 移除 "+widgets.Fallback(k.Name, k.Masked)+"。", "移除", func() error {
+		if _, err := currentKey(p, k); err != nil {
+			return err
+		}
+		return provider.RemoveKey(p.ID, k.ID)
+	})
 }

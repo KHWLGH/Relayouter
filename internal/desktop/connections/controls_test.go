@@ -38,7 +38,7 @@ func TestAgentOrdering(t *testing.T) {
 }
 
 func TestProviderControls(t *testing.T) {
-	testenv.IsolateMagpie(t)
+	testenv.IsolateAccounts(t)
 	p := provider.Provider{ID: "relay", Name: "Relay", Chat: "https://relay.test/v1", Gemini: "https://relay.test/v1beta", Key: "sample-first-1111", Models: []string{"one", "two"}}
 	if err := provider.Save(p); err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func TestProviderControls(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return ProviderInfo{ID: v.ID, Host: v.Host(), Keys: v.KeyList(), picks: v.Picks(), Mode: providerMode(v), patterns: v.Match}
+		return ProviderInfo{ID: v.ID, Name: v.Shown(), Host: v.Host(), Keys: v.KeyList(), picks: v.Picks(), Mode: providerMode(v), patterns: v.Match}
 	}
 	info := load()
 	if len(info.Keys) != 2 {
@@ -97,6 +97,15 @@ func TestProviderControls(t *testing.T) {
 	}
 	if load().Mode != "none" {
 		t.Fatal("empty selection must not expose all models")
+	}
+	if err := info.removeProvider(); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("deletion ignored a changed key list", err)
+	}
+	if err := load().removeProvider(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.Find(p.ID); err == nil {
+		t.Fatal("deleted API provider is still available")
 	}
 }
 

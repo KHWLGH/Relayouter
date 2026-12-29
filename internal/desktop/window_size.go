@@ -15,7 +15,6 @@ import (
 const (
 	defaultWidth, defaultHeight = 660, 600
 	minWidth, minHeight         = 560, 420
-	sidebarAt                   = 1024
 	sidebarMin                  = 138
 )
 
@@ -29,7 +28,7 @@ func validZoom(percent int) int {
 }
 
 func (d *desktop) railCollapsed(width float32) bool {
-	return d.compact || !d.expandRail && width < sidebarAt
+	return !d.expandRail || width < minWidth+sidebarMin-1
 }
 
 func (d *desktop) toggleRail(width float32) {

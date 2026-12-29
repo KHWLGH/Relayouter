@@ -107,7 +107,7 @@ func fixture() *desktop {
 		}
 		a.Options["model"] = append(a.Options["model"], agentpkg.Option{Value: "group/group-1", Label: group.Name, Ref: "group/group-1"}, agentpkg.Option{Value: "openai/gpt-5.4-mini", Label: "GPT-5.4 mini", Ref: "openai/gpt-5.4-mini", Group: "OpenAI"})
 		d.Agents.Data.Quick = append(d.Agents.Data.Quick, a.ID)
-		d.Agents.Data.Items = append(d.Agents.Data.Items, widgets.Item{ID: agent, Name: agent, Note: "已接入   /   " + p.Models[i].ID})
+		d.Agents.Data.Items = append(d.Agents.Data.Items, widgets.Item{ID: agent, Name: agent, Note: p.Models[i].ID})
 		d.Agents.Data.Agents[a.ID] = a
 		var picks []agentpkg.Option
 		for _, model := range info.Models {
@@ -167,7 +167,7 @@ func fixture() *desktop {
 		d.Gate.Data.Callers[id] = k
 	}
 	lib := &resources.ResourceLibrary{Categories: map[string][]resources.Resource{}, Agents: []widgets.Item{{ID: "Codex", Name: "Codex", Note: ""}, {ID: "Claude Code", Name: "Claude Code", Note: ""}}}
-	lib.Agents = append(lib.Agents, widgets.Item{ID: "gemini", Name: "Gemini CLI"}, widgets.Item{ID: "opencode", Name: "OpenCode"})
+	lib.Agents = append(lib.Agents, widgets.Item{ID: "agy", Name: "Antigravity CLI"}, widgets.Item{ID: "gemini", Name: "Gemini CLI"}, widgets.Item{ID: "opencode", Name: "OpenCode"})
 	lib.Targets = map[string][]widgets.Item{"技能": lib.Agents, "MCP 服务": lib.Agents}
 	for i, k := range []string{"技能", "指令集", "MCP 服务", "项目", "子 Agent", "命令", "规则", "Hooks", "环境变量", "插件"} {
 		lib.Menu = append(lib.Menu, widgets.Item{ID: k, Name: k, Note: widgets.Number([]int{4, 2, 3, 1, 2, 0, 0, 0, 0, 0}[i])})
@@ -626,6 +626,7 @@ func TestPreview(t *testing.T) {
 	render("table-multi", 887, 593)
 	d.Options.QuotaTable = false
 	render("quota-pools", defaultWidth, defaultHeight)
+	render("quota-pools-tall", 887, 874)
 	render("quota-pools-small", minWidth, minHeight)
 	d.FoldAllQuotas()
 	render("quota-folded", defaultWidth, defaultHeight)

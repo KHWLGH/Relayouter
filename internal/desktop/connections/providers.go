@@ -26,25 +26,25 @@ type ProviderCatalog struct {
 }
 
 type ProviderInfo struct {
-	ID, Name, Host, routing, login string
-	off, Ready                     bool
-	offUntil                       *time.Time
-	Keys                           []provider.KeyInfo
-	BalanceQuery, OwnBalance       bool
-	KeyBalanceAuth                 bool
-	savedBalances                  map[string]provider.OwnBalance
-	keyLimits                      map[string]provider.SpendCap
-	budgetCount                    int
-	allowedAgents, assignedAgents  int
-	fallbacks, globalFallbacks     int
-	accounts                       []provider.Login
-	Models                         []widgets.Item
-	picks, patterns                []string
-	AllModels                      []widgets.Item
-	Allowed                        map[string]bool
-	aliases                        map[string]string
-	Mode                           string
-	plugin                         bool
+	ID, Name, Host, Icon, routing, login string
+	off, Ready                           bool
+	offUntil                             *time.Time
+	Keys                                 []provider.KeyInfo
+	BalanceQuery, OwnBalance             bool
+	KeyBalanceAuth                       bool
+	savedBalances                        map[string]provider.OwnBalance
+	keyLimits                            map[string]provider.SpendCap
+	budgetCount                          int
+	allowedAgents, assignedAgents        int
+	fallbacks, globalFallbacks           int
+	accounts                             []provider.Login
+	Models                               []widgets.Item
+	picks, patterns                      []string
+	AllModels                            []widgets.Item
+	Allowed                              map[string]bool
+	aliases                              map[string]string
+	Mode                                 string
+	plugin                               bool
 }
 
 func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
@@ -62,7 +62,7 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 		if p.Forgot || p.Hidden {
 			continue
 		}
-		info := ProviderInfo{ID: p.ID, Name: p.Shown(), Host: p.Host(), routing: p.Routing, off: p.Off, Ready: p.On()}
+		info := ProviderInfo{ID: p.ID, Name: p.Shown(), Icon: p.Icon, Host: p.Host(), routing: p.Routing, off: p.Off, Ready: p.On()}
 		info.allowedAgents, info.assignedAgents = len(p.OnlyAgents), len(p.AgentAccounts)
 		info.fallbacks = len(p.Fallback)
 		info.globalFallbacks = len(provider.Fallbacks(p)) - info.fallbacks
@@ -174,17 +174,22 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 		widgets.Button(c, "添加第一家供应商", true, d.AddProvider)
 		return
 	}
+	d.ProviderMenu.Mark = func(id string) string { return cat.Sources[id].Icon }
 	d.Split(c, &d.ProviderMenu, "供应商", cat.Items, func(string) {
 		d.modelQuery, d.accountQuery, d.accountJump = "", "", ""
 	}, func(id string) {
 		p := cat.Sources[id]
-		widgets.TitleRow(c, p.Name, widgets.Fallback(p.Host, id), func() {
+		compact := d.DetailWidth() < 490
+		identityBar(c, p.ID, p.Icon, p.Name, widgets.Fallback(p.Host, id), func() {
+			busy := d.Saving || d.Providers.Busy
 			d.Host.PluginActions(c, "provider", p.ID, p.Name)
-			widgets.IconButton(c, "test", "测试模型", false, func() { d.testModel(p) }).Disabled(!p.Ready || len(p.Models) == 0)
+			identityAction(c, compact, "test", "测试模型", func() { d.testModel(p) }).Disabled(!p.Ready || len(p.Models) == 0)
 			if p.login == "" {
 				widgets.Quick(c, "edit", "编辑配置", func() { d.editAddresses(p.ID) })
+				widgets.Quick(c, "trash", "删除供应商", func() { d.confirmProviderDelete(p) }).Disabled(busy)
+			} else {
+				widgets.Quick(c, "reveal", "隐藏订阅供应商", func() { d.confirmProviderDelete(p) }).Disabled(busy)
 			}
-			busy := d.Saving || d.Providers.Busy
 			tip := widgets.SwitchText(!p.off) + "供应商"
 			if p.offUntil != nil {
 				tip = pauseStatus(p.offUntil) + "，点击提前启用"
@@ -232,9 +237,9 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 			return
 		}
 		models := d.ProviderTab == "可用模型"
-		widgets.Row(c, 45).Gap(13).Children(func() {
-			widgets.TabButton(c, credentials, !models, func() { d.ProviderTab = "" })
-			widgets.TabButton(c, "可用模型", models, func() { d.ProviderTab = "可用模型" })
+		widgets.Row(c, 45).Gap(5).Children(func() {
+			widgets.Segment(c, credentials, credentials, !models, func() { d.ProviderTab = "" })
+			widgets.Segment(c, "可用模型", "可用模型", models, func() { d.ProviderTab = "可用模型" })
 			ui.Spacer(c)
 			d.providerRequests(c, p)
 		})
@@ -304,7 +309,7 @@ func (d *Manager) credentials(c *ui.Context, p ProviderInfo, credentials string)
 				if p.BalanceQuery {
 					widgets.IconButton(c, "额度", "余额查询", false, func() { d.editBalanceQuery(p) }).Disabled(d.Saving)
 				}
-				widgets.IconButton(c, "plus", "添加密钥", false, func() { d.addUpstreamKey(p) })
+				widgets.IconButton(c, "plus", "添加密钥", true, func() { d.addUpstreamKey(p) })
 			})
 			widgets.Rule(c)
 		} else {
@@ -493,9 +498,8 @@ func (d *Manager) editAddresses(id string) {
 			widgets.Input(c, "显示名称", "供应商名称", &name)
 			e.fields(c)
 			widgets.Paragraph(c, "保存后，原有密钥将用于这些地址。")
-			widgets.LinkRow(c, "删除供应商", id, func() {
-				d.Host.Confirm("删除 "+oldName, "删除此供应商及其上游密钥。使用它的模型和路由组可能无法继续工作。", "删除", func() error { return provider.Delete(id) })
-			})
+			current := ProviderInfo{ID: id, Name: p.Shown(), Host: p.Host(), Keys: p.KeyList()}
+			widgets.LinkRow(c, "删除供应商", id, func() { d.confirmProviderDelete(current) })
 		}, Apply: func(context.Context) (string, error) {
 			latest, err := provider.Find(id)
 			if err != nil {

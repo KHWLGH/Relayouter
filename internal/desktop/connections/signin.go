@@ -50,11 +50,15 @@ func loginTargets(plugins []plugin.Provider) []signInTarget {
 func (d *Manager) ChooseLogin() {
 	d.Host.Prepare("登录订阅", func(ctx context.Context) (*core.Sheet, error) {
 		defer provider.Hold()()
-		return d.loginChooser(loginTargets(plugin.Cached())), ctx.Err()
+		var hidden []widgets.Item
+		for _, p := range provider.Hidden() {
+			hidden = append(hidden, widgets.Item{ID: p.ID, Name: p.Shown()})
+		}
+		return d.loginChooser(loginTargets(plugin.Cached()), hidden), ctx.Err()
 	})
 }
 
-func (d *Manager) loginChooser(targets []signInTarget) *core.Sheet {
+func (d *Manager) loginChooser(targets []signInTarget, hidden []widgets.Item) *core.Sheet {
 	query := ""
 	first := true
 	return &core.Sheet{Title: "登录订阅", Body: func(c *ui.Context) {
@@ -70,6 +74,17 @@ func (d *Manager) loginChooser(targets []signInTarget) *core.Sheet {
 			}
 		})
 		count := 0
+		for _, p := range hidden {
+			if !widgets.Matches(query, p.ID, p.Name) {
+				continue
+			}
+			count++
+			widgets.LinkRow(c.Key("恢复 "+p.ID), p.Name, "恢复隐藏的订阅", func() {
+				d.Host.Confirm("恢复 "+p.Name, "将此订阅及原有模型选择重新加入供应商列表。", "恢复", func() error {
+					return provider.ShowAccount(p.ID)
+				})
+			})
+		}
 		for _, t := range targets {
 			if !match(t) {
 				continue

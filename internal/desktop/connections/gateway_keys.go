@@ -84,6 +84,7 @@ func (d *Manager) gatewayKeyControls(c *ui.Context, k Caller) {
 	if d.Sub == "网关密钥" {
 		widgets.IconButton(c, "copy", "复制密钥", false, copyKey).Disabled(d.Gate.Busy)
 		widgets.Quick(c, "02-Requests", "请求记录", requests)
+		widgets.Quick(c, "trash", "删除网关密钥 "+k.Name, func() { d.confirmGatewayKeyRemoval(k) }).Disabled(d.Saving || d.Gate.Busy)
 	} else {
 		widgets.Quick(c, "copy", "复制密钥 "+k.Name, copyKey).Disabled(d.Gate.Busy)
 		widgets.Quick(c, "02-Requests", "请求记录 "+k.Name, requests)
@@ -216,11 +217,13 @@ func (d *Manager) keyPermissions(c *ui.Context, k Caller) {
 			return k.update("rotate-key", access.Change{Key: k.ID})
 		}, Success: func(s string) { d.keyMenu = core.Collection{Selected: k.ID}; d.showSecret(k.Name, s) }})
 	})
-	widgets.LinkRow(c, "删除密钥", k.Masked, func() {
-		d.Host.Confirm("删除密钥", "移除 "+k.Name+" 的密钥并终止其访问权限。", "删除", func() error {
-			_, err := k.update("remove-key", access.Change{Key: k.ID})
-			return err
-		})
+	widgets.LinkRow(c, "删除密钥", k.Masked, func() { d.confirmGatewayKeyRemoval(k) })
+}
+
+func (d *Manager) confirmGatewayKeyRemoval(k Caller) {
+	d.Host.Confirm("删除网关密钥", "删除 "+k.Name+" 的密钥 "+k.Masked+" 并终止其访问权限。", "删除", func() error {
+		_, err := k.update("remove-key", access.Change{})
+		return err
 	})
 }
 

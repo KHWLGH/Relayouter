@@ -40,7 +40,7 @@ func TestSubscriptionSwitch(t *testing.T) {
 		if err != nil || p.Account == nil {
 			t.Fatal("missing isolated subscription", err)
 		}
-		info := ProviderInfo{ID: p.ID, Name: p.Name}
+		info := ProviderInfo{ID: p.ID, Name: p.Shown(), Host: p.Host()}
 		info.readAccounts(p)
 		if len(info.accounts) != 2 {
 			t.Fatal("incorrect account count", len(info.accounts))
@@ -94,6 +94,18 @@ func TestSubscriptionSwitch(t *testing.T) {
 	d.Options.RevealAccounts = true
 	if rows := d.FindAccounts(renamed, "@test.invalid", 1); len(rows) != 1 {
 		t.Fatal("account lookup ignored visibility or result limit")
+	}
+	if err := renamed.removeProvider(); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(provider.Hidden(), func(p provider.Provider) bool { return p.ID == renamed.ID }) {
+		t.Fatal("hidden subscription cannot be restored")
+	}
+	if err := provider.ShowAccount(renamed.ID); err != nil {
+		t.Fatal(err)
+	}
+	if load().aliases[a.User] != "Work" {
+		t.Fatal("restoring the subscription lost account settings")
 	}
 }
 
@@ -178,7 +190,7 @@ func TestLoginChooser(t *testing.T) {
 	}
 	widgets.LoadDesign()
 	d := Manager{Runtime: &core.Runtime{}}
-	chooser := d.loginChooser(targets)
+	chooser := d.loginChooser(targets, nil)
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(widgets.WindowTheme)
 		ui.Column(c).FillWidth().Children(func() { chooser.Body(c) })

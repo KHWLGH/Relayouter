@@ -121,13 +121,10 @@ func (d *desktop) ledgerAction() (func(), string, string) {
 
 const topNavHeight = 36
 
-func (d *desktop) navButton(c *ui.Context, v entry, title string, icon bool, width, height float32) {
+func (d *desktop) navButton(c *ui.Context, v entry, title string, icon bool, width, height float32) ui.Element {
 	b := widgets.Action(c, "导航 "+v.name, func() { d.openEntry(v) }).Label(v.name).Size(width, height).Shrink(0).Gap(6)
 	if title != v.name {
 		widgets.Tip(c, b, v.name)
-	}
-	if width == sidebarMin-16 {
-		b.Justify(ui.Start).PaddingX(11).Gap(10)
 	}
 	active := d.active(v)
 	color := widgets.Body
@@ -138,7 +135,7 @@ func (d *desktop) navButton(c *ui.Context, v entry, title string, icon bool, wid
 		b.Background(widgets.Line)
 		color = widgets.Ink
 	}
-	b.Children(func() {
+	return b.Children(func() {
 		if icon {
 			widgets.Icon(c, v.icon(), 16, color)
 		}
@@ -157,8 +154,8 @@ func navBreak(v entry) bool {
 
 func (d *desktop) topNavigation(c *ui.Context, width float32) {
 	// Use stable slots. A selection never displaces the next click target.
-	full := width >= 1200
-	symbols := width >= 696
+	full := width >= 868
+	symbols := width >= 704
 	compact := min(float32(36), 28+(width-560)/24)
 	primary := min(float32(88), (width-50-9*compact)/5)
 	widgets.Row(c, topNavHeight).PaddingX(8).Background(widgets.Rail).Children(func() {
@@ -169,9 +166,13 @@ func (d *desktop) topNavigation(c *ui.Context, width float32) {
 			}
 			title, w, icon := "", compact, true
 			if full {
-				title, w = v.name, 87
+				title, icon = v.name, width >= 1160
+				w = 65
 				if len([]rune(title)) < 4 {
-					w = 67
+					w = 47
+				}
+				if icon {
+					w += 21
 				}
 			} else if i < 5 {
 				title, w, icon = v.name, primary, symbols
@@ -197,7 +198,9 @@ func (d *desktop) sidebar(c *ui.Context, width, h float32) {
 			if navBreak(v) {
 				widgets.Row(c, space).PaddingX(10).Children(func() { widgets.Rule(c) })
 			}
-			widgets.Row(c, step).Children(func() { d.navButton(c, v, v.name, true, width-16, step-3) })
+			widgets.Row(c, step).Children(func() {
+				d.navButton(c, v, v.name, true, width-16, step-3).Justify(ui.Start).PaddingX(11).Gap(10)
+			})
 		}
 		refresh, tip, glyph := d.ledgerAction()
 		title := "同步账本"

@@ -95,6 +95,24 @@ func (d *Manager) OpenProviderModel(id, model string) {
 	d.Host.Visit("03-Providers", "")
 }
 
+func (d *Manager) setModelEnabled(p ProviderInfo, id string, enabled bool) {
+	ids := make([]string, 0, len(p.Models)+1)
+	for _, v := range p.Models {
+		if v.ID != id {
+			ids = append(ids, v.ID)
+		}
+	}
+	if enabled {
+		ids = append(ids, id)
+	}
+	save := func() error { return saveSelection(p, "selected", ids, nil) }
+	if len(p.patterns) != 0 {
+		d.Host.Confirm("更改模型选择", "将当前匹配结果保存为固定列表，并移除自动匹配条件。", "保存", save)
+	} else {
+		d.Host.Change("已更新可用模型", save)
+	}
+}
+
 func (d *Manager) providerModels(c *ui.Context, p ProviderInfo) {
 	width := d.DetailWidth()
 	if width >= parallelModelsWidth {
@@ -156,21 +174,7 @@ func (d *Manager) providerModels(c *ui.Context, p ProviderInfo) {
 		widgets.Row(c.Key(m.ID), 49).Gap(5).PaddingX(3).Children(func() {
 			on := p.Allowed[m.ID]
 			ui.Checkbox(c.Key(m.ID), &on, "").Label("提供 " + m.ID).Disabled(d.Saving || d.Providers.Busy).OnChange(func() {
-				ids := make([]string, 0, len(p.Models)+1)
-				for _, v := range p.Models {
-					if v.ID != m.ID {
-						ids = append(ids, v.ID)
-					}
-				}
-				if on {
-					ids = append(ids, m.ID)
-				}
-				save := func() error { return saveSelection(p, "selected", ids, nil) }
-				if len(p.patterns) != 0 {
-					d.Host.Confirm("更改模型选择", "将当前匹配结果保存为固定列表，并移除自动匹配条件。", "保存", save)
-				} else {
-					d.Host.Change("已更新可用模型", save)
-				}
+				d.setModelEnabled(p, m.ID, on)
 			})
 			widgets.Tip(c, widgets.Flex(widgets.Action(c, "复制模型 "+m.ID, func() { d.CopyText(m.ID) })).PopoverMenu(func(menu *ui.Menu) {
 				if menu.Item("复制模型 ID").Chosen() {
@@ -181,6 +185,12 @@ func (d *Manager) providerModels(c *ui.Context, p ProviderInfo) {
 				}
 				if menu.Item("复制显示名称").Chosen() {
 					d.CopyText(m.Name)
+				}
+				if p.Mode == "selected" && p.Allowed[m.ID] {
+					menu.Separator()
+					if menu.Item("从自选模型中移除").Disabled(d.Saving || d.Providers.Busy).Chosen() {
+						d.setModelEnabled(p, m.ID, false)
+					}
 				}
 			}).Height(45), "复制 "+m.ID).Children(func() {
 				widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
