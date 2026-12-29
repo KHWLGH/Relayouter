@@ -483,6 +483,7 @@ func TestPreview(t *testing.T) {
 			render("library-claude", defaultWidth, defaultHeight)
 			d.OpenResourceKind("Pi 包")
 			render("library-pi", minWidth, minHeight)
+			renderNight("library-pi-night")
 			d.OpenResourceKind("技能")
 		}
 		d.Section, d.Sub = item.section, item.sub

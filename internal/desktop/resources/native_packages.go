@@ -179,7 +179,11 @@ func (d *Library) nativePackages(lib *ResourceLibrary, kind string) {
 					widgets.Empty(c, "未检测到 Pi 实例")
 				}
 				for _, pi := range instances {
-					widgets.SectionLabel(c, pi.id)
+					widgets.Row(c, 49).PaddingTop(6).Gap(7).Children(func() {
+						widgets.Icon(c, piKind, 17, widgets.Ink)
+						widgets.Heading(c, pi.id)
+					})
+					widgets.Rule(c)
 					if pi.notice != "" {
 						widgets.Paragraph(c, pi.notice)
 					}

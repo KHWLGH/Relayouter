@@ -131,7 +131,7 @@ func (d *Library) addBundle(lib *ResourceLibrary, kind string) {
 	var probe *library.PluginProbe
 	formats := map[string]string{}
 	d.Host.PromptSheet(&core.Sheet{Title: "安装 " + kind, Submit: "读取插件包", Transient: true, Body: func(c *ui.Context) {
-		widgets.Input(c, "插件包来源", "本机目录、清单文件或 Git 仓库", &input).Label("输入插件包来源")
+		widgets.Input(c, kind+"来源（安装到资源库）", "本机目录、清单文件或 Git 仓库", &input).Label("输入插件包来源")
 	}, Apply: func(ctx context.Context) (string, error) {
 		if strings.TrimSpace(input) == "" {
 			return "", errors.New("请填写插件包来源")

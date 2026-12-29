@@ -57,6 +57,12 @@ func LoadDesign() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	// Pi's filled mark uses currentColor, so the same SVG follows the theme in menus and rows.
+	pi, ok := loadMark("pi").(*ui.SVG)
+	if !ok {
+		pi = Icons["其他扩展"]
+	}
+	Icons["Pi 包"] = pi
 	Theme(false)
 }
 
@@ -140,7 +146,6 @@ var Icons = map[string]*ui.SVG{
 	"脱敏记录":           Symbol("M12 2l8 3v6c0 4-3 8-8 11-5-3-8-7-8-11V5zM8 11h.5M12 11h.5M16 11h.5"),
 	"插件":             Symbol("M3 4h6a3 3 0 1 1 6 0h5v6a3 3 0 1 0 0 6v5h-6a3 3 0 1 0-6 0H3v-6a3 3 0 1 0 0-6z"),
 	"Claude 插件":      Symbol("M12 2v20M2 12h20M5 5l14 14M5 19 19 5M3 8l18 8M8 3l8 18M3 16l18-8M8 21l8-18"),
-	"Pi 包":           Symbol("M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5"),
 	"Codex 插件":       Symbol("M3 5h18v14H3zM7 9l3 3-3 3M13 15h4"),
 	"Antigravity 插件": Symbol("M3 19 10 4h4l7 15M6 14h12"),
 	"其他扩展":           Symbol("M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v6H3zM14 18h7M17.5 14.5v7"),

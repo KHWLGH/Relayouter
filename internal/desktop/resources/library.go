@@ -281,7 +281,9 @@ func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 		items := lib.Categories[kind]
 		shown := d.filtered(kind, lib, items)
 		summary := fmt.Sprintf("本机资源   /   %d 项", len(shown))
-		if kind == "技能" && d.DetailWidth() < 492 || isBundleKind(kind) {
+		if isBundleKind(kind) {
+			summary = fmt.Sprintf("托管 %d 项", len(shown))
+		} else if kind == "技能" && d.DetailWidth() < 492 {
 			summary = fmt.Sprintf("%d 项", len(shown))
 		}
 		widgets.TitleRow(c, kind, summary, func() {
@@ -342,6 +344,8 @@ func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 			if d.filteredView() {
 				widgets.Empty(c, "暂无匹配的"+kind)
 				widgets.IconButton(c, "close", "清除筛选", false, func() { d.SetAgentFilter("") })
+			} else if kind == piKind || kind == claudeKind {
+				widgets.Empty(c, "资源库尚未托管"+kind)
 			} else {
 				widgets.Empty(c, "暂无"+kind)
 				if kind == "技能" || kind == "MCP 服务" {
