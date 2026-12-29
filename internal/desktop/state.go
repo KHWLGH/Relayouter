@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"github.com/yetone/magpie/internal/usage"
+	"github.com/yetone/magpie/relayouter/internal/backend"
 	"github.com/yetone/magpie/relayouter/internal/desktop/connections"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/history"
@@ -35,6 +36,8 @@ type desktop struct {
 	cache                                *stats.Cache
 	refreshPending                       bool
 	workerDone                           chan struct{}
+	monitors                             *backend.Monitors
+	noticeSlot                           int
 	tray                                 *mygo.Tray
 	trayPanel                            *mygo.Window
 	trayToday                            core.Dataset[stats.Page]

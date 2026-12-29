@@ -5,12 +5,57 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/settingsapi"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/testenv"
 )
+
+func TestAllowanceSettings(t *testing.T) {
+	testenv.IsolateMagpie(t)
+	if err := saveSetting("quotaEvery", 0, json.RawMessage("10")); err != nil || provider.QuotaEvery() != 10*time.Minute {
+		t.Fatal("background interval", err)
+	}
+	if err := saveSetting("quotaEvery", 0, json.RawMessage("5")); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("stale interval accepted", err)
+	}
+	if err := saveSetting("quotaEvery", 10, json.RawMessage("3")); err == nil {
+		t.Fatal("invalid interval accepted")
+	}
+	for _, key := range []string{"quotaReads", "claudeReads"} {
+		if err := saveSetting(key, "", json.RawMessage(`"asked"`)); err != nil {
+			t.Fatal(key, err)
+		}
+	}
+	if provider.QuotaEvery() != 0 || !provider.ClaudeReadsAsked() {
+		t.Fatal("manual-only mode did not take precedence")
+	}
+	for key, input := range map[string]string{"usageAlert": " 085 ", "balanceAlert": "2.50", "resetReminder": "24", "turnDoneAlert": "90"} {
+		value, err := alertLimits[key].parse(input)
+		if err != nil {
+			t.Fatal(key, err)
+		}
+		old, _ := settingsapi.Value(settings.Load(), key)
+		if err := saveSetting(key, old, json.RawMessage(value)); err != nil {
+			t.Fatal(key, err)
+		}
+	}
+	for key, invalid := range map[string]string{"usageAlert": "101", "balanceAlert": "NaN", "resetReminder": "-1", "turnDoneAlert": "1.1"} {
+		if _, err := alertLimits[key].parse(invalid); err == nil {
+			t.Fatal("invalid threshold accepted", key)
+		}
+	}
+	s := settings.Load()
+	if s.UsageAlert != 85 || s.BalanceAlert != 2.5 || s.ResetReminder != 24 || s.TurnDoneAlert != 90 || s.QuotaEvery != 10 || s.QuotaReads != "asked" {
+		t.Fatal("threshold or interval lost")
+	}
+	if err := saveSetting("quotaReads", "asked", json.RawMessage(`""`)); err != nil || provider.QuotaEvery() != 10*time.Minute || !provider.ClaudeReadsAsked() {
+		t.Fatal("failed to restore the original interval and Claude override", err)
+	}
+}
 
 func TestFontAndThemeSettings(t *testing.T) {
 	testenv.IsolateMagpie(t)

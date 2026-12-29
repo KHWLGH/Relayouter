@@ -34,6 +34,9 @@ func SettingsFields(s settings.Settings) []Preference {
 	fields := []Preference{
 		{Key: "openInTray", Category: "托盘", Title: "启动时仅显示托盘图标", Inline: s.OpenInTray},
 		{Key: "closeToTray", Category: "托盘", Title: "关闭窗口后驻留托盘"},
+		{Key: "quotaReads", Category: "用量与通知", Title: "额度读取", Inline: s.QuotaReads},
+		{Key: "claudeReads", Category: "用量与通知", Title: "Claude 额度读取", Inline: s.ClaudeReads},
+		{Key: "quotaEvery", Category: "用量与通知", Title: "后台查询间隔（分钟）", Inline: s.QuotaEvery},
 	}
 	var original []Preference
 	for _, key := range settingsapi.Keys {
@@ -51,7 +54,7 @@ func SettingsFields(s settings.Settings) []Preference {
 		case bool, *fonts.Face:
 			f.Inline = raw
 		default:
-			if len(settingsapi.Choices[key]) > 0 {
+			if _, limit := alertLimits[key]; limit || len(settingsapi.Choices[key]) > 0 {
 				f.Inline = raw
 			} else {
 				f.Value = preferenceValue(key, raw)
@@ -83,11 +86,7 @@ func (d *Editor) UpdateDisplayField(s *settings.Settings, key string) {
 		if field.Key != key {
 			continue
 		}
-		if key == "openInTray" {
-			field.Inline = s.OpenInTray
-		} else {
-			field.Inline, _ = settingsapi.Value(*s, key)
-		}
+		field.Inline, _ = settingsapi.Value(*s, key)
 		return
 	}
 }
@@ -144,7 +143,8 @@ func (d *Editor) chooseSetting(f Preference, value string) {
 	message := "已更新" + f.Title
 	switch f.Key {
 	case "theme", "contrast", "reduceMotion", "uiFont", "codeFont", "currency", "totalCurrency", "chineseUnits",
-		"openInTray", "tray", "trayNoNumber", "trayNoCost", "trayPace", "trayUsageEvery", "trayCurrency":
+		"openInTray", "tray", "trayNoNumber", "trayNoCost", "trayPace", "trayUsageEvery", "trayCurrency",
+		"quotaReads", "claudeReads", "quotaEvery", "usageAlert", "resetReminder", "balanceAlert", "turnDoneAlert", "maskAlert", "checkinAlertOff":
 		d.Host.ChangeDisplay(f.Key, message, apply)
 	case "dayStart":
 		d.Host.ChangeAfter(message, apply, d.Host.InvalidateUsage)
@@ -164,6 +164,22 @@ func (d *Editor) SaveTray(key string, old, value any) {
 }
 
 func settingOptions(key string) []widgets.NamedValue {
+	switch key {
+	case "quotaReads":
+		return []widgets.NamedValue{{Name: "按需读取"}, {Value: "asked", Name: "仅手动"}}
+	case "claudeReads":
+		return []widgets.NamedValue{{Name: "跟随全局"}, {Value: "asked", Name: "仅手动"}}
+	case "quotaEvery":
+		var options []widgets.NamedValue
+		for _, n := range settings.QuotaEveries {
+			label := fmt.Sprint(n)
+			if n == 0 {
+				label = "关闭"
+			}
+			options = append(options, widgets.NamedValue{Value: fmt.Sprint(n), Name: label})
+		}
+		return options
+	}
 	choices := settingsapi.Choices[key]
 	options := make([]widgets.NamedValue, 0, len(choices)+1)
 	if key == "trayCurrency" {

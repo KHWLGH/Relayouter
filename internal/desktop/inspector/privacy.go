@@ -20,6 +20,7 @@ type privacyLog struct {
 	maskMenu   core.Collection
 	maskBefore []int64
 	maskFilter maskrec.Filter
+	maskTarget int64
 }
 
 type MaskView struct {
@@ -30,14 +31,36 @@ type MaskView struct {
 	last    int64
 }
 
+func (d *Inspector) OpenMaskedRecord(key int64) {
+	d.maskTarget = key
+	d.maskFilter = maskrec.Filter{}
+	d.maskMenu = core.Collection{Selected: strconv.FormatInt(key, 10)}
+	d.maskBefore = nil
+	core.DiscardData(&d.Masks)
+	d.Host.Visit("02-Requests", "脱敏记录")
+}
+
+// A notification can be clicked before a streaming request is on disk,
+// or after the matching record has moved off the first page.
+func maskRecords(target, before int64, filter maskrec.Filter) ([]maskrec.Record, bool) {
+	if target == 0 {
+		return maskrec.List(before, 50, filter)
+	}
+	r, ok := maskrec.Get(target)
+	if !ok {
+		return nil, false
+	}
+	return []maskrec.Record{r}, false
+}
+
 func (d *Inspector) LoadMasks(force bool) {
-	filter := d.maskFilter
+	filter, target := d.maskFilter, d.maskTarget
 	var before int64
 	if n := len(d.maskBefore); n > 0 {
 		before = d.maskBefore[n-1]
 	}
 	core.LoadData(d.Runtime, &d.Masks, force, func(ctx context.Context) (*MaskView, error) {
-		records, more := maskrec.List(before, 50, filter)
+		records, more := maskRecords(target, before, filter)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -80,8 +103,18 @@ func (d *Inspector) MaskPage(c *ui.Context, v *MaskView) {
 			widgets.Label(c, m.title+"  "+widgets.Number(m.n), 14, widgets.Ink).FontWeight(600)
 		}
 	})
-	reset := func() { d.maskBefore = nil; d.maskMenu = core.Collection{}; d.LoadMasks(true) }
+	reset := func() {
+		d.maskTarget = 0
+		d.maskBefore = nil
+		d.maskMenu = core.Collection{}
+		d.LoadMasks(true)
+	}
 	widgets.Row(c, 46).Gap(8).Children(func() {
+		if d.maskTarget != 0 {
+			widgets.Button(c, "全部记录", false, reset)
+			widgets.Label(c, "来自脱敏提醒", 13, widgets.Body)
+			return
+		}
 		for _, f := range []struct {
 			title   string
 			field   *string
@@ -104,6 +137,10 @@ func (d *Inspector) MaskPage(c *ui.Context, v *MaskView) {
 	})
 	widgets.Rule(c)
 	if len(v.Items) == 0 {
+		if d.maskTarget != 0 {
+			widgets.Empty(c, "这条脱敏记录已不可用")
+			return
+		}
 		widgets.Empty(c, "当前没有匹配的脱敏记录")
 		return
 	}

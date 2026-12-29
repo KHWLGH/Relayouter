@@ -20,6 +20,7 @@ type quotaRefresh struct {
 	activeAll    bool
 	pending      []*provider.SubscriptionQuota
 	queuedAll    bool
+	cachePending bool
 	timedOut     bool
 	retry        *provider.SubscriptionQuota
 }
@@ -82,6 +83,17 @@ func (d *Dashboard) ReadQuota(force bool) {
 	}
 }
 
+// Upstream reports when background readings land. An explicit refresh
+// already collects the cache after asking the provider. A cache-only read
+// may predate that notification, so allow one coalesced follow-up.
+func (d *Dashboard) RefreshQuotaCache() {
+	if d.QuotaLoading || d.checking {
+		d.cachePending = !d.activeAll && d.active == nil
+		return
+	}
+	d.FetchQuota(false, nil)
+}
+
 func (d *Dashboard) FetchQuota(ask bool, one *provider.SubscriptionQuota) {
 	if d.QuotaLoading || d.checking {
 		if ask {
@@ -93,6 +105,7 @@ func (d *Dashboard) FetchQuota(ask bool, one *provider.SubscriptionQuota) {
 		return
 	}
 	d.QuotaLoading = true
+	d.cachePending = false
 	d.active, d.activeAll = one, ask && one == nil
 	old, epoch := d.Quotas, d.epoch
 	go func() {
@@ -166,5 +179,7 @@ func (d *Dashboard) DrainQuotaRefresh() {
 	} else if d.queuedAll {
 		d.queuedAll = false
 		d.FetchQuota(true, nil)
+	} else if d.cachePending {
+		d.FetchQuota(false, nil)
 	}
 }

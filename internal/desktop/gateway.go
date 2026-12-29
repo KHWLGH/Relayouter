@@ -32,6 +32,7 @@ func (d *desktop) boot() {
 				d.cache = &cache
 			}
 			d.GatewayBusy = false
+			d.monitors = backend.StartMonitors(d.Ctx, d)
 			if pluginErr != nil {
 				d.gatewayError(pluginErr)
 			} else {

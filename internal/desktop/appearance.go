@@ -13,6 +13,9 @@ type appearance struct {
 }
 
 func (d *desktop) loadAppearance(s *settings.Settings) {
+	if d.monitors != nil {
+		d.monitors.SettingsChanged(s)
+	}
 	old := d.appearance
 	d.ReduceMotion = s.ReduceMotion
 	d.ThemeMode = s.Theme

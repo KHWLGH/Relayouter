@@ -107,6 +107,9 @@ func Run() {
 	if d.gatewayDone != nil {
 		<-d.gatewayDone
 	}
+	if d.monitors != nil {
+		d.monitors.Wait()
+	}
 	if d.workerDone != nil {
 		<-d.workerDone
 	}

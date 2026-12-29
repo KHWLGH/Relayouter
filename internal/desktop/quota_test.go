@@ -135,6 +135,25 @@ func TestProviderQuotaNavigation(t *testing.T) {
 	}
 }
 
+func TestQuotaAlertNavigation(t *testing.T) {
+	d := fixture()
+	q := d.Quotas[1]
+	d.showQuotaAccount(q.Provider, q.User)
+	if d.Tab != "额度" || d.QuotaJump != allowance.CardID(q) {
+		t.Fatal("notification did not focus the account")
+	}
+	d.showQuotaAccount("new-provider", "new-user")
+	if d.QuotaQuery != "new-provider" || d.QuotaJump != "" {
+		t.Fatal("notification kept an unrelated account selected")
+	}
+	for _, kind := range []string{"", "expires", "renews", "lapses"} {
+		title, body := quotaNotice(provider.QuotaAlert{Kind: kind, Name: "Local", User: "sensitive@example.test", Used: 90})
+		if title == "" || !strings.Contains(body, "Local") || strings.Contains(body, "sensitive") {
+			t.Fatal("unexpected public notification text", title, body)
+		}
+	}
+}
+
 func TestQueueAccountRefreshFromTable(t *testing.T) {
 	widgets.LoadDesign()
 	d := fixture()

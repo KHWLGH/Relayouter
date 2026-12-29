@@ -247,6 +247,10 @@ func (d *Editor) settingRow(c *ui.Context, field Preference) {
 		d.fontRow(c.Key(field.Key), field, face)
 		return
 	}
+	if limit, ok := alertLimits[field.Key]; ok {
+		d.alertRow(c, field, limit)
+		return
+	}
 	if field.Inline != nil {
 		d.inlineSetting(c.Key(field.Key), field)
 		return
@@ -263,18 +267,30 @@ func saveSetting(key string, old any, value json.RawMessage) error {
 	if !json.Valid(value) {
 		return fmt.Errorf("请检查设置值格式")
 	}
+	// Magpie's general settings merge preserves these machine-local
+	// fields. Change just the requested value under the file lock.
+	switch key {
+	case "openInTray", "quotaReads", "claudeReads", "quotaEvery":
+		return settings.Edit(func(s *settings.Settings) error {
+			current, ok := settingsapi.Value(*s, key)
+			if !ok || !reflect.DeepEqual(current, old) {
+				return core.ErrChanged
+			}
+			switch key {
+			case "openInTray":
+				return json.Unmarshal(value, &s.OpenInTray)
+			case "quotaEvery":
+				return json.Unmarshal(value, &s.QuotaEvery)
+			case "quotaReads":
+				return json.Unmarshal(value, &s.QuotaReads)
+			default:
+				return json.Unmarshal(value, &s.ClaudeReads)
+			}
+		})
+	}
 	latest, err := settings.LoadChecked()
 	if err != nil {
 		return err
-	}
-	if key == "openInTray" {
-		if latest.OpenInTray != old {
-			return core.ErrChanged
-		}
-		if err := json.Unmarshal(value, &latest.OpenInTray); err != nil {
-			return err
-		}
-		return settings.Save(latest)
 	}
 	was, ok := settingsapi.Value(latest, key)
 	if !ok || !reflect.DeepEqual(was, old) {
@@ -296,7 +312,15 @@ func (d *Editor) inlineSetting(c *ui.Context, f Preference) {
 		return
 	}
 	widgets.Row(c, 46).PaddingX(6).Children(func() {
-		widgets.Flex(widgets.Label(c, f.Title, 14, widgets.Ink)).Tooltip(f.Key)
+		tip := f.Key
+		if f.Key == "quotaEvery" {
+			tip = "按间隔向供应商查询额度，托盘与提醒共用读数"
+		}
+		widgets.Flex(widgets.Label(c, f.Title, 14, widgets.Ink)).Tooltip(tip)
+		if (f.Key == "quotaEvery" || f.Key == "claudeReads") && d.manualQuota() {
+			widgets.Label(c, "全局仅手动", 13, widgets.Body)
+			return
+		}
 		options := settingOptions(f.Key)
 		choose := func(value string) { d.chooseSetting(f, value) }
 		current := fmt.Sprint(f.Inline)

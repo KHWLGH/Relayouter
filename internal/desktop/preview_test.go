@@ -423,6 +423,11 @@ func TestPreview(t *testing.T) {
 	render("tray-settings-small", minWidth, minHeight)
 	render("tray-settings", defaultWidth, defaultHeight)
 	render("tray-settings-wide", 1280, 720)
+	conf.QuotaEvery, conf.UsageAlert, conf.BalanceAlert, conf.ResetReminder = 10, 85, 10.5, 12
+	d.Settings.Data.Fields = preferences.SettingsFields(conf)
+	d.OpenSettings("用量与通知")
+	render("alerts", defaultWidth, defaultHeight)
+	render("alerts-wide", 1280, 720)
 	conf.Theme, conf.Contrast = "dark", settings.ContrastMore
 	d.Settings.Data.Fields = preferences.SettingsFields(conf)
 	d.OpenSettings("通用")
