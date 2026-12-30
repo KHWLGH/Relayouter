@@ -141,6 +141,12 @@ func (p *UsagePicker) Popup(c *ui.Context, anchor ui.Element, kind, current stri
 		if panel.OverlayShortcut(0, ui.KeyUp) {
 			p.Cursor--
 		}
+		if compact && panel.OverlayShortcut(0, ui.KeyHome) {
+			p.Cursor = 0
+		}
+		if compact && panel.OverlayShortcut(0, ui.KeyEnd) {
+			p.Cursor = len(visible) - 1
+		}
 		p.Cursor = min(max(p.Cursor, 0), len(visible)-1)
 		if p.Cursor != was {
 			p.List.ScrollIntoView(p.Cursor)

@@ -101,9 +101,7 @@ func TestProviderModelProxy(t *testing.T) {
 		form := open()
 		clickModelControl(t, form, "自定义地址")
 		// The seventh entry is just below the six visible choices.
-		for range 6 {
-			form.Key(0, ui.KeyDown)
-		}
+		form.Key(0, ui.KeyEnd)
 		clickModelControl(t, form, "选择连接方式 @pool")
 	}
 	choosePool()
@@ -122,6 +120,8 @@ func TestProviderModelProxy(t *testing.T) {
 	check("@pool", "@pool")
 	form = open()
 	clickModelControl(t, form, "Pool")
+	// Reopening starts at the active group, with the first row off screen.
+	form.Key(0, ui.KeyHome)
 	clickModelControl(t, form, "跟随供应商")
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
