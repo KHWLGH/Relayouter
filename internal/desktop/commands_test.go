@@ -14,6 +14,8 @@ func TestCommandSearchTargets(t *testing.T) {
 	for _, sample := range []struct{ query, title string }{
 		{"openia", "OpenAI"}, {"电脑休眠与平幕常亮", "电脑休眠与屏幕常亮"}, {"暗色模式", "主题"}, {"开机自启", "登录系统时启动 Relayouter"}, {"WebDAV", "备份与恢复"},
 		{"openAI 代理", "代理与兼容"}, {"openai primary", "Primary"}, {"Claude 上下文", "上下文与压缩"},
+		{"OpenAI favicon", "供应商图标"}, {"OpenAI 请求体", "额外请求体"}, {"Codex 推理强度", "推理强度"},
+		{"技能 自动更新", "技能管理"}, {"MCP Hub", "MCP 管理"}, {"Notebook 工具", "Notebook"}, {"资源 还原", "资源回收站"},
 		{"技能 codex 审查", "代码审查"}, {"Claude 插件 团队", "团队开发工具"}, {"作品 趋势", "用量趋势对照"},
 		{"Relayouter 首次", "用量页首次打开优化"}, {"#5501", "查看请求路由 #5501"},
 	} {
@@ -24,6 +26,14 @@ func TestCommandSearchTargets(t *testing.T) {
 		if len(results) == 0 || results[0].title != sample.title {
 			t.Errorf("%q expected %q, got %v", sample.query, sample.title, results)
 		}
+	}
+}
+
+func TestCommandHighlights(t *testing.T) {
+	widgets.LoadDesign()
+	spans := commandSpans("İtem 代码审查 / OpenAI", []string{"item", "代码", "码审", "openai"})
+	if len(spans) != 5 || spans[0].Text != "İtem" || spans[2].Text != "代码审" || spans[4].Text != "OpenAI" || spans[2].Weight == 0 || spans[3].Weight != 0 {
+		t.Fatal("overlap or case changed source text", spans)
 	}
 }
 

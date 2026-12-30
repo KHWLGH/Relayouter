@@ -52,12 +52,12 @@ func (d *desktop) connectionCommands(f *commandFinder, src commandSource) {
 			if src.term == "" {
 				continue
 			}
-			quick, advanced := src.agents.Agents[item.ID].SettingsFields()
+			quick, advanced := src.agents.Agents[item.ID].SearchFields()
 			addFields := func(tab string, fields []widgets.Item) {
 				for _, field := range fields {
 					entry := cmd
 					entry.title, entry.note = field.Name, item.Name+" · "+tab
-					entry.run = func() { d.OpenAgentTab(item.ID, tab) }
+					entry.run = func() { d.OpenAgentField(item.ID, tab, field.Name) }
 					f.addChild(entry, field.ID, item.ID)
 				}
 			}
@@ -119,14 +119,23 @@ func (d *desktop) connectionCommands(f *commandFinder, src commandSource) {
 			}
 			if src.term != "" && !provider.IsSubscription() {
 				for _, opt := range []struct{ title, tab, terms string }{
-					{"基础设置", "", "编辑供应商 名称 地址 端点 图标 协议探测 baseURL"},
-					{"代理与兼容", "network", "网络代理 代理组 proxy 超时"},
+					{"基础设置", "", "编辑供应商 名称 地址 端点 baseURL"},
+					{"代理与兼容", "network", "网络代理 上游代理 代理组 proxy SOCKS"},
 					{"更多地址", "api", "模型拉取 多地址"},
-					{"请求与认证", "request", "请求头 headers 认证方式"},
+					{"请求与认证", "request", "认证方式 auth"},
+					{"供应商图标", "", "提取图标 网站图标 favicon icon logo"},
+					{"协议探测", "", "测试协议 端点检测"},
+					{"额外请求头", "request", "headers 自定义请求头"},
+					{"额外请求体", "request", "body 自定义参数 JSON"},
+					{"透传请求头", "request", "pass headers"},
+					{"透传响应头", "request", "reply response headers"},
 				} {
+					if opt.title == "协议探测" && !provider.CanDetectProtocol {
+						continue
+					}
 					entry := base
 					entry.title, entry.note = opt.title, "供应商 · "+item.Name
-					entry.run = func() { d.OpenProviderSettings(item.ID, opt.tab) }
+					entry.run = func() { d.OpenProviderField(item.ID, opt.tab, opt.title) }
 					f.addChild(entry, opt.terms, item.ID)
 				}
 			}
@@ -156,6 +165,16 @@ func (d *desktop) connectionCommands(f *commandFinder, src commandSource) {
 
 func (d *desktop) resourceCommands(f *commandFinder, src commandSource) {
 	if lib := src.shelf; lib != nil {
+		f.add(command{title: "资源回收站", note: "资源库 · 已删除", icon: "trash", run: func() { d.Visit("Library", "回收站") }}, "恢复 还原 永久删除 垃圾 trash")
+		for _, action := range []struct{ title, kind, terms string }{
+			{"MCP 管理", "MCP 服务", "共享入口 遥测 中心 路由 MCP Hub 检查连接 批量启停 扫描所有服务"},
+			{"技能管理", "技能", "自动更新 更新技能 批量 接管 发现已有技能 扫描范围 skills 技能路由 同名冲突 同步方式"},
+		} {
+			f.add(command{title: action.title, note: "资源库 · " + action.kind, icon: action.kind, run: func() {
+				d.Visit("Library", action.kind)
+				d.OpenLibraryManager(lib, action.kind)
+			}}, action.terms)
+		}
 		for _, entry := range []struct{ name, kind, terms string }{
 			{"技能市场", "技能", "skills.sh 搜索技能 安装技能"},
 			{"MCP 市场", "MCP 服务", "添加服务 安装 MCP"},
@@ -175,13 +194,23 @@ func (d *desktop) resourceCommands(f *commandFinder, src commandSource) {
 					if kind == "项目" {
 						note += " · " + r.Note
 					}
+					extra := lib.SearchTerms(r)
+					switch kind {
+					case "MCP 服务":
+						extra += " 工具 权限 默认值 图标 直连 超时"
+					case "项目":
+						extra += " 迁移 导入 导出 项目配置 工作树"
+					}
 					f.add(command{title: r.Name, note: note, icon: kind, run: func() {
 						query := r.Name
 						if kind == "项目" {
 							query = r.Note
 						}
 						d.Navigate(core.Location{Section: "Library", Sub: kind, Tab: "概览", Query: d.Base(), ResourceQuery: query})
-					}}, r.Note, strings.Join(r.Agents, " "), lib.SearchTerms(r))
+						if kind == "MCP 服务" || kind == "项目" {
+							d.OpenResourceDetails(lib, kind, r)
+						}
+					}}, r.Note, strings.Join(r.Agents, " "), extra)
 				}
 			}
 			register(lib.Categories[kind], "")

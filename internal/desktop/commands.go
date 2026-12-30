@@ -327,6 +327,7 @@ func (d *desktop) commandPalette(c *ui.Context, height float32) {
 				widgets.Label(c, "当前范围内没有匹配项，试试更短的关键词或切换到全部", 13, widgets.Body)
 			})
 		}
+		words := commandWords(strings.ToLower(d.source.term))
 		rows := min(len(results), 10, max(1, int((height-180)/35)))
 		ui.List(c.Key("命令列表"), &d.results, len(results), func(i int) {
 			v := results[i]
@@ -340,8 +341,8 @@ func (d *desktop) commandPalette(c *ui.Context, height float32) {
 				} else {
 					widgets.Icon(c, v.icon, 16, widgets.Ink)
 				}
-				widgets.Tip(c, widgets.Flex(widgets.Label(c, v.title, 14, widgets.Ink)), v.title)
-				widgets.Tip(c, widgets.Label(c, v.note, 12, widgets.Body).MaxWidth(180), v.note)
+				widgets.Tip(c, widgets.Flex(commandLabel(c, v.title, words, 14, widgets.Ink)), v.title)
+				widgets.Tip(c, commandLabel(c, v.note, words, 12, widgets.Body).MaxWidth(180), v.note)
 			})
 		}).PaddingRight(widgets.ScrollGutter).FillWidth().Height(float32(rows * 35)).MarginY(6)
 		widgets.Rule(c)

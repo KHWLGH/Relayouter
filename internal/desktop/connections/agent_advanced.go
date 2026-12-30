@@ -113,7 +113,9 @@ func (d *Manager) agentAdvanced(c *ui.Context, a AgentInfo, width float32) {
 	panel.Children(func() {
 		core.ShowData(d.Host.Reload, c, &view.data, func(c *ui.Context, extra *[]agentSetting) {
 			for _, row := range *extra {
-				d.agentSetting(c, a, row)
+				group := ui.Column(c.Key(row.name)).FillWidth().Shrink(0)
+				d.agentTarget.reveal(c, row.name, group)
+				group.Children(func() { d.agentSetting(c, a, row) })
 			}
 		})
 	})

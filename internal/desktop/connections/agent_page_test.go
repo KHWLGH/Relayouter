@@ -157,6 +157,26 @@ func TestAgentAdvancedSettings(t *testing.T) {
 	}
 }
 
+func TestAgentFieldScrollsIntoView(t *testing.T) {
+	widgets.LoadDesign()
+	d := Manager{Runtime: &core.Runtime{ContentWidth: 536}, Host: new(agentPageHost)}
+	a := AgentInfo{ID: "sample", Name: "Sample"}
+	for i := range 30 {
+		name := "field " + widgets.Number(i)
+		a.Fields = append(a.Fields, widgets.Item{ID: name, Name: name})
+	}
+	d.Agents.Data = &AgentCatalog{Items: []widgets.Item{{ID: a.ID, Name: a.Name}}, Agents: map[string]AgentInfo{a.ID: a}}
+	d.OpenAgentField(a.ID, "高级设置", "field 28")
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(widgets.WindowTheme)
+		ui.Column(c).Fill().Children(func() { d.AgentView(c, d.Agents.Data) })
+	}, 536, 303)
+	tt.Frame()
+	if rect, ok := tt.Find("field 28"); !ok || rect.Y < 34 || rect.Y+rect.H > 303 || d.agentTarget.until.IsZero() {
+		t.Fatal("target field outside viewport", rect, ok)
+	}
+}
+
 func TestAgentQuickSwitchAndResources(t *testing.T) {
 	read := isolatedAgentCatalog(t)
 	cat := read()

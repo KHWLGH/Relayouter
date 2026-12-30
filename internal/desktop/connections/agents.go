@@ -17,7 +17,12 @@ func (d *Manager) OpenAgent(id string) {
 }
 
 func (d *Manager) OpenAgentTab(id, tab string) {
+	d.OpenAgentField(id, tab, "")
+}
+
+func (d *Manager) OpenAgentField(id, tab, field string) {
 	d.requestedAgentTab = tab
+	d.agentTarget = fieldTarget{name: field}
 	if id != "" {
 		d.agentMenu = core.Collection{Selected: id}
 	}
@@ -113,7 +118,7 @@ func (d *Manager) agentDetail(c *ui.Context, a AgentInfo) {
 	}
 	tabs.Children(func() {
 		for _, name := range []string{"快捷切换", "上下文与压缩", "高级设置", "配置预览"} {
-			widgets.TabControl(c, name, name, *tab == name, func() { *tab = name })
+			widgets.TabControl(c, name, name, *tab == name, func() { *tab = name; d.agentTarget = fieldTarget{} })
 		}
 	})
 	widgets.Rule(c)
@@ -162,6 +167,7 @@ func (d *Manager) agentSettings(c *ui.Context, a AgentInfo, fields []widgets.Ite
 func (d *Manager) agentModels(c *ui.Context, a AgentInfo, field widgets.Item) {
 	options := a.Choices[field.ID]
 	header := widgets.Row(c, 49).Gap(8)
+	d.agentTarget.reveal(c, field.Name, header)
 	search := ui.Local(header, a.ID, func() string { return "" })
 	header.Children(func() {
 		widgets.Icon(c, "model", 16, widgets.Body)
@@ -326,7 +332,9 @@ func (d *Manager) agentFields(c *ui.Context, a AgentInfo, all []widgets.Item, wi
 		widgets.Row(c, 56).Gap(10).Children(func() {
 			for _, f := range fields {
 				options := a.Choices[f.ID]
-				widgets.Flex(ui.Column(c.Key(f.ID))).Gap(5).Children(func() {
+				group := widgets.Flex(ui.Column(c.Key(f.ID))).Gap(5)
+				d.agentTarget.reveal(c, f.Name, group)
+				group.Children(func() {
 					widgets.Label(c, f.Name, 13, widgets.Body)
 					if len(options) == 0 {
 						widgets.Label(c, widgets.Fallback(f.Note, "暂无可选项"), 14, widgets.Ink)

@@ -49,6 +49,7 @@ type ProviderInfo struct {
 	aliases                              map[string]string
 	Mode                                 string
 	plugin                               bool
+	CanDetectProtocol                    bool
 }
 
 func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
@@ -68,6 +69,7 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 		}
 		info := ProviderInfo{ID: p.ID, Name: p.Shown(), Icon: p.Icon, Host: p.Host(), routing: p.Routing, off: p.Off, Ready: p.On()}
 		info.addressDigest = addresses(&p).digest()
+		info.CanDetectProtocol = p.Account == nil && provider.Preset(p.Preset) == nil && !p.IsVertex() && !p.IsRemoteMagpie()
 		info.privateHost = containsCredential(&p, info.Host)
 		info.allowedAgents, info.assignedAgents = len(p.OnlyAgents), len(p.AgentAccounts)
 		info.fallbacks = len(p.Fallback)

@@ -60,11 +60,34 @@ type AgentInfo struct {
 	through        string
 	failover       bool
 	noNames        bool
+	extraFields    []widgets.Item
 	listsModels    bool
 	preferences    agentPreferences
 	Fields         []widgets.Item
 	Choices        map[string][]widgets.NamedValue
 	Options        map[string][]agent.Option
+}
+
+func (a AgentInfo) advancedNames(telemetry bool) []string {
+	names := []string{"请求脱敏"}
+	if telemetry {
+		names = append(names, "停用厂商遥测")
+	}
+	if !a.noNames && (a.listsModels || len(a.Options) != 0) {
+		names = append(names, "模型名称格式")
+	}
+	switch a.listID {
+	case "codex":
+		names = append(names, "Codex 服务等级", "多 Agent V1", "自动审核模型", "主页建议模型", "轻量替代模型", "会话标题模型", "会话描述模型", "输入预测模型")
+	case "claude":
+		names = append(names, "主会话提示缓存", "子 Agent 提示缓存", "提交共同署名")
+	}
+	return names
+}
+
+func (a AgentInfo) SearchFields() (quick, advanced []widgets.Item) {
+	quick, advanced = a.SettingsFields()
+	return quick, append(advanced, a.extraFields...)
 }
 
 func RescanAgents(ctx context.Context) (*AgentCatalog, error) {
@@ -113,6 +136,10 @@ func ReadAgents(ctx context.Context) (*AgentCatalog, error) {
 			if f.CLI || f.Wire || f.Get == nil {
 				continue
 			}
+			if f.Own && f.Set != nil && f.Setting != nil && f.Setting.Type == "text" {
+				name := widgets.Fallback(f.Setting.Labels["zh"], widgets.Fallback(f.Label, f.Key))
+				info.extraFields = append(info.extraFields, widgets.Item{ID: f.Key, Name: name})
+			}
 			if (f.Options == nil && f.Key != "model") || (f.Setting != nil && f.Setting.Type == "text") {
 				continue
 			}
@@ -132,6 +159,10 @@ func ReadAgents(ctx context.Context) (*AgentCatalog, error) {
 			field := widgets.Item{ID: f.Key, Name: name, Note: v}
 			info.Fields = append(info.Fields, field)
 			out.AddTargets(a.ID, field, picks)
+		}
+		// Index only names here. Values and setters stay on the advanced page.
+		for _, name := range info.advancedNames(a.Telemetry != nil) {
+			info.extraFields = append(info.extraFields, widgets.Item{Name: name})
 		}
 		note := info.status()
 		if model, _ := info.configuredModel(); model.Note != "" {

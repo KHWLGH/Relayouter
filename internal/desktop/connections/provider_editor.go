@@ -111,6 +111,7 @@ type providerAddress struct {
 }
 
 type providerEditor struct {
+	target            fieldTarget
 	before            *provider.Provider
 	preset            *provider.PresetDef
 	name, id, key     string
@@ -419,6 +420,10 @@ func (d *Manager) editAddresses(id string) {
 }
 
 func (d *Manager) OpenProviderSettings(id, tab string) {
+	d.OpenProviderField(id, tab, "")
+}
+
+func (d *Manager) OpenProviderField(id, tab, field string) {
 	d.Host.Prepare("编辑配置", func(ctx context.Context) (*core.Sheet, error) {
 		p, err := provider.Find(id)
 		if err != nil || p.ID != id || p.Hidden || p.Forgot {
@@ -426,6 +431,7 @@ func (d *Manager) OpenProviderSettings(id, tab string) {
 		}
 		v := newProviderEditor(p)
 		v.tab = tab
+		v.target = fieldTarget{name: field}
 		form := &core.Sheet{Title: "编辑供应商", Width: 580}
 		form.Body = func(c *ui.Context) {
 			if p.Account != nil {

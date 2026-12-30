@@ -7,8 +7,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/history"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
 
 type commandFinder struct {
@@ -21,11 +23,69 @@ type commandFinder struct {
 
 func newCommandFinder(term, scope string) *commandFinder {
 	lower := strings.ToLower(term)
+	words := commandWords(lower)
+	return &commandFinder{term: lower, words: words, scope: scope, results: make([]command, 0, 32)}
+}
+
+func commandWords(lower string) []string {
 	words := strings.Fields(strings.ReplaceAll(lower, "/", " "))
 	if len(words) == 0 && lower != "" {
-		words = []string{lower}
+		return []string{lower}
 	}
-	return &commandFinder{term: lower, words: words, scope: scope, results: make([]command, 0, 32)}
+	return words
+}
+
+// Mark the original runes, since case folding can change the byte length.
+// Adjacent and overlapping terms share a single highlighted span.
+func commandSpans(label string, words []string) []ui.Span {
+	if len(words) == 0 {
+		return nil
+	}
+	runes := []rune(label)
+	lower := []rune(strings.ToLower(label))
+	hits := make([]bool, len(runes))
+	found := false
+	for _, word := range words {
+		needle := []rune(word)
+		if len(needle) == 0 {
+			continue
+		}
+		for i := 0; i+len(needle) <= len(lower); i++ {
+			if !slices.Equal(lower[i:i+len(needle)], needle) {
+				continue
+			}
+			found = true
+			for j := range needle {
+				hits[i+j] = true
+			}
+		}
+	}
+	if !found {
+		return nil
+	}
+	var spans []ui.Span
+	for i := 0; i < len(runes); {
+		j := i + 1
+		for j < len(runes) && hits[i] == hits[j] {
+			j++
+		}
+		part := ui.Span{Text: string(runes[i:j])}
+		if hits[i] {
+			part.Weight, part.Color = 650, widgets.Ink
+			part.Background, part.Radius = widgets.Paper.Mix(widgets.Ink, .15), 3
+			part.PaddingX, part.PaddingY = 3, 2
+		}
+		spans = append(spans, part)
+		i = j
+	}
+	return spans
+}
+
+func commandLabel(c *ui.Context, label string, words []string, size float32, tone ui.Color) ui.Element {
+	if spans := commandSpans(label, words); len(spans) > 0 {
+		return ui.RichText(c, spans...).Font(c.Theme().Font).FontSize(size).TextColor(tone).SingleLine()
+	}
+	return widgets.Label(c, label, size, tone)
 }
 
 func (f *commandFinder) includes(scope string) bool {

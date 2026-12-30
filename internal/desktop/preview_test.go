@@ -177,6 +177,11 @@ func fixture() *desktop {
 	}
 	lib.Categories["Claude 插件"] = []resources.Resource{{Name: "团队开发工具", Note: "1.4.2", Agents: []string{"Claude Code"}}}
 	lib.Categories["Pi 包"] = []resources.Resource{{Name: "项目笔记", Note: "2.1.0", Agents: []string{"pi"}}}
+	lib.Categories["MCP 服务"] = []resources.Resource{
+		{Name: "GitHub", Note: "http · 仓库与议题", Agents: []string{"Codex", "Claude Code"}},
+		{Name: "Notebook", Note: "http · 项目笔记", Agents: []string{"Claude Code"}},
+		{Name: "浏览器", Note: "stdio · 直连", Agents: []string{"Codex"}},
+	}
 	d.Shelf.Data = lib
 	d.Works.Data = &resources.ArtCollection{
 		Items: []widgets.Item{{ID: "1", Name: "用量趋势对照", Note: "已置顶   /   Relayouter"}, {ID: "2", Name: "请求时间分布", Note: "本机   /   今天"}},
@@ -478,6 +483,8 @@ func TestPreview(t *testing.T) {
 	} {
 		if item.name == "library" {
 			d.Section = "Library"
+			d.OpenResourceKind("MCP 服务")
+			render("library-mcp", minWidth, minHeight)
 			d.OpenResourceKind("Claude 插件")
 			render("library-claude", defaultWidth, defaultHeight)
 			d.OpenResourceKind("Pi 包")

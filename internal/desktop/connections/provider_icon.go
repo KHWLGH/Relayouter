@@ -140,6 +140,7 @@ func (d *Manager) chooseProviderImage(sheet *core.Sheet, v *providerIconDraft) {
 func (d *Manager) providerIconField(c *ui.Context, sheet *core.Sheet, editor *providerEditor) {
 	v := &editor.icon
 	group := ui.Column(c.Key(v)).FillWidth().Shrink(0)
+	editor.target.reveal(c, "供应商图标", group)
 	ui.Local(group, "lookup", func() providerIconOwner {
 		return providerIconOwner{sheet: sheet, draft: v}
 	})

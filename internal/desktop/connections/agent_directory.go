@@ -139,7 +139,7 @@ func (d *Manager) agentDirectory(c *ui.Context, catalog *AgentCatalog) string {
 		widgets.List(c.Key(menu.Search), &menu.Lists, len(items), func(i int) {
 			a := catalog.Agents[items[i].ID]
 			a.Icon = widgets.Fallback(d.Clients.Icons[a.ID], a.Icon)
-			row := widgets.Action(c, "选择 "+a.ID, func() { menu.Selected = a.ID })
+			row := widgets.Action(c, "选择 "+a.ID, func() { menu.Selected = a.ID; d.agentTarget = fieldTarget{} })
 			agentDirectoryRow(c, row, a, a.ID == selected)
 		})
 		widgets.Label(c, fmt.Sprintf("已接入 %d / %d", connected, len(items)), 12, widgets.Body)

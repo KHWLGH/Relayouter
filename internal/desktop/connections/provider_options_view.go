@@ -116,7 +116,7 @@ func (v *providerEditor) subscriptionFields(c *ui.Context) {
 		widgets.Label(c, "名称", 14, widgets.Ink).Width(56)
 		widgets.Flex(providerInput(c, "显示名称", "留空恢复默认名称", &v.name))
 	})
-	v.options.networkFields(c, p)
+	v.networkFields(c, p)
 	providerHint(c, "上游代理适用于此供应商，单独设置代理的账号优先使用自己的设置。")
 	v.maskingField(c)
 }
@@ -137,7 +137,7 @@ func (v *providerEditor) optionPage(c *ui.Context, form *core.Sheet) {
 	if v.tab == "request" {
 		v.requestFields(c, &p)
 	} else {
-		v.options.networkFields(c, &p)
+		v.networkFields(c, &p)
 	}
 }
 
@@ -203,8 +203,8 @@ func (v *providerEditor) requestFields(c *ui.Context, p *provider.Provider) {
 	providerHint(c, "在认证后应用。值中可用 ${sessionId}、${threadId}。")
 	v.params(c.Key("body"), "额外请求体", "字段名", "JSON 值", &o.body, nil)
 	providerHint(c, "字段名加 ! 可覆盖原值。字符串需带双引号，例如 \"auto\"。")
-	providerField(c, "透传请求头", "X-Tenant-Id，多个名称用逗号分隔", &o.pass)
-	providerField(c, "透传响应头", "X-Trace-Id，多个名称用逗号分隔", &o.reply)
+	v.target.reveal(c, "透传请求头", providerField(c, "透传请求头", "X-Tenant-Id，多个名称用逗号分隔", &o.pass))
+	v.target.reveal(c, "透传响应头", providerField(c, "透传响应头", "X-Trace-Id，多个名称用逗号分隔", &o.reply))
 }
 
 // BothAuth tests the headers actually emitted, which are empty until
@@ -215,7 +215,9 @@ func thirdPartyAuth(p provider.Provider) bool {
 }
 
 func (v *providerEditor) params(c *ui.Context, title, keyHint, valueHint string, rows *[]*providerParam, hints []string) {
-	widgets.Row(c, 43).MarginTop(6).Gap(6).Children(func() {
+	header := widgets.Row(c, 43).MarginTop(6).Gap(6)
+	v.target.reveal(c, title, header)
+	header.Children(func() {
 		widgets.Flex(widgets.Label(c, title, 14, widgets.Ink)).FontWeight(600)
 		if len(hints) > 0 {
 			widgets.PickValue(c, "常用请求头", "plus", "常用", "", widgets.Values(hints), func(name string) {
@@ -260,9 +262,12 @@ func providerChoice(c *ui.Context, title, value string, choices []widgets.NamedV
 	widgets.Rule(c)
 }
 
-func (o *providerOptions) networkFields(c *ui.Context, p *provider.Provider) {
+func (v *providerEditor) networkFields(c *ui.Context, p *provider.Provider) {
+	o := &v.options
 	custom := proxyChoice(p.Proxy) == "custom"
-	widgets.Row(c, 46).Gap(8).Children(func() {
+	proxyRow := widgets.Row(c, 46).Gap(8)
+	v.target.reveal(c, "代理与兼容", proxyRow)
+	proxyRow.Children(func() {
 		widgets.Label(c, "上游代理", 14, widgets.Ink)
 		title := widgets.NameOf(o.proxies, o.proxyMode)
 		if title == o.proxyMode {

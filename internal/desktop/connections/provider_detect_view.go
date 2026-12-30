@@ -73,6 +73,7 @@ func (d *Manager) providerDetect(c *ui.Context, form *core.Sheet, v *providerEdi
 		return
 	}
 	panel := ui.Column(c.Key(v)).FillWidth().Shrink(0)
+	v.target.reveal(c, "协议探测", panel)
 	s := ui.Local(panel, "detect", func() providerDetectPanel { return providerDetectPanel{} })
 	s.poll(v)
 	panel.OnUnmount(s.clear).Children(func() {
