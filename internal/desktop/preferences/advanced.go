@@ -260,11 +260,7 @@ func (d *Editor) inlineSetting(c *ui.Context, f Preference, width float32) {
 		busy := d.Saving || d.Settings.Busy
 		labelWidth, _ := c.MeasureText(0, ui.Span{Text: f.Title, Size: 14, Font: c.Theme().Font})
 		available := width - 2*widgets.SettingInset - labelWidth - 10
-		if widgets.FitsChoices(c, options, min(300, available)) {
-			widgets.ChoiceBar(c, f.Title, current, options, busy, choose)
-		} else {
-			widgets.SelectValue(c, f.Title, current, options, choose).Width(min(208, max(112, available))).Disabled(busy)
-		}
+		widgets.SettingChoice(c, f.Title, current, options, busy, available, choose)
 	})
 	widgets.Rule(c)
 }

@@ -44,6 +44,7 @@ func (d *Library) installSkill(lib *ResourceLibrary) {
 	path, sub := "", ""
 	options := assignments(lib.agentsFor("技能"), nil)
 	d.Host.PromptSheet(&core.Sheet{Title: "安装技能", Submit: "安装到资源库", Body: func(c *ui.Context) {
+		widgets.LinkRow(c, "技能市场", "搜索并安装 skills.sh 和推荐技能", func() { d.OpenResourceMarket(lib, "技能") })
 		widgets.Input(c, "技能来源", "仓库地址或本机目录", &path)
 		widgets.Area(c, "子目录   /   每行一个，选填", &sub, 132)
 		pickAgents(c, options)

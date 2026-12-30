@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"math"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -64,6 +65,31 @@ func TestSettingsNavigation(t *testing.T) {
 			d.Visit("Advanced", sub)
 			if selected, term := d.SettingsSelection(); selected != group || term != "" || d.Sub != "Magpie 设置" {
 				t.Fatalf("legacy link %q opened %s, %s", sub, selected, term)
+			}
+		}
+	}
+}
+
+func TestSettingsControlColumn(t *testing.T) {
+	widgets.LoadDesign()
+	for _, width := range []int{560, 660, 1104} {
+		d := fixture()
+		d.OpenSettings("通用")
+		tt := ui.NewTester(d.view, width, 700)
+		tt.Frame()
+		zoom, ok := tt.Find("−")
+		if !ok {
+			t.Fatal("missing zoom control")
+		}
+		for _, pair := range [][2]string{
+			{"主题 跟随系统", "主题 深色"}, {"对比度 跟随系统", "对比度 标准"},
+			{"选择界面字体", "选择界面字体"}, {"选择等宽字体", "选择等宽字体"},
+			{"电脑休眠与屏幕常亮 关闭", "电脑休眠与屏幕常亮 屏幕常亮"},
+		} {
+			left, found := tt.Find(pair[0])
+			right, ok := tt.Find(pair[1])
+			if !found || !ok || left.X != zoom.X || math.Abs(float64(right.X+right.W-zoom.X-widgets.SettingControlWidth)) > 0.01 {
+				t.Errorf("%d %s: %v - %v, want x=%v width=%v", width, pair[0], left, right, zoom.X, widgets.SettingControlWidth)
 			}
 		}
 	}

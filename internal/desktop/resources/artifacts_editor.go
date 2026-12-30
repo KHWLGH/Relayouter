@@ -12,6 +12,11 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
 
+func (d *Library) OpenWork(id string) {
+	d.selectArtifact(id)
+	d.Host.Visit("Artifacts", "")
+}
+
 func (d *Library) selectArtifact(id string) {
 	d.ArtifactTab = "当前作品"
 	d.artFolder = ""

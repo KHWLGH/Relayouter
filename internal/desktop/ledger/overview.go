@@ -48,7 +48,7 @@ func (d *Explorer) Overview(c *ui.Context, width float32) {
 				for _, link := range []struct{ icon, title string }{
 					{"03-Providers", "配置供应商"}, {"Agents", "接入 Agent"}, {"Gateway", "网关地址与密钥"},
 				} {
-					b := widgets.Flex(widgets.Action(c, link.title, func() { d.Host.Visit(link.icon, "") })).Height(43).Gap(7).Radius(7)
+					b := widgets.Flex(widgets.TextAction(c, link.title, func() { d.Host.Visit(link.icon, "") })).Height(43).Gap(7).Radius(7)
 					if !b.Hovered() {
 						b.Background(widgets.Soft)
 					}
@@ -110,7 +110,7 @@ func (d *Explorer) Overview(c *ui.Context, width float32) {
 	widgets.Rule(c)
 	d.breakdown(c, p)
 	widgets.Row(c, 62).Gap(18).Children(func() {
-		widgets.Action(c, "直连请求", func() { q := d.Base(); q.Source = usage.SourceSession; d.Host.Requests(q) }).PaddingY(10).Children(func() {
+		widgets.TextAction(c, "直连请求", func() { q := d.Base(); q.Source = usage.SourceSession; d.Host.Requests(q) }).PaddingY(10).Children(func() {
 			widgets.Label(c, "查看未经过 Magpie 的请求", 14, widgets.Body)
 		})
 		ui.Spacer(c)
@@ -130,7 +130,7 @@ func (d *Explorer) recentRequests(c *ui.Context, p *stats.Page) {
 	d.overviewHeading(c, "最近请求", 58).Children(func() {
 		widgets.Heading(c, "最近请求")
 		ui.Spacer(c)
-		widgets.Action(c, "全部记录", func() {
+		widgets.TextAction(c, "全部记录", func() {
 			q := d.Base()
 			q.Through = d.Options.Through
 			d.Host.Requests(q)

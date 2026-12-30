@@ -179,7 +179,7 @@ func (d *Dashboard) OverviewQuota(c *ui.Context, width float32) {
 		d.quotaAwaitingLedger = !ready
 	}
 	header.Children(func() {
-		widgets.Action(c, "概览账号额度", func() {
+		widgets.TextAction(c, "概览账号额度", func() {
 			d.Options.ExpandQuota = !expanded
 			d.focusOverviewQuota = !expanded
 			d.quotaAwaitingLedger = false
@@ -220,12 +220,12 @@ func (d *Dashboard) OverviewQuota(c *ui.Context, width float32) {
 			if d.Options.QuotaUsed {
 				scope, next = next, scope
 			}
-			widgets.Tip(c, widgets.Action(c, "概览额度口径", func() { d.setQuotaUsed(!d.Options.QuotaUsed) }).Height(34).Gap(5), "切换为"+next+"额度").Children(func() {
+			widgets.Tip(c, widgets.TextAction(c, "概览额度口径", func() { d.setQuotaUsed(!d.Options.QuotaUsed) }).Height(34).Gap(5), "切换为"+next+"额度").Children(func() {
 				widgets.Label(c, scope, 13, widgets.Body)
 				widgets.Icon(c, "请求路由", 14, widgets.Body)
 			})
 		}
-		widgets.Action(c, "全部额度", d.OpenAllQuotas).Height(34).Gap(6).Shrink(0).Children(func() {
+		widgets.TextAction(c, "全部额度", d.OpenAllQuotas).Height(34).Gap(6).Shrink(0).Children(func() {
 			widgets.Label(c, "全部额度", 13, widgets.Body)
 			if len(cards) > len(shown) {
 				widgets.Label(c, widgets.Number(len(cards)), 13, widgets.Body)
@@ -823,7 +823,7 @@ func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, layou
 	if !expandedRow {
 		closed := d.cardFolded(key)
 		widgets.Row(c, cardHeaderHeight).Gap(3).Children(func() {
-			header := widgets.Flex(widgets.Action(c, "展开额度 "+key, func() { d.ToggleCard(key) })).Height(cardHeaderHeight).Gap(7).Drag(quotaDrag(key))
+			header := widgets.Flex(widgets.TextAction(c, "展开额度 "+key, func() { d.ToggleCard(key) })).Height(cardHeaderHeight).Gap(7).Drag(quotaDrag(key))
 			header.Children(func() {
 				if closed {
 					widgets.Icon(c, "next", 14, widgets.Body)
@@ -918,8 +918,8 @@ func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, layou
 	}
 	cardFooter(c).Children(func() {
 		widgets.Tip(c, widgets.Flex(widgets.Label(c, last, 12, widgets.Body)), last)
-		widgets.Action(c, "额度明细 "+key, func() { d.quotaDetails(q) }).Height(32).MarginRight(15).Children(func() { widgets.Label(c, "明细", 13, widgets.Ink) })
-		widgets.Tip(c, widgets.Action(c, "查看账号请求 "+key, func() { d.Host.Requests(d.cardQuery(q, v.Span)) }).Height(32).Gap(7), v.requestTip()).Children(func() {
+		widgets.TextAction(c, "额度明细 "+key, func() { d.quotaDetails(q) }).Height(32).MarginRight(3).Children(func() { widgets.Label(c, "明细", 13, widgets.Ink) })
+		widgets.Tip(c, widgets.TextAction(c, "查看账号请求 "+key, func() { d.Host.Requests(d.cardQuery(q, v.Span)) }).Height(32).Gap(7), v.requestTip()).Children(func() {
 			widgets.Label(c, "查看请求", 13, widgets.Ink)
 			widgets.Icon(c, "next", 14, widgets.Body)
 		})
@@ -957,10 +957,10 @@ func (d *Dashboard) pastCard(c *ui.Context, q provider.SubscriptionQuota, v quot
 	d.cardCurve(c, q, v)
 	cardFooter(c).Gap(13).Children(func() {
 		if q.User != "" && q.From == "" {
-			widgets.Action(c, "历史估算 "+key, func() { d.quotaEstimate(q, &v.history.QuotaHistory, v.Span) }).Height(32).Children(func() { widgets.Label(c, "整期估算", 13, widgets.Ink) })
+			widgets.TextAction(c, "历史估算 "+key, func() { d.quotaEstimate(q, &v.history.QuotaHistory, v.Span) }).Height(32).Children(func() { widgets.Label(c, "整期估算", 13, widgets.Ink) })
 		}
 		ui.Spacer(c)
-		widgets.Tip(c, widgets.Action(c, "查看账号请求 "+key, func() { d.Host.Requests(d.cardQuery(q, v.Span)) }), v.requestTip()).Height(32).Gap(6).Children(func() {
+		widgets.Tip(c, widgets.TextAction(c, "查看账号请求 "+key, func() { d.Host.Requests(d.cardQuery(q, v.Span)) }), v.requestTip()).Height(32).Gap(6).Children(func() {
 			widgets.Label(c, "本期请求", 13, widgets.Ink)
 			widgets.Icon(c, "next", 14, widgets.Body)
 		})

@@ -86,12 +86,12 @@ func (d *Manager) providerDetect(c *ui.Context, form *core.Sheet, v *providerEdi
 		} else if !v.adding && v.before.Key != "" {
 			note = "使用已保存的密钥，可能计费"
 		}
-		widgets.Action(c, "协议探测", func() {
+		widgets.SettingAction(c, "协议探测", func() {
 			s.clear()
 			s.open = !s.open
-		}).FillWidth().Height(38).Gap(8).Children(func() {
+		}).Children(func() {
 			widgets.Label(c, "协议探测", 14, widgets.Ink).FontWeight(600)
-			widgets.Flex(widgets.Label(c, note, 12, widgets.Body))
+			widgets.Tip(c, widgets.Flex(widgets.Label(c, note, 12, widgets.Body)), note)
 			widgets.Label(c, verb, 13, widgets.Ink)
 		})
 		if !s.open {

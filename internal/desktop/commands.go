@@ -1,19 +1,29 @@
 package desktop
 
 import (
+	"context"
+	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/desktop/connections"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/history"
+	"github.com/yetone/magpie/relayouter/internal/desktop/resources"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 )
 
 type commandState struct {
+	keyNames              core.Dataset[[]widgets.Item]
+	scope, hitTerm        string
+	hits                  core.Dataset[history.SessionHits]
 	commands, focusSearch bool
 	find                  string
 	cursor                int
@@ -23,6 +33,12 @@ type commandState struct {
 }
 
 type commandSource struct {
+	scope     string
+	keyNames  *[]widgets.Item
+	shelf     *resources.ResourceLibrary
+	native    *resources.NativeCatalog
+	works     *resources.ArtCollection
+	hits      *history.SessionHits
 	plugins   *[]magpieapi.PluginPage
 	disabled  core.DisabledPages
 	term      string
@@ -34,6 +50,7 @@ type commandSource struct {
 }
 
 type command struct {
+	rank              int
 	title, note, icon string
 	brand, mark       string
 	run               func()
@@ -41,7 +58,30 @@ type command struct {
 
 func (d *desktop) openCommands() {
 	d.HideKeyValues()
+	core.DiscardData(&d.hits)
+	core.DiscardData(&d.keyNames)
 	d.commandState = commandState{commands: true, focusSearch: true}
+	if !d.DisabledPages.Sessions {
+		core.LoadData(d.Runtime, &d.Books, false, history.ReadSessions)
+	}
+	if !d.DisabledPages.Library {
+		core.LoadData(d.Runtime, &d.Shelf, false, resources.ReadLibrary)
+		core.LoadData(d.Runtime, &d.Works, false, resources.ReadWorks)
+	}
+	d.LoadPluginPages(false)
+	core.LoadData(d.Runtime, &d.keyNames, false, func(ctx context.Context) (*[]widgets.Item, error) {
+		keys, err := access.List()
+		if err != nil {
+			return nil, err
+		}
+		var names []widgets.Item
+		for _, key := range keys {
+			if key.Name != "" {
+				names = append(names, widgets.Item{ID: key.ID, Name: key.Name})
+			}
+		}
+		return &names, ctx.Err()
+	})
 	core.LoadData(d.Runtime, &d.Agents, false, connections.ReadAgents)
 	core.LoadData(d.Runtime, &d.Providers, false, connections.ReadProviders)
 }
@@ -55,41 +95,123 @@ func (d *desktop) chooseModel() {
 }
 
 var morePages = []entry{
-	{"01-Usage", "额度", "Quota", "额度"}, {"01-Usage", "上下文", "Context", "上下文"},
+	{"01-Usage", "额度", "Quota · 配额 / 余量", "额度"}, {"01-Usage", "上下文", "Context", "上下文"},
 	{"01-Usage", "会话分析", "会话用量 · Sessions", "会话"},
 	{"02-Requests", "请求记录", "用量 · Requests", ""},
-	{"02-Requests", "脱敏规则", "请求脱敏 · 敏感词与例外", "脱敏规则"},
+	{"02-Requests", "脱敏规则", "请求脱敏 · 敏感词 / 掩码", "脱敏规则"},
 	{"02-Requests", "测试脱敏", "网关 · 本机测试", "测试脱敏"}, {"Advanced", "本机偏好", "通用设置", "本机偏好"},
-	{"Advanced", "会话权限", "Permissions", "会话权限"}, {"Advanced", "备份与恢复", "自动备份与同步 · Backup", "备份"},
-	{"Advanced", "运行诊断", "Diagnostics", "诊断"},
+	{"Advanced", "会话权限", "Permissions", "会话权限"},
 	{"Library", "MCP 服务", "MCP", "MCP 服务"}, {"Library", "技能", "Skills", "技能"},
 	{"Library", "记忆", "Memory", "记忆"}, {"Library", "项目", "Projects", "项目"},
 	{"Library", "资源回收站", "Trash", "回收站"},
 	{"Sessions", "会话回收站", "Trash", "回收站"},
 }
 
-// Keep the palette local. Only the chosen command can start a ledger
-// query, a transcript search or a network-backed refresh.
 func (d *desktop) matchingCommands() []command {
 	term := strings.TrimSpace(d.find)
-	key := commandSource{term: term, agents: d.Agents.Data, providers: d.Providers.Data, reveal: d.Options.RevealAccounts}
-	key.plugins = d.PluginPages.Data
-	key.disabled = d.DisabledPages
+	if d.scope == "会话" && d.DisabledPages.Sessions || d.scope == "资源" && d.DisabledPages.Library {
+		d.scope = ""
+	}
+	key := commandSource{term: term, scope: d.scope, agents: d.Agents.Data, providers: d.Providers.Data,
+		reveal: d.Options.RevealAccounts, plugins: d.PluginPages.Data, disabled: d.DisabledPages, hits: d.commandHits(term)}
+	key.keyNames = d.keyNames.Data
+	if key.keyNames == nil && d.Gate.Data != nil && !d.Gate.Stale {
+		key.keyNames = &d.Gate.Data.Keys
+	}
+	if !key.disabled.Library {
+		if !d.Works.Stale {
+			key.works = d.Works.Data
+		}
+		if !d.Shelf.Stale && !d.Shelf.Busy {
+			key.shelf = d.Shelf.Data
+			if d.scope == "" && term != "" || d.scope == "资源" {
+				key.native = d.NativeCatalog(key.shelf)
+			}
+		}
+	}
 	if book := d.Books.Data; book != nil && !d.Books.Stale && !key.disabled.Sessions {
 		key.book, key.bookSize = book, len(book.Items)
 	}
 	if d.matches != nil && d.source == key {
 		return d.matches
 	}
-	var results []command
-	for _, pages := range [][]entry{navigation, providerTabs[1:], gatewayTabs[1:], morePages} {
-		for _, v := range pages {
-			if !key.disabled.Hides(v.id, v.sub) && widgets.Matches(term, v.name, v.subtitle) {
-				results = append(results, command{title: v.name, note: v.subtitle, icon: v.icon(), run: func() { d.openEntry(v) }})
+	f := newCommandFinder(term, d.scope)
+	if d.scope == "" {
+		for _, pages := range [][]entry{navigation, providerTabs[1:], gatewayTabs[1:], morePages} {
+			for _, v := range pages {
+				if !key.disabled.Hides(v.id, v.sub) {
+					f.add(command{title: v.name, note: v.subtitle, icon: v.icon(), run: func() { d.openEntry(v) }})
+				}
+			}
+		}
+		d.actionCommands(f)
+		if raw, ok := strings.CutPrefix(term, "#"); ok {
+			if route, err := strconv.ParseInt(raw, 10, 64); err == nil && route > 0 {
+				f.results = append(f.results, command{title: "查看请求路由 " + term, note: "全部时间 · 关联请求", icon: "请求路由", rank: 110, run: func() {
+					q := d.Base()
+					q.Route, q.Period = route, usage.All
+					d.Requests(q)
+				}})
 			}
 		}
 	}
-	var hints []command
+	if term != "" || d.scope != "" {
+		if f.includes("设置") {
+			d.settingCommands(f)
+		}
+		if f.includes("连接") || f.includes("模型") {
+			d.connectionCommands(f, key)
+		}
+		if f.includes("资源") {
+			d.resourceCommands(f, key)
+		}
+		if f.includes("会话") {
+			d.conversationCommands(f, key)
+		}
+	}
+	results := f.results
+	if len(results) == 0 && len(f.near) > 0 {
+		results = f.near
+	}
+	if term != "" {
+		slices.SortStableFunc(results, func(a, b command) int { return b.rank - a.rank })
+	}
+	if term != "" && d.scope == "" {
+		results = append(results, command{title: "在请求记录中搜索", note: term, icon: "02-Requests", run: func() {
+			q := d.Base()
+			q.Search = term
+			d.Requests(q)
+		}})
+	}
+	if term != "" && f.includes("会话") && !key.disabled.Sessions {
+		results = append(results, command{title: "在会话标题和正文中搜索", note: term, icon: "Sessions", run: func() {
+			d.ResetBookNavigation()
+			d.RequestedSession, d.LinkedSession = "", nil
+			d.Phrase = term
+			d.EditBookSearch()
+			d.Visit("Sessions", "")
+		}})
+	}
+	if term != d.source.term || d.scope != d.source.scope {
+		d.cursor = 0
+		d.results.ScrollTo(0, ui.Start)
+	} else if d.cursor > 0 && d.cursor < len(d.matches) {
+		// Keep the selected item under Enter when a catalog arrives.
+		was := d.matches[d.cursor]
+		for i, cmd := range results {
+			if cmd.icon == was.icon && cmd.brand == was.brand && cmd.title == was.title && cmd.note == was.note {
+				d.cursor = i
+				d.results.ScrollIntoView(i)
+				break
+			}
+		}
+	}
+	d.source, d.matches = key, results
+	d.cursor = max(0, min(d.cursor, len(results)-1))
+	return results
+}
+
+func (d *desktop) actionCommands(f *commandFinder) {
 	actions := []command{
 		{title: "切换模型", note: "Agent 与推理强度", icon: "model", run: d.chooseModel},
 		{title: "全局备用模型", note: "上游故障转交顺序", icon: "路由组", run: d.EditGlobalFallbacks},
@@ -110,22 +232,17 @@ func (d *desktop) matchingCommands() []command {
 		{title: "登录订阅", note: "供应商", icon: "额度", run: func() { d.Visit("03-Providers", ""); d.ChooseLogin() }},
 		{title: "添加供应商", note: "API Key", icon: "plus", run: func() { d.Visit("03-Providers", ""); d.AddProvider() }},
 		{title: "最近调用", note: "请求、响应与 HTTP 头", icon: "02-Requests", run: d.OpenRecentCalls},
-		{title: "局域网共享", note: "网关 · LAN", icon: "Gateway", run: d.EditGatewayLAN},
 		{title: "插件市场", note: "发现、安装和检查更新", icon: "插件", run: func() {
 			d.Visit("Advanced", "插件")
 			d.OpenPluginMarket()
 		}},
-		{title: "请求归档", note: "隐私与安全", icon: "Advanced", run: func() { d.FindSetting("隐私与安全", "请求归档") }},
-		{title: "显示请求正文", note: "隐私与安全", icon: "Advanced", run: func() { d.FindSetting("隐私与安全", "显示请求正文") }},
-		{title: "界面缩放", note: "通用设置", icon: "Advanced", run: func() { d.FindSetting("通用", "界面缩放") }},
-		{title: "登录系统时启动 Relayouter", note: "开机自启 · 通用设置", icon: "Advanced", run: func() { d.FindSetting("通用", "登录系统时启动") }},
 		{title: "退出 Relayouter", note: "Ctrl Q", icon: "collapse", run: func() { d.Win.Update(mygo.App.Quit) }},
 		{title: "恢复默认窗口", note: "660 × 600", icon: "collapse", run: d.resetWindow},
 		{title: "放大界面", note: "Ctrl +", icon: "up", run: func() { d.stepZoom(1) }},
 		{title: "缩小界面", note: "Ctrl −", icon: "down", run: func() { d.stepZoom(-1) }},
 		{title: "重置缩放", note: "Ctrl 0", icon: "collapse", run: func() { d.setZoom(100) }},
 	}
-	if !key.disabled.Library {
+	if !d.DisabledPages.Library {
 		actions = append(actions,
 			command{title: "新建记忆", note: "资源库 · 记忆", icon: "记忆", run: func() {
 				d.Visit("Library", "记忆")
@@ -141,70 +258,47 @@ func (d *desktop) matchingCommands() []command {
 		)
 	}
 	for _, v := range actions {
-		if widgets.Matches(term, v.title) {
-			results = append(results, v)
-		} else if widgets.Matches(term, v.note) {
-			hints = append(hints, v)
+		if v.title == "退出 Relayouter" && f.term != "退出" && f.term != "退出 relayouter" {
+			continue
 		}
+		f.add(v)
 	}
-	if term != "" {
-		if key.plugins != nil {
-			for _, page := range *key.plugins {
-				if widgets.Matches(term, page.Label(), page.Title, page.Key) {
-					note := "插件页面"
-					if page.Slot == "provider" {
-						note = "插件面板 · 选择供应商"
-					}
-					results = append(results, command{title: page.Label(), note: note, icon: "插件", run: func() { d.OpenPlugin(page, nil, nil) }})
-				}
-			}
-		}
-		results = append(results, d.catalogCommands(key)...)
-		results = append(results, hints...)
-		results = append(results, command{title: "在请求记录中搜索", note: term, icon: "02-Requests", run: func() {
-			q := d.Base()
-			q.Search = term
-			d.Requests(q)
-		}})
-		if !key.disabled.Sessions {
-			results = append(results, command{title: "在会话标题和正文中搜索", note: term, icon: "Sessions", run: func() {
-				d.ResetBookNavigation()
-				d.RequestedSession, d.LinkedSession = "", nil
-				d.Phrase = term
-				d.EditBookSearch()
-				d.Visit("Sessions", "")
-			}})
-		}
-	}
-	if term != d.source.term {
-		d.cursor = 0
-		d.results.ScrollTo(0, ui.Start)
-	} else if d.cursor > 0 && d.cursor < len(d.matches) {
-		// A catalog may have arrived while the user was moving through
-		// the list. Keep the selected command under Enter.
-		was := d.matches[d.cursor]
-		for i, cmd := range results {
-			if cmd.icon == was.icon && cmd.brand == was.brand && cmd.title == was.title && cmd.note == was.note {
-				d.cursor = i
-				d.results.ScrollIntoView(i)
-				break
-			}
-		}
-	}
-	d.source, d.matches = key, results
-	d.cursor = min(d.cursor, len(results)-1)
-	return d.matches
 }
 
 func (d *desktop) commandPalette(c *ui.Context, height float32) {
 	ui.DialogBase(c, &d.commands, func(back, panel ui.Element) {
 		back.Background(ui.RGBA(0, 0, 0, .23))
 		panel.Width(480).Padding(8).Background(widgets.Paper).Border(1, widgets.Line).Radius(12)
-		search := widgets.SearchField(c, "find", &d.find, "查找模型、账号、会话或操作").Label("快速查找输入").Height(39).FontSize(15).PaddingX(12)
+		search := widgets.SearchField(c, "find", &d.find, "搜索名称、模型、设置或项目，可用空格组合关键词").Label("快速查找输入").Height(39).FontSize(15).PaddingX(12)
 		if d.focusSearch {
 			search.Focus()
 			d.focusSearch = false
 		}
+		widgets.Row(c, 38).Gap(4).PaddingX(3).Children(func() {
+			for _, scope := range []string{"", "连接", "模型", "资源", "会话", "设置"} {
+				if scope == "资源" && d.DisabledPages.Library || scope == "会话" && d.DisabledPages.Sessions {
+					continue
+				}
+				title := widgets.Fallback(scope, "全部")
+				if scope == "连接" {
+					title = "供应商与 Agent"
+				}
+				if scope == "资源" {
+					title = "资源与作品"
+				}
+				button := widgets.Action(c, "查找范围 "+widgets.Fallback(scope, "全部"), func() { d.scope = scope; d.focusSearch = true }).KeepFocus().Height(27).PaddingX(10)
+				if scope == d.scope {
+					button.Background(widgets.Shade)
+				}
+				button.Children(func() {
+					label := widgets.Label(c, title, 13, widgets.Body)
+					if scope == d.scope {
+						label.TextColor(widgets.Ink).FontWeight(600)
+					}
+				})
+			}
+		})
+		widgets.Rule(c)
 		results := d.matchingCommands()
 		before := d.cursor
 		if panel.OverlayShortcut(0, ui.KeyDown) {
@@ -213,7 +307,7 @@ func (d *desktop) commandPalette(c *ui.Context, height float32) {
 		if panel.OverlayShortcut(0, ui.KeyUp) {
 			d.cursor--
 		}
-		d.cursor = min(len(results)-1, max(0, d.cursor))
+		d.cursor = max(0, min(len(results)-1, d.cursor))
 		if d.cursor != before {
 			d.results.ScrollIntoView(d.cursor)
 		}
@@ -224,12 +318,19 @@ func (d *desktop) commandPalette(c *ui.Context, height float32) {
 		search.OnSubmit(func() {
 			// The last input and Enter can arrive before another frame.
 			current := d.matchingCommands()
-			run(current[d.cursor])
+			if len(current) > 0 {
+				run(current[d.cursor])
+			}
 		})
-		rows := min(len(results), 10, max(1, int(height*.55/35)))
+		if len(results) == 0 {
+			widgets.Row(c, 68).PaddingX(12).Children(func() {
+				widgets.Label(c, "当前范围内没有匹配项，试试更短的关键词或切换到全部", 13, widgets.Body)
+			})
+		}
+		rows := min(len(results), 10, max(1, int((height-180)/35)))
 		ui.List(c.Key("命令列表"), &d.results, len(results), func(i int) {
 			v := results[i]
-			b := widgets.Action(c, "打开 "+v.title, func() { run(v) }).KeepFocus().FillWidth().Height(35).PaddingX(10).Gap(10)
+			b := widgets.Action(c.Key(i), "打开 "+v.title, func() { run(v) }).KeepFocus().FillWidth().Height(35).PaddingX(10).Gap(10)
 			if d.cursor == i {
 				b.Background(widgets.Shade)
 			}
@@ -247,9 +348,18 @@ func (d *desktop) commandPalette(c *ui.Context, height float32) {
 		widgets.Row(c, 27).PaddingX(9).Children(func() {
 			widgets.Label(c, "↑ ↓  选择      Enter  打开", 12, widgets.Body)
 			ui.Spacer(c)
-			if d.Providers.Busy || d.Agents.Busy {
-				widgets.Label(c, "正在读取本机目录…", 12, widgets.Body).MarginRight(15)
+			status := fmt.Sprintf("%d 项", len(results))
+			switch {
+			case d.hits.Busy:
+				status = "正在查找正文…"
+			case d.hits.Issue != "":
+				status = "正文查找失败"
+			case d.hits.Data != nil:
+				status = d.hits.Data.Status
+			case d.Providers.Busy || d.Agents.Busy || d.Shelf.Busy || d.Books.Busy || d.Works.Busy:
+				status = "正在读取本机目录…"
 			}
+			widgets.Label(c, status, 12, widgets.Body).MarginRight(15)
 			widgets.Label(c, "Esc  关闭", 12, widgets.Body)
 		})
 	})

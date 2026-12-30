@@ -13,6 +13,11 @@ import (
 )
 
 func (d *Manager) OpenAgent(id string) {
+	d.OpenAgentTab(id, "")
+}
+
+func (d *Manager) OpenAgentTab(id, tab string) {
+	d.requestedAgentTab = tab
 	if id != "" {
 		d.agentMenu = core.Collection{Selected: id}
 	}
@@ -103,6 +108,9 @@ func (d *Manager) agentDetail(c *ui.Context, a AgentInfo) {
 	width := d.DetailWidth()
 	tabs := widgets.Row(c, 33).Gap(3)
 	tab := ui.Local(tabs, "详情", func() string { return "快捷切换" })
+	if d.requestedAgentTab != "" && d.agentMenu.Selected == a.ID {
+		*tab, d.requestedAgentTab = d.requestedAgentTab, ""
+	}
 	tabs.Children(func() {
 		for _, name := range []string{"快捷切换", "上下文与压缩", "高级设置", "配置预览"} {
 			widgets.TabControl(c, name, name, *tab == name, func() { *tab = name })
@@ -123,7 +131,7 @@ func (d *Manager) agentDetail(c *ui.Context, a AgentInfo) {
 		return
 	}
 
-	fields, _ := a.settingsFields()
+	fields, _ := a.SettingsFields()
 	model := slices.IndexFunc(fields, func(f widgets.Item) bool { return f.ID == "model" })
 	if width < parallelModelsWidth || model < 0 || len(a.Choices["model"]) < 2 {
 		d.agentSettings(c, a, fields, width)
@@ -281,7 +289,7 @@ func (d *Manager) showUsage(c *ui.Context, id string, byAgent bool, width float3
 
 // Keep model and effort together even when the upstream fields are interleaved.
 // Codex's gateway override and its local default have different semantics.
-func (a AgentInfo) settingsFields() (quick, advanced []widgets.Item) {
+func (a AgentInfo) SettingsFields() (quick, advanced []widgets.Item) {
 	keys := []string{"model", "effort", "reasoning_effort", "subagent_model", "subagent", "subagent_effort", "small"}
 	switch a.listID {
 	case "codex":

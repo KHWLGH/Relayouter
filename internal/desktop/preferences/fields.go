@@ -34,14 +34,16 @@ var fontOptions = sync.OnceValue(func() map[string][]widgets.NamedValue {
 
 func localFields() []Preference {
 	return []Preference{
-		{Key: "windowZoom", Category: "通用", Title: "界面缩放", local: true, aliases: "窗口大小 放大 缩小 恢复默认窗口 本机偏好"},
-		{Key: "startAtLogin", Category: "通用", Title: "登录系统时启动 Relayouter", local: true, aliases: "开机自启 登录启动 启动项 本机偏好"},
+		{Key: "windowZoom", Category: "通用", Title: "界面缩放", local: true, aliases: "窗口大小 放大 缩小 恢复默认窗口 本机偏好 字号 zoom font size"},
+		{Key: "startAtLogin", Category: "通用", Title: "登录系统时启动 Relayouter", local: true, aliases: "开机自启 登录启动 启动项 本机偏好 autostart startup boot"},
 		{Key: "closeToTray", Category: "托盘", Title: "关闭窗口后驻留托盘", local: true, aliases: "退出 隐藏窗口"},
 		{Key: "autoGateway", Category: "网络与共享", Title: "启动时自动运行内置网关", local: true, aliases: "自动运行网关"},
 		{Key: "allowCodexRestart", Category: "网络与共享", Title: "允许内置网关重启 Codex 后台服务", local: true, aliases: "重启 Codex"},
 		{Key: "refreshEvery", Category: "用量与通知", Title: "自动检查本机用量", local: true, aliases: "刷新间隔 同步账本"},
 	}
 }
+
+func (f Preference) SearchTerms() string { return f.aliases }
 
 func SettingsFields(s settings.Settings) []Preference {
 	fields := append(localFields(),
@@ -66,6 +68,14 @@ func SettingsFields(s settings.Settings) []Preference {
 		meta := SettingLabels[key]
 		f := Preference{Key: key, Category: meta.Category, Title: widgets.Fallback(meta.Title, key)}
 		switch key {
+		case "theme":
+			f.aliases = "深色模式 暗色模式 夜间模式 浅色模式 黑暗模式 外观 皮肤 dark light darkmode"
+		case "reduceMotion":
+			f.aliases = "动画 动效 animation"
+		case "searcherThen":
+			f.aliases = "备用模型 搜索引擎 联网搜索 备选 搜索顺序"
+		case "contrast":
+			f.aliases = "高对比度 标准对比度 无障碍 看不清"
 		case "whatsNew":
 			raw = s.WhatsNewWhen()
 			f.aliases = "隐藏版本说明 noWhatsNew"
@@ -89,6 +99,7 @@ func SettingsFields(s settings.Settings) []Preference {
 			mode := gateway.InGatewayMode.Load()
 			raw = !s.HideRequestText && (s.ShowRequestText || mode == nil || !(*mode)())
 		case "keepAwake":
+			f.aliases = "阻止休眠 屏幕常亮 防止睡眠 待机 sleep keepAwakeDisplay"
 			f.pair = [2]bool{s.KeepAwake, s.KeepAwakeDisplay}
 			raw = "off"
 			if s.KeepAwake && s.KeepAwakeDisplay {
@@ -156,17 +167,17 @@ func (d *Editor) fontRow(c *ui.Context, field Preference, face *fonts.Face) {
 	if face != nil {
 		current = face.Family
 	}
-	widgets.SettingRow(c).Gap(12).Children(func() {
+	widgets.SettingRow(c).Gap(8).Children(func() {
 		widgets.Label(c, field.Title, 14, widgets.Ink)
 		preview := "Aa 用量 123"
 		family := c.Theme().Font
 		if field.Key == "codeFont" {
 			preview, family = "0O 1l {} =>", widgets.Tokens.Font.Mo
 		}
-		widgets.Flex(widgets.Label(c, preview, 13, widgets.Body)).Font(family)
+		widgets.Flex(widgets.Label(c, preview, 12, widgets.Body)).Font(family)
 		widgets.SelectValue(c, field.Title, current, fontOptions()[field.Key], func(value string) {
 			d.chooseSetting(field, value)
-		}).Label("选择" + field.Title).Width(208).Disabled(d.Saving || d.Settings.Busy)
+		}).Label("选择" + field.Title).Width(widgets.SettingControlWidth).Disabled(d.Saving || d.Settings.Busy)
 	})
 	widgets.Rule(c)
 }

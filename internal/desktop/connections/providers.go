@@ -143,6 +143,8 @@ func (cat *ProviderCatalog) filterProviders(query string) []widgets.Item {
 	return filtered
 }
 
+func (p ProviderInfo) IsSubscription() bool { return p.login != "" }
+
 func (d *Manager) OpenProvider(id string) {
 	d.OpenProviderAccount(id, "")
 }
@@ -171,7 +173,7 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 			widgets.EmptyScene(c, widgets.LooseWires, "从预设选择供应商，或接入自定义 API 地址")
 			ui.Row(c).Gap(10).Children(func() {
 				widgets.Button(c, "添加第一家供应商", true, d.AddProvider)
-				widgets.Button(c, "代理管理", false, d.manageProxies).Disabled(d.Saving || d.Providers.Busy)
+				widgets.Button(c, "代理管理", false, d.ManageProxies).Disabled(d.Saving || d.Providers.Busy)
 			})
 		})
 		return
@@ -232,14 +234,14 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 }
 
 func (d *Manager) providerRequests(c *ui.Context, p ProviderInfo) {
-	widgets.Tip(c, widgets.Action(c, "测试模型", func() { d.testProviderModels(p, nil) }).Height(30).Gap(5).MarginRight(7), "选择模型和密钥发送测试请求").
+	widgets.Tip(c, widgets.TextAction(c, "测试模型", func() { d.testProviderModels(p, nil) }).Height(30).Gap(5).MarginRight(7), "选择模型和密钥发送测试请求").
 		Disabled(d.Saving || d.Providers.Busy || !p.Ready || len(p.Models) == 0).Children(func() {
 		widgets.Icon(c, "test", 15, widgets.Body)
 		if d.credentialWidth() >= 350 {
 			widgets.Label(c, "测试模型", 13, widgets.Ink)
 		}
 	})
-	widgets.Action(c, "供应商请求记录", func() {
+	widgets.TextAction(c, "供应商请求记录", func() {
 		d.Host.Requests(stats.Query{Period: d.Query.Period, Provider: p.ID})
 	}).Height(30).Gap(5).Children(func() {
 		widgets.Icon(c, "02-Requests", 15, widgets.Body)
@@ -256,7 +258,7 @@ func (d *Manager) credentialWidth() float32 {
 
 func (d *Manager) providerRule(c *ui.Context, icon, title, summary, tip string, edit func()) {
 	widgets.Tip(c, widgets.Action(c, title, edit).
-		FillWidth().Height(45).PaddingX(5).Gap(8).Disabled(d.Saving || d.Providers.Busy), tip).Children(func() {
+		FillWidth().Height(45).PaddingX(9).Gap(8).Disabled(d.Saving || d.Providers.Busy), tip).Children(func() {
 		widgets.Icon(c, icon, 15, widgets.Body)
 		widgets.Label(c, title, 14, widgets.Ink)
 		widgets.Flex(widgets.Label(c, summary, 13, widgets.Body)).TextAlign(ui.End)
@@ -337,7 +339,7 @@ func (d *Manager) credentials(c *ui.Context, p ProviderInfo, credentials string)
 			widgets.PickValue(c, "其他路由策略", "路由组", title, p.routing, widgets.Routes[:10], choose).Width(width).Disabled(busy)
 		})
 		widgets.Rule(c)
-		d.providerRule(c, "switch", "代理管理", "命名代理与代理组", "管理所有供应商共用的代理和故障切换组", d.manageProxies)
+		d.providerRule(c, "switch", "代理管理", "命名代理与代理组", "管理所有供应商共用的代理和故障切换组", d.ManageProxies)
 		widgets.Rule(c)
 		d.agentAccessRow(c, p)
 		widgets.Rule(c)

@@ -43,11 +43,18 @@ func TestNativePackageClaude(t *testing.T) {
 	put(installed)
 	h := &resourceDialog{t: t}
 	d := &Library{Runtime: &core.Runtime{}, Host: h}
-	d.nativePackages(lib, "Claude 插件")
 	view := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(widgets.WindowTheme)
-		ui.Column(c.Key(h.sheet.Title)).Fill().Children(func() { h.sheet.Body(c) })
-	}, 540, 640)
+		ui.Column(c).Fill().Children(func() {
+			if h.sheet != nil {
+				h.sheet.Body(c)
+				return
+			}
+			for i, row := range rows {
+				d.nativePackageRow(c.Key(i), lib, row)
+			}
+		})
+	}, 260, 640)
 	for _, label := range []string{"fmt@demo", "在项目中启用"} {
 		if err := view.Click(label); err != nil {
 			t.Fatal(err, view.Texts())
@@ -58,11 +65,12 @@ func TestNativePackageClaude(t *testing.T) {
 		t.Fatal("missing scope confirmation", view.Texts())
 	}
 	h.submit("在项目中启用")
-	view.Frame()
-	if h.sheet.Title != "Claude 插件 · 本机安装" || !strings.Contains(strings.Join(view.Texts(), ""), "已分配 1 个项目") {
-		t.Fatal("panel did not refresh", view.Texts())
-	}
 	lib = readCatalog(t)
+	rows = nativeClaudePackages(lib.projects)
+	view.Frame()
+	if h.sheet != nil || d.Notice == "" || !view.HasText("已分配 1 个项目") {
+		t.Fatal("missing refreshed row or success notice", view.Texts())
+	}
 	local := filepath.Join(dir, ".claude", "settings.local.json")
 	if data, err := os.ReadFile(local); err != nil || !strings.Contains(string(data), "fmt@demo") {
 		t.Fatal("project missing grant", err)

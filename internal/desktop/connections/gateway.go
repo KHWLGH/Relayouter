@@ -131,6 +131,11 @@ func ReadGateway(ctx context.Context) (*GatewayView, error) {
 	return info, nil
 }
 
+func (d *Manager) OpenGatewayKey(id string) {
+	d.keyMenu = core.Collection{Selected: id}
+	d.Host.Visit("Gateway", "网关密钥")
+}
+
 func (d *Manager) GatewayPage(c *ui.Context, g *GatewayView) {
 	if d.Sub == "网关密钥" {
 		if len(g.Keys) == 0 {
@@ -190,7 +195,7 @@ func (d *Manager) GatewayPage(c *ui.Context, g *GatewayView) {
 		for _, e := range g.Keys {
 			k := g.Callers[e.ID]
 			widgets.Row(c.Key(e.ID), 49).Gap(8).PaddingX(5).Children(func() {
-				widgets.Flex(widgets.Action(c, "密钥 "+e.ID, func() { d.keyMenu = core.Collection{Selected: e.ID}; d.Host.Visit("Gateway", "网关密钥") })).Height(47).PaddingX(5).Gap(6).Children(func() {
+				widgets.Flex(widgets.Action(c, "密钥 "+e.ID, func() { d.OpenGatewayKey(e.ID) })).Height(47).PaddingX(9).Gap(6).Children(func() {
 					widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
 						widgets.Tip(c, widgets.Label(c, k.Name, 15, widgets.Ink).FontWeight(600), k.Name)
 						widgets.Label(c, k.Masked, 13, widgets.Body).Font(widgets.Tokens.Font.Mo)
@@ -301,7 +306,7 @@ func (d *Manager) gatewayNetwork(c *ui.Context, g *GatewayView) {
 		widgets.Tip(c, toggle, widgets.Fallback(reason, "更改网关监听范围")).Disabled(reason != "" || d.GatewayBusy || d.Saving || d.Gate.Busy).OnChange(d.EditGatewayLAN)
 		if g.LAN && len(g.LANURLs) > 0 {
 			base := g.LANURLs[0]
-			widgets.Tip(c, widgets.Flex(widgets.Action(c, "复制共享地址", func() { d.CopyText(base) })).Gap(6).Height(32), base).Children(func() {
+			widgets.Tip(c, widgets.Flex(widgets.TextAction(c, "复制共享地址", func() { d.CopyText(base) })).Gap(6).Height(32), base).Children(func() {
 				widgets.Label(c, gatewayURLLabel(base), 13, widgets.Body)
 				widgets.Flex(widgets.Label(c, base, 13, widgets.Ink)).Font(widgets.Tokens.Font.Mo)
 				widgets.Icon(c, "copy", 15, widgets.Body)

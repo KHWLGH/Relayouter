@@ -493,6 +493,9 @@ func TestPreview(t *testing.T) {
 		if item.name == "providers" || item.name == "agents" || item.name == "gateway" || item.name == "preferences" || item.name == "library" {
 			render(item.name+"-wide", 1440, 810)
 		}
+		if item.name == "preferences" {
+			render("settings-general", 1104, 683)
+		}
 		if item.name == "providers" {
 			render("providers-1280", 1280, 720)
 		}
@@ -639,6 +642,10 @@ func TestPreview(t *testing.T) {
 	render("palette-search", defaultWidth, defaultHeight)
 	d.find = "openai/gpt-5.4"
 	render("palette-models", minWidth, minHeight)
+	d.scope, d.find = "资源", "技能 代码"
+	render("palette-resource", defaultWidth, defaultHeight)
+	d.scope, d.find = "", "OpenAI 代理"
+	render("palette-provider", defaultWidth, defaultHeight)
 	d.commands = false
 	d.Section = "01-Usage"
 	for _, v := range []widgets.NamedValue{{Value: "概览", Name: "usage"}, {Value: "额度", Name: "quota"}, {Value: "会话", Name: "activity"}, {Value: "上下文", Name: "context"}} {

@@ -15,15 +15,17 @@ import (
 func (d *desktop) LocalSetting(c *ui.Context, field preferences.Preference) {
 	switch field.Key {
 	case "windowZoom":
-		widgets.SettingRow(c).Gap(6).Children(func() {
+		widgets.SettingRow(c).Gap(8).Children(func() {
 			widgets.Flex(widgets.Label(c, field.Title, 14, widgets.Ink))
-			widgets.Tip(c, widgets.Button(c, "−", false, func() { d.stepZoom(-1) }).Disabled(d.zoomPercent == zoomSteps[0]), "缩小   Ctrl −")
-			widgets.Tip(c, ui.ButtonBase(c.Key(field.Title)).Label(field.Title).Size(73, 28).Border(1, widgets.Line).Radius(widgets.Tokens.Sizes.CornerRadius).Cursor(ui.CursorPointer),
-				"选择缩放比例   Ctrl + / − / 0").PopoverMenuButton(d.zoomMenu).Children(func() {
-				widgets.Label(c, fmt.Sprintf("%d%%  ⌄", d.zoomPercent), 13, widgets.Ink)
+			ui.Row(c).Width(widgets.SettingControlWidth).AlignItems(ui.Center).Gap(5).Children(func() {
+				widgets.Tip(c, widgets.Button(c, "−", false, func() { d.stepZoom(-1) }).Size(28, 30).PaddingX(4).Disabled(d.zoomPercent == zoomSteps[0]), "缩小   Ctrl −")
+				widgets.Tip(c, ui.ButtonBase(c.Key(field.Title)).Label(field.Title).Size(64, 30).Border(1, widgets.Line).Radius(widgets.Tokens.Sizes.CornerRadius).Cursor(ui.CursorPointer),
+					"选择缩放比例   Ctrl + / − / 0").PopoverMenuButton(d.zoomMenu).Children(func() {
+					widgets.Label(c, fmt.Sprintf("%d%%  ⌄", d.zoomPercent), 13, widgets.Ink)
+				})
+				widgets.Tip(c, widgets.Button(c, "＋", false, func() { d.stepZoom(1) }).Size(28, 30).PaddingX(4).Disabled(d.zoomPercent == zoomSteps[len(zoomSteps)-1]), "放大   Ctrl +")
+				widgets.Flex(widgets.Button(c, "恢复默认窗口", false, d.resetWindow)).PaddingX(5).Height(30).MarginLeft(4)
 			})
-			widgets.Tip(c, widgets.Button(c, "＋", false, func() { d.stepZoom(1) }).Disabled(d.zoomPercent == zoomSteps[len(zoomSteps)-1]), "放大   Ctrl +")
-			widgets.Button(c, "恢复默认窗口", false, d.resetWindow).MarginLeft(6)
 		})
 		widgets.Rule(c)
 	case "startAtLogin":
@@ -46,7 +48,7 @@ func (d *desktop) LocalSetting(c *ui.Context, field preferences.Preference) {
 		widgets.SettingRow(c).Children(func() {
 			widgets.Flex(widgets.Label(c, field.Title, 14, widgets.Ink))
 			current := widgets.Fallback(d.Options.RefreshEvery, "5")
-			widgets.SelectValue(c, "自动刷新间隔", current, refreshChoices, d.setRefreshEvery).Width(208)
+			widgets.SelectValue(c, "自动刷新间隔", current, refreshChoices, d.setRefreshEvery).Width(widgets.SettingControlWidth)
 		})
 		widgets.Rule(c)
 	}

@@ -59,7 +59,7 @@ func (d *Editor) MaskingSwitch(c *ui.Context) {
 			}
 		})
 	}
-	widgets.Action(c, "启用脱敏", toggle).Height(30).Disabled(busy).Children(func() {
+	widgets.TextAction(c, "启用脱敏", toggle).Height(30).Disabled(busy).Children(func() {
 		widgets.Label(c, "启用脱敏", 13, widgets.Ink)
 	})
 	on := current

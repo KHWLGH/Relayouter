@@ -46,6 +46,7 @@ type Manager struct {
 	GatewayBusy               bool
 	GatewayRetrying           bool
 	agentMenu                 core.Collection
+	requestedAgentTab         string
 	keyMenu                   core.Collection
 	modelQuery                string
 	accountQuery, accountJump string

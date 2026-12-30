@@ -241,7 +241,7 @@ func (d *desktop) trayUsage(c *ui.Context) {
 		d.OverviewScroll.Y = 0
 	})
 	widgets.Row(c, 36).Gap(9).Children(func() {
-		widgets.Action(c, "打开今日概览", openToday).Height(30).Gap(6).Children(func() {
+		widgets.TextAction(c, "打开今日概览", openToday).Height(30).Gap(6).Children(func() {
 			widgets.Icon(c, "01-Usage", 16, widgets.Ink)
 			widgets.Heading(c, title)
 		})
@@ -252,7 +252,7 @@ func (d *desktop) trayUsage(c *ui.Context) {
 		}
 		ui.Spacer(c)
 		if p != nil && p.Sum.Errors > 0 {
-			widgets.Action(c, "今日失败请求", d.fromTray(func() {
+			widgets.TextAction(c, "今日失败请求", d.fromTray(func() {
 				failed := requests
 				failed.Outcome = "failed"
 				d.Requests(failed)
@@ -314,7 +314,7 @@ func (d *desktop) trayQuotas(c *ui.Context) {
 			widgets.Quick(c, "next", "下一页额度", func() { d.trayPage++ }).Disabled(d.trayPage+1 >= pages)
 		}
 		ui.Spacer(c)
-		widgets.Action(c, "全部额度", d.fromTray(d.OpenAllQuotas)).Height(32).Gap(5).Children(func() {
+		widgets.TextAction(c, "全部额度", d.fromTray(d.OpenAllQuotas)).Height(32).Gap(5).Children(func() {
 			widgets.Label(c, "全部额度", 13, widgets.Body)
 			widgets.Label(c, widgets.Number(len(all)), 13, widgets.Body)
 			widgets.Icon(c, "next", 14, widgets.Body)
@@ -337,7 +337,7 @@ func (d *desktop) trayQuotas(c *ui.Context) {
 	start := d.trayPage * 3
 	for _, q := range cards[start:min(len(cards), start+3)] {
 		value, share, tip := d.trayReading(q)
-		widgets.Tip(c, widgets.Action(c, "托盘额度 "+allowance.CardID(q), d.fromTray(func() { d.OpenCard(q) })).FillWidth().Height(32).Gap(7), tip).Children(func() {
+		widgets.Tip(c, widgets.TextAction(c, "托盘额度 "+allowance.CardID(q), d.fromTray(func() { d.OpenCard(q) })).FillWidth().Height(32).Gap(7), tip).Children(func() {
 			d.QuotaBrand(c, q, 17)
 			widgets.Flex(widgets.Label(c, d.TrayCardName(q), 13, widgets.Body)).TruncateMiddle()
 			if share < 0 {
@@ -359,7 +359,7 @@ func (d *desktop) trayQuotas(c *ui.Context) {
 
 func (d *desktop) trayGateway(c *ui.Context) {
 	widgets.Row(c, 51).Gap(6).Children(func() {
-		widgets.Flex(widgets.Action(c, "网关详情", d.fromTray(func() { d.Visit("Gateway", "") }))).Height(44).Gap(9).Children(func() {
+		widgets.Flex(widgets.TextAction(c, "网关详情", d.fromTray(func() { d.Visit("Gateway", "") }))).Height(44).Gap(9).Children(func() {
 			widgets.Icon(c, "Gateway", 17, widgets.Ink)
 			widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
 				widgets.Tip(c, widgets.Label(c, d.gatewayStatus(), 14, widgets.Ink).FontWeight(600), d.GatewayFailure)

@@ -583,6 +583,8 @@ func (d *desktop) overlays(c *ui.Context, h float32) {
 	if d.commands {
 		d.commandPalette(c, h)
 	} else if d.matches != nil {
+		core.DiscardData(&d.hits)
+		core.DiscardData(&d.keyNames)
 		d.commandState = commandState{}
 	}
 }

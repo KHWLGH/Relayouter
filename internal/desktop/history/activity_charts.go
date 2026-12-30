@@ -359,7 +359,7 @@ func (d *Browser) sessionSection(c *ui.Context, title string, actions func()) bo
 	widgets.Rule(c)
 	closed := d.activitySections[title]
 	d.activityAnchor(widgets.Row(c, 58), title).Gap(7).Children(func() {
-		widgets.Action(c, "折叠 "+title, func() {
+		widgets.TextAction(c, "折叠 "+title, func() {
 			if d.activitySections == nil {
 				d.activitySections = map[string]bool{}
 			}
@@ -442,7 +442,7 @@ func (d *Browser) topSessions(c *ui.Context, x *sessionstats.SessionActivity) {
 		}
 		key := widgets.Fallback(s.Key, s.Agent+":"+s.ID)
 		open := d.ActivityTopKey == key
-		widgets.Action(c, "排行会话 "+id, func() { d.ToggleTopSession(x, key) }).FillWidth().Height(68).Gap(14).Children(func() {
+		widgets.TextAction(c, "排行会话 "+id, func() { d.ToggleTopSession(x, key) }).FillWidth().Height(68).Gap(14).Children(func() {
 			if open {
 				ui.Icon(c, widgets.DownIcon).Size(15, 15).TextColor(widgets.Body)
 			} else {

@@ -54,7 +54,7 @@ func (d *Manager) groupRules(c *ui.Context, g provider.Group, members []string) 
 			target += "   /   " + r.UseEffort
 		}
 		widgets.Row(c.Key(i), 54).Gap(6).Children(func() {
-			widgets.Tip(c, widgets.Flex(widgets.Action(c, fmt.Sprintf("编辑规则 %d", i+1), func() { d.EditRule(g, members, i) })).Height(50).Disabled(busy), summary+"   →   "+target).Children(func() {
+			widgets.Tip(c, widgets.Flex(widgets.TextAction(c, fmt.Sprintf("编辑规则 %d", i+1), func() { d.EditRule(g, members, i) })).Height(50).Disabled(busy), summary+"   →   "+target).Children(func() {
 				widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 					widgets.Label(c, summary, 14, widgets.Ink).FontWeight(600)
 					widgets.Label(c, target, 13, widgets.Body)

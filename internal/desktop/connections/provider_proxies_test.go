@@ -129,7 +129,7 @@ func TestProviderProxyManagementUI(t *testing.T) {
 	if !settings.Load().Proxies[2].Equal(all[2]) {
 		t.Fatal("abandoned changes affected saved group")
 	}
-	d.manageProxies()
+	d.ManageProxies()
 	open("删除代理 Pool")
 	if h.sheet.Submit != "确认删除" || len(settings.Load().Proxies) != 3 {
 		t.Fatal("deletion bypassed confirmation")

@@ -130,7 +130,10 @@ func Switch(c *ui.Context, on *bool) ui.Element {
 
 // A setting's label and its control share the same inset, including when
 // the row is highlighted. Leave four pixels above and below the highlight.
-const SettingInset = 10
+const (
+	SettingInset        = 10
+	SettingControlWidth = 240
+)
 
 func SettingRow(c *ui.Context) ui.Element {
 	return Row(c, 46).PaddingX(SettingInset)
@@ -185,7 +188,7 @@ func TitleRow(c *ui.Context, title, sub string, buttons func()) {
 }
 
 func LinkRow(c *ui.Context, title, note string, fn func()) {
-	Action(c, title, fn).FillWidth().Height(46).PaddingX(6).Gap(12).Children(func() {
+	Action(c, title, fn).FillWidth().Height(40).MarginY(3).PaddingX(SettingInset).Gap(12).Children(func() {
 		Tip(c, Label(c, title, 14, Ink).Width(144), title)
 		Tip(c, Flex(Label(c, note, 14, Body)), note)
 		Icon(c, "next", 17, Ink)

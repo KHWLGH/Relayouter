@@ -96,7 +96,7 @@ type agentAdvancedView struct {
 }
 
 func (d *Manager) agentAdvanced(c *ui.Context, a AgentInfo, width float32) {
-	_, fields := a.settingsFields()
+	_, fields := a.SettingsFields()
 	d.agentFields(c, a, fields, width)
 	if len(fields) != 0 {
 		widgets.Rule(c)

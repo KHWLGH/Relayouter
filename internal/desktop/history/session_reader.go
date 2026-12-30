@@ -353,7 +353,7 @@ func (d *Browser) message(c *ui.Context, r *transcriptList, s sessions.Session, 
 			widgets.Label(c, who, 15, widgets.Ink).FontWeight(670)
 			widgets.Tip(c, widgets.Flex(widgets.Label(c, p.Model, 13, widgets.Body)), p.Model)
 		} else {
-			widgets.Flex(widgets.Action(c, "展开消息 "+n, func() {
+			widgets.Flex(widgets.TextAction(c, "展开消息 "+n, func() {
 				if r.expanded == nil {
 					r.expanded = make(map[int]bool)
 				}

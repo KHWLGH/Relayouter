@@ -20,7 +20,7 @@ func (row proxyRow) label() string {
 	return widgets.Fallback(row.name, "已隐藏名称")
 }
 
-func (d *Manager) manageProxies() {
+func (d *Manager) ManageProxies() {
 	d.Host.Prepare("代理管理", func(ctx context.Context) (*core.Sheet, error) {
 		rows, err := readProxyRows(ctx)
 		if err != nil {
@@ -116,7 +116,7 @@ func (d *Manager) proxyForm(rows []proxyRow, v proxyDraft, remove bool) {
 		return "", v.save(ctx, rows, remove)
 	}
 	sheet.Dismiss = func() { v = proxyDraft{} }
-	sheet.Success = func(string) { d.manageProxies() }
+	sheet.Success = func(string) { d.ManageProxies() }
 	d.Host.PromptSheet(sheet)
 }
 

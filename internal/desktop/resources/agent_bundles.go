@@ -4,12 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/redact"
-	"github.com/yetone/magpie/internal/skillscan"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
@@ -17,8 +21,8 @@ import (
 // Keep only display metadata in the catalog. Never cache the
 // original source URL, marketplace entry or command contents in this view.
 type bundleDetails struct {
-	kind, description, components string
-	pending, canUpdate            bool
+	kind, description, components, pin string
+	pending, canUpdate                 bool
 }
 
 func describeBundle(p *library.Plugin) bundleDetails {
@@ -43,23 +47,10 @@ func describeBundle(p *library.Plugin) bundleDetails {
 	if len(p.Left) > 0 {
 		parts = append(parts, fmt.Sprintf("未接入的组件　%d 项", len(p.Left)))
 	}
-	return bundleDetails{kind: installedBundleKind(p), description: redact.Scrub(p.Description), components: redact.Scrub(strings.Join(parts, "\n")), pending: p.Pending, canUpdate: p.Source != ""}
-}
-
-func (d *Library) bundleActions(c *ui.Context, lib *ResourceLibrary, kind string) {
-	busy := d.Saving || d.Shelf.Busy || d.Shelf.Issue != ""
-	if kind == claudeKind || kind == piKind {
-		widgets.Button(c, "本机已装", false, func() { d.nativePackages(lib, kind) }).Disabled(busy)
+	return bundleDetails{
+		kind: installedBundleKind(p), description: bundleText(p.Description), components: bundleText(strings.Join(parts, "\n")),
+		pending: p.Pending, canUpdate: p.Source != "", pin: bundlePin(p.Source),
 	}
-	if len(lib.Categories[kind]) > 0 {
-		check := func() { d.checkBundles(lib, kind) }
-		if d.DetailWidth() < 440 {
-			widgets.Quick(c, "refresh", "检查更新", check).Disabled(busy)
-		} else {
-			widgets.Button(c, "检查更新", false, check).Disabled(busy)
-		}
-	}
-	widgets.IconButton(c, "plus", "安装 "+kind, true, func() { d.addBundle(lib, kind) }).Disabled(busy)
 }
 
 func (d *Library) bundleRow(row *ui.Context, lib *ResourceLibrary, kind string, r Resource) {
@@ -81,10 +72,10 @@ func (d *Library) bundleRow(row *ui.Context, lib *ResourceLibrary, kind string, 
 		note += " · 未分配"
 	}
 	if r.Note != "" {
-		note = r.Note + " · " + note
+		note = bundleText(r.Note) + " · " + note
 	}
-	widgets.Row(row, 64).Gap(8).Children(func() {
-		widgets.Flex(widgets.Action(row, "查看"+kind+" "+r.Name, func() { d.bundleDetails(lib, r) })).Height(54).PaddingX(5).Gap(7).Justify(ui.Start).Children(func() {
+	widgets.Row(row, 64).PaddingRight(5).Gap(8).Children(func() {
+		widgets.Flex(widgets.Action(row, "查看"+kind+" "+r.Name, func() { d.bundleDetails(lib, r) })).Height(54).PaddingX(10).Gap(7).Justify(ui.Start).Children(func() {
 			if kind == claudeKind {
 				widgets.Brand(row, "claude", "", 19)
 			} else {
@@ -95,7 +86,13 @@ func (d *Library) bundleRow(row *ui.Context, lib *ResourceLibrary, kind string, 
 				widgets.Tip(row, widgets.Label(row, note, 13, widgets.Body), note)
 			})
 		})
-		widgets.Button(row, "分配", false, func() { d.manageResource(lib, "插件", r) }).Label("分配" + kind + " " + r.Name).Disabled(busy)
+		assign := func() { d.manageResource(lib, "插件", r) }
+		label := "分配" + kind + " " + r.Name
+		if d.DetailWidth() < 360 {
+			widgets.Quick(row, "路由组", label, assign).Disabled(busy)
+		} else {
+			widgets.Button(row, "分配", false, assign).Label(label).Disabled(busy)
+		}
 		verb := widgets.SwitchText(!r.disabled)
 		widgets.Button(row, verb, false, func() { d.confirmEnabled(lib, "插件", r) }).Label(verb + kind + " " + r.Name).Disabled(busy)
 		widgets.Quick(row, "trash", "移入回收站 "+r.Name, func() { d.confirmRemove(lib, "插件", r) }).Disabled(busy)
@@ -108,14 +105,20 @@ func (d *Library) bundleDetails(lib *ResourceLibrary, r Resource) {
 	d.Host.PromptSheet(&core.Sheet{Title: r.Name, Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "资源类型", r.kindLabel("插件"))
 		if r.Note != "" {
-			widgets.KeyValue(c, "已安装版本", r.Note)
+			widgets.KeyValue(c, "已安装版本", bundleText(r.Note))
 		}
 		if info.description != "" {
 			widgets.Paragraph(c, info.description)
 		}
 		widgets.LinkRow(c, "管理分配", "Agent 与项目", func() { d.manageResource(lib, "插件", r) })
+		if !info.pending {
+			widgets.LinkRow(c, "本地扫描", "查看已安装文件的扫描结果", func() { d.scanBundle(lib, r) })
+		}
 		if info.canUpdate {
 			widgets.LinkRow(c, "从来源更新", "保留当前分配和启停状态", func() { d.reviewBundle(lib, bundleChange{name: r.Name}) })
+		}
+		if info.pin != "" {
+			widgets.LinkRow(c, "升级版本标签", "当前 "+info.pin, func() { d.bundleTags(lib, r.Name) })
 		}
 		widgets.SectionLabel(c, "分配范围")
 		widgets.Paragraph(c, impact(r))
@@ -129,220 +132,310 @@ func (d *Library) bundleDetails(lib *ResourceLibrary, r Resource) {
 func (d *Library) addBundle(lib *ResourceLibrary, kind string) {
 	var input string
 	var probe *library.PluginProbe
-	formats := map[string]string{}
+	var change bundleChange
+	var options []bundleOption
 	d.Host.PromptSheet(&core.Sheet{Title: "安装 " + kind, Submit: "读取插件包", Transient: true, Body: func(c *ui.Context) {
 		widgets.Input(c, kind+"来源（安装到资源库）", "本机目录、清单文件或 Git 仓库", &input).Label("输入插件包来源")
 	}, Apply: func(ctx context.Context) (string, error) {
-		if strings.TrimSpace(input) == "" {
-			return "", errors.New("请填写插件包来源")
-		}
-		if _, err := lib.current(); err != nil {
+		if err := bundleCurrent(ctx, lib); err != nil {
 			return "", err
 		}
-		p, err := library.ProbePlugins(input)
+		source := strings.TrimSpace(input)
+		if source == "" {
+			return "", errors.New("请填写插件包来源")
+		}
+		if bundleSourceCredentials(source) {
+			return "", errors.New("请使用不含凭据的仓库地址，凭据交给 Git 管理")
+		}
+		p, err := library.ProbePlugins(source)
 		if err != nil {
 			return "", errors.New("读取失败，请检查来源和插件清单，或确认网络连接")
 		}
 		if len(p.Candidates) == 0 {
 			return "", errors.New("此来源未找到 Agent 插件包")
 		}
-		for _, item := range p.Candidates {
-			source := p.Source
-			if p.Marketplace != "" || len(p.Candidates) > 1 {
-				source = ""
-			}
-			format := candidateFormat(source, item)
-			formats[item.Name] = format
-		}
 		if len(p.Candidates) == 1 {
-			format := formats[p.Candidates[0].Name]
-			if format != kind && (format == claudeKind || format == piKind) {
-				return "", fmt.Errorf("识别为%s，请从「%s」安装", format, format)
+			change, err = bundleInstall(lib, kind, p, []string{p.Candidates[0].Name})
+			if err != nil {
+				return "", err
 			}
+		} else {
+			options = bundleOptions(lib, kind, p)
 		}
 		probe = p
-		return "", ctx.Err()
-	}, Success: func(string) { d.chooseBundle(lib, probe, formats, kind) }})
-}
-
-func (d *Library) chooseBundle(lib *ResourceLibrary, p *library.PluginProbe, formats map[string]string, kind string) {
-	choose := func(item library.PluginCandidate) {
-		format := formats[item.Name]
-		if format == otherBundleKind {
-			format = ""
+		return "", bundleCurrent(ctx, lib)
+	}, Success: func(string) {
+		if len(probe.Candidates) == 1 {
+			d.reviewBundle(lib, change)
+			return
 		}
-		d.reviewBundle(lib, bundleChange{name: item.Name, kind: format, requested: kind, source: p.Source, candidate: &item, targets: assignments(lib.Agents, nil)})
-	}
-	if len(p.Candidates) == 1 {
-		choose(p.Candidates[0])
-		return
-	}
-	var query string
-	d.Host.PromptSheet(&core.Sheet{Title: "选择" + kind, Body: func(c *ui.Context) {
-		widgets.SearchField(c, "筛选插件包", &query, "搜索名称或说明")
-		matched := false
-		for _, item := range p.Candidates {
-			if format := formats[item.Name]; format != otherBundleKind && format != kind {
-				continue
-			}
-			if !widgets.Matches(query, item.Name, item.Description) {
-				continue
-			}
-			note := redact.Scrub(item.Description)
-			if item.Have {
-				note = "已安装 · " + note
-			}
-			matched = true
-			widgets.LinkRow(c, item.Name, note, func() { choose(item) })
-		}
-		if !matched {
-			widgets.Empty(c, "没有匹配的"+kind)
-		}
+		d.Host.PromptSheet(d.bundlePicker(lib, "选择"+kind, kind, options, func() (*library.PluginProbe, error) {
+			return probe, nil
+		}))
 	}})
 }
 
-func (d *Library) checkBundles(lib *ResourceLibrary, kind string) {
-	d.Host.Prepare("检查插件包更新", func(ctx context.Context) (*core.Sheet, error) {
-		if _, err := lib.current(); err != nil {
-			return nil, err
+// Magpie retains the original input as the update source, even when Git
+// fetches a cleaned URL. Keep credentials out of the saved catalog.
+func bundleSourceCredentials(source string) bool {
+	if filepath.IsAbs(source) || strings.HasPrefix(source, "~") {
+		return false
+	}
+	u, err := url.Parse(source)
+	if err != nil {
+		return strings.Contains(source, "://")
+	}
+	if u.User != nil {
+		_, password := u.User.Password()
+		if password || !strings.Contains(u.Scheme, "ssh") {
+			return true
 		}
-		checks, err := library.CheckPlugins()
-		if err != nil {
-			return nil, errors.New("检查未完成，请刷新后重试")
+	}
+	for key := range u.Query() {
+		if redact.SecretName(key) {
+			return true
 		}
-		byName := map[string]library.PluginCheck{}
-		for _, check := range checks {
-			byName[check.Name] = check
+	}
+	return redact.Scrub(source) != source
+}
+
+func bundleCurrent(ctx context.Context, lib *ResourceLibrary) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if lib == nil {
+		return core.ErrChanged
+	}
+	if _, err := lib.current(); err != nil {
+		if errors.Is(err, core.ErrChanged) {
+			return err
 		}
-		return &core.Sheet{Title: kind + "更新", Body: func(c *ui.Context) {
-			for _, r := range lib.Categories[kind] {
-				check := byName[r.Name]
-				info := lib.bundles[r.Name]
-				switch {
-				case !info.canUpdate:
-					widgets.KeyValue(c, r.Name, "没有更新来源")
-				case check.Status == "current":
-					widgets.KeyValue(c, r.Name, "已是最新")
-				case check.Status == "update" || info.pending:
-					label := "可更新"
-					if info.pending {
-						label = "等待下载"
-					}
-					change := bundleChange{name: r.Name}
-					if check.Held != nil {
-						change.held = []library.HeldUpdate{*check.Held}
-						label = "查看新增警告"
-					}
-					widgets.LinkRow(c, r.Name, label, func() { d.reviewBundle(lib, change) })
-				default:
-					widgets.KeyValue(c, r.Name, "无法读取来源")
-				}
-			}
-		}}, ctx.Err()
-	})
+		return errors.New("无法读取资源库，请刷新后重试")
+	}
+	return nil
+}
+
+type bundleCandidate struct {
+	library.PluginCandidate
+	kind string
 }
 
 type bundleChange struct {
-	name, source, kind, requested string
-	candidate                     *library.PluginCandidate // nil for an update from the saved source
-	targets                       []assignment
-	held                          []library.HeldUpdate
+	name, tag    string // Updates use only the saved source, optionally at a newer tag.
+	kind, source string
+	items        []bundleCandidate
+	targets      []assignment
+	held         []library.HeldUpdate
 }
 
-func bundleFindings(c *ui.Context, report *skillscan.Report) {
-	if report == nil {
-		return
+func bundleCandidateKind(p *library.PluginProbe, item library.PluginCandidate) string {
+	source := p.Source
+	if p.Marketplace != "" || len(p.Candidates) > 1 {
+		source = ""
 	}
-	if report.Off {
-		widgets.Paragraph(c, "扫描已关闭")
-		return
+	return candidateFormat(source, item)
+}
+
+// Magpie v0.1.7906 counts commands while probing, but installPlugin
+// requires at least one other component when it saves the plugin.
+func bundleCommandsOnly(item library.PluginCandidate) bool {
+	return item.Commands > 0 && item.Skills+item.MCP+item.Hooks+item.Subagents+item.Extensions == 0
+}
+
+var errBundleCommands = errors.New("插件包仅含斜杠命令，当前版本无法托管")
+
+// A marketplace can defer fetching an external plugin until the write.
+// Magpie v0.1.7906 indexes skipped[-1] in installPlugin for commands alone.
+// Contain only that bounds error at the library boundary.
+func bundleWrite(write func() (*library.Result, error)) (result *library.Result, err error) {
+	defer func() {
+		if failure := recover(); failure != nil {
+			bounds, ok := failure.(runtime.Error)
+			if !ok || !strings.HasSuffix(bounds.Error(), "index out of range [-1]") {
+				panic(failure)
+			}
+			err = fmt.Errorf("%w，请刷新并检查已安装文件", errBundleCommands)
+		}
+	}()
+	return write()
+}
+
+func bundleInstall(lib *ResourceLibrary, kind string, p *library.PluginProbe, names []string) (bundleChange, error) {
+	if len(names) == 0 || p == nil || p.Source == "" || !isBundleKind(kind) {
+		return bundleChange{}, errors.New("请先选择要安装的插件包")
 	}
-	for _, f := range report.Findings {
-		widgets.Paragraph(c, redact.Scrub(fmt.Sprintf("%s · %s 第 %d 行\n%s", f.Kind, f.File, f.Line, f.Text)))
+	byName := make(map[string]library.PluginCandidate, len(p.Candidates))
+	for _, item := range p.Candidates {
+		key := strings.ToLower(item.Name)
+		if _, duplicate := byName[key]; duplicate {
+			// Magpie picks by name. Ambiguous names may also share a Windows directory.
+			byName[key] = library.PluginCandidate{}
+			continue
+		}
+		byName[key] = item
 	}
-	if report.More > 0 {
-		widgets.Paragraph(c, fmt.Sprintf("另有 %d 条发现未列出", report.More))
+	change := bundleChange{kind: kind, source: p.Source}
+	existing := make(map[string]string, len(lib.bundles))
+	for name := range lib.bundles {
+		existing[strings.ToLower(name)] = name
 	}
+	replace := false
+	for _, name := range names {
+		key := strings.ToLower(name)
+		item := byName[key]
+		delete(byName, key)
+		if !simpleName(name) || item.Name != name || existing[key] != "" && existing[key] != name {
+			return bundleChange{}, errors.New("插件包名称重复或已变更，请重新读取来源")
+		}
+		if bundleCommandsOnly(item) {
+			return bundleChange{}, fmt.Errorf("%s · %w", name, errBundleCommands)
+		}
+		format := bundleCandidateKind(p, item)
+		known := format != otherBundleKind
+		if known && format != kind && (len(p.Candidates) > 1 || format == claudeKind || format == piKind) {
+			return bundleChange{}, fmt.Errorf("识别为%s，请从「%s」安装", format, format)
+		}
+		old, have := lib.bundles[name]
+		if have != item.Have {
+			return bundleChange{}, core.ErrChanged
+		}
+		if have && old.kind != otherBundleKind && (old.kind != kind || known && old.kind != format) {
+			return bundleChange{}, fmt.Errorf("已有同名%s，无法从这里替换", old.kind)
+		}
+		replace = replace || have
+		change.items = append(change.items, bundleCandidate{item, format})
+	}
+	// InstallPluginsSeen applies non-empty agents to replacements too.
+	if !replace {
+		change.targets = assignments(lib.Agents, nil)
+	}
+	return change, nil
+}
+
+func (change bundleChange) names() []string {
+	if len(change.items) == 0 {
+		return []string{change.name}
+	}
+	names := make([]string, len(change.items))
+	for i, item := range change.items {
+		names[i] = item.Name
+	}
+	return names
+}
+
+func (item bundleCandidate) preview(c *ui.Context) {
+	if item.kind == otherBundleKind {
+		widgets.Paragraph(c, "来源未提供完整格式信息，安装后将按实际清单归类。")
+	} else {
+		widgets.KeyValue(c, "资源类型", item.kind)
+	}
+	if item.Version != "" {
+		widgets.KeyValue(c, "版本", bundleText(item.Version))
+	}
+	if item.Description != "" {
+		widgets.Paragraph(c, bundleText(item.Description))
+	}
+	if item.Remote {
+		widgets.Paragraph(c, "安装时将从市场指定的外部仓库下载组件。")
+	} else {
+		widgets.Paragraph(c, fmt.Sprintf("技能 %d · MCP 服务 %d · Hooks %d · 子 Agent %d · 命令 %d · Pi 扩展 %d", item.Skills, item.MCP, item.Hooks, item.Subagents, item.Commands, item.Extensions))
+	}
+	for _, part := range item.ClaudeOnly {
+		widgets.Paragraph(c, bundleText("仅 Claude Code · "+part.Kind+" · "+part.Name))
+	}
+	if len(item.Left) > 0 {
+		widgets.Paragraph(c, fmt.Sprintf("将跳过 %d 个无法接入的组件", len(item.Left)))
+	}
+	if item.Have {
+		widgets.Paragraph(c, "将替换同名插件包及其组件，保留启停状态和分配。")
+	}
+	bundleFindings(c, item.Scan)
 }
 
 func (d *Library) reviewBundle(lib *ResourceLibrary, change bundleChange) {
-	item := change.candidate
-	if item == nil {
-		change.kind = lib.bundles[change.name].kind
+	info := lib.bundles[change.name]
+	title := change.name
+	verb := "更新 " + info.kind
+	if change.tag != "" {
+		verb = "升级版本"
 	}
-	title := widgets.Fallback(change.kind, change.requested)
-	verb := "更新 " + title
-	if item != nil {
-		verb = "安装 " + title
+	replace := 0
+	warnings := len(change.held) > 0
+	for _, item := range change.items {
 		if item.Have {
-			verb = "替换 " + title
+			replace++
+		}
+		warnings = warnings || item.Scan.Warns() > 0
+	}
+	switch {
+	case len(change.items) == 1:
+		title = change.items[0].Name
+		kind := change.items[0].kind
+		if kind == otherBundleKind {
+			kind = change.kind
+		}
+		verb = "安装 " + kind
+		if replace > 0 {
+			verb = "替换 " + kind
+		}
+	case len(change.items) > 1:
+		title = fmt.Sprintf("安装 %d 个插件包", len(change.items))
+		verb = "批量安装"
+		if replace > 0 {
+			verb = "安装并替换"
 		}
 	}
-	if len(change.held) > 0 || item != nil && item.Scan.Warns() > 0 {
+	if warnings {
 		verb = "确认警告并" + verb
 	}
 	var review []library.HeldUpdate
 	var installedKind string
-	s := &core.Sheet{Title: change.name, Submit: verb, Body: func(c *ui.Context) {
-		if change.kind != "" {
-			widgets.KeyValue(c, "资源类型", change.kind)
+	s := &core.Sheet{Title: title, Submit: verb, Body: func(c *ui.Context) {
+		if len(change.items) == 0 {
+			widgets.KeyValue(c, "资源类型", info.kind)
+			if change.tag != "" {
+				widgets.KeyValue(c, "版本标签", info.pin+" → "+change.tag)
+				widgets.Paragraph(c, "升级后将跟随新标签更新。")
+			}
+			widgets.Paragraph(c, "将从已保存的来源更新插件包及其组件，保留启停状态和分配。")
 		} else {
-			widgets.Paragraph(c, "来源未提供完整格式信息，安装后将按实际清单归类。")
-		}
-		if item != nil {
-			if item.Version != "" {
-				widgets.KeyValue(c, "版本", item.Version)
+			if len(change.items) > 1 {
+				widgets.Paragraph(c, fmt.Sprintf("新装 %d 项 · 替换 %d 项", len(change.items)-replace, replace))
 			}
-			if item.Description != "" {
-				widgets.Paragraph(c, redact.Scrub(item.Description))
+			switch {
+			case replace == 0:
+				pickAgents(c, change.targets)
+			case replace < len(change.items):
+				widgets.Paragraph(c, "同批替换会保留原分配，新插件包安装后请单独分配。")
 			}
-			if item.Remote {
-				widgets.Paragraph(c, "安装时将从市场指定的外部仓库下载组件。")
-			} else {
-				widgets.Paragraph(c, fmt.Sprintf("技能 %d · MCP 服务 %d · Hooks %d · 子 Agent %d · 命令 %d · Pi 扩展 %d", item.Skills, item.MCP, item.Hooks, item.Subagents, item.Commands, item.Extensions))
+			for _, item := range change.items {
+				if len(change.items) > 1 {
+					widgets.SectionLabel(c, item.Name)
+				}
+				item.preview(c)
 			}
-			for _, part := range item.ClaudeOnly {
-				widgets.Paragraph(c, redact.Scrub("仅 Claude Code · "+part.Kind+" · "+part.Name))
-			}
-			for _, left := range item.Left {
-				widgets.Paragraph(c, redact.Scrub("将跳过 · "+left.What+" · "+left.Why))
-			}
-			bundleFindings(c, item.Scan)
-		}
-		if item == nil || item.Have {
-			widgets.Paragraph(c, "将替换同名的"+title+"及其组件，保留启停状态和分配。")
-		} else {
-			pickAgents(c, change.targets)
 		}
 		for _, h := range change.held {
 			widgets.SectionLabel(c, "新增警告 · "+h.Name)
 			bundleFindings(c, h.Report)
 		}
 	}, Apply: func(ctx context.Context) (string, error) {
-		if err := ctx.Err(); err != nil {
+		trashMu.Lock()
+		defer trashMu.Unlock()
+		if err := bundleCurrent(ctx, lib); err != nil {
 			return "", err
 		}
-		if _, err := lib.current(); err != nil {
+		if err := change.validate(ctx, lib); err != nil {
 			return "", err
 		}
-		if item != nil && item.Have {
-			old := lib.bundles[item.Name].kind
-			if old != otherBundleKind && (old != title || change.requested != old) {
-				return "", fmt.Errorf("已有同名%s，无法从这里替换", old)
-			}
+		if err := bundleCurrent(ctx, lib); err != nil {
+			return "", err
 		}
 		message, next, err := change.apply()
-		if err == nil && len(next) == 0 {
-			if saved, readErr := storedLibrary(); readErr == nil {
-				for _, p := range saved.Plugins {
-					if p.Name == change.name {
-						installedKind = installedBundleKind(p)
-						break
-					}
-				}
-			}
-		}
 		review = next
+		if err == nil && len(next) == 0 {
+			installedKind = change.installedKind()
+		}
 		return message, err
 	}, Success: func(msg string) {
 		if len(review) > 0 {
@@ -350,10 +443,10 @@ func (d *Library) reviewBundle(lib *ResourceLibrary, change bundleChange) {
 			d.reviewBundle(lib, change)
 			return
 		}
-		if item != nil {
+		if len(change.items) > 0 {
 			d.SetAgentFilter("")
 		}
-		if installedKind != "" && (item != nil || installedKind != title) {
+		if installedKind != "" && (len(change.items) > 0 || installedKind != info.kind) {
 			d.OpenResourceKind(installedKind)
 			msg += " · " + installedKind
 		}
@@ -362,37 +455,93 @@ func (d *Library) reviewBundle(lib *ResourceLibrary, change bundleChange) {
 	d.Host.PromptSheet(s)
 }
 
+func (change bundleChange) installedKind() string {
+	saved, err := storedLibrary()
+	if err != nil {
+		return ""
+	}
+	names := change.names()
+	var kind string
+	for _, p := range saved.Plugins {
+		if slices.Contains(names, p.Name) {
+			found := installedBundleKind(p)
+			if kind != "" && found != kind {
+				return ""
+			}
+			kind = found
+		}
+	}
+	return kind
+}
+
+func (change bundleChange) validate(ctx context.Context, lib *ResourceLibrary) error {
+	if len(change.items) == 0 {
+		info := lib.bundles[change.name]
+		if !simpleName(change.name) || !info.canUpdate || change.tag != "" && info.pin == "" {
+			return core.ErrChanged
+		}
+		if change.tag == "" {
+			return checkBundleComponents(ctx, change.names())
+		}
+		return nil
+	}
+	// Local probes aren't cached by Magpie. A changed manifest or a new
+	// warning needs a fresh preview instead of the old confirmation.
+	if filepath.IsAbs(change.source) || strings.HasPrefix(change.source, "~") {
+		p, err := library.ProbePlugins(change.source)
+		if err != nil {
+			return errors.New("无法重新读取插件包，请检查来源")
+		}
+		fresh, err := bundleInstall(lib, change.kind, p, change.names())
+		if err != nil || !reflect.DeepEqual(fresh.items, change.items) {
+			return errors.New("插件包内容已变更，请重新读取并确认")
+		}
+	}
+	return nil
+}
+
 func (change bundleChange) apply() (string, []library.HeldUpdate, error) {
+	names := change.names()
 	var seen []string
 	for _, h := range change.held {
-		if h.Seen == "" || h.Report == nil || len(h.Report.Findings) == 0 {
+		if !slices.Contains(names, h.Name) || h.Seen == "" || strings.Contains(h.Seen, ",") || h.Report.Warns() == 0 || h.Report.Off {
 			return "", nil, errors.New("警告报告不完整，请重新检查来源")
 		}
 		seen = append(seen, h.Seen)
 	}
-	var res *library.Result
-	var err error
-	message := "已更新插件包 "
-	if change.candidate != nil {
-		message = "已安装插件包 "
-		res, err = library.InstallPluginsSeen(change.source, []string{change.name}, chosenAgents(change.targets), strings.Join(seen, ","))
-	} else {
-		res, err = library.UpdatePluginSeen(change.name, strings.Join(seen, ","))
-	}
+	message := "已更新插件包 " + change.name
+	confirmed := strings.Join(seen, ",")
+	res, err := bundleWrite(func() (*library.Result, error) {
+		switch {
+		case len(change.items) > 0:
+			message = "已安装插件包 " + names[0]
+			if len(names) > 1 {
+				message = fmt.Sprintf("已安装 %d 个插件包", len(names))
+			}
+			return library.InstallPluginsSeen(change.source, names, chosenAgents(change.targets), confirmed)
+		case change.tag != "":
+			message = change.name + " 已升级至 " + change.tag
+			return library.UpgradePluginSeen(change.name, change.tag, confirmed)
+		default:
+			return library.UpdatePluginSeen(change.name, confirmed)
+		}
+	})
 	var unseen *library.UnseenError
 	var warned *library.WarnedError
 	switch {
 	case errors.As(err, &unseen) && len(unseen.Held) > 0:
-		return "", unseen.Held, nil
+		// Subsequent downloads may add warnings for another selection.
+		return "", append(slices.Clone(change.held), unseen.Held...), nil
 	case errors.As(err, &warned):
 		return "", []library.HeldUpdate{warned.HeldUpdate}, nil
+	case errors.Is(err, errBundleCommands):
+		return "", nil, err
 	case err != nil:
 		return "", nil, errors.New("未完成，请检查插件包来源、组件和本地文件")
-	case res != nil && len(res.Skipped) > 0:
-		return fmt.Sprintf("插件包已保存，跳过 %d 项，%d 个同步问题", len(res.Skipped), len(res.Problems)), nil, nil
-	case res != nil && len(res.Current) > 0:
-		message = "插件包已是最新 · "
+	case res != nil && (len(res.Skipped) > 0 || len(res.Problems) > 0):
+		message += fmt.Sprintf(" · 跳过 %d 项 · %d 个同步问题", len(res.Skipped), len(res.Problems))
+	case change.tag == "" && res != nil && len(res.Current) == len(names):
+		message = "插件包已是最新"
 	}
-	msg, err := changeResult(message+change.name, libraryResult(res, nil))
-	return msg, nil, err
+	return message, nil, nil
 }

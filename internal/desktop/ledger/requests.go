@@ -452,7 +452,7 @@ func (d *Explorer) detail(c *ui.Context, r stats.Request) {
 			widgets.KeyValue(c, target.name, "")
 			continue
 		}
-		widgets.Tip(c, widgets.Action(c, "筛选"+target.name, func() {
+		widgets.Tip(c, widgets.TextAction(c, "筛选"+target.name, func() {
 			d.filterRow(target.name, r)
 		}).FillWidth().Height(31).Gap(8), "筛选"+target.name+"   /   "+target.value).Children(func() {
 			widgets.Label(c, target.name, 14, widgets.Body)
@@ -469,7 +469,7 @@ func (d *Explorer) detail(c *ui.Context, r stats.Request) {
 	}
 	d.requestOrigin(c, r)
 	if r.Route != 0 && !r.Remote {
-		widgets.Action(c, "打开请求路由", func() { d.Host.OpenRoute(r) }).FillWidth().Height(31).Gap(10).Children(func() {
+		widgets.TextAction(c, "打开请求路由", func() { d.Host.OpenRoute(r) }).FillWidth().Height(31).Gap(10).Children(func() {
 			widgets.Label(c, "请求路由", 14, widgets.Body)
 			ui.Spacer(c)
 			widgets.Label(c, "#"+strconv.FormatInt(r.Route, 10), 15, widgets.Ink)

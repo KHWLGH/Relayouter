@@ -479,7 +479,7 @@ func (d *Editor) pluginRow(c *ui.Context, p pluginListing, compact bool) {
 				widgets.Tip(c, widgets.Label(c, title, 14, widgets.Ink).FillWidth().FontWeight(650), title)
 				widgets.Row(c, 20).Gap(6).Children(func() {
 					if target, ok := builtinViews[p.page.Replaces]; ok && p.page.Key != "" {
-						widgets.Action(c, "打开原生"+target.title, func() {
+						widgets.TextAction(c, "打开原生"+target.title, func() {
 							d.Host.Visit(target.section, target.sub)
 						}).Height(20).Gap(2).Shrink(0).Children(func() {
 							widgets.Label(c, "原生"+target.title, 12, widgets.Ink)

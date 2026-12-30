@@ -242,6 +242,11 @@ func Action(c *ui.Context, key string, fn func()) ui.Element {
 	return b
 }
 
+// TextAction leaves room on both sides of text inside the hover background.
+func TextAction(c *ui.Context, key string, fn func()) ui.Element {
+	return Action(c, key, fn).PaddingX(8)
+}
+
 func Button(c *ui.Context, title string, primary bool, fn func()) ui.Element {
 	return IconButton(c, "", title, primary, fn)
 }

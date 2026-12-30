@@ -307,6 +307,9 @@ func (d *Library) confirmEnabled(lib *ResourceLibrary, kind string, r Resource) 
 func (d *Library) project(lib *ResourceLibrary, p *library.Project) {
 	d.Host.PromptSheet(&core.Sheet{Title: filepath.Base(p.Dir), Body: func(c *ui.Context) {
 		widgets.Paragraph(c, p.Dir)
+		d.projectOptions(c, lib, p)
+		widgets.LinkRow(c, "项目 Pi 包", "添加、暂停或接管", func() { d.projectPi(lib, p) })
+		widgets.LinkRow(c, "项目 Claude 插件", "分配已安装的插件", func() { d.projectClaude(lib, p) })
 		widgets.LinkRow(c, "项目指令", "编辑此项目的专用指令", func() {
 			content := p.Instr
 			opts := assignments(lib.projectTargets("指令集"), p.InstrAgents)

@@ -545,7 +545,7 @@ func (d *Manager) providerModelRow(c *ui.Context, p ProviderInfo, m widgets.Item
 		case p.matched[m.ID]:
 			note = "自动匹配"
 		}
-		copyModel := widgets.Flex(widgets.Action(c, "复制模型 "+m.ID, func() { d.CopyText(m.ID) })).PopoverMenu(menu).Height(44)
+		copyModel := widgets.Flex(widgets.TextAction(c, "复制模型 "+m.ID, func() { d.CopyText(m.ID) })).PopoverMenu(menu).Height(44)
 		widgets.Tip(c, copyModel, strings.TrimSpace("复制 "+m.ID+"   "+m.Note)).Children(func() {
 			widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
 				widgets.Label(c, m.Name, 14, widgets.Ink).FontWeight(600)

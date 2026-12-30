@@ -595,7 +595,7 @@ func (d *Browser) sessionRow(c *ui.Context, s *sessionstats.LocalConversation) {
 		}
 	}
 	widgets.Row(c, 60).Gap(5).Children(func() {
-		widgets.Flex(widgets.Action(c, action+id, open)).Height(56).Gap(7).PopoverMenu(menu).Children(func() {
+		widgets.Flex(widgets.TextAction(c, action+id, open)).Height(56).Gap(7).PopoverMenu(menu).Children(func() {
 			widgets.Flex(ui.Column(c)).Gap(6).Children(func() {
 				title := widgets.SessionName(s.Session)
 				if s.Gateway && s.Title == "" && s.Nickname == "" {

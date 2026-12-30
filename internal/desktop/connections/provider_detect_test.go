@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image/png"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -324,6 +327,46 @@ func TestProviderDetectGuards(t *testing.T) {
 	calls.Store(0)
 	if _, err := draft.detect(t.Context(), "model", false); !errors.Is(err, core.ErrChanged) || calls.Load() != 0 {
 		t.Fatal("stale provider contacted")
+	}
+}
+
+func TestProviderDetectHoverInset(t *testing.T) {
+	widgets.LoadDesign()
+	d := &Manager{Runtime: &core.Runtime{Ctx: t.Context()}}
+	v := newProviderEditor(&provider.Provider{Key: "synthetic-key"})
+	form := &core.Sheet{}
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(widgets.WindowTheme)
+		ui.Column(c).Fill().Background(widgets.Paper).PaddingX(14).Children(func() { d.providerDetect(c, form, v) })
+	}, 552, 64)
+	tt.Frame()
+	editorClick(t, tt, "协议探测")
+	tt.Frame()
+	right, ok := tt.Find("收起")
+	if !ok || right.X+right.W > 529 {
+		t.Fatalf("right edge %v", right)
+	}
+	y := right.Y + right.H/2
+	tt.Move(270, y)
+	tt.Frame()
+	frame := tt.Image()
+	for _, x := range []int{19, 533} {
+		if frame.At(x, int(y)) == frame.At(4, int(y)) {
+			t.Fatal("missing hover margin", x)
+		}
+	}
+	if folder := os.Getenv("RELAYOUTER_PREVIEWS"); folder != "" {
+		if err := os.MkdirAll(folder, 0700); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Create(filepath.Join(folder, "protocol-hover.png"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err = png.Encode(f, frame); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

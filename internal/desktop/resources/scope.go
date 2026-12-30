@@ -264,7 +264,7 @@ func (d *Library) filtered(kind string, lib *ResourceLibrary, items []Resource) 
 
 func (d *Library) menuCounts(lib *ResourceLibrary) []widgets.Item {
 	menu := lib.Menu
-	if d.AgentFilter == "" && d.projectFilter == "" && lib.memories.Data == nil {
+	if d.AgentFilter == "" && d.projectFilter == "" && lib.memories.Data == nil && lib.native.Data == nil {
 		return menu
 	}
 	menu = slices.Clone(menu)
@@ -279,13 +279,20 @@ func (d *Library) menuCounts(lib *ResourceLibrary) []widgets.Item {
 		if !supportsProjectFilter(item.ID) {
 			project = ""
 		}
-		if d.AgentFilter == "" && project == "" {
+		if d.AgentFilter == "" && project == "" && !isBundleKind(item.ID) {
 			continue
 		}
 		n := 0
 		for _, r := range lib.Categories[item.ID] {
 			if r.inScope(item.ID, d.AgentFilter, project) {
 				n++
+			}
+		}
+		if native := lib.native.Data; native != nil {
+			for _, r := range native.Items[item.ID] {
+				if r.inScope(item.ID, d.AgentFilter, project) {
+					n++
+				}
 			}
 		}
 		menu[i].Note = widgets.Number(n)
@@ -332,6 +339,9 @@ func (d *Library) scopeBar(c *ui.Context, lib *ResourceLibrary, kind string) {
 		widgets.Flex(widgets.PickValue(c, "按 Agent 筛选", "Agents", widgets.NameOf(agents, d.AgentFilter), d.AgentFilter, agents, func(id string) { d.AgentFilter = id }))
 		if supportsProjectFilter(kind) && (len(projects) > 1 || d.projectFilter != "") {
 			widgets.Flex(widgets.PickValue(c, "按项目筛选", "项目", widgets.NameOf(projects, d.projectFilter), d.projectFilter, projects, func(dir string) { d.projectFilter = dir }))
+		}
+		if nativeKinds[kind] != "" {
+			widgets.Button(c, "来自插件", false, func() { d.nativeParts(lib, kind) })
 		}
 		if d.AgentFilter != "" || d.projectFilter != "" {
 			widgets.Quick(c, "close", "清除查看范围", func() { d.AgentFilter, d.projectFilter = "", "" })

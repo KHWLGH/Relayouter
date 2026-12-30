@@ -370,5 +370,5 @@ func (e *keyScope) modelRow(c *ui.Context, item widgets.Item) {
 	}
 	on := checked
 	ui.Checkbox(c.Key(item.ID), &on, "").Label("授权模型 " + item.ID).OnChange(toggle)
-	widgets.Flex(widgets.Action(c, "切换授权模型 "+item.ID, toggle)).Height(45).Children(func() { catalogLabel(c, item) })
+	widgets.Flex(widgets.TextAction(c, "切换授权模型 "+item.ID, toggle)).Height(45).Children(func() { catalogLabel(c, item) })
 }

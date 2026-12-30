@@ -151,7 +151,7 @@ func (d *Manager) agentRoutes(c *ui.Context, a AgentInfo) {
 			q.Agent, q.Source, q.Computer, q.Route = a.ID, usage.SourceGateway, usage.ThisComputer, r.Route
 			d.Host.Requests(q)
 		}
-		widgets.Tip(c, widgets.Flex(widgets.Action(c, "查看最近请求", open)).Height(24).Gap(4), tip).Children(func() {
+		widgets.Tip(c, widgets.Flex(widgets.TextAction(c, "查看最近请求", open)).Height(24).Gap(4), tip).Children(func() {
 			if r.Provider != "" {
 				widgets.Brand(c, r.Provider, d.ProviderIcons[r.Provider], 16)
 			}

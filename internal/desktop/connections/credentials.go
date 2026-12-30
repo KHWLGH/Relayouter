@@ -93,7 +93,7 @@ func (d *Manager) upstreamRow(c *ui.Context, p ProviderInfo, k provider.KeyInfo,
 	requests := func() {
 		d.Host.Requests(stats.Query{Period: d.Query.Period, Provider: p.ID, UpstreamKey: keyID})
 	}
-	edit := func() { d.manageKey(p, k) }
+	edit := func() { d.ManageKey(p, k) }
 	replace := func() { d.replaceKey(p, k) }
 	remove := func() { d.confirmKeyRemoval(p, k) }
 	menu := func(m *ui.Menu) {
@@ -131,7 +131,7 @@ func (d *Manager) upstreamRow(c *ui.Context, p ProviderInfo, k provider.KeyInfo,
 			return
 		}
 		widgets.Flex(widgets.Action(c, "编辑密钥 "+k.ID, edit)).PopoverMenu(menu).
-			Justify(ui.Start).Height(47).PaddingX(4).Children(func() {
+			Justify(ui.Start).Height(47).PaddingX(9).Children(func() {
 			widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
 				widgets.Tip(c, widgets.Label(c, name, 14, widgets.Ink).FontWeight(600), name)
 				widgets.Label(c, k.Masked, 12, widgets.Body).Font(widgets.Tokens.Font.Mo)
@@ -251,7 +251,7 @@ func saveKeyDetails(p ProviderInfo, k provider.KeyInfo, name, weight, protocol s
 	return providerSaveError(provider.Save(*live))
 }
 
-func (d *Manager) manageKey(p ProviderInfo, k provider.KeyInfo) {
+func (d *Manager) ManageKey(p ProviderInfo, k provider.KeyInfo) {
 	d.Host.Prepare("编辑上游密钥", func(ctx context.Context) (*core.Sheet, error) {
 		live, err := currentKey(p, k)
 		if err != nil {

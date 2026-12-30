@@ -33,6 +33,7 @@ type ResourceLibrary struct {
 	dir         string
 	trashError  string
 	memories    core.Dataset[memoryBook]
+	native      core.Dataset[NativeCatalog]
 }
 
 type Resource struct {
@@ -41,6 +42,7 @@ type Resource struct {
 	disabled   bool
 	bundle     string
 	bundleKind string
+	native     *nativeItem
 	group      string
 	projects   []projectUse
 	written    int
@@ -272,25 +274,24 @@ func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 		d.resourceTrashView(c, lib)
 		return
 	}
+	d.NativeCatalog(lib)
 	d.ResourceMenu.CategoryIcons = true
 	d.Split(c, &d.ResourceMenu, "资源类型", d.menuCounts(lib), d.OpenResourceKind, func(kind string) {
 		if kind == memoryKind {
 			d.memoryView(c, lib)
 			return
 		}
+		if isBundleKind(kind) {
+			d.bundleView(c, lib, kind)
+			return
+		}
 		items := lib.Categories[kind]
 		shown := d.filtered(kind, lib, items)
 		summary := fmt.Sprintf("本机资源   /   %d 项", len(shown))
-		if isBundleKind(kind) {
-			summary = fmt.Sprintf("托管 %d 项", len(shown))
-		} else if kind == "技能" && d.DetailWidth() < 492 {
+		if kind == "技能" && d.DetailWidth() < 492 {
 			summary = fmt.Sprintf("%d 项", len(shown))
 		}
 		widgets.TitleRow(c, kind, summary, func() {
-			if isBundleKind(kind) {
-				d.bundleActions(c, lib, kind)
-				return
-			}
 			switch kind {
 			case "技能":
 				groups := func() { d.skillGroups(lib) }
@@ -307,6 +308,7 @@ func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 				widgets.IconButton(c, "plus", "新建技能", false, func() { d.newSkill(lib) })
 				widgets.IconButton(c, "export", "安装技能", true, func() { d.installSkill(lib) })
 			case "MCP 服务":
+				widgets.Button(c, "MCP 市场", false, func() { d.OpenResourceMarket(lib, "MCP 服务") })
 				widgets.IconButton(c, "plus", "添加服务", true, func() { d.editServer("") })
 			case "指令集":
 				widgets.IconButton(c, "plus", "新建指令集", false, d.newInstructionSet)
@@ -325,27 +327,11 @@ func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 			}
 		})
 		widgets.Rule(c)
-		widgets.Row(c, 43).Gap(6).Children(func() {
-			hint := "搜索" + kind + "或 Agent"
-			if isBundleKind(kind) {
-				hint = "搜索名称、组件或 Agent"
-			}
-			search := widgets.Tip(c, widgets.Flex(widgets.SearchField(c, "本机资源查询", &d.ResourceQuery, hint)), "搜索资源   Ctrl F")
-			if d.FocusResource {
-				d.FocusResource = false
-				search.Focus()
-			}
-			if kind != "项目" {
-				widgets.ChoiceBar(c, "资源分配", d.resourceFilter, resourceFilters, false, func(value string) { d.resourceFilter = value })
-			}
-		})
-		d.scopeBar(c, lib, kind)
+		d.resourceSearch(c, lib, kind, "搜索"+kind+"或 Agent")
 		if len(shown) == 0 {
 			if d.filteredView() {
 				widgets.Empty(c, "暂无匹配的"+kind)
 				widgets.IconButton(c, "close", "清除筛选", false, func() { d.SetAgentFilter("") })
-			} else if kind == piKind || kind == claudeKind {
-				widgets.Empty(c, "资源库尚未托管"+kind)
 			} else {
 				widgets.Empty(c, "暂无"+kind)
 				if kind == "技能" || kind == "MCP 服务" {
@@ -371,16 +357,21 @@ func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 			}
 		}
 		widgets.List(c.Key(kind).Key(d.resourceFilter).Key(d.ResourceQuery).Key(d.AgentFilter).Key(d.projectFilter), nil, len(shown), func(i int) {
-			if isBundleKind(kind) {
-				d.bundleRow(c.Key(shown[i].Name), lib, kind, shown[i])
-				return
-			}
 			d.resourceRow(c, lib, kind, shown[i], quick)
 		})
 	})
 }
 
 var resourceFilters = []widgets.NamedValue{{Name: "全部"}, {Value: "assigned", Name: "已分配"}, {Value: "free", Name: "未分配"}}
+
+// SearchTerms exposes only labels already shown by the resource list.
+func (lib *ResourceLibrary) SearchTerms(r Resource) string {
+	if r.bundleKind != "" {
+		info := lib.bundles[r.Name]
+		return info.description + " " + info.components
+	}
+	return r.group + " " + r.bundle
+}
 
 func (lib *ResourceLibrary) matches(r Resource, query string) bool {
 	if r.bundleKind != "" {
@@ -432,7 +423,7 @@ func (d *Library) resourceRow(c *ui.Context, lib *ResourceLibrary, kind string, 
 	}
 	c = c.Key(kind + "\x00" + r.Name + "\x00" + r.Note)
 	widgets.Row(c, 56).Gap(5).Children(func() {
-		widgets.Flex(widgets.Action(c, "打开 "+r.Name, edit)).Height(49).Justify(ui.Start).PaddingX(5).Children(func() {
+		widgets.Flex(widgets.Action(c, "打开 "+r.Name, edit)).Height(49).Justify(ui.Start).PaddingX(10).Children(func() {
 			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 				widgets.Tip(c, widgets.Label(c, r.Name, 15, widgets.Ink).FontWeight(600), r.Name)
 				note := d.rowNote(kind, r, quick)

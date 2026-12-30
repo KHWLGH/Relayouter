@@ -247,7 +247,7 @@ func (l *agentModelList) view(c *ui.Context) {
 			}
 			on := m.selected && !m.locked
 			ui.Checkbox(c.Key("选中"), &on, "").Label("列出 " + m.ID).Disabled(m.locked).OnChange(func() { l.selectModel(m, on) })
-			widgets.Tip(c, widgets.Flex(widgets.Action(c, "切换列表模型 "+m.ID, func() {
+			widgets.Tip(c, widgets.Flex(widgets.TextAction(c, "切换列表模型 "+m.ID, func() {
 				l.selectModel(m, !m.selected)
 			})).Height(45).Gap(7).Disabled(m.locked), m.ID).Children(func() {
 				if m.provider != "" {

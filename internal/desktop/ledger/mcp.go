@@ -234,7 +234,7 @@ func (d *Explorer) mcpToolRow(c *ui.Context, q stats.Query, t usage.ToolCalls) {
 	name := tool + " · " + server
 	last := t.Last.In(widgets.DisplayZone())
 	widgets.Row(c, 49).PaddingX(6).Gap(8).Children(func() {
-		widgets.Flex(widgets.Action(c, "查看调用 "+name, func() { d.mcpDrill(q, false) })).Height(46).Gap(8).Children(func() {
+		widgets.Flex(widgets.TextAction(c, "查看调用 "+name, func() { d.mcpDrill(q, false) })).Height(46).Gap(8).Children(func() {
 			widgets.Flex(ui.Column(c)).Gap(2).Children(func() {
 				widgets.Tip(c, widgets.Label(c, tool, 14, widgets.Ink).FontWeight(600), tool)
 				widgets.Tip(c, widgets.Label(c, server, 12, widgets.Body), server)

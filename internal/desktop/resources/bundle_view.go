@@ -1,0 +1,176 @@
+package resources
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/library"
+	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+)
+
+// NativeCatalog belongs to a single library snapshot. Its rows share the
+// library's filters but keep the Agent's own install and removal semantics.
+type NativeCatalog struct {
+	Items map[string][]Resource
+	empty []library.PiHere
+}
+
+type nativeItem struct {
+	pi     *library.PiHere
+	ext    *library.PiExt
+	pkg    *library.PiPackage
+	claude nativePackage
+}
+
+func (d *Library) NativeCatalog(lib *ResourceLibrary) *NativeCatalog {
+	if lib == nil {
+		return nil
+	}
+	if lib.native.Issue == "" {
+		core.LoadData(d.Runtime, &lib.native, false, func(ctx context.Context) (*NativeCatalog, error) {
+			claude := nativeClaudePackages(lib.projects)
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			return nativeRows(lib.projects, claude, visiblePis()), ctx.Err()
+		})
+	}
+	return lib.native.Data
+}
+
+func nativeRows(projects []*library.Project, claude []nativePackage, pis []library.PiHere) *NativeCatalog {
+	catalog := &NativeCatalog{Items: make(map[string][]Resource)}
+	add := func(kind, group, agent, name, note string, item *nativeItem) {
+		row := Resource{Name: name, Note: note, Agents: []string{agent}, group: group, native: item}
+		for _, project := range projects {
+			if item.pkg != nil && project.Pi[item.pkg.Source] != "" || item.pi == nil && item.claude.assigned(project) != "" {
+				row.projects = append(row.projects, projectUse{Dir: project.Dir, Agents: row.Agents})
+			}
+		}
+		catalog.Items[kind] = append(catalog.Items[kind], row)
+	}
+	for _, p := range claude {
+		add(claudeKind, "Claude Code 本机安装", "claude", p.name, p.status(projects), &nativeItem{claude: p})
+	}
+	for i := range pis {
+		pi := &pis[i]
+		if piUnavailable(*pi) != "" || len(pi.Extensions)+len(pi.Packages) == 0 {
+			catalog.empty = append(catalog.empty, *pi)
+			continue
+		}
+		group := piLabel(*pi)
+		for j := range pi.Extensions {
+			ext := &pi.Extensions[j]
+			add(piKind, group, pi.ID, piSafeName(ext.Name, "独立扩展"), "独立扩展", &nativeItem{pi: pi, ext: ext})
+		}
+		for j := range pi.Packages {
+			pkg := &pi.Packages[j]
+			add(piKind, group, pi.ID, piPackageLabel(*pkg), piSafeName(pkg.Version, ""), &nativeItem{pi: pi, pkg: pkg})
+		}
+	}
+	return catalog
+}
+
+func (d *Library) resourceSearch(c *ui.Context, lib *ResourceLibrary, kind, hint string) {
+	widgets.Row(c, 43).Gap(6).Children(func() {
+		search := widgets.Tip(c, widgets.Flex(widgets.SearchField(c, "本机资源查询", &d.ResourceQuery, hint)), "搜索资源   Ctrl F")
+		if d.FocusResource {
+			d.FocusResource = false
+			search.Focus()
+		}
+		if kind != "项目" {
+			widgets.ChoiceBar(c, "资源分配", d.resourceFilter, resourceFilters, false, func(value string) { d.resourceFilter = value })
+		}
+	})
+	d.scopeBar(c, lib, kind)
+}
+
+func (d *Library) bundleView(c *ui.Context, lib *ResourceLibrary, kind string) {
+	managed := d.filtered(kind, lib, lib.Categories[kind])
+	var native []Resource
+	var empty []library.PiHere
+	if kind == piKind || kind == claudeKind {
+		if catalog := lib.native.Data; catalog != nil {
+			native = d.filtered(kind, lib, catalog.Items[kind])
+			if kind == piKind && d.ResourceQuery == "" && d.projectFilter == "" && d.resourceFilter == "" {
+				for _, pi := range catalog.empty {
+					if d.AgentFilter == "" || d.AgentFilter == pi.ID {
+						empty = append(empty, pi)
+					}
+				}
+			}
+		}
+	}
+	summary := fmt.Sprintf("本机 %d  ·  托管 %d", len(native), len(managed))
+	if d.DetailWidth() < 395 || kind != piKind && kind != claudeKind {
+		summary = fmt.Sprintf("%d 项", len(native)+len(managed))
+	}
+	busy := d.Saving || d.Shelf.Busy || d.Shelf.Issue != ""
+	widgets.TitleRow(c, kind, summary, func() {
+		if len(lib.Categories[kind]) > 0 {
+			check := func() { d.checkBundles(lib, kind) }
+			if d.DetailWidth() < 480 {
+				widgets.Quick(c, "refresh", "检查托管更新", check).Disabled(busy)
+			} else {
+				widgets.Button(c, "检查托管更新", false, check).Disabled(busy)
+			}
+		}
+		widgets.IconButton(c, "plus", "导入托管", kind != claudeKind && kind != piKind, func() { d.addBundle(lib, kind) }).Label("安装 " + kind).Disabled(busy)
+		switch kind {
+		case claudeKind:
+			widgets.Button(c, "官方市场", true, func() { d.claudeMarket(lib) }).Disabled(busy)
+		case piKind:
+			widgets.Button(c, "安装到 Pi", true, func() { d.installPi(lib) }).Disabled(busy)
+		}
+	})
+	widgets.Rule(c)
+	d.resourceSearch(c, lib, kind, "搜索名称、组件或 Agent")
+	if lib.native.Busy {
+		widgets.Label(c, "正在读取本机安装…", 13, widgets.Body)
+	}
+	if len(native)+len(managed)+len(empty) == 0 {
+		if d.filteredView() {
+			widgets.Empty(c, "暂无匹配的"+kind)
+			widgets.IconButton(c, "close", "清除筛选", false, func() { d.SetAgentFilter("") })
+		} else if !lib.native.Busy {
+			widgets.Empty(c, "暂无"+kind)
+		}
+		return
+	}
+	list := c.Key(kind).Key(d.resourceFilter).Key(d.ResourceQuery).Key(d.AgentFilter).Key(d.projectFilter)
+	widgets.List(list, nil, len(native)+len(empty)+len(managed), func(i int) {
+		row := list.Key(i)
+		ui.Column(row).FillWidth().Children(func() {
+			switch {
+			case i < len(native):
+				r := native[i]
+				if i == 0 || r.group != native[i-1].group {
+					bundleHeading(row, r.group)
+				}
+				item := r.native
+				if item.pi != nil {
+					d.nativePiRow(row, lib, *item.pi, item.ext, item.pkg)
+				} else {
+					d.nativePackageRow(row, lib, item.claude)
+				}
+			case i < len(native)+len(empty):
+				pi := empty[i-len(native)]
+				widgets.KeyValue(row, piLabel(pi), widgets.Fallback(piUnavailable(pi), "暂无扩展或包"))
+			default:
+				j := i - len(native) - len(empty)
+				if j == 0 {
+					bundleHeading(row, "资源库托管")
+				}
+				d.bundleRow(row.Key(managed[j].Name), lib, kind, managed[j])
+			}
+		})
+	})
+}
+
+func bundleHeading(c *ui.Context, title string) {
+	widgets.Row(c, 31).PaddingX(10).Children(func() {
+		widgets.Tip(c, widgets.Label(c, title, 13, widgets.Body).FontWeight(600), title)
+	})
+}
