@@ -68,12 +68,14 @@ func TestLiveGatewayPort(t *testing.T) {
 	server := gateway.New()
 	done := make(chan error, 1)
 	go func() { done <- server.ListenAndServe(ctx) }()
-	for server.Addr() == "" {
+	// Magpie publishes the bound socket before it finishes initializing
+	// the HTTP handler. Wait for this process to answer on that socket.
+	for server.Addr() == "" || gateway.ServedBy().Pid != os.Getpid() {
 		select {
 		case err := <-done:
 			t.Fatalf("listener: %v", err)
 		case <-ctx.Done():
-			t.Fatal(ctx.Err())
+			t.Fatalf("gateway did not become ready, configured %q, listening %q: %v", gateway.Addr(), server.Addr(), ctx.Err())
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
