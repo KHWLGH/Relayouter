@@ -38,7 +38,6 @@ func TestBalanceCardsStackBesidePlan(t *testing.T) {
 	widgets.LoadDesign()
 	d := mixedQuotaFixture()
 	for _, width := range []int{defaultWidth, 1004, 1440} {
-		d.expandRail = width >= 1004
 		tt := ui.NewTester(d.view, width, 760)
 		find := func(prefix string, index int) ui.Rect {
 			t.Helper()
@@ -69,7 +68,6 @@ func TestBalanceCardsStackBesidePlan(t *testing.T) {
 		}
 		d.ToggleCard(key)
 	}
-	d.expandRail = false
 	tt := ui.NewTester(d.view, minWidth, 1000)
 	var previous ui.Rect
 	for _, q := range d.Quotas {

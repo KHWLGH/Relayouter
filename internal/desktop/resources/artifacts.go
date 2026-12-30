@@ -141,10 +141,12 @@ func (d *Library) Artifacts(c *ui.Context, art *ArtCollection) {
 	}
 	items := d.artifactItems(art)
 	if len(items) == 0 {
-		widgets.Empty(c, "这里还没有作品")
-		if len(art.Items)+len(art.archived) == 0 {
-			widgets.Button(c, "导入分享链接", false, d.importArtifact)
-		}
+		widgets.EmptyPage(c).Children(func() {
+			widgets.EmptyScene(c, widgets.WindblownPages, "这里还没有作品")
+			if len(art.Items)+len(art.archived) == 0 {
+				widgets.Button(c, "导入分享链接", false, d.importArtifact)
+			}
+		})
 		return
 	}
 	d.Split(c, &d.artMenu, "作品或文件夹", items, nil, func(id string) {

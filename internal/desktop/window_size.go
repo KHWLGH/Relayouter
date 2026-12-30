@@ -15,7 +15,7 @@ import (
 const (
 	defaultWidth, defaultHeight = 660, 600
 	minWidth, minHeight         = 560, 420
-	sidebarMin                  = 138
+	railWidth                   = 52
 )
 
 var zoomSteps = []int{80, 90, 100, 110, 115, 120, 125, 150}
@@ -27,22 +27,21 @@ func validZoom(percent int) int {
 	return 100
 }
 
-func (d *desktop) railCollapsed(width float32) bool {
-	return !d.expandRail || width < minWidth+sidebarMin-1
+func (d *desktop) sidebarWidth(width float32) float32 {
+	if d.preferTopNav || width < minWidth+railWidth {
+		return 0
+	}
+	return railWidth
 }
 
 func (d *desktop) toggleRail(width float32) {
-	d.expandRail = d.railCollapsed(width)
-	d.compact = !d.expandRail
-	d.fitWindow(false)
-	d.SavePreferences()
-}
-
-func (d *desktop) minimumLayout() int {
-	if d.expandRail {
-		return minWidth + sidebarMin
+	d.preferTopNav = d.sidebarWidth(width) > 0
+	if width < minWidth+railWidth {
+		// Make room on an explicit toggle, but allow resizing back to the top bar.
+		target := math.Ceil(float64((minWidth+railWidth)*d.zoomPercent) / 100)
+		d.fitWindow(false, int(target))
 	}
-	return minWidth
+	d.SavePreferences()
 }
 
 func (d *desktop) initialWindow(work mygo.Rectangle) mygo.WindowOptions {
@@ -51,7 +50,7 @@ func (d *desktop) initialWindow(work mygo.Rectangle) mygo.WindowOptions {
 		width, height = d.savedWidth, d.savedHeight
 	}
 	// Zooming out keeps the same resize limits. Zooming in grows them.
-	mw := max(d.minimumLayout(), d.minimumLayout()*d.zoomPercent/100)
+	mw := max(minWidth, minWidth*d.zoomPercent/100)
 	mh := max(minHeight, minHeight*d.zoomPercent/100)
 	if work.Width > 0 {
 		width, mw = min(width, work.Width), min(mw, work.Width)
@@ -66,7 +65,7 @@ func (d *desktop) initialWindow(work mygo.Rectangle) mygo.WindowOptions {
 	}
 }
 
-func (d *desktop) fitWindow(reset bool) {
+func (d *desktop) fitWindow(reset bool, requestedWidth int) {
 	if d.Win == nil {
 		return
 	}
@@ -80,10 +79,11 @@ func (d *desktop) fitWindow(reset bool) {
 	if d.Win.IsMaximized() || d.Win.IsFullScreen() {
 		return
 	}
-	if !reset && b.Width >= opts.MinWidth && b.Height >= opts.MinHeight {
+	width := max(opts.MinWidth, min(requestedWidth, work.Width))
+	if !reset && b.Width >= width && b.Height >= opts.MinHeight {
 		return
 	}
-	b.Width, b.Height = max(b.Width, opts.MinWidth), max(b.Height, opts.MinHeight)
+	b.Width, b.Height = max(b.Width, width), max(b.Height, opts.MinHeight)
 	if reset {
 		b.Width, b.Height = opts.Width, opts.Height
 	}
@@ -94,8 +94,8 @@ func (d *desktop) fitWindow(reset bool) {
 
 func (d *desktop) resetWindow() {
 	d.savedWidth, d.savedHeight, d.zoomPercent = 0, 0, 100
-	d.compact, d.expandRail = false, false
-	d.fitWindow(true)
+	d.preferTopNav = false
+	d.fitWindow(true, 0)
 	d.SavePreferences()
 }
 
@@ -104,7 +104,7 @@ func (d *desktop) setZoom(percent int) {
 		return
 	}
 	d.zoomPercent = validZoom(percent)
-	d.fitWindow(false)
+	d.fitWindow(false, 0)
 	d.SavePreferences()
 }
 
@@ -131,7 +131,7 @@ func (d *desktop) applyZoom(c *ui.Context) {
 	// pass after SetZoom. A small work area can cap the preferred scale.
 	w = float32(math.Round(float64(w * c.Zoom())))
 	h = float32(math.Round(float64(h * c.Zoom())))
-	scale := min(float32(d.zoomPercent)/100, w/float32(d.minimumLayout()), h/minHeight)
+	scale := min(float32(d.zoomPercent)/100, w/minWidth, h/minHeight)
 	if scale > 0 {
 		c.SetZoom(scale)
 	}

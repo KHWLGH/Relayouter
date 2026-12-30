@@ -3,29 +3,25 @@
   "unit": "px at 100% scale",
   "color": {
     "day": {
-      "paper": "#F8F8F6",
-      "rail": "#EBEBE9",
+      "paper": "#F3F3F2",
+      "rail": "#E9E9E8",
       "ink": "#181819",
       "text": "#5D5D5F",
-      "line": "#D4D4D1",
+      "line": "#CECECC",
       "dim": "#989896",
-      "shade": "#EAEAE7",
-      "soft": "#F1F1EF",
-      "sky": "#ADADAD",
-      "skyInk": "#121212",
+      "shade": "#E2E2E0",
+      "soft": "#E8E8E7",
       "reverse": "#FFFFFF"
     },
     "night": {
       "paper": "#1C1C1D",
-      "rail": "#141415",
+      "rail": "#181819",
       "ink": "#F1F1EF",
       "text": "#B1B1AF",
       "line": "#414142",
       "dim": "#797977",
       "shade": "#303031",
       "soft": "#252526",
-      "sky": "#ADADAD",
-      "skyInk": "#121212",
       "reverse": "#141415"
     }
   },
@@ -56,15 +52,11 @@
     "sceneRow": 42,
     "logRow": 54,
     "buttonHeight": 38,
-    "cornerRadius": 4,
+    "cornerRadius": 2,
     "divider": 1,
     "drawerWidth": 632
   },
   "decoration": {
-    "echoOffset": [
-      3.5,
-      3.5
-    ],
     "rainSlope": 0.3333333333333333,
     "idleAnimation": false
   },

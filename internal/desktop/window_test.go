@@ -147,7 +147,11 @@ func TestSmallWindow(t *testing.T) {
 		}
 	}
 	widgets.LoadDesign()
-	for _, size := range [][2]int{{defaultWidth, defaultHeight}, {minWidth, minHeight}, {720, 480}, {850, 540}, {880, 520}, {887, 593}} {
+	for _, size := range [][2]int{
+		{defaultWidth, defaultHeight}, {minWidth, minHeight},
+		{minWidth + railWidth - 1, minHeight}, {minWidth + railWidth, minHeight},
+		{720, 480}, {850, 540}, {880, 520}, {887, 593},
+	} {
 		d := fixture()
 		tester := ui.NewTester(d.view, size[0], size[1])
 		for _, title := range []string{"关闭窗口", "切换侧栏", "快速查找", "用量 请求", "供应商", "网关", "插件", "设置", "刷新本机账本", "近 30 天"} {
@@ -202,7 +206,7 @@ func TestPrimaryNavigation(t *testing.T) {
 	widgets.LoadDesign()
 	for _, rail := range []bool{false, true} {
 		d := fixture()
-		d.expandRail = rail
+		d.preferTopNav = !rail
 		tt := ui.NewTester(d.view, 910, 580)
 		check := func(want string) {
 			t.Helper()
@@ -245,7 +249,7 @@ func TestOptionalPageNavigation(t *testing.T) {
 	widgets.LoadDesign()
 	for _, rail := range []bool{false, true} {
 		d := fixture()
-		d.expandRail = rail
+		d.preferTopNav = !rail
 		tt := ui.NewTester(d.view, 940, 580)
 		clickOn(t, tt, "资源库")
 		clickOn(t, tt, "会话")
@@ -464,7 +468,7 @@ func TestPluginWindowLayout(t *testing.T) {
 		{1047, 630, 150, 1.5, true},
 	} {
 		d := fixture()
-		d.expandRail, d.zoomPercent = layout.sidebar, layout.zoom
+		d.preferTopNav, d.zoomPercent = !layout.sidebar, layout.zoom
 		d.Plugins.Busy = true
 		tt := ui.NewTester(d.view, layout.width, layout.height)
 		tt.SetScale(layout.dpi)
@@ -573,14 +577,14 @@ func TestWindowZoomAndNavigation(t *testing.T) {
 	if err := os.MkdirAll(cfg, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(cfg, "window.json"), []byte(`{"Width":900,"Height":610,"Zoom":0,"Usage":{"LastTab":"会话"}}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(cfg, "window.json"), []byte(`{"Width":900,"Height":610,"Zoom":0,"ExpandRail":true,"Compact":true,"Usage":{"LastTab":"会话"}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	d := fixture()
 	d.loadPreferences()
 	work := mygo.Rectangle{Width: 1600, Height: 900}
 	opts := d.initialWindow(work)
-	if opts.Width != 900 || opts.Height != 610 || d.zoomPercent != 100 || d.Options.LastTab != "会话" {
+	if opts.Width != 900 || opts.Height != 610 || d.zoomPercent != 100 || d.Options.LastTab != "会话" || d.sidebarWidth(900) != railWidth {
 		t.Fatalf("older window preferences lost: %d × %d, %d%%", opts.Width, opts.Height, d.zoomPercent)
 	}
 	tt := ui.NewTester(d.view, 900, 610)
@@ -595,20 +599,29 @@ func TestWindowZoomAndNavigation(t *testing.T) {
 		t.Fatal("zoom in did not reflow the view")
 	}
 	tt.Key(ui.Cmd, ui.KeyB)
-	if !d.expandRail {
-		t.Fatal("sidebar did not expand")
+	if d.sidebarWidth(900) != 0 {
+		t.Fatal("shortcut did not switch to top navigation")
 	}
 	again := newDesktop()
 	again.loadPreferences()
-	if again.zoomPercent != 110 || !again.expandRail || again.Options.LastTab != "会话" {
+	if again.zoomPercent != 110 || again.sidebarWidth(900) != 0 || again.Options.LastTab != "会话" {
 		t.Fatal("restart lost window or usage preferences")
 	}
 	tt.Key(ui.Cmd, ui.Key0)
 	if d.zoomPercent != 100 {
 		t.Fatal("zoom reset failed")
 	}
+	clickOn(t, tt, "切换侧栏")
+	if d.sidebarWidth(defaultWidth) != railWidth || d.sidebarWidth(minWidth+railWidth-1) != 0 || d.sidebarWidth(minWidth+railWidth) != railWidth {
+		t.Fatal("the sidebar should move to the top only below the content width limit")
+	}
+	again.loadPreferences()
+	if again.sidebarWidth(900) != railWidth {
+		t.Fatal("restart lost the sidebar preference")
+	}
+	tt.Key(ui.Cmd, ui.KeyB)
 	d.resetWindow()
-	if opts = d.initialWindow(work); opts.Width != defaultWidth || opts.Height != defaultHeight || !d.railCollapsed(defaultWidth) {
+	if opts = d.initialWindow(work); opts.Width != defaultWidth || opts.Height != defaultHeight || d.sidebarWidth(defaultWidth) != railWidth {
 		t.Fatal("reset lost the default navigation or size")
 	}
 	for _, zoom := range zoomSteps {

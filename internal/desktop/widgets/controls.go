@@ -105,11 +105,11 @@ func ScrollPage(c *ui.Context, id string, fn func()) {
 type Item struct{ ID, Name, Note string }
 
 func SearchField(c *ui.Context, key string, value *string, hint string) ui.Element {
-	return ui.TextInput(c.Key(key), value).Height(30).FontSize(13).FillWidth().Background(Soft).Border(1, Line).Radius(6).Placeholder(hint)
+	return ui.TextInput(c.Key(key), value).Height(30).FontSize(13).FillWidth().Placeholder(hint).
+		Background(Soft).BorderWidth(0, 0, 1, 0).BorderColor(Dim).Radius(Tokens.Sizes.CornerRadius)
 }
 
-// Keep MyGo's keyboard, pointer and accessibility behavior. Its stock white
-// thumb disappears against the light active track of our dark theme.
+// Swap ink and paper as the thumb travels, including in the dark theme.
 func Switch(c *ui.Context, on *bool) ui.Element {
 	sw := ui.SwitchBase(c, on).Size(36, 20).Radius(10)
 	target := float32(0)
@@ -117,14 +117,13 @@ func Switch(c *ui.Context, on *bool) ui.Element {
 		target = 1
 	}
 	position := sw.Animate("slide", target, 140*time.Millisecond)
-	sw.Background(Line.Mix(Ink, .15).Mix(Ink, position))
-	thumb := ui.RGB(255, 255, 255).Mix(Reverse, position)
+	sw.Background(Paper.Mix(Ink, position)).Border(1, Dim.Mix(Ink, position))
+	thumb := Body.Mix(Reverse, position)
 	if c.Direction() == ui.RightToLeft {
 		position = 1 - position
 	}
 	return sw.Draw(func(p *ui.Painter, r ui.Rect) {
-		box := ui.Rect{X: r.X + 2 + position*(r.W-r.H), Y: r.Y + 2, W: r.H - 4, H: r.H - 4}
-		p.Shadow(box, box.H/2, 0, 1, 3, 0, ui.RGBA(0, 0, 0, .22))
+		box := ui.Rect{X: r.X + 4 + position*(r.W-r.H), Y: r.Y + 4, W: r.H - 8, H: r.H - 8}
 		p.Fill(box, thumb, box.H/2)
 	})
 }
@@ -200,12 +199,12 @@ func Paragraph(c *ui.Context, text string) {
 
 func Input(c *ui.Context, title, hint string, value *string) ui.Element {
 	Label(c, title, 14, Body).MarginTop(14).MarginBottom(8)
-	return ui.TextInput(c.Key(title), value).Label(title).Placeholder(hint).FillWidth().Height(38).PaddingX(10).Border(1, Line).Background(Soft).Radius(4)
+	return ui.TextInput(c.Key(title), value).Label(title).Placeholder(hint).FillWidth().Height(38).PaddingX(10).Border(1, Line).Background(Soft).Radius(Tokens.Sizes.CornerRadius)
 }
 
 func Area(c *ui.Context, title string, value *string, height float32) {
 	Label(c, title, 14, Body).MarginTop(16).MarginBottom(8)
-	ui.TextArea(c.Key(title), value).Label(title).FillWidth().Height(height).Padding(12).Border(1, Line).Background(Soft).Radius(4).FontSize(14)
+	ui.TextArea(c.Key(title), value).Label(title).FillWidth().Height(height).Padding(12).Border(1, Line).Background(Soft).Radius(Tokens.Sizes.CornerRadius).FontSize(14)
 }
 
 func SectionLabel(c *ui.Context, title string) {

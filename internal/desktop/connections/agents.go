@@ -26,16 +26,17 @@ func (d *Manager) AgentView(c *ui.Context, catalog *AgentCatalog) {
 		widgets.Button(c, "重新检测", false, d.Host.Reload)
 		return
 	}
-	widgets.Flex(ui.Row(c.Key("本机 Agent"))).FillWidth().MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+	widgets.Flex(ui.Row(c.Key("本机 Agent"))).FillWidth().MinHeight(0).AlignItems(ui.Stretch).Gap(widgets.PaneGap(d.ContentWidth)).Children(func() {
 		id := d.agentDirectory(c, catalog)
-		ui.Box(c).Width(1).Background(widgets.Line).MarginLeft(11).MarginRight(12)
 		if a, ok := catalog.Agents[id]; ok {
-			widgets.Flex(ui.Column(c.Key(id))).PaddingTop(8).Children(func() {
+			widgets.Flex(ui.Column(c.Key(id))).Children(func() {
 				d.agentHeader(c, catalog, a)
 				d.agentDetail(c, a)
 			})
 		} else {
-			widgets.Flex(ui.Column(c)).Children(func() { widgets.Empty(c, "暂无匹配的本机 Agent") })
+			widgets.Flex(ui.Column(c)).Center().Children(func() {
+				widgets.EmptyScene(c, widgets.WindblownPages, "暂无匹配的本机 Agent")
+			})
 		}
 	})
 }
@@ -47,7 +48,7 @@ func (d *Manager) agentHeader(c *ui.Context, catalog *AgentCatalog, a AgentInfo)
 	if a.Connected {
 		wire = "断开接入"
 	}
-	widgets.Row(c, 52).Gap(7).PaddingX(8).Background(widgets.Soft).Radius(8).Children(func() {
+	widgets.Row(c, 52).Gap(7).Children(func() {
 		widgets.Brand(c, a.ID, widgets.Fallback(d.Clients.Icons[a.ID], a.Icon), 31)
 		widgets.Flex(ui.Column(c)).Gap(2).Children(func() {
 			widgets.Tip(c, widgets.Label(c, a.Name, 16, widgets.Ink).FontWeight(680), a.Name)
@@ -133,7 +134,7 @@ func (d *Manager) agentDetail(c *ui.Context, a AgentInfo) {
 	left := min(510, width*.49)
 	widgets.Flex(ui.Row(c)).FillWidth().MinHeight(0).AlignItems(ui.Stretch).Gap(16).Children(func() {
 		ui.Column(c).Width(left).Children(func() { d.agentSettings(c, a, fields, left) })
-		ui.Box(c).Width(1).Background(widgets.Line)
+		widgets.PaneDivider(c)
 		widgets.Flex(ui.Column(c)).Children(func() { d.agentModels(c, a, main) })
 	})
 }
@@ -249,7 +250,7 @@ func (d *Manager) showUsage(c *ui.Context, id string, byAgent bool, width float3
 		if g.ID != id {
 			continue
 		}
-		widgets.Row(c, 70).PaddingX(12).Gap(8).Background(widgets.Soft).Radius(9).Children(func() {
+		widgets.Row(c, 70).Gap(8).Children(func() {
 			values := [][2]string{{"请求次数", widgets.Number(g.Calls)}, {"Token", widgets.ShortNum(g.Tokens)}, {"估算费用", widgets.Money(g.Cost, g.Provider, -1)}}
 			if width >= 480 {
 				values = append(values, [2]string{"平均首字", widgets.Seconds(g.TTFT)}, [2]string{"首字 P95", widgets.Seconds(g.P95)})

@@ -4,7 +4,7 @@ type Prefs struct {
 	Night, Compact             bool
 	QuitOnClose, ManualGateway bool
 	AllowCodexRestart          bool
-	ExpandRail                 bool
+	ExpandRail                 bool `json:",omitempty"` // Legacy wide sidebar preference.
 	Width, Height, Zoom        int
 	Usage                      usagePreferences
 }

@@ -156,7 +156,7 @@ func (d *Inspector) TracePage(c *ui.Context, v *TraceView) {
 		return
 	}
 	if len(v.items) == 0 {
-		widgets.Empty(c, "当前没有路由记录")
+		widgets.EmptyScene(c, widgets.Platform, "当前没有路由记录")
 		return
 	}
 	d.SplitFiltered(c, &d.RouteMenu, "路由记录", func(q string) []widgets.Item {

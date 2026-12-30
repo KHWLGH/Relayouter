@@ -605,6 +605,32 @@ func TestOverviewControls(t *testing.T) {
 	}
 }
 
+func TestOverviewQuotaLayout(t *testing.T) {
+	widgets.LoadDesign()
+	for _, top := range []bool{false, true} {
+		d := fixture()
+		d.preferTopNav = top
+		d.Options.Lines = true
+		tt := ui.NewTester(d.view, defaultWidth, defaultHeight)
+		plot, ok := tt.Find("对比趋势")
+		if !ok {
+			t.Fatal("missing overview plot")
+		}
+		heading, ok := tt.Find("概览账号额度")
+		if !ok || heading.Y < plot.Y+plot.H {
+			t.Fatalf("quota header %v should follow the trend %v", heading, plot)
+		}
+		metrics := []string{"请求次数趋势", "预估费用趋势", "缓存命中率趋势", "平均首字耗时趋势"}
+		for i, q := range d.Quotas {
+			cell, found := tt.Find("额度 " + allowance.CardID(q))
+			metric, ok := tt.Find(metrics[i])
+			if !found || !ok || cell.X != metric.X || cell.Y < heading.Y+heading.H || cell.Y+cell.H > defaultHeight {
+				t.Fatalf("top=%v: account %s at %v should fit below the plot and align with %v", top, q.Name, cell, metric)
+			}
+		}
+	}
+}
+
 func TestOverviewQuotaAccess(t *testing.T) {
 	widgets.LoadDesign()
 	for _, size := range [][2]int{{defaultWidth, defaultHeight}, {minWidth, minHeight}} {

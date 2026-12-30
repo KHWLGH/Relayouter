@@ -220,6 +220,7 @@ func (d *Manager) GatewayPage(c *ui.Context, g *GatewayView) {
 
 func (d *Manager) gatewaySummary(c *ui.Context, g *GatewayView) {
 	state := "网关未运行"
+	icon := "Gateway"
 	switch {
 	case d.GatewayBusy && d.Running != nil:
 		state = "网关正在停止"
@@ -231,10 +232,13 @@ func (d *Manager) gatewaySummary(c *ui.Context, g *GatewayView) {
 		state = "外部网关运行中"
 	case d.GatewayFailure != "":
 		state = "网关启动失败"
+		icon = "wire-break"
+	default:
+		icon = "signal-off"
 	}
 	widgets.Row(c, 58).Gap(9).Children(func() {
-		ui.Box(c).Size(38, 38).Radius(10).Background(widgets.Ink).Center().Children(func() {
-			widgets.Icon(c, "Gateway", 22, widgets.Reverse)
+		ui.Box(c).Size(38, 38).Center().Children(func() {
+			widgets.Icon(c, icon, 30, widgets.Ink)
 		})
 		widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 			widgets.Label(c, state, 16, widgets.Ink).FontWeight(650)

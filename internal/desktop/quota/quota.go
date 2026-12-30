@@ -160,89 +160,86 @@ func (d *Dashboard) FoldAllQuotas() {
 	d.Host.SavePreferences()
 }
 
-func (d *Dashboard) QuotaStrip(c *ui.Context, width float32) float32 {
+func (d *Dashboard) OverviewQuota(c *ui.Context, width float32) {
 	cards := d.VisibleCards()
 	paid := d.paidProviders()
-	n := len(cards) + len(paid)
-	if d.Budgets.Data != nil {
-		n += len(*d.Budgets.Data)
+	hasBudget := d.Budgets.Data != nil && len(*d.Budgets.Data) > 0
+	if len(cards) == 0 && len(paid) == 0 && !hasBudget {
+		return
 	}
-	if n == 0 {
-		return 0
+	expanded := d.Options.ExpandQuota
+	shown := cards[:min(4, len(cards))]
+	twoRows := expanded && width < 680
+	header := widgets.Row(c, widgets.OverviewQuotaHeader).Gap(14)
+	// A user may expand cached accounts before the ledger inserts its chart.
+	ready := d.Page != nil && d.Page.Query == d.Query
+	if d.focusOverviewQuota || d.quotaAwaitingLedger && ready {
+		header.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
+		d.focusOverviewQuota = false
+		d.quotaAwaitingLedger = !ready
 	}
-	height := float32(46)
-	twoRows := d.Options.ExpandQuota && width < 650
-	if d.Options.ExpandQuota {
-		height = 66
-	}
-	gap := float32(15)
-	if width < 720 {
-		gap = 8
-	}
-	widgets.Row(c, height).Gap(gap).Children(func() {
+	header.Children(func() {
 		widgets.Action(c, "概览账号额度", func() {
-			d.Options.ExpandQuota = !d.Options.ExpandQuota
+			d.Options.ExpandQuota = !expanded
+			d.focusOverviewQuota = !expanded
+			d.quotaAwaitingLedger = false
 			d.loadQuotaHistory(false)
 			d.readBudgets(false)
 			d.Host.SavePreferences()
-		}).Height(36).Gap(8).Children(func() {
-			if d.Options.ExpandQuota {
-				ui.Icon(c, widgets.DownIcon).Size(15, 15).TextColor(widgets.Body)
-			} else {
-				widgets.Icon(c, "next", 15, widgets.Body)
-			}
+		}).Height(34).Gap(8).Children(func() {
 			title := "账号额度"
 			if len(cards) == 0 {
 				title = "预算与费用"
 			}
-			widgets.Label(c, title, 14, widgets.Ink).FontWeight(650)
-			if len(cards) > 0 {
-				widgets.Label(c, widgets.Number(len(cards)), 14, widgets.Body)
+			widgets.Heading(c, title)
+			arrow := widgets.DownIcon
+			if expanded {
+				arrow = widgets.UpIcon
 			}
+			ui.Icon(c, arrow).Size(16, 16).TextColor(widgets.Body)
 		})
-		if len(cards) == 0 && !d.Options.ExpandQuota {
-			if d.Budgets.Data != nil && len(*d.Budgets.Data) > 0 {
-				cap := (*d.Budgets.Data)[0]
-				amount, _ := cap.amount()
-				widgets.Flex(widgets.Label(c, widgets.Fallback(cap.Name, cap.Provider)+" · "+amount, 14, widgets.Body))
-			} else {
-				widgets.Flex(widgets.Label(c, "按量计费", 14, widgets.Body))
-			}
-		} else if !d.Options.ExpandQuota {
-			shown := cards[:min(2, len(cards))]
-			if slices.ContainsFunc(shown, func(q provider.SubscriptionQuota) bool { return len(q.Windows) != 0 }) {
-				scope, next := "剩余", "已用"
-				if d.Options.QuotaUsed {
-					scope, next = next, scope
-				}
-				widgets.Tip(c, widgets.Action(c, "概览额度口径", func() { d.setQuotaUsed(!d.Options.QuotaUsed) }).Height(34).Gap(5), "切换为"+next+"额度").Children(func() {
-					widgets.Label(c, scope, 13, widgets.Body)
-					widgets.Icon(c, "请求路由", 14, widgets.Body)
-				})
-			}
-			for _, q := range shown {
-				name := widgets.Fallback(q.Name, q.Provider)
-				if len(shown) > 1 && shown[0].Provider == shown[1].Provider {
-					name = widgets.Fallback(d.cardAccount(q), name)
-				}
-				d.quotaPreview(c, q, name, width >= 650 || len(shown) == 1)
-			}
-		}
-		if d.Options.ExpandQuota {
-			ui.Spacer(c)
+		ui.Spacer(c)
+		switch {
+		case expanded && len(cards) > 0:
 			if !twoRows {
 				d.quotaRangeMenu(c)
 				d.AccountVisibility(c)
 				d.quotaBasis(c)
 			}
 			ui.Row(c).AlignItems(ui.Center).Children(func() { d.QuotaActions(c) })
+		case !expanded && len(cards) == 0:
+			note := "按量计费"
+			if hasBudget {
+				cap := (*d.Budgets.Data)[0]
+				amount, _ := cap.amount()
+				note = widgets.Fallback(cap.Name, cap.Provider) + " · " + amount
+			}
+			widgets.Label(c, note, 14, widgets.Body).MinWidth(0)
+		case slices.ContainsFunc(shown, func(q provider.SubscriptionQuota) bool { return len(q.Windows) > 0 }):
+			scope, next := "剩余", "已用"
+			if d.Options.QuotaUsed {
+				scope, next = next, scope
+			}
+			widgets.Tip(c, widgets.Action(c, "概览额度口径", func() { d.setQuotaUsed(!d.Options.QuotaUsed) }).Height(34).Gap(5), "切换为"+next+"额度").Children(func() {
+				widgets.Label(c, scope, 13, widgets.Body)
+				widgets.Icon(c, "请求路由", 14, widgets.Body)
+			})
 		}
-		widgets.Action(c, "全部额度", d.OpenAllQuotas).Height(34).Gap(4).PaddingX(4).Children(func() {
+		widgets.Action(c, "全部额度", d.OpenAllQuotas).Height(34).Gap(6).Shrink(0).Children(func() {
 			widgets.Label(c, "全部额度", 13, widgets.Body)
+			if len(cards) > len(shown) {
+				widgets.Label(c, widgets.Number(len(cards)), 13, widgets.Body)
+			}
 			widgets.Icon(c, "next", 16, widgets.Body)
 		})
 	})
-	if twoRows {
+	if !expanded {
+		if len(shown) > 0 {
+			d.overviewAccounts(c, shown, width)
+		}
+		return
+	}
+	if twoRows && len(cards) > 0 {
 		widgets.Row(c, 47).Gap(14).PaddingBottom(13).Children(func() {
 			d.quotaBasis(c)
 			ui.Spacer(c)
@@ -250,22 +247,14 @@ func (d *Dashboard) QuotaStrip(c *ui.Context, width float32) float32 {
 			d.AccountVisibility(c)
 		})
 	}
-	if d.Options.ExpandQuota {
-		d.quotaCheckins(c)
-		if d.Options.QuotaTable && len(cards) != 0 {
-			d.quotaTable(c, cards, width)
-		} else {
-			d.quotaCards(c, cards, width)
-		}
-		d.budgetRows(c)
-		d.spendRows(c, paid)
+	d.quotaCheckins(c)
+	if d.Options.QuotaTable && len(cards) > 0 {
+		d.quotaTable(c, cards, width)
+	} else {
+		d.quotaCards(c, cards, width)
 	}
-	widgets.Rule(c)
-	if d.Options.ExpandQuota {
-		// The chart follows the whole list. Give it its usual height.
-		return 0
-	}
-	return height + 1
+	d.budgetRows(c)
+	d.spendRows(c, paid)
 }
 
 func (d *Dashboard) QuotaReading(q provider.SubscriptionQuota) (string, float64, string) {
@@ -303,16 +292,56 @@ func (d *Dashboard) QuotaReading(q provider.SubscriptionQuota) (string, float64,
 	return value, share, tip
 }
 
-func (d *Dashboard) quotaPreview(c *ui.Context, q provider.SubscriptionQuota, name string, showMeter bool) {
-	value, share, tip := d.QuotaReading(q)
-	b := widgets.Flex(widgets.Action(c, "额度 "+allowance.CardID(q), func() { d.OpenCard(q) })).Height(36).Gap(6).PopoverMenu(d.cardMenu(q))
-	widgets.Tip(c, b, tip).Children(func() {
-		d.QuotaBrand(c, q, 17)
-		widgets.Flex(widgets.Label(c, name, 14, widgets.Body)).TruncateMiddle()
-		if showMeter && share >= 0 {
-			ui.Column(c).Width(44).Children(func() { widgets.Meter(c, share/100, 4) })
+func (d *Dashboard) overviewAccounts(c *ui.Context, shown []provider.SubscriptionQuota, width float32) {
+	gap := widgets.OverviewGap(width)
+	cell := (width+gap)/float32(len(shown)) - gap
+	counts := make(map[string]int)
+	for _, q := range shown {
+		counts[q.Provider]++
+	}
+	widgets.Row(c, widgets.OverviewQuotaRow).Gap(gap).MarginBottom(widgets.OverviewQuotaGap).Children(func() {
+		for _, q := range shown {
+			name := widgets.Fallback(q.Name, q.Provider)
+			if counts[q.Provider] > 1 {
+				name = widgets.Fallback(d.cardAccount(q), name)
+			}
+			d.quotaPreview(c, q, name, cell)
 		}
-		widgets.Label(c, value, 14, widgets.Ink).MaxWidthPercent(55)
+	})
+}
+
+func (d *Dashboard) quotaPreview(c *ui.Context, q provider.SubscriptionQuota, name string, width float32) {
+	value, share, tip := d.QuotaReading(q)
+	period := ""
+	if share >= 0 && width >= 180 {
+		for _, w := range q.Windows {
+			if w.ModelsOff {
+				continue
+			}
+			period = w.LineName()
+			if width >= 250 && w.ResetsAt != nil {
+				period += " · " + quotaResetClock(*w.ResetsAt, time.Now().In(widgets.DisplayZone()))
+			}
+			break
+		}
+	}
+	b := widgets.Flex(widgets.Action(c, "额度 "+allowance.CardID(q), func() { d.OpenCard(q) })).FillHeight().PopoverMenu(d.cardMenu(q))
+	widgets.Tip(c, b, tip).Children(func() {
+		ui.Column(c).FillWidth().Gap(4).Children(func() {
+			widgets.Row(c, 20).Gap(6).Children(func() {
+				d.QuotaBrand(c, q, 16)
+				widgets.Flex(widgets.Label(c, name, 14, widgets.Ink)).TruncateMiddle()
+				if period != "" {
+					widgets.Label(c, period, 12, widgets.Body).MaxWidthPercent(55)
+				}
+			})
+			widgets.Row(c, 20).Gap(10).Children(func() {
+				if share >= 0 {
+					widgets.Flex(ui.Column(c)).Children(func() { widgets.Meter(c, share/100, 5) })
+				}
+				widgets.Label(c, value, 14, widgets.Ink).MinWidth(0)
+			})
+		})
 	})
 }
 

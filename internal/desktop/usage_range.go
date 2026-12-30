@@ -122,8 +122,8 @@ func (d *desktop) ledgerRange(c *ui.Context, width float32) {
 	b := widgets.Action(c, ledger.CustomPeriod, d.openRange).Size(29, 28).MarginLeft(3).PopoverMenu(d.rangePins)
 	color, tip := widgets.Body, "自定义日期与小时，右键固定常用范围"
 	if !hit {
-		b.Background(widgets.Ink)
-		color = widgets.Reverse
+		b.Background(widgets.SelectedFill)
+		color = widgets.SelectedInk
 		tip = widgets.PeriodDisplay(d.Query.Period, time.Now().In(usage.Zone("")))
 		if !active {
 			tip = ledger.FilterDescription(d.Query)

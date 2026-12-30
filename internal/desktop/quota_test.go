@@ -454,6 +454,7 @@ func TestQuotaBasisAcrossViews(t *testing.T) {
 	q := d.Quotas[0]
 	key := allowance.CardID(q)
 	tt := ui.NewTester(d.view, minWidth, minHeight)
+	tt.Scroll(minWidth/2, minHeight/2, 0, 240)
 	clickOn(t, tt, "概览额度口径")
 	d.InheritLayout(&settings.Settings{QuotaLeft: false})
 	if d.Options.QuotaUsed || !tt.HasText("69.0%") {

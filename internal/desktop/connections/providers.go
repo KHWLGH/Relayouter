@@ -167,9 +167,13 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 		return
 	}
 	if len(cat.Items) == 0 {
-		widgets.Empty(c, "从预设选择供应商，或接入自定义 API 地址")
-		widgets.Button(c, "添加第一家供应商", true, d.AddProvider)
-		widgets.Button(c, "代理管理", false, d.manageProxies).Disabled(d.Saving || d.Providers.Busy)
+		widgets.EmptyPage(c).Children(func() {
+			widgets.EmptyScene(c, widgets.LooseWires, "从预设选择供应商，或接入自定义 API 地址")
+			ui.Row(c).Gap(10).Children(func() {
+				widgets.Button(c, "添加第一家供应商", true, d.AddProvider)
+				widgets.Button(c, "代理管理", false, d.manageProxies).Disabled(d.Saving || d.Providers.Busy)
+			})
+		})
 		return
 	}
 	d.ProviderMenu.Mark = func(id string) string { return cat.Sources[id].Icon }
@@ -198,7 +202,7 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 					widgets.Rule(c)
 					d.credentials(c, p, credentials)
 				})
-				ui.Box(c).Width(1).Background(widgets.Line)
+				widgets.PaneDivider(c)
 				widgets.Flex(ui.Column(c)).Children(func() {
 					widgets.Row(c, 39).Gap(7).Children(func() {
 						widgets.Icon(c, "model", 16, widgets.Ink)

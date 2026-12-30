@@ -153,7 +153,7 @@ type agentPickerKey struct {
 func (d *Manager) agentSelect(c *ui.Context, name, current string, options []widgets.NamedValue, o *agent.Option, choose func(string)) ui.Element {
 	key := agentPickerKey{name, d.Agents.Data}
 	title := widgets.Fallback(widgets.NameOf(options, current), "默认")
-	b := widgets.Tip(c, ui.ButtonBase(c.Key(key)).Label(name).Cursor(ui.CursorPointer).Height(30).PaddingX(7).Gap(5).Radius(6), name+"   ·   "+title)
+	b := widgets.Tip(c, ui.ButtonBase(c.Key(key)).Label(name).Cursor(ui.CursorPointer).Height(30).PaddingX(7).Gap(5).Radius(widgets.Tokens.Sizes.CornerRadius), name+"   ·   "+title)
 	p := ui.Local(b, "picker", func() widgets.UsagePicker { return widgets.UsagePicker{} })
 	b.OnClick(func() {
 		if p.Open {

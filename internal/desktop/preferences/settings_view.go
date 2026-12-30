@@ -63,14 +63,13 @@ func (d *Editor) magpieSettings(c *ui.Context, v *Configuration) {
 	group, query := d.SettingsSelection()
 	query = strings.TrimSpace(query)
 	navWidth := min(float32(158), max(118, d.ContentWidth*.21))
-	const gap = 12
+	gap := widgets.PaneGap(d.ContentWidth)
 	ui.Row(c).FillWidth().Grow(1).Basis(0).MinHeight(0).Gap(gap).Children(func() {
 		ui.Column(c).Width(navWidth).Shrink(0).FillHeight().Children(func() {
 			d.settingsMenu(c, group, query != "")
 		})
-		ui.Box(c).Width(1).FillHeight().Background(widgets.Line)
 		widgets.Flex(ui.Column(c)).FillHeight().Children(func() {
-			width := d.ContentWidth - navWidth - 2*gap - 1
+			width := d.ContentWidth - navWidth - gap
 			key := d.Sub + "/" + group + "/" + query
 			widgets.ScrollPage(c, key, func() {
 				switch {

@@ -36,7 +36,7 @@ func (d *desktop) loadPreferences() {
 		if p.Usage.QuotaTable {
 			d.Options.QuotaModeChosen = true
 		}
-		d.compact, d.expandRail = p.Compact, p.ExpandRail && !p.Compact
+		d.preferTopNav = p.Compact && !p.ExpandRail
 		d.zoomPercent = validZoom(p.Zoom)
 		d.savedWidth, d.savedHeight = p.Width, p.Height
 	}
@@ -48,7 +48,7 @@ func (d *desktop) SavePreferences() {
 	}
 	data, err := json.Marshal(core.Prefs{
 		Night: d.LegacyNight, QuitOnClose: d.quitOnClose, ManualGateway: d.manualGateway,
-		AllowCodexRestart: d.allowCodexRestart, Compact: d.compact, ExpandRail: d.expandRail,
+		AllowCodexRestart: d.allowCodexRestart, Compact: d.preferTopNav,
 		Zoom: d.zoomPercent, Width: d.savedWidth, Height: d.savedHeight, Usage: d.Options,
 	})
 	dir := filepath.Dir(d.prefFile)
@@ -278,20 +278,28 @@ func (d *desktop) historyControls(c *ui.Context) {
 
 func (d *desktop) caption(c *ui.Context, sidebar float32) {
 	w, _ := c.Size()
+	bar := widgets.Row(c, widgets.CaptionHeight)
+	searchFill := widgets.Soft
+	if sidebar == 0 {
+		bar.Background(widgets.Rail)
+		searchFill = widgets.Paper
+	}
 	// Leave the gutters and the space between controls to native hit testing.
-	widgets.Row(c, widgets.CaptionHeight).Children(func() {
-		left := ui.Row(c).FillHeight().AlignItems(ui.Center).PaddingX(6)
-		if sidebar > 0 {
-			left.Width(sidebar).Background(widgets.Rail)
-		}
-		left.Children(func() {
-			widgets.Tip(c, widgets.Action(c, "切换侧栏", func() { d.toggleRail(w) }).Size(30, 26), "切换侧栏   Ctrl + B").Children(func() { widgets.Icon(c, "collapse", 17, widgets.Body) })
-			d.historyControls(c)
+	bar.Children(func() {
+		ui.Row(c).FillHeight().AlignItems(ui.Center).PaddingRight(6).Children(func() {
+			slot := ui.Row(c).Width(42).FillHeight().Center()
+			toggleTip, symbol := "切换至侧栏   Ctrl + B", "expand"
 			if sidebar > 0 {
-				widgets.Flex(ui.Box(c)).FillHeight().DragWindow()
-				ui.Box(c).Absolute().Right(0).Top(0).Bottom(0).Width(1).Background(widgets.Line)
-				return
+				slot.Width(sidebar).Background(widgets.Rail).MarginRight(6)
+				toggleTip, symbol = "切换至顶部导航   Ctrl + B", "collapse"
 			}
+			slot.Children(func() {
+				toggle := widgets.Action(c, "切换侧栏", func() { d.toggleRail(w) }).Size(30, 26)
+				widgets.Tip(c, toggle, toggleTip).Children(func() {
+					widgets.Icon(c, symbol, 17, widgets.Body)
+				})
+			})
+			d.historyControls(c)
 			refresh, tip, glyph := d.ledgerAction()
 			widgets.Tip(c, widgets.Action(c, "刷新本机账本", refresh).Size(26, 26), tip).PopoverMenu(d.refreshMenu).Children(func() {
 				if glyph == "" {
@@ -306,9 +314,9 @@ func (d *desktop) caption(c *ui.Context, sidebar float32) {
 		gutter := 12 + max(0, w-sidebar-minWidth)/2
 		ui.Box(c).Width(gutter).MinWidth(0).Shrink(1).FillHeight().DragWindow()
 		searchWidth := min(268, (w-sidebar)*.28)
-		search := widgets.Action(c, "快速查找", d.openCommands).Size(searchWidth, 25).MinWidth(134).Shrink(1).Gap(7).PaddingX(9).Radius(6)
+		search := widgets.Action(c, "快速查找", d.openCommands).Size(searchWidth, 25).MinWidth(134).Shrink(1).Gap(7).PaddingX(9)
 		if !search.Hovered() {
-			search.Background(widgets.Soft)
+			search.Background(searchFill)
 		}
 		search.Children(func() {
 			ui.Icon(c, widgets.SearchIcon).Size(15, 15).TextColor(widgets.Body)

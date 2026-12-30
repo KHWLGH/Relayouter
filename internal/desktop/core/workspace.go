@@ -95,12 +95,12 @@ type Collection struct {
 	Revealed         string
 }
 
-func (d *Runtime) collectionWidth() float32 {
-	return min(248, max(152, d.ContentWidth*.26))
+func (d *Runtime) CollectionWidth() float32 {
+	return min(232, max(152, d.ContentWidth*.255))
 }
 
 func (d *Runtime) DetailWidth() float32 {
-	return d.ContentWidth - d.collectionWidth() - 24
+	return d.ContentWidth - d.CollectionWidth() - widgets.PaneGap(d.ContentWidth)
 }
 
 func (d *Runtime) Split(c *ui.Context, menu *Collection, title string, items []widgets.Item, selectRow func(string), detail func(string)) {
@@ -125,7 +125,7 @@ func (d *Runtime) Split(c *ui.Context, menu *Collection, title string, items []w
 }
 
 func (d *Runtime) SplitFiltered(c *ui.Context, menu *Collection, title string, filter func(string) []widgets.Item, selectRow func(string), detail func(string)) {
-	d.splitPane(c, menu, title, d.collectionWidth(), func() []widgets.Item {
+	d.splitPane(c, menu, title, d.CollectionWidth(), func() []widgets.Item {
 		menu.searchInput(c, title, "搜索"+title)
 		filtered := filter(menu.Search)
 		if menu.Search != "" && len(filtered) == 0 {
@@ -147,16 +147,16 @@ func (m *Collection) searchInput(c *ui.Context, title, hint string) ui.Element {
 // SplitPaged leaves filtering to the data source. The field stays mounted
 // while a new page loads, including when the previous query matched nothing.
 func (d *Runtime) SplitPaged(c *ui.Context, menu *Collection, title, hint string, items []widgets.Item, search func(), detail func(string)) {
-	d.splitPane(c, menu, title, d.collectionWidth(), func() []widgets.Item {
+	d.splitPane(c, menu, title, d.CollectionWidth(), func() []widgets.Item {
 		menu.searchInput(c, title, hint).OnChange(search)
 		return items
 	}, nil, detail)
 }
 
 func (d *Runtime) splitPane(c *ui.Context, menu *Collection, title string, width float32, filters func() []widgets.Item, selectRow func(string), detail func(string)) {
-	ui.Row(c.Key(title)).FillWidth().MinHeight(0).Grow(1).Basis(0).AlignItems(ui.Stretch).Children(func() {
+	ui.Row(c.Key(title)).FillWidth().MinHeight(0).Grow(1).Basis(0).AlignItems(ui.Stretch).Gap(widgets.PaneGap(d.ContentWidth)).Children(func() {
 		chosen := ""
-		ui.Column(c).Width(width).PaddingY(10).Gap(8).Children(func() {
+		ui.Column(c).Width(width).PaddingY(8).Gap(10).Children(func() {
 			filtered := filters()
 			if len(filtered) == 0 {
 				return
@@ -190,18 +190,20 @@ func (d *Runtime) splitPane(c *ui.Context, menu *Collection, title string, width
 						selectRow(e.ID)
 					}
 				}).FillWidth().Height(height).PaddingX(9).Gap(6)
-				if menu.Mark != nil {
-					connectorRow(c, b, e, menu.Mark(e.ID), active)
-					return
-				}
 				if active {
 					b.Background(widgets.Shade)
+				}
+				if menu.Mark != nil {
+					b.Gap(9).PaddingX(8)
+					e.Note = strings.ReplaceAll(e.Note, "   /   ", " · ")
 				}
 				b.Children(func() {
 					if active {
 						widgets.SelectionMark(c, height)
 					}
-					if menu.CategoryIcons {
+					if menu.Mark != nil {
+						widgets.Brand(c, e.ID, menu.Mark(e.ID), 25)
+					} else if menu.CategoryIcons {
 						widgets.Icon(c, e.ID, 15, widgets.Body)
 						widgets.Tip(c, widgets.Flex(widgets.Label(c, e.Name, 13, widgets.Ink)).FontWeight(600), e.Name)
 						widgets.Tip(c, widgets.Label(c, e.Note, 12, widgets.Body).MaxWidth(45), e.Note)
@@ -209,37 +211,23 @@ func (d *Runtime) splitPane(c *ui.Context, menu *Collection, title string, width
 					}
 					widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 						widgets.Tip(c, widgets.Label(c, e.Name, 14, widgets.Ink).FontWeight(650), e.Name)
-						if e.Note != "" {
+						if menu.Mark != nil || e.Note != "" {
 							widgets.Tip(c, widgets.Label(c, e.Note, 12, widgets.Body), e.Note)
 						}
 					})
 				})
-				widgets.Rule(c)
+				if menu.Mark != nil {
+					ui.Box(c).Height(4)
+				} else if !menu.CategoryIcons {
+					widgets.Rule(c)
+				}
 			})
 			widgets.Label(c, fmt.Sprintf("%d 项", len(filtered)), 13, widgets.Body)
 		})
-		ui.Box(c).Width(1).Background(widgets.Line).MarginLeft(11).MarginRight(12)
-		widgets.Flex(ui.Column(c.Key(chosen))).PaddingTop(9).Children(func() {
+		widgets.Flex(ui.Column(c.Key(chosen))).Children(func() {
 			detail(chosen)
 		})
 	})
-}
-
-func connectorRow(c *ui.Context, b ui.Element, item widgets.Item, mark string, active bool) {
-	ink, muted := widgets.Ink, widgets.Body
-	if active {
-		b.Background(widgets.Ink)
-		ink, muted = widgets.Reverse, widgets.Reverse.Alpha(.75)
-	}
-	b.Gap(9).PaddingX(8).Radius(9).Children(func() {
-		widgets.Brand(c, item.ID, mark, 25)
-		widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
-			widgets.Tip(c, widgets.Label(c, item.Name, 14, ink).FontWeight(650), item.Name)
-			note := strings.ReplaceAll(item.Note, "   /   ", " · ")
-			widgets.Tip(c, widgets.Label(c, note, 12, muted), note)
-		})
-	})
-	ui.Box(c).Height(4)
 }
 
 // DialogHost is implemented by the desktop so all pages share the same

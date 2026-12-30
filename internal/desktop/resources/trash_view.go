@@ -28,7 +28,7 @@ func (d *Library) resourceTrashView(c *ui.Context, lib *ResourceLibrary) {
 			kinds = append(kinds, kind)
 		}
 	}
-	ui.Row(c).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
+	ui.Row(c).FillWidth().Grow(1).Basis(0).MinHeight(0).Gap(widgets.PaneGap(d.ContentWidth)).Children(func() {
 		ui.Column(c).Width(min(190, max(148, d.ContentWidth*.25))).FillHeight().PaddingTop(10).Children(func() {
 			widgets.List(c.Key("回收分类"), nil, 1+len(kinds), func(i int) {
 				kind, name, n := "", "全部", len(rows)
@@ -53,7 +53,6 @@ func (d *Library) resourceTrashView(c *ui.Context, lib *ResourceLibrary) {
 				widgets.Rule(c)
 			})
 		})
-		ui.Box(c).Width(1).FillHeight().Background(widgets.Line).MarginLeft(11).MarginRight(12)
 		widgets.Flex(ui.Column(c)).FillHeight().Children(func() {
 			var shown []Resource
 			for _, kind := range kinds {

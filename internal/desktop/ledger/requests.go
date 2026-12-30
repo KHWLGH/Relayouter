@@ -328,11 +328,15 @@ func (d *Explorer) requestRows(c *ui.Context, p *stats.Page, width float32) {
 			ui.Column(c).FillWidth().Background(widgets.Paper).Children(func() { d.tableHeader(c) })
 		default:
 			if count == 0 {
-				msg := "没有符合条件的请求"
 				if p.Query != d.Query {
-					msg = "正在筛选请求…"
+					widgets.Empty(c, "正在筛选请求…")
+					return
 				}
-				widgets.Empty(c, msg)
+				scene := widgets.Platform
+				if d.Query.Search != "" {
+					scene = widgets.WindblownPages
+				}
+				widgets.EmptyScene(c, scene, "没有符合条件的请求")
 				return
 			}
 			d.requestRow(c, i-headers, p.Rows[i-headers])

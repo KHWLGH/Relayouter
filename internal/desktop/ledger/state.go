@@ -27,7 +27,7 @@ type Host interface {
 	Prepare(title string, read func(context.Context) (*core.Sheet, error))
 	PricePicker(c *ui.Context, anchor ui.Element, counts func() map[string]int)
 	PromptSheet(s *core.Sheet)
-	QuotaStrip(c *ui.Context, width float32) float32
+	OverviewQuota(c *ui.Context, width float32)
 	QuotaUpdated() time.Time
 	Read()
 	RepriceUsage()

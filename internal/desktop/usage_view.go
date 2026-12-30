@@ -206,7 +206,7 @@ func (d *desktop) usagePage(c *ui.Context, width float32) {
 			default:
 				if d.Page == nil || d.Page.Query != d.Query {
 					d.Banner(c, nil)
-					d.QuotaStrip(c, width)
+					d.OverviewQuota(c, width)
 					if d.ReadError == "" && d.RefreshError == "" && !d.Refreshing {
 						widgets.Empty(c, "正在读取本机账本…")
 					}

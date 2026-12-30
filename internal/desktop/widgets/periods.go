@@ -40,18 +40,7 @@ const UsageHeaderHeight = 46
 var UsagePeriods = []usage.Period{usage.Today, LastDay, usage.Week, usage.Month, usage.All}
 
 func Segment(c *ui.Context, key, title string, selected bool, choose func()) ui.Element {
-	col := Body
-	b := Action(c, key, choose).Height(27).PaddingX(8)
-	if selected {
-		b.Background(Ink)
-		col = Reverse
-	}
-	return b.Children(func() {
-		t := Label(c, title, 13, col)
-		if selected {
-			t.FontWeight(650)
-		}
-	})
+	return textOption(c, key, title, 13, selected, choose).Height(27).PaddingX(8)
 }
 
 func PeriodName(p usage.Period) string {

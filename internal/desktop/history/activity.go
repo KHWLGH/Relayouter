@@ -81,7 +81,7 @@ func (d *Browser) Sessions(c *ui.Context, width float32) {
 		IndexProgress(c, "正在更新会话统计…")
 	}
 	if len(x.Matching) == 0 && x.Overview.Count == 0 && len(x.Models) == 0 {
-		widgets.Empty(c, "当前范围内没有匹配的会话")
+		widgets.EmptyScene(c, widgets.TrainSeats, "当前范围内没有匹配的会话")
 		widgets.Row(c, 46).Center().Gap(12).Children(func() {
 			f := d.ActivityFilter
 			if f.Agent != "" || f.Model != "" || f.Label != "" || f.Place != "" {
@@ -525,7 +525,7 @@ func (d *Browser) sessionList(c *ui.Context, x *sessionstats.SessionActivity) {
 			d.sessionAgentHours(c, x)
 		}
 		if len(list) == 0 {
-			widgets.Empty(c, "没有符合搜索条件的会话")
+			widgets.EmptyScene(c, widgets.WindblownPages, "没有符合搜索条件的会话")
 		}
 	})
 }

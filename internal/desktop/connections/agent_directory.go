@@ -108,7 +108,7 @@ func (catalog *AgentCatalog) matches(query string) []widgets.Item {
 func (d *Manager) agentDirectory(c *ui.Context, catalog *AgentCatalog) string {
 	menu := &d.agentMenu
 	selected := ""
-	width := d.ContentWidth - d.DetailWidth() - 24
+	width := d.CollectionWidth()
 	ui.Column(c).Width(width).PaddingY(8).Gap(7).Children(func() {
 		field := widgets.SearchField(c, "搜索本机 Agent", &menu.Search, "搜索 Agent 或模型").Label("搜索本机 Agent")
 		if menu.FocusSearch {
@@ -148,23 +148,25 @@ func (d *Manager) agentDirectory(c *ui.Context, catalog *AgentCatalog) string {
 }
 
 func agentDirectoryRow(c *ui.Context, row ui.Element, a AgentInfo, active bool) {
-	ink, muted := widgets.Ink, widgets.Body
+	const height = 55
 	if active {
-		row.Background(ink)
-		ink, muted = widgets.Reverse, widgets.Reverse.Alpha(.78)
+		row.Background(widgets.Shade)
 	}
 	state, model := a.status(), a.modelLabel()
 	if a.Hidden {
 		state = "已隐藏"
 	}
-	widgets.Tip(c, row, a.Name+" · "+a.status()+"\n"+model).FillWidth().Height(55).PaddingX(5).Radius(8).Children(func() {
+	widgets.Tip(c, row, a.Name+" · "+a.status()+"\n"+model).FillWidth().Height(height).PaddingLeft(7).PaddingRight(5).Children(func() {
+		if active {
+			widgets.SelectionMark(c, height)
+		}
 		widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
 			widgets.Row(c, 23).Gap(3).Children(func() {
 				widgets.Brand(c, a.ID, a.Icon, 19)
-				widgets.Flex(widgets.Label(c, a.Name, 13, ink)).FontWeight(650)
-				widgets.Label(c, state, 11, muted).MaxWidth(44)
+				widgets.Flex(widgets.Label(c, a.Name, 13, widgets.Ink)).FontWeight(650)
+				widgets.Label(c, state, 11, widgets.Body).MaxWidth(44)
 			})
-			widgets.Label(c, model, 12, muted)
+			widgets.Label(c, model, 12, widgets.Body)
 		})
 	})
 	ui.Box(c).Height(3)

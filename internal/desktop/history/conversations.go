@@ -375,12 +375,15 @@ func (d *Browser) SessionView(c *ui.Context, book *Conversations) {
 				IndexProgress(c, "正在查找正文…")
 				return
 			}
-			widgets.Empty(c, "未找到匹配的会话")
-			if len(book.Items) == 0 {
-				widgets.Button(c, "管理读取权限", false, func() { d.Host.Visit("Advanced", "会话权限") })
-			} else {
-				widgets.Button(c, "清除筛选", false, d.ResetBookNavigation)
-			}
+			widgets.EmptyPage(c).Children(func() {
+				if len(book.Items) == 0 {
+					widgets.EmptyScene(c, widgets.TrainSeats, "未找到匹配的会话")
+					widgets.Button(c, "管理读取权限", false, func() { d.Host.Visit("Advanced", "会话权限") })
+				} else {
+					widgets.EmptyScene(c, widgets.WindblownPages, "未找到匹配的会话")
+					widgets.Button(c, "清除筛选", false, d.ResetBookNavigation)
+				}
+			})
 			return
 		}
 		s := book.ByID[id]

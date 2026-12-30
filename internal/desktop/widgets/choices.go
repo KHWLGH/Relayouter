@@ -43,13 +43,13 @@ func FitsChoices(c *ui.Context, values []NamedValue, available float32) bool {
 }
 
 func ChoiceBar(c *ui.Context, key, current string, values []NamedValue, busy bool, choose func(string)) ui.Element {
-	return ui.Row(c.Key(key)).Label(key).AlignItems(ui.Center).Padding(3).Gap(2).Background(Soft).Radius(7).Children(func() {
+	return ui.Row(c.Key(key)).Label(key).AlignItems(ui.Center).Padding(3).Gap(2).Children(func() {
 		for _, item := range values {
 			Segment(c, key+" "+item.Name, item.Name, item.Value == current, func() {
 				if item.Value != current {
 					choose(item.Value)
 				}
-			}).Disabled(busy).Radius(5)
+			}).Disabled(busy)
 		}
 	})
 }
@@ -72,7 +72,7 @@ func SelectValue(c *ui.Context, key, current string, values []NamedValue, change
 }
 
 func PickValue(c *ui.Context, key, icon, title, current string, values []NamedValue, change func(string)) ui.Element {
-	b := Tip(c, ui.ButtonBase(c.Key(key)).Label(key).Cursor(ui.CursorPointer).Height(30).PaddingX(8).Gap(6).Radius(6), key+"   ·   "+title)
+	b := Tip(c, ui.ButtonBase(c.Key(key)).Label(key).Cursor(ui.CursorPointer).Height(30).PaddingX(8).Gap(6).Radius(Tokens.Sizes.CornerRadius), key+"   ·   "+title)
 	p := ui.Local(b, "picker", func() UsagePicker { return UsagePicker{} })
 	b.OnClick(func() {
 		if p.Open {

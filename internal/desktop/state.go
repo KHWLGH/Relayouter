@@ -52,7 +52,6 @@ type desktop struct {
 	openAtLogin                          bool
 	gatewayDone                          chan struct{}
 	externalGateway                      bool
-	compact                              bool
 	zoomPercent                          int
 	observed                             *stats.Watch
 	refreshStage                         string
@@ -64,7 +63,7 @@ type desktop struct {
 	prefError        string
 	savedWidth       int
 	savedHeight      int
-	expandRail       bool
+	preferTopNav     bool
 	preferredPeriod  usage.Period
 	analysisRevision int64
 }

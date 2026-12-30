@@ -7,22 +7,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func Echo(c *ui.Context, number, unit string, x, y, size float32) {
-	for _, offset := range []float32{Tokens.Decoration.EchoOffset[0], 0} {
-		color := SkyInk
-		if offset > 0 {
-			color = ui.Hex("#F6F6F6")
-		}
-		ui.Row(c).Absolute().Left(x + offset).Top(y + offset).Gap(10).AlignItems(ui.End).Children(func() {
-			Label(c, number, size, color).FontWeight(730).LetterSpacing(-size * .056)
-			if unit != "" {
-				Label(c, unit, size*.43, color).FontWeight(700).LetterSpacing(-2).MarginBottom(size * .113)
-			}
-		})
-	}
-}
-
 var DownIcon = Symbol("M5 9L12 16L19 9")
+var UpIcon = Symbol("M5 15L12 8L19 15")
 
 func ByteLabel(n int64) string {
 	value := float64(n)

@@ -21,9 +21,9 @@ func (d *Explorer) Overview(c *ui.Context, width float32) {
 	if d.Host.WrapPeriodBar(width) {
 		visible -= widgets.PeriodRowHeight
 	}
-	visible -= d.Banner(c, p)
-	visible -= d.Host.QuotaStrip(c, width)
 	if p.Sum.Calls == 0 && p.Sum.Tokens == 0 {
+		d.Banner(c, p)
+		d.Host.OverviewQuota(c, width)
 		widgets.Row(c, 88).Gap(10).Children(func() {
 			widgets.Flex(ui.Column(c)).Gap(8).Children(func() {
 				widgets.Heading(c, "这段时间没有计入用量的请求")
@@ -64,26 +64,45 @@ func (d *Explorer) Overview(c *ui.Context, width float32) {
 		}
 		return
 	}
-	visible -= d.summary(c, p, width) + 1
-	widgets.Rule(c)
-	height := min(235, max(148, h*.30))
-	if fit := visible - trendHeaderHeight - 8; fit >= 105 {
-		height = min(height, fit)
+	// Align the totals and the chart to the same columns on wide windows.
+	gap := min(56, width*.04)
+	aside := width * .35
+	if width >= 1080 {
+		main := width - aside - gap
+		height := min(widgets.Tokens.Sizes.HeroHeight, max(176, min(h*.28, main*.26)))
+		ui.Row(c).FillWidth().Gap(gap).MarginBottom(12).Children(func() {
+			ui.Column(c).Width(main).Children(func() { d.banner(c, p, main, height) })
+			ui.Column(c).Width(aside).Children(func() { d.summary(c, p, aside, height, 2) })
+		})
+		visible -= height + 12
+	} else {
+		visible -= d.Banner(c, p)
+		height := min(112, max(84, h*.15))
+		d.summary(c, p, width, height, 4)
+		visible -= height
 	}
-	if width >= 760 && len(p.Models) > 0 {
-		gap := min(26, width*.025)
+	// Fit the account summary below the plot on a normal window. On short
+	// windows let it scroll instead of squeezing the axes into the labels.
+	const quotaHeight = widgets.OverviewQuotaHeader + widgets.OverviewQuotaRow + widgets.OverviewQuotaGap
+	plotSpace := visible - trendHeaderHeight - widgets.OverviewQuotaGap
+	height := min(235, max(108, plotSpace-quotaHeight))
+	if plotSpace < 148 {
+		height = max(108, plotSpace)
+	}
+	sideBySide := width >= 760 && len(p.Models) > 0
+	if sideBySide {
 		ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(gap).Children(func() {
 			widgets.Flex(ui.Column(c)).Children(func() { d.usageChart(c, p, height) })
-			ui.Box(c).Width(1).Height(height + trendHeaderHeight - 14).MarginTop(14).Background(widgets.Line)
-			ui.Column(c).Width(width * .31).Children(func() { d.usageShare(c, p, height) })
+			ui.Column(c).Width(aside).Children(func() { d.usageShare(c, p, height) })
 		})
 	} else {
 		d.usageChart(c, p, height)
-		if len(p.Models) > 0 {
-			widgets.Rule(c)
-			d.usageShare(c, p, 208)
-			ui.Box(c).Height(18)
-		}
+	}
+	ui.Box(c).Height(widgets.OverviewQuotaGap)
+	d.Host.OverviewQuota(c, width)
+	if !sideBySide && len(p.Models) > 0 {
+		d.usageShare(c, p, 208)
+		ui.Box(c).Height(18)
 	}
 	widgets.Rule(c)
 	d.overviewLinks(c, p)
@@ -157,26 +176,22 @@ func (d *Explorer) scopeMenu(m *ui.Menu) {
 	}
 }
 
-func crosses(c *ui.Context) {
-	ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Draw(func(p *ui.Painter, r ui.Rect) {
-		for _, x := range []float32{r.X + 16, r.X + r.W - 16} {
-			for _, y := range []float32{r.Y + 16, r.Y + r.H - 16} {
-				p.Line(x-4, y, x+4, y, 1.3, ui.Hex("#FBFBFB"))
-				p.Line(x, y-4, x, y+4, 1.3, ui.Hex("#FBFBFB"))
-			}
-		}
-	})
+func (d *Explorer) Banner(c *ui.Context, p *stats.Page) float32 {
+	_, wh := c.Size()
+	h := min(widgets.Tokens.Sizes.HeroHeight, max(112, min(wh*.2, d.ContentWidth*.225)))
+	d.banner(c, p, d.ContentWidth, h)
+	return h
 }
 
-func (d *Explorer) Banner(c *ui.Context, p *stats.Page) float32 {
-	w, wh := c.Size()
-	h := min(widgets.Tokens.Sizes.HeroHeight, max(114, min(wh*.22, w*.185)))
-	k := h / widgets.Tokens.Sizes.HeroHeight
-	ui.Box(c).FillWidth().Height(h).Shrink(0).Background(widgets.Sky).Clip().Children(func() {
-		ui.Image(c, widgets.Art).Absolute().Right(0).Top(0).Size(3*h, h).Fit(ui.Cover)
-		ui.Box(c).Absolute().Right(3*h-96).Top(0).Size(97, h).Gradient(widgets.Sky, widgets.Sky.Alpha(0), 90)
+func (d *Explorer) banner(c *ui.Context, p *stats.Page, width, h float32) {
+	const inset = 2
+	gap := min(10, max(4, (width-490)/10))
+	size := widgets.Tokens.Type.Hero * h / widgets.Tokens.Sizes.HeroHeight
+	ui.Box(c).FillWidth().Height(h).Shrink(0).Clip().Draw(func(p *ui.Painter, r ui.Rect) {
+		art := ui.Rect{X: r.X + r.W - 3*r.H, Y: r.Y, W: 3 * r.H, H: r.H}
+		p.ImageRegion(widgets.Art, ui.Rect{}, art, ui.ImageOptions{Tint: widgets.Ink.Alpha(.84)})
+	}).Children(func() {
 		d.rainOverlay(c)
-		crosses(c)
 		title := widgets.PeriodName(d.Query.Period)
 		switch d.Query.Period {
 		case usage.Today:
@@ -196,9 +211,11 @@ func (d *Explorer) Banner(c *ui.Context, p *stats.Page) float32 {
 		if d.Options.Through {
 			source = "经 Magpie"
 		}
-		ui.Row(c).Absolute().Left(28).Top(h * .065).Height(27).Gap(10).AlignItems(ui.Center).Children(func() {
-			widgets.Tip(c, widgets.Label(c, title+" Token 总量", 15, widgets.SkyInk).FontWeight(680).MaxWidth(d.ContentWidth-265), title)
-			ui.Box(c).Size(1, 14).Background(widgets.SkyInk.Alpha(.32))
+		// Reserve the wires at the top and just the distant pole at the bottom.
+		ui.Row(c).Absolute().Left(inset).MaxWidth(width - inset - 1.9*h).Top(h * .065).
+			Height(27).Background(widgets.Paper).Gap(gap).AlignItems(ui.Center).Children(func() {
+			widgets.Tip(c, widgets.Label(c, title+" Token 总量", 15, widgets.Ink).FontWeight(680).MinWidth(0), title)
+			ui.Box(c).Size(1, 14).Shrink(0).Background(widgets.Line)
 			for _, v := range []struct {
 				key, name, tip string
 				value          *bool
@@ -207,16 +224,16 @@ func (d *Explorer) Banner(c *ui.Context, p *stats.Page) float32 {
 				{"Token 口径", cacheLabel, "切换是否计入缓存读写", &d.Options.WithCache, d.TokenMenu},
 				{"统计来源", source, "切换全部来源与仅经 Magpie 及应用上报", &d.Options.Through, d.scopeMenu},
 			} {
-				b := ui.ButtonBase(c.Key(v.key)).Label(v.key).Height(29).Gap(6).PaddingX(4).Radius(3).Cursor(ui.CursorPointer)
+				b := ui.ButtonBase(c.Key(v.key)).Label(v.key).Height(29).Shrink(0).Gap(6).PaddingX(4).Radius(3).Cursor(ui.CursorPointer)
 				if b.Hovered() {
-					b.Background(widgets.SkyInk.Alpha(.09))
+					b.Background(widgets.Shade)
 				}
 				widgets.Tip(c, b.OnClick(func() {
 					*v.value = !*v.value
 					d.Host.SavePreferences()
 				}).PopoverMenu(v.menu), v.tip+"，右键查看更多选项").Children(func() {
-					widgets.Label(c, v.name, 13, widgets.SkyInk)
-					widgets.Icon(c, "请求路由", 13, widgets.SkyInk)
+					widgets.Label(c, v.name, 13, widgets.Body)
+					widgets.Icon(c, "请求路由", 13, widgets.Body)
 				})
 			}
 		})
@@ -224,14 +241,20 @@ func (d *Explorer) Banner(c *ui.Context, p *stats.Page) float32 {
 		if p != nil {
 			value, unit = widgets.CompactNum(d.CountTokens(p.Sum.Tokens, p.Sum.Input, p.Sum.Output))
 		}
-		widgets.Echo(c, value, unit, 27, h*.255, widgets.Tokens.Type.Hero*k*.92)
+		ui.Row(c).Absolute().Left(inset - 2).Top(h * .24).Gap(7).AlignItems(ui.End).Children(func() {
+			widgets.Label(c, value, size, widgets.Ink).FontWeight(750).LetterSpacing(-size * .056)
+			if unit != "" {
+				widgets.Label(c, unit, size*.43, widgets.Ink).FontWeight(700).MarginBottom(size * .113)
+			}
+		})
 		if p == nil || p.Sum.Calls == 0 && p.Sum.Tokens == 0 {
 			return
 		}
-		widgets.Tip(c, ui.ButtonBase(c.Key("总量查看明细")).Absolute().Left(26).Top(h*.28).Size(h*1.55, h*.43).Cursor(ui.CursorPointer), "查看精确 Token 明细").OnClick(func() {
+		widgets.Tip(c, ui.ButtonBase(c.Key("总量查看明细")).Absolute().Left(inset-2).Top(h*.28).Size(h*1.65, h*.43).Cursor(ui.CursorPointer), "查看精确 Token 明细").OnClick(func() {
 			d.TokenDetailsOpen = !d.TokenDetailsOpen
 		})
-		ui.Row(c).Absolute().Left(29).Top(h * .73).Height(26).AlignItems(ui.Center).Gap(10).Children(func() {
+		ui.Row(c).Absolute().Left(inset).MaxWidth(width - inset - .75*h).Top(h * .73).
+			Height(26).Background(widgets.Paper).AlignItems(ui.Center).Gap(gap).Children(func() {
 			previous := p.ComparedIO
 			if d.Options.WithCache {
 				previous = p.Compared
@@ -247,31 +270,27 @@ func (d *Explorer) Banner(c *ui.Context, p *stats.Page) float32 {
 					arrow = "down"
 				}
 				if rate != 0 {
-					widgets.Icon(c, arrow, 17, widgets.SkyInk)
+					widgets.Icon(c, arrow, 17, widgets.Ink)
 				}
-				widgets.Label(c, fmt.Sprintf("%.1f%%", math.Abs(rate)*100), 16, widgets.SkyInk).FontWeight(690)
-				widgets.Label(c, name, 13, widgets.SkyInk).MarginRight(12)
+				widgets.Label(c, fmt.Sprintf("%.1f%%", math.Abs(rate)*100), 16, widgets.Ink).FontWeight(690).Shrink(0)
+				widgets.Label(c, name, 13, widgets.Body).MarginRight(gap).Shrink(0)
 			}
 			d.tokenDetails(c, p.Sum)
 		})
 	})
-	return h
 }
 
 func (d *Explorer) tokenDetails(c *ui.Context, m stats.Metrics) {
-	note := "输入 " + widgets.ShortNum(m.Input) + "   ·   输出 " + widgets.ShortNum(m.Output)
+	note := "输入 " + widgets.ShortNum(m.Input) + "  ·  输出 " + widgets.ShortNum(m.Output)
 	if d.Options.WithCache {
-		note += "   ·   缓存 " + widgets.ShortNum(m.Read+m.Write)
+		note += "  ·  缓存 " + widgets.ShortNum(m.Read+m.Write)
 	}
 	anchor := widgets.Tip(c, widgets.Action(c, "Token 明细", func() {
 		d.TokenDetailsOpen = !d.TokenDetailsOpen
-	}).Height(28).PaddingX(3).Gap(5), "查看精确用量、缓存写入和推理 Token")
-	if anchor.Hovered() {
-		anchor.Background(widgets.SkyInk.Alpha(.09))
-	}
+	}).Height(28).PaddingX(3).Gap(5).MinWidth(0), "查看精确用量、缓存写入和推理 Token")
 	anchor.Children(func() {
-		widgets.Label(c, note, 13, widgets.SkyInk)
-		ui.Icon(c, widgets.DownIcon).Size(13, 13).TextColor(widgets.SkyInk)
+		widgets.Label(c, note, 13, widgets.Body).MinWidth(0)
+		ui.Icon(c, widgets.DownIcon).Size(13, 13).Shrink(0).TextColor(widgets.Body)
 	})
 	if !d.TokenDetailsOpen {
 		return
@@ -391,7 +410,7 @@ func (d *Explorer) metricMenu(m *ui.Menu, ids ...string) {
 	}
 }
 
-func (d *Explorer) summary(c *ui.Context, p *stats.Page, width float32) float32 {
+func (d *Explorer) summary(c *ui.Context, p *stats.Page, width, height float32, columns int) {
 	m := p.Sum
 	costNote := "按有效单价估算"
 	if m.Unpriced > 0 {
@@ -440,13 +459,11 @@ func (d *Explorer) summary(c *ui.Context, p *stats.Page, width float32) float32 
 		}
 		items[3] = metricTile{"平均首字耗时", widgets.Seconds(m.TTFT), note, requestTip}
 	}
-	_, h := c.Size()
-	height := min(108, max(88, h*.16))
-	widgets.Row(c, height).Gap(min(22, max(10, (width-400)/16))).Children(func() {
-		for i, v := range items {
-			if i > 0 {
-				ui.Box(c).Width(1).Height(55).Shrink(0).Background(widgets.Line)
-			}
+	gap := widgets.OverviewGap(width)
+	cellWidth := (width+gap)/float32(columns) - gap
+	cellHeight := height / float32(len(items)/columns)
+	widgets.Row(c, height).GapX(gap).Wrap().Children(func() {
+		for _, v := range items {
 			item := ui.ButtonBase(c.Key(v.title + "趋势")).Label(v.title + "趋势").Cursor(ui.CursorPointer).Radius(4)
 			if item.Hovered() {
 				item.Background(widgets.Shade)
@@ -500,7 +517,9 @@ func (d *Explorer) summary(c *ui.Context, p *stats.Page, width float32) float32 
 					item.PopoverMenu(func(m *ui.Menu) { d.metricMenu(m, "reasoning") })
 				}
 			}
-			widgets.Tip(c, widgets.Flex(item).Height(81).Gap(5).Justify(ui.Start), v.tip).Children(func() {
+			// Round down before wrapping. Grow shares the remaining fractional pixels.
+			item.Grow(1).Basis(float32(math.Floor(float64(cellWidth)))).MinWidth(0)
+			widgets.Tip(c, item.Height(cellHeight).Gap(5).Justify(ui.Start), v.tip).Children(func() {
 				widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 					widgets.Row(c, 20).Gap(5).Children(func() {
 						t := widgets.Label(c, v.title, 14, widgets.Body)
@@ -512,7 +531,7 @@ func (d *Explorer) summary(c *ui.Context, p *stats.Page, width float32) float32 
 						}
 					})
 					size := float32(23)
-					if width < 640 && len([]rune(v.value)) > 7 {
+					if cellWidth < 140 && len([]rune(v.value)) > 7 {
 						size = 21
 					}
 					widgets.Row(c, 29).Children(func() {
@@ -532,16 +551,15 @@ func (d *Explorer) summary(c *ui.Context, p *stats.Page, width float32) float32 
 						})
 					}
 				})
-				if width >= 990 && len(p.Series) > 1 {
+				if cellWidth >= 210 && len(p.Series) > 1 {
 					d.metricBars(c, p.Series, v.title)
 				}
 			})
 		}
 	})
-	return height
 }
 
-const trendHeaderHeight = 60
+const trendHeaderHeight = 48
 
 func (d *Explorer) metricBars(c *ui.Context, series []stats.Point, metric string) {
 	ui.Box(c).Size(76, 34).Draw(func(p *ui.Painter, r ui.Rect) {
@@ -628,7 +646,6 @@ func (d *Explorer) usageChart(c *ui.Context, p *stats.Page, height float32) {
 	} else {
 		d.trend(c, p, height)
 	}
-	ui.Box(c).Height(18)
 }
 
 func (d *Explorer) openBucket(p *stats.Page, at time.Time) {

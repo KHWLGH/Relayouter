@@ -43,6 +43,8 @@ type Dashboard struct {
 	checkinAuto                    map[string]bool
 	QuotaHistory                   core.Dataset[QuotaArchive]
 	QuotaJump                      string
+	focusOverviewQuota             bool
+	quotaAwaitingLedger            bool
 	TableExpanded                  map[string]bool
 	TableAll                       bool
 	showOffCheckins                bool

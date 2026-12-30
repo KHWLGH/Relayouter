@@ -13,7 +13,7 @@ import (
 )
 
 func identityBar(c *ui.Context, id, icon, name, subtitle string, actions func()) {
-	widgets.Row(c, 64).PaddingX(10).Gap(9).Background(widgets.Soft).Radius(10).Children(func() {
+	widgets.Row(c, 64).Gap(9).Children(func() {
 		widgets.Brand(c, id, icon, 34)
 		widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 			widgets.Tip(c, widgets.Label(c, name, 17, widgets.Ink).FontWeight(680), name)

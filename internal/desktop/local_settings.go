@@ -18,7 +18,7 @@ func (d *desktop) LocalSetting(c *ui.Context, field preferences.Preference) {
 		widgets.SettingRow(c).Gap(6).Children(func() {
 			widgets.Flex(widgets.Label(c, field.Title, 14, widgets.Ink))
 			widgets.Tip(c, widgets.Button(c, "−", false, func() { d.stepZoom(-1) }).Disabled(d.zoomPercent == zoomSteps[0]), "缩小   Ctrl −")
-			widgets.Tip(c, ui.ButtonBase(c.Key(field.Title)).Label(field.Title).Size(73, 28).Border(1, widgets.Line).Radius(6).Cursor(ui.CursorPointer),
+			widgets.Tip(c, ui.ButtonBase(c.Key(field.Title)).Label(field.Title).Size(73, 28).Border(1, widgets.Line).Radius(widgets.Tokens.Sizes.CornerRadius).Cursor(ui.CursorPointer),
 				"选择缩放比例   Ctrl + / − / 0").PopoverMenuButton(d.zoomMenu).Children(func() {
 				widgets.Label(c, fmt.Sprintf("%d%%  ⌄", d.zoomPercent), 13, widgets.Ink)
 			})

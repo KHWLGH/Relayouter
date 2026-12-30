@@ -150,7 +150,7 @@ func (d *Browser) StepSessionHit(delta int) {
 
 func (d *Browser) bookPane(c *ui.Context, book *Conversations, width float32, open, detail func(string)) {
 	menu := &d.SessionMenu
-	ui.Row(c.Key("会话或项目")).FillWidth().MinHeight(0).Grow(1).Basis(0).AlignItems(ui.Stretch).Children(func() {
+	ui.Row(c.Key("会话或项目")).FillWidth().MinHeight(0).Grow(1).Basis(0).AlignItems(ui.Stretch).Gap(widgets.PaneGap(d.ContentWidth)).Children(func() {
 		chosen := ""
 		ui.Column(c).Width(width).PaddingTop(9).PaddingBottom(6).Gap(6).Children(func() {
 			d.bookFilters(c, book)
@@ -197,8 +197,7 @@ func (d *Browser) bookPane(c *ui.Context, book *Conversations, width float32, op
 			})
 			d.bookFooter(c, book, rows, visible)
 		})
-		ui.Box(c).Width(1).Background(widgets.Line).MarginLeft(11).MarginRight(12)
-		widgets.Flex(ui.Column(c.Key(chosen))).PaddingTop(10).Children(func() { detail(chosen) })
+		widgets.Flex(ui.Column(c.Key(chosen))).Children(func() { detail(chosen) })
 	})
 }
 

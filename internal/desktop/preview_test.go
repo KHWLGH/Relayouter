@@ -393,7 +393,6 @@ func previewCache(d *desktop) *inspector.ContextLedger {
 func mixedQuotaFixture() *desktop {
 	d := fixture()
 	d.Tab = "额度"
-	d.expandRail = true
 	d.Options.QuotaUsed = true
 	when := time.Now().Truncate(time.Minute).Add(-2 * time.Minute)
 	start := when.Add(-7*time.Hour - 18*time.Minute)
@@ -508,9 +507,9 @@ func TestPreview(t *testing.T) {
 			g.Served = was
 		}
 		if item.name == "requests" {
-			d.expandRail = true
-			render("requests-sidebar", defaultWidth+sidebarMin, defaultHeight)
-			d.expandRail = false
+			d.preferTopNav = true
+			render("requests-top", defaultWidth, defaultHeight)
+			d.preferTopNav = false
 			render("requests-client", 887, 593)
 			render("requests-660x460", 660, 460)
 			d.RequestPeek = true
@@ -519,9 +518,19 @@ func TestPreview(t *testing.T) {
 			d.RequestPeek = false
 		}
 		if item.name == "usage" {
+			d.preferTopNav = true
+			render("usage-top", defaultWidth, defaultHeight)
+			d.preferTopNav = false
+			render("usage-rail-min", minWidth+railWidth, minHeight)
 			render("usage-660x460", 660, 460)
 			render("wide", 1440, 960)
 			render("short", 892, 476)
+			accounts := d.Quotas
+			d.Quotas = accounts[:1]
+			render("usage-one-account", defaultWidth, defaultHeight)
+			d.Quotas = accounts[:2]
+			render("usage-two-accounts", defaultWidth, defaultHeight)
+			d.Quotas = accounts
 		}
 		if item.name == "trace" {
 			render("trace-wide", 1120, 884)
@@ -652,10 +661,16 @@ func TestPreview(t *testing.T) {
 	render("activity-filtered-small", minWidth, minHeight)
 	d.ActivityFilter, d.Activity.Data.Filter = original, original
 	d.Tab = "概览"
-	d.Options.ExpandQuota = true
+	clickOn(t, ui.NewTester(d.view, defaultWidth, defaultHeight), "概览账号额度")
 	render("overview-allowances", defaultWidth, defaultHeight)
+	d.Options.ExpandQuota = false
+	d.OverviewScroll.Y = 0
 	d.Options.QuotaTable = true
+	small := ui.NewTester(d.view, minWidth, minHeight)
+	small.Scroll(minWidth/2, minHeight/2, 0, 240)
+	clickOn(t, small, "概览账号额度")
 	render("overview-allowances-small", minWidth, minHeight)
+	d.OverviewScroll.Y = 0
 	d.Options.ExpandQuota, d.Options.QuotaTable = false, false
 	d.OverviewJump = "最近请求"
 	ui.NewTester(d.view, defaultWidth, defaultHeight).Frame()
@@ -892,6 +907,25 @@ func TestPreview(t *testing.T) {
 	d.TrendMetric = ""
 	d.Options.Lines = false
 	renderNight("night")
+
+	d = fixture()
+	d.Options.WithCache = true
+	render("usage-sidebar-cache", minWidth+railWidth, defaultHeight)
+	d.Section = "02-Requests"
+	d.Page = &stats.Page{Query: d.Query}
+	render("requests-empty", minWidth, minHeight)
+	d.Section = "Sessions"
+	d.Books.Data = &history.Conversations{}
+	render("sessions-empty", defaultWidth, defaultHeight)
+	d.Section = "03-Providers"
+	d.Providers.Data = &connections.ProviderCatalog{}
+	render("providers-empty", defaultWidth, defaultHeight)
+	d.Section = "Artifacts"
+	d.Works.Data = &resources.ArtCollection{}
+	renderNight("works-empty-night")
+	d.Section = "Gateway"
+	d.Gate.Data.Served = gateway.Served{}
+	render("gateway-stopped", minWidth, minHeight)
 }
 
 func fixtureRequestChart(d *desktop, heat bool) {
