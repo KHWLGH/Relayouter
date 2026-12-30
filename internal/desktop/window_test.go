@@ -862,11 +862,31 @@ func TestLibraryShortcuts(t *testing.T) {
 		if _, ok := tt.Find("将 工作日志 分配给 Codex"); !ok {
 			t.Fatalf("missing inline assignment at width %d", width)
 		}
-		clickOn(t, tt, "资源分配 未分配")
+		_, inline := tt.Find("资源分配 未分配")
+		if width == minWidth && inline || width == 1440 && !inline {
+			t.Fatalf("unexpected assignment filter layout at width %d", width)
+		}
+		if inline {
+			clickOn(t, tt, "资源分配 未分配")
+		} else {
+			clickOn(t, tt, "资源分配")
+			clickOn(t, tt, "选择资源分配 free")
+		}
 		if !tt.HasText("测试报告") || tt.HasText("代码审查") {
 			t.Fatal("unassigned filter returned an assigned item")
 		}
-		clickOn(t, tt, "资源分配 全部")
+		if inline {
+			clickOn(t, tt, "资源分配 全部")
+		} else {
+			clickOn(t, tt, "资源分配")
+			tt.Key(0, ui.KeyUp)
+			tt.Key(0, ui.KeyUp)
+			tt.Key(0, ui.KeyEnter)
+			tt.Frame()
+		}
+		if !tt.HasText("代码审查") || !tt.HasText("测试报告") {
+			t.Fatal("clearing the assignment filter left the list scoped", width, d.here().ResourceStatus, tt.Texts())
+		}
 		tt.Key(ui.Cmd, ui.KeyF)
 		tt.TypeKey(0, ui.KeyC, "codex")
 		tt.Frame()

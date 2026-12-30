@@ -91,10 +91,14 @@ func (p *UsagePicker) Popup(c *ui.Context, anchor ui.Element, kind, current stri
 			}
 		}
 		visible := p.Visible
+		compact := required && len(p.Options) <= 8
 		picked := strings.Split(current, usage.PickSep)
 		pick := func(id string) {
 			if !multi {
 				p.Open = false
+				if compact {
+					anchor.Focus(ui.FocusOptions{PreventScroll: true})
+				}
 			} else {
 				id = togglePick(current, id)
 			}
@@ -102,7 +106,7 @@ func (p *UsagePicker) Popup(c *ui.Context, anchor ui.Element, kind, current stri
 				choose(id)
 			}
 		}
-		if !required || len(p.Options) > 8 {
+		if !compact {
 			Row(c, 39).Gap(7).Children(func() {
 				field := Flex(SearchField(c, "查找"+kind, &p.Search, "搜索"+kind)).Label("查找" + kind)
 				if p.Focus {
@@ -126,6 +130,10 @@ func (p *UsagePicker) Popup(c *ui.Context, anchor ui.Element, kind, current stri
 			Empty(c, "没有匹配项")
 			return
 		}
+		if compact && p.Focus {
+			p.Cursor = max(0, slices.IndexFunc(visible, func(opt Item) bool { return opt.ID == current }))
+			p.List.ScrollIntoView(p.Cursor)
+		}
 		was := p.Cursor
 		if panel.OverlayShortcut(0, ui.KeyDown) {
 			p.Cursor++
@@ -137,14 +145,20 @@ func (p *UsagePicker) Popup(c *ui.Context, anchor ui.Element, kind, current stri
 		if p.Cursor != was {
 			p.List.ScrollIntoView(p.Cursor)
 		}
-		if required && len(p.Options) <= 8 && panel.OverlayShortcut(0, ui.KeyEnter) {
+		if compact && panel.OverlayShortcut(0, ui.KeyEnter) {
 			pick(visible[p.Cursor].ID)
 		}
 		ui.List(c.Key("选项"+kind), &p.List, len(visible), func(i int) {
 			opt := visible[i]
 			on := slices.Contains(picked, opt.ID)
 			b := Tip(c, Action(c, "选择"+kind+" "+opt.ID, func() { pick(opt.ID) }).KeepFocus().FillWidth().Height(37).Gap(8).PaddingX(7), opt.Name)
-			if i == p.Cursor && (p.Search != "" || p.Cursor != 0) {
+			// With no search field, put keyboard focus on the choice so
+			// Enter selects it instead of clicking the anchor again.
+			if compact && i == p.Cursor && (p.Focus || p.Cursor != was) {
+				p.Focus = false
+				b.Focus()
+			}
+			if i == p.Cursor && (p.Search != "" || p.Cursor != 0 || compact) {
 				b.Background(Shade)
 			}
 			b.Children(func() {
