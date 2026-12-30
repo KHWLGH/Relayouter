@@ -167,7 +167,7 @@ func (d *Library) editSkillGroup(lib *ResourceLibrary, group, action string) {
 				}
 			})
 		}
-		skillGroupPicker(c, candidates, selected, &query)
+		skillPicker(c, candidates, selected, &query, false)
 	}
 	form.Apply = func(ctx context.Context) (string, error) {
 		draft.skills = nil
@@ -194,23 +194,27 @@ func (d *Library) editSkillGroup(lib *ResourceLibrary, group, action string) {
 	d.Host.PromptSheet(form)
 }
 
-func skillGroupPicker(c *ui.Context, skills []Resource, selected []bool, query *string) {
-	if len(skills) == 0 {
-		widgets.Empty(c, "没有可选择的技能")
+func skillPicker(c *ui.Context, skills []Resource, selected []bool, query *string, showNotes bool) {
+	resourcePicker(c, "技能", skills, selected, query, showNotes)
+}
+
+func resourcePicker(c *ui.Context, kind string, rows []Resource, selected []bool, query *string, showNotes bool) {
+	if len(rows) == 0 {
+		widgets.Empty(c, "没有可选择的"+kind)
 		return
 	}
 	var visible []int
 	count := 0
-	for i, skill := range skills {
+	for i, item := range rows {
 		if selected[i] {
 			count++
 		}
-		if widgets.Matches(*query, skill.Name, skill.group, skill.Note) {
+		if widgets.Matches(*query, item.Name, item.group, item.Note) {
 			visible = append(visible, i)
 		}
 	}
 	widgets.Row(c, 46).Gap(6).Children(func() {
-		widgets.Flex(widgets.SearchField(c, "筛选技能", query, "搜索技能或分组")).Label("筛选技能")
+		widgets.Flex(widgets.SearchField(c, "筛选"+kind, query, "搜索"+kind+"名称或说明")).Label("筛选" + kind)
 		widgets.Label(c, fmt.Sprintf("已选 %d", count), 13, widgets.Body)
 		widgets.Button(c, "全选匹配", false, func() {
 			for _, i := range visible {
@@ -220,20 +224,23 @@ func skillGroupPicker(c *ui.Context, skills []Resource, selected []bool, query *
 		widgets.Button(c, "清空", false, func() { clear(selected) }).Disabled(count == 0)
 	})
 	if len(visible) == 0 {
-		widgets.Empty(c, "没有匹配的技能")
+		widgets.Empty(c, "没有匹配的"+kind)
 	}
 	for _, i := range visible {
-		s := skills[i]
+		s := rows[i]
 		row := c.Key(s.Name)
 		widgets.Row(row, 36).Gap(6).Children(func() {
-			widgets.Flex(ui.Checkbox(row, &selected[i], s.Name).Label("选择技能 " + s.Name))
+			widgets.Flex(ui.Checkbox(row, &selected[i], s.Name).Label("选择" + kind + " " + s.Name))
 			if s.disabled {
-				widgets.Label(row, "本机禁用", 13, widgets.Body)
+				widgets.Label(row, "已禁用", 13, widgets.Body)
 			}
 			if s.group != "" {
 				widgets.Tip(row, widgets.Label(row, s.group, 13, widgets.Body).MaxWidth(150), s.group)
 			}
 		})
+		if showNotes && s.Note != "" {
+			widgets.Tip(row, widgets.Label(row, s.Note, 13, widgets.Body).FillWidth(), s.Note)
+		}
 	}
 }
 

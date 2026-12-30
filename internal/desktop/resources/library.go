@@ -29,6 +29,7 @@ type ResourceLibrary struct {
 	bundles     map[string]bundleDetails
 	scopeAgents []widgets.NamedValue
 	icons       map[string]string
+	hub         bool
 	revision    [32]byte
 	dir         string
 	trashError  string
@@ -44,6 +45,8 @@ type Resource struct {
 	bundleKind string
 	native     *nativeItem
 	group      string
+	mark       ui.ImageSource
+	toolTerms  string
 	projects   []projectUse
 	written    int
 	subRules   int
@@ -160,6 +163,7 @@ func ReadLibrary(ctx context.Context) (*ResourceLibrary, error) {
 		}
 	}
 	out.projects = saved.Projects
+	out.hub = saved.MCPHub
 	add := func(kind string, row Resource) {
 		for _, id := range row.Agents {
 			if recorded(saved.Applied[id], kind, row.Name) {
@@ -210,7 +214,17 @@ func ReadLibrary(ctx context.Context) (*ResourceLibrary, error) {
 		if v.Hidden {
 			agents = v.Paused
 		}
-		add("MCP 服务", Resource{Name: v.Name, Note: v.Transport, Agents: agents, disabled: v.Hidden, bundle: v.Bundle})
+		note := v.Transport
+		if v.Hub == library.HubDirect {
+			note += " · 直连"
+		} else if saved.MCPHub {
+			note += " · Hub"
+		}
+		if v.Note != "" {
+			note += " · " + v.Note
+		}
+		add("MCP 服务", Resource{Name: v.Name, Note: note, Agents: agents, disabled: v.Hidden, bundle: v.Bundle,
+			mark: serverIcon(v), toolTerms: serverSearchTerms(v)})
 	}
 	for _, v := range saved.Commands {
 		add("命令", Resource{Name: v.Name, Note: v.Description, Agents: v.Agents})
@@ -269,6 +283,15 @@ func (d *Library) OpenResourceKind(kind string) {
 	}
 }
 
+func (d *Library) OpenLibraryManager(lib *ResourceLibrary, kind string) {
+	switch kind {
+	case "技能":
+		d.skillManagement(lib)
+	case "MCP 服务":
+		d.hubSettings(lib)
+	}
+}
+
 func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 	if d.Sub == trashKind {
 		d.resourceTrashView(c, lib)
@@ -295,19 +318,30 @@ func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 			switch kind {
 			case "技能":
 				groups := func() { d.skillGroups(lib) }
-				if d.DetailWidth() < 414 {
+				manage := func() { d.OpenLibraryManager(lib, kind) }
+				label := "技能管理"
+				if d.DetailWidth() < 397 {
+					label = "管理"
+				}
+				widgets.Button(c, label, false, manage).Label("技能管理").Disabled(d.Saving || d.Shelf.Busy)
+				if d.DetailWidth() < 512 {
 					widgets.Quick(c, "folder", "技能分组", groups).Disabled(d.Saving || d.Shelf.Busy)
 				} else {
 					widgets.Button(c, "技能分组", false, groups).Disabled(d.Saving || d.Shelf.Busy)
 				}
-				if d.DetailWidth() < 390 {
+				if d.DetailWidth() < 464 {
 					widgets.Quick(c, "refresh", "检查更新", d.CheckSkillUpdates).Disabled(d.Saving || d.Shelf.Busy)
 				} else {
 					widgets.Button(c, "检查更新", false, d.CheckSkillUpdates).Disabled(d.Saving || d.Shelf.Busy)
 				}
-				widgets.IconButton(c, "plus", "新建技能", false, func() { d.newSkill(lib) })
+				if d.DetailWidth() < 368 {
+					widgets.Quick(c, "plus", "新建技能", func() { d.newSkill(lib) })
+				} else {
+					widgets.IconButton(c, "plus", "新建技能", false, func() { d.newSkill(lib) })
+				}
 				widgets.IconButton(c, "export", "安装技能", true, func() { d.installSkill(lib) })
 			case "MCP 服务":
+				widgets.Button(c, "管理", false, func() { d.OpenLibraryManager(lib, kind) }).Label("MCP 管理")
 				widgets.Button(c, "MCP 市场", false, func() { d.OpenResourceMarket(lib, "MCP 服务") })
 				widgets.IconButton(c, "plus", "添加服务", true, func() { d.editServer("") })
 			case "指令集":
@@ -342,7 +376,7 @@ func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 		}
 		room := d.DetailWidth() - 300
 		if kind == "MCP 服务" {
-			room -= 35
+			room -= 74
 		}
 		var quick []widgets.Item
 		if (kind == "技能" || kind == "MCP 服务") && d.projectFilter == "" {
@@ -364,13 +398,13 @@ func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 
 var resourceFilters = []widgets.NamedValue{{Name: "全部"}, {Value: "assigned", Name: "已分配"}, {Value: "free", Name: "未分配"}}
 
-// SearchTerms exposes only labels already shown by the resource list.
+// SearchTerms indexes names of resources and their controls. Never index connection values.
 func (lib *ResourceLibrary) SearchTerms(r Resource) string {
 	if r.bundleKind != "" {
 		info := lib.bundles[r.Name]
 		return info.description + " " + info.components
 	}
-	return r.group + " " + r.bundle
+	return r.group + " " + r.bundle + " " + r.toolTerms
 }
 
 func (lib *ResourceLibrary) matches(r Resource, query string) bool {
@@ -398,32 +432,45 @@ func (lib *ResourceLibrary) matches(r Resource, query string) bool {
 	return false
 }
 
+func (d *Library) OpenResourceDetails(lib *ResourceLibrary, kind string, r Resource) {
+	switch kind {
+	case "技能":
+		d.editSkill(r.Name, "")
+	case "MCP 服务":
+		d.serverOverview(lib, r)
+	case "指令集":
+		d.editInstructions(r.Note)
+	case "项目":
+		for _, p := range lib.projects {
+			if p.Dir == r.Note {
+				d.project(lib, p)
+				return
+			}
+		}
+	default:
+		d.editResource(kind, r.Name)
+	}
+}
+
 func (d *Library) resourceRow(c *ui.Context, lib *ResourceLibrary, kind string, r Resource, quick []widgets.Item) {
 	if r.disabled {
 		quick = nil
 	}
-	edit := func() {
-		switch kind {
-		case "技能":
-			d.editSkill(r.Name, "")
-		case "MCP 服务":
-			d.editServer(r.Name)
-		case "指令集":
-			d.editInstructions(r.Note)
-		case "项目":
-			for _, p := range lib.projects {
-				if p.Dir == r.Note {
-					d.project(lib, p)
-					return
-				}
-			}
-		default:
-			d.editResource(kind, r.Name)
-		}
+	open := func() { d.OpenResourceDetails(lib, kind, r) }
+	edit := open
+	if kind == "MCP 服务" {
+		edit = func() { d.editServer(r.Name) }
 	}
 	c = c.Key(kind + "\x00" + r.Name + "\x00" + r.Note)
 	widgets.Row(c, 56).Gap(5).Children(func() {
-		widgets.Flex(widgets.Action(c, "打开 "+r.Name, edit)).Height(49).Justify(ui.Start).PaddingX(10).Children(func() {
+		item := widgets.Flex(widgets.Action(c, "打开 "+r.Name, open)).Height(49).Justify(ui.Start).PaddingX(10).Gap(10)
+		if d.ResourceQuery != "" && (strings.EqualFold(r.Name, d.ResourceQuery) || kind == "项目" && r.Note == d.ResourceQuery) {
+			item.Background(widgets.SelectedFill)
+		}
+		item.Children(func() {
+			if kind == "MCP 服务" {
+				r.serverMark(c, 30)
+			}
 			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 				widgets.Tip(c, widgets.Label(c, r.Name, 15, widgets.Ink).FontWeight(600), r.Name)
 				note := d.rowNote(kind, r, quick)
@@ -440,7 +487,7 @@ func (d *Library) resourceRow(c *ui.Context, lib *ResourceLibrary, kind string, 
 			d.quickAssignment(c, kind, r, target, lib.icons[target.ID])
 		}
 		if kind == "MCP 服务" {
-			widgets.Quick(c, "test", "检查 "+r.Name, func() { d.checkServer(r.Name) })
+			widgets.Quick(c, "test", "检查 "+r.Name, func() { d.checkServer(lib, r.Name) })
 		}
 		widgets.Quick(c, "edit", "编辑 "+r.Name, edit)
 		if assignResource[kind] != nil || kind == "指令集" {

@@ -79,8 +79,11 @@ func (d *Library) editSkill(name, file string) {
 		value := original
 		return &core.Sheet{Title: name, Width: 815, Body: func(c *ui.Context) {
 			widgets.Row(c, 36).Gap(8).Children(func() {
+				if lib := d.Shelf.Data; lib != nil {
+					widgets.Button(c, "技能设置", false, func() { d.skillSettings(lib, name) }).Disabled(value != original)
+				}
 				if external {
-					widgets.Label(c, "外部链接 · 保存将修改来源文件", 13, widgets.Body)
+					widgets.Flex(widgets.Label(c, "外部链接 · 保存将修改来源文件", 13, widgets.Body))
 					return
 				}
 				widgets.IconButton(c, "export", "导出技能", false, func() { d.exportSkill(name) }).Disabled(value != original)

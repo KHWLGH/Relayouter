@@ -126,6 +126,7 @@ type serverEditor struct {
 	name, transport, command, args, address string
 	env, headers                            serverFields
 	showDetails                             bool
+	options                                 serverOptions
 }
 
 func newServerEditor(s *library.Server) *serverEditor {
@@ -133,6 +134,7 @@ func newServerEditor(s *library.Server) *serverEditor {
 		original: s, name: s.Name, transport: s.Transport, command: s.Command,
 		args: strings.Join(s.Args, "\n"), address: s.URL, showDetails: s.Name == "",
 		env: newServerFields(s.Env), headers: newServerFields(s.Headers),
+		options: newServerOptions(s),
 	}
 }
 
@@ -179,6 +181,7 @@ func (e *serverEditor) body(c *ui.Context) {
 	} else if s.Name != "" {
 		widgets.KeyValue(c, "已分配给", strings.Join(s.Agents, "、"))
 	}
+	e.options.body(c)
 }
 
 func (e *serverEditor) server() (library.Server, error) {
@@ -215,6 +218,9 @@ func (e *serverEditor) server() (library.Server, error) {
 		s.Headers, err = e.headers.values(s.Headers, true)
 	default:
 		return s, fmt.Errorf("请选择连接方式")
+	}
+	if err == nil {
+		err = e.options.apply(&s)
 	}
 	return s, err
 }
@@ -290,11 +296,12 @@ func serverFeedback(h library.ServerHealth) (string, error) {
 	return "", fmt.Errorf("检查失败，%s", widgets.Fallback(reason, "请检查连接配置"))
 }
 
-func (d *Library) checkServer(name string) {
+func (d *Library) checkServer(lib *ResourceLibrary, name string) {
+	var health library.ServerHealth
 	d.Host.PromptSheet(&core.Sheet{Title: "检查 MCP 服务", Submit: "开始检查", Transient: true, Body: func(c *ui.Context) {
-		widgets.Paragraph(c, "按现有配置连接或启动 "+name+"，读取服务可用工具。")
+		widgets.Paragraph(c, "按现有配置连接或启动 "+name+"，读取工具、权限及参数定义。")
 	}, Apply: func(ctx context.Context) (string, error) {
-		if err := ctx.Err(); err != nil {
+		if err := bundleCurrent(ctx, lib); err != nil {
 			return "", err
 		}
 		s, err := storedServer(name)
@@ -303,7 +310,7 @@ func (d *Library) checkServer(name string) {
 		}
 		ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
 		defer cancel()
-		health := library.CheckServer(ctx, s)
+		health = library.CheckServer(ctx, s)
 		if ctx.Err() == context.DeadlineExceeded {
 			return "", fmt.Errorf("检查超时，请确认服务可启动或地址可访问")
 		}
@@ -311,5 +318,5 @@ func (d *Library) checkServer(name string) {
 			return "", err
 		}
 		return serverFeedback(health)
-	}, Success: d.Tell})
+	}, Success: func(string) { d.serverTools(lib, name, &health) }})
 }

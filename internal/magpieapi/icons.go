@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -79,7 +80,15 @@ func Icon(id string) []byte {
 }
 
 func storedIcon(name string) []byte {
-	path := provider.IconFile(name)
+	return readStoredIcon(provider.IconFile(name), name)
+}
+
+func ServerIcon(name string) []byte {
+	path, _ := library.ServerIconFile(name)
+	return readStoredIcon(path, name)
+}
+
+func readStoredIcon(path, name string) []byte {
 	if path == "" {
 		return nil
 	}

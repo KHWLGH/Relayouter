@@ -1,0 +1,334 @@
+package resources
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/library"
+	"github.com/yetone/magpie/internal/tooldefaults"
+	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+)
+
+type toolEntry struct {
+	library.Tool
+	listed, enabled bool
+}
+
+type toolPanel struct {
+	server        *library.Server
+	entries       []*toolEntry
+	checked       bool
+	count, listed int
+	query         string
+	edits         map[string]map[string]string
+}
+
+// Keep saved permissions and defaults even if a tools/list page was missing
+// or the server requires sign-in. A missing tool may still be configured.
+func newToolPanel(s *library.Server, health *library.ServerHealth) *toolPanel {
+	p := &toolPanel{server: s, checked: health != nil, edits: make(map[string]map[string]string)}
+	byName := make(map[string]*toolEntry)
+	for _, name := range s.DisabledTools {
+		byName[name] = &toolEntry{Tool: library.Tool{Name: name, Takes: tooldefaults.Unknown}}
+	}
+	for name := range s.ToolDefaults {
+		if byName[name] == nil {
+			byName[name] = &toolEntry{Tool: library.Tool{Name: name, Takes: tooldefaults.Unknown}, enabled: true}
+		}
+	}
+	if health != nil {
+		p.count = health.Tools
+		for _, tool := range health.ToolList {
+			// Magpie clips excessively long protocol names for display.
+			if tool.Name == "" || strings.HasSuffix(tool.Name, "…") && len([]rune(tool.Name)) > 128 {
+				continue
+			}
+			byName[tool.Name] = &toolEntry{Tool: tool, listed: true, enabled: !slices.Contains(s.DisabledTools, tool.Name)}
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(byName)) {
+		p.entries = append(p.entries, byName[name])
+		if byName[name].listed {
+			p.listed++
+		}
+	}
+	return p
+}
+
+func (p *toolPanel) disabled() []string {
+	off := []string{}
+	for _, e := range p.entries {
+		if !e.enabled {
+			off = append(off, e.Name)
+		}
+	}
+	return off
+}
+
+func (p *toolPanel) save(ctx context.Context, lib *ResourceLibrary) (string, error) {
+	if err := bundleCurrent(ctx, lib); err != nil {
+		return "", err
+	}
+	s := *p.server
+	off := p.disabled()
+	perms := !slices.Equal(off, s.DisabledTools)
+	var tool, arg, value string
+	changes := 0
+	if len(p.edits) > 0 {
+		all := tooldefaults.Tools{}
+		maps.Copy(all, s.ToolDefaults)
+		for name, edited := range p.edits {
+			args := map[string]json.RawMessage{}
+			maps.Copy(args, all[name])
+			for key, v := range edited {
+				tool, arg, value = name, key, v
+				changes++
+				if v == "" {
+					delete(args, key)
+				} else {
+					args[key] = json.RawMessage(v)
+				}
+			}
+			all[name] = args
+		}
+		s.ToolDefaults = all
+	}
+	var result *library.Result
+	var err error
+	switch {
+	case changes == 0 && !perms:
+		return "工具设置已是最新", nil
+	case changes == 0:
+		result, err = library.ServerTools(s.Name, off)
+	case changes == 1 && !perms:
+		result, err = library.ServerToolDefault(s.Name, tool, arg, value)
+	default:
+		// Apply a mixed edit with one sync. An explicit empty slice/map
+		// tells SaveServer to clear the last setting.
+		s.DisabledTools = off
+		result, err = library.SaveServer(s.Name, s)
+	}
+	return changeResult("已保存工具设置", libraryResult(result, err))
+}
+
+func (d *Library) serverTools(lib *ResourceLibrary, name string, health *library.ServerHealth) {
+	d.Host.Prepare("工具与参数", func(ctx context.Context) (*core.Sheet, error) {
+		if err := bundleCurrent(ctx, lib); err != nil {
+			return nil, err
+		}
+		s, err := storedServer(name)
+		if err != nil {
+			return nil, err
+		}
+		p := newToolPanel(s, health)
+		form := &core.Sheet{Title: "工具与参数", Success: d.Tell}
+		if len(p.entries) > 0 {
+			form.Apply = func(ctx context.Context) (string, error) { return p.save(ctx, lib) }
+		}
+		form.Body = func(c *ui.Context) {
+			if p.checked {
+				note := fmt.Sprintf("已连接 · %d 个工具", p.count)
+				if p.listed < p.count {
+					note += fmt.Sprintf(" · 列出 %d 个", p.listed)
+				}
+				if kept := len(p.entries) - p.listed; kept > 0 {
+					note += fmt.Sprintf(" · 另有 %d 个历史配置", kept)
+				}
+				widgets.KeyValue(c, s.Name, note)
+			} else {
+				widgets.Paragraph(c, "检查连接可从 "+s.Name+" 读取工具列表和参数定义。下方列出已保存设置的工具。")
+			}
+			if !p.checked || len(p.entries) == 0 {
+				widgets.Button(c, "检查并读取工具", true, func() { d.checkServer(lib, name) }).
+					Disabled(len(p.edits) > 0 || !slices.Equal(p.disabled(), s.DisabledTools)).MarginBottom(12)
+			}
+			if len(p.entries) == 0 {
+				return
+			}
+			widgets.SearchField(c, "搜索工具", &p.query, "搜索名称、描述或参数")
+			var shown []*toolEntry
+			for _, e := range p.entries {
+				if widgets.Matches(p.query, e.Name, e.Description) || slices.ContainsFunc(e.Takes.Args, func(a tooldefaults.Arg) bool { return widgets.Matches(p.query, a.Name) }) {
+					shown = append(shown, e)
+				}
+			}
+			widgets.Row(c, 46).Gap(8).Children(func() {
+				widgets.Flex(widgets.Label(c, fmt.Sprintf("显示 %d 项 · 共禁用 %d 项", len(shown), len(p.disabled())), 13, widgets.Body))
+				widgets.Button(c, "启用所示", false, func() {
+					for _, e := range shown {
+						e.enabled = true
+					}
+				}).Disabled(len(shown) == 0)
+				widgets.Button(c, "禁用所示", false, func() {
+					for _, e := range shown {
+						e.enabled = false
+					}
+				}).Disabled(len(shown) == 0)
+			})
+			widgets.Rule(c)
+			if len(shown) == 0 {
+				widgets.Empty(c, "暂无匹配的工具")
+			}
+			for _, e := range shown {
+				p.toolRow(c.Key(e.Name), e, func() { d.editToolDefaults(p, e, form) })
+			}
+		}
+		return form, nil
+	})
+}
+
+func (p *toolPanel) toolRow(c *ui.Context, e *toolEntry, edit func()) {
+	note := widgets.Fallback(e.Description, "查看参数")
+	if !e.listed {
+		note = "已保存 · 本次未读取"
+	}
+	if len(p.edits[e.Name]) > 0 {
+		note = "默认值待保存 · " + note
+	} else if n := len(p.server.ToolDefaults[e.Name]); n > 0 {
+		note = fmt.Sprintf("%d 项默认值 · %s", n, note)
+	}
+	widgets.Row(c, 60).Gap(10).PaddingRight(widgets.SettingInset).Children(func() {
+		widgets.Flex(widgets.Action(c, "参数 "+e.Name, edit)).Height(52).Gap(8).PaddingX(widgets.SettingInset).Children(func() {
+			widgets.Flex(ui.Column(c)).Gap(5).Children(func() {
+				widgets.Tip(c, widgets.Label(c, e.Name, 14, widgets.Ink).FontWeight(600), e.Name)
+				widgets.Tip(c, widgets.Label(c, note, 13, widgets.Body), note)
+			})
+			widgets.Icon(c, "next", 16, widgets.Body)
+		})
+		widgets.Switch(c, &e.enabled).Label("启用 " + e.Name)
+	})
+	widgets.Rule(c)
+}
+
+// An empty edit clears a default. The JSON string "" is a distinct value.
+func (p *toolPanel) setDefault(e *toolEntry, key, value string) error {
+	key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+	if key == "" {
+		return errors.New("请先选择或填写参数名")
+	}
+	if value != "" {
+		if !json.Valid([]byte(value)) {
+			return errors.New("请输入有效的 JSON 值，字符串需要双引号")
+		}
+		switch e.Takes.Problem(key, json.RawMessage(value)) {
+		case tooldefaults.Gone:
+			return errors.New("当前工具已没有此参数，可以清除旧默认值")
+		case tooldefaults.Wrong:
+			return errors.New("默认值与参数类型或允许值不符")
+		}
+		if _, err := (tooldefaults.Tools{e.Name: {key: json.RawMessage(value)}}).Clean(); err != nil {
+			return err
+		}
+	}
+	if value == string(p.server.ToolDefaults[e.Name][key]) {
+		delete(p.edits[e.Name], key)
+		if len(p.edits[e.Name]) == 0 {
+			delete(p.edits, e.Name)
+		}
+		return nil
+	}
+	if p.edits[e.Name] == nil {
+		p.edits[e.Name] = make(map[string]string)
+	}
+	p.edits[e.Name][key] = value
+	return nil
+}
+
+func (d *Library) editToolDefaults(p *toolPanel, e *toolEntry, parent *core.Sheet) {
+	args := map[string]tooldefaults.Arg{}
+	for key := range p.server.ToolDefaults[e.Name] {
+		args[key] = tooldefaults.Arg{Name: key}
+	}
+	for key := range p.edits[e.Name] {
+		args[key] = tooldefaults.Arg{Name: key}
+	}
+	for _, a := range e.Takes.Args {
+		args[a.Name] = a
+	}
+	form := &core.Sheet{Title: e.Name, Submit: "返回工具列表", SubmitLocal: func() { d.Host.PromptSheet(parent) }}
+	form.Body = func(c *ui.Context) {
+		if e.Description != "" {
+			widgets.Paragraph(c, e.Description)
+		}
+		widgets.Paragraph(c, "经网关转发时，默认值只填入调用方省略的参数。返回工具列表后统一保存。")
+		widgets.SectionLabel(c, "参数默认值")
+		for _, key := range slices.Sorted(maps.Keys(args)) {
+			a := args[key]
+			note := widgets.Fallback(strings.Join(a.Types, " / "), "JSON")
+			if a.Required {
+				note += " · 必填"
+			}
+			if v, ok := p.edits[e.Name][key]; ok {
+				if v == "" {
+					note += " · 待清除"
+				} else {
+					note += " · 待保存"
+				}
+			} else if len(p.server.ToolDefaults[e.Name][key]) > 0 {
+				note += " · 已设置"
+			}
+			widgets.LinkRow(c.Key(key), key, note, func() { d.toolValue(p, e, a, parent, form) })
+		}
+		if e.Takes.Open {
+			widgets.Button(c, "添加自定义参数", false, func() { d.toolValue(p, e, tooldefaults.Arg{}, parent, form) }).MarginTop(12)
+		} else if len(args) == 0 {
+			widgets.Empty(c, "工具未声明参数")
+		}
+	}
+	d.Host.PromptSheet(form)
+}
+
+func (d *Library) toolValue(p *toolPanel, e *toolEntry, a tooldefaults.Arg, parent, previous *core.Sheet) {
+	key := a.Name
+	value := string(p.server.ToolDefaults[e.Name][key])
+	if v, ok := p.edits[e.Name][key]; ok {
+		value = v
+	}
+	reveal := false
+	form := &core.Sheet{Title: "编辑默认值", Submit: "确认修改"}
+	form.Body = func(c *ui.Context) {
+		widgets.KeyValue(c, "工具", e.Name)
+		if a.Name == "" {
+			widgets.Input(c, "参数名", "", &key)
+		} else {
+			widgets.KeyValue(c, "参数名", key)
+		}
+		if len(a.Types) > 0 {
+			widgets.KeyValue(c, "类型", strings.Join(a.Types, " / "))
+		}
+		if len(a.Enum) > 0 {
+			var allowed []string
+			for _, v := range a.Enum {
+				allowed = append(allowed, string(v))
+			}
+			widgets.KeyValue(c, "允许值", strings.Join(allowed, "、"))
+		}
+		if len(a.Default) > 0 && reveal {
+			widgets.KeyValue(c, "服务默认值", string(a.Default))
+		}
+		field := widgets.Input(c, "JSON 默认值", "如 10、true 或 \"json\"，留空清除", &value)
+		if !reveal {
+			field.Password()
+		}
+		widgets.Checked(c, "显示默认值", &reveal)
+		widgets.Row(c, 54).Gap(10).Children(func() {
+			widgets.Button(c, "返回参数列表", false, func() { d.Host.PromptSheet(previous) })
+			widgets.Button(c, "清除默认值", false, func() { value = "" })
+		})
+	}
+	form.SubmitLocal = func() {
+		if err := p.setDefault(e, key, value); err != nil {
+			form.Issue = err.Error()
+			return
+		}
+		d.editToolDefaults(p, e, parent)
+	}
+	d.Host.PromptSheet(form)
+}

@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/coderun"
 	"github.com/yetone/magpie/internal/codexrelay"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/pluginrt"
@@ -105,6 +106,7 @@ func Initialize() {
 	gateway.DoctorAgents, gateway.DoctorAgentModels = agent.Doctor, agent.DoctorModels
 	gateway.HubSearchOff = agent.HubSearchOff
 	gateway.HubFindsFrom = agent.HubFindsFrom
+	gateway.WhileServing = append(gateway.WhileServing, library.KeepSkillsCurrent)
 	netproxy.Install()
 }
 

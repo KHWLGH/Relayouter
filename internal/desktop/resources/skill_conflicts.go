@@ -73,13 +73,7 @@ func (d *Library) showSyncReport(report syncReport) {
 					continue
 				}
 				widgets.LinkRow(c, item.agent+" · "+item.name, "处理冲突", func() {
-					d.Host.Prepare("处理技能冲突", func(ctx context.Context) (*core.Sheet, error) {
-						plan, err := report.catalog.skillConflictPlan(item)
-						if err != nil {
-							return nil, err
-						}
-						return d.skillConflictSheet(report.catalog, plan), ctx.Err()
-					})
+					d.openSkillConflict(report.catalog, item)
 				})
 			}
 		}
@@ -87,6 +81,16 @@ func (d *Library) showSyncReport(report syncReport) {
 			widgets.Paragraph(c, report.details)
 		}
 	}})
+}
+
+func (d *Library) openSkillConflict(lib *ResourceLibrary, item skillConflict) {
+	d.Host.Prepare("处理技能冲突", func(ctx context.Context) (*core.Sheet, error) {
+		plan, err := lib.skillConflictPlan(item)
+		if err != nil {
+			return nil, err
+		}
+		return d.skillConflictSheet(lib, plan), ctx.Err()
+	})
 }
 
 type skillResolution struct {

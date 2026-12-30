@@ -259,6 +259,17 @@ func (d *Library) filtered(kind string, lib *ResourceLibrary, items []Resource) 
 			shown = append(shown, r)
 		}
 	}
+	if q := strings.TrimSpace(d.ResourceQuery); q != "" {
+		// A selected resource should precede matches in other descriptions.
+		i := slices.IndexFunc(shown, func(r Resource) bool {
+			return strings.EqualFold(r.Name, q) || kind == "项目" && r.Note == q
+		})
+		if i > 0 {
+			match := shown[i]
+			copy(shown[1:i+1], shown[:i])
+			shown[0] = match
+		}
+	}
 	return shown
 }
 

@@ -10,6 +10,7 @@ import (
 )
 
 func (d *Library) projectOptions(c *ui.Context, lib *ResourceLibrary, p *library.Project) {
+	widgets.LinkRow(c, "项目配置迁移", "导入或导出 Magpie 项目文件", func() { d.projectTransfer(lib, p) })
 	option := func(title, current, verb, effect string, change func(string, bool) (*library.Result, error), value bool) {
 		widgets.LinkRow(c, title, current, func() {
 			d.Host.Confirm(verb, p.Dir+"\n\n"+effect, verb, func() error {

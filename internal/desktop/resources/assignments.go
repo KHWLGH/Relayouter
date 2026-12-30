@@ -215,6 +215,9 @@ func (d *Library) manageResource(lib *ResourceLibrary, kind string, r Resource) 
 			}
 			widgets.LinkRow(c, label, note, func() { d.confirmEnabled(lib, kind, r) })
 		}
+		if !changed && kind == "技能" {
+			widgets.LinkRow(c, "技能设置", "备注、独立入口与本机扫描", func() { d.skillSettings(lib, r.Name) })
+		}
 		if !changed && kind == "指令集" {
 			widgets.LinkRow(c, "编辑共享指令", "管理接收指令的 Agent", func() { d.editInstructions("") })
 		}

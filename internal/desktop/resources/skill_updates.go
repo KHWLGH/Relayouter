@@ -28,8 +28,18 @@ func remoteSkill(s *library.Skill) bool {
 	return s.Source != nil && (s.Source.Kind == "github" || s.Source.Kind == "git")
 }
 
+func validSkillSource(s *library.Skill) bool {
+	return remoteSkill(s) && simpleName(s.Name) && s.Source.Repo != "" &&
+		(s.Source.Path == "" || filepath.IsLocal(filepath.FromSlash(s.Source.Path)))
+}
+
 func skillVersion(s *library.Skill) [32]byte {
-	data, _ := json.Marshal(s)
+	// Magpie normalizes null assignments to [] on any catalog save.
+	snapshot := *s
+	if snapshot.Agents == nil {
+		snapshot.Agents = []string{}
+	}
+	data, _ := json.Marshal(snapshot)
 	return sha256.Sum256(data)
 }
 
@@ -75,7 +85,7 @@ func checkSkillUpdates(ctx context.Context) ([]skillCheck, error) {
 		if !remoteSkill(s) {
 			continue
 		}
-		if !simpleName(s.Name) || s.Source.Path != "" && !filepath.IsLocal(filepath.FromSlash(s.Source.Path)) {
+		if !validSkillSource(s) {
 			return nil, errors.New("技能名称或仓库子目录无效，请检查来源")
 		}
 		sources[s.Name] = *s.Source
@@ -268,7 +278,7 @@ func (v skillCheck) update(ctx context.Context) (string, *skillCheck, error) {
 		return "", nil, err
 	}
 	if !slices.ContainsFunc(saved.Skills, func(s *library.Skill) bool {
-		return s.Name == name && remoteSkill(s) && s.Bundle == "" && skillVersion(s) == v.version
+		return s.Name == name && validSkillSource(s) && s.Bundle == "" && skillVersion(s) == v.version
 	}) {
 		return "", nil, core.ErrChanged
 	}
