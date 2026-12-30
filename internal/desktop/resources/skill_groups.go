@@ -246,7 +246,7 @@ func resourcePicker(c *ui.Context, kind string, rows []Resource, selected []bool
 	}
 	draw := func(i int) {
 		s := rows[i]
-		row := c.Key(i)
+		row := c.Key(fmt.Sprintf("%s:%d", kind, i))
 		widgets.Row(row, 36).Gap(6).Children(func() {
 			widgets.Flex(ui.Checkbox(row, &selected[i], s.Name).Label("选择" + kind + " " + s.Name))
 			if s.disabled {
@@ -264,7 +264,7 @@ func resourcePicker(c *ui.Context, kind string, rows []Resource, selected []bool
 	}
 	if len(visible) > 20 {
 		_, height := c.Size()
-		ui.List(c.Key(kind).Key(*query), nil, len(visible), func(i int) {
+		ui.List(c.Key(kind+":"+*query), nil, len(visible), func(i int) {
 			draw(visible[i])
 		}).FillWidth().Height(max(150, height-360)).PaddingRight(widgets.ScrollGutter)
 		return

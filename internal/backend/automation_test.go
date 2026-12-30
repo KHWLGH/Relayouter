@@ -253,6 +253,8 @@ func (ui *automation) checkWorkspaceNavigation(previews string) {
 	ui.press(ui.find("保留策略"))
 	ui.find("保存策略")
 	ui.press(ui.find("取消"))
+	ui.find("保留策略")
+	ui.press(ui.find("关闭面板"))
 	ui.checkMasking(previews)
 	ui.search("添加供应商", "添加供应商")
 	ui.find("快捷填写")
@@ -264,6 +266,7 @@ func (ui *automation) checkWorkspaceNavigation(previews string) {
 	ui.find("添加额外请求头")
 	ui.snapshot(previews, "background-provider-options.png")
 	ui.press(ui.find("取消"))
+	ui.checkSkillImport(previews)
 	ui.checkResourceTrash(previews)
 	ui.hiddenWindows(1)
 }
@@ -331,6 +334,39 @@ func (ui *automation) checkMasking(previews string) {
 		s, err := settings.LoadChecked()
 		return err == nil && s.MaskingOff && s.Redact && ui.element("启用脱敏") != ""
 	})
+}
+
+// Exercise the actual asynchronous sheet transitions. The draft must
+// survive returning from the confirmation and closing must cancel it.
+func (ui *automation) checkSkillImport(previews string) {
+	ui.t.Helper()
+	root := ui.t.TempDir()
+	const name = "review-changes"
+	body := "---\nname: " + name + "\ndescription: 检查代码变更并整理评审意见\n---\n# Demo\n"
+	if err := edit.WritePrivate(filepath.Join(root, "SKILL.md"), []byte(body)); err != nil {
+		ui.t.Fatal(err)
+	}
+	ui.search("安装技能", "安装技能")
+	ui.call("act", map[string]any{"id": ui.find("输入资源来源"), "action": "focus"}, nil)
+	ui.input("text", root)
+	ui.press(ui.find("读取来源"))
+	ui.press(ui.find("选择 codex"))
+	ui.press(ui.find("全选匹配"))
+	ui.press(ui.find("核对所选"))
+	ui.find("确认导入")
+	ui.press(ui.find("返回上一级"))
+	ui.find("核对所选")
+	ui.snapshot(previews, "background-skill-import.png")
+	ui.press(ui.find("核对所选"))
+	ui.find("确认导入")
+	if !slices.ContainsFunc(ui.nodes(), func(n uiNode) bool { return n.Label == "codex" }) {
+		ui.t.Fatal("returning from preview lost the selected Agent")
+	}
+	ui.press(ui.find("关闭面板"))
+	ui.find("同步分配")
+	if _, err := os.Lstat(library.SkillPath(name)); !os.IsNotExist(err) {
+		ui.t.Fatal("preview changed the library", err)
+	}
 }
 
 func (ui *automation) checkResourceTrash(previews string) {

@@ -875,9 +875,13 @@ func TestLibraryShortcuts(t *testing.T) {
 		}
 		tt.Key(0, ui.KeyEscape)
 		clickOn(t, tt, "安装技能")
-		clickOn(t, tt, "选择 Codex")
-		if d.Dialog == nil || d.Dialog.Title != "安装技能" {
-			t.Fatal("selecting an agent should keep the install form open")
+		clickOn(t, tt, "输入资源来源")
+		if d.Dialog == nil || d.Dialog.Title != "安装技能" || !tt.Focused("输入资源来源") {
+			t.Fatal("install did not open a usable source picker", width)
+		}
+		clickOn(t, tt, "读取来源")
+		if d.Dialog == nil || d.Dialog.Issue == "" || d.Dialog.Title != "安装技能" {
+			t.Fatal("empty source should keep the install form open")
 		}
 	}
 }
