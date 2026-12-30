@@ -162,6 +162,9 @@ func (d *Manager) agentContext(c *ui.Context, a AgentInfo) {
 	if f, ok := a.QuickField("compact_model"); ok {
 		d.agentFields(c, a, []widgets.Item{f}, d.DetailWidth())
 	}
+	if d.Agents.Data != nil {
+		d.agentTools(c, a)
+	}
 }
 
 type agentWindows struct {

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
@@ -27,6 +28,7 @@ type pluginDetail struct {
 
 type pluginInfo struct {
 	installed                       *extension
+	server                          library.PluginServer
 	version, publisher, description string
 	window                          *plugin.WindowSpec
 	hosted                          bool
@@ -50,6 +52,9 @@ func readPluginInfo(name string, exact bool) (*pluginInfo, error) {
 		}
 		p := installedExtension(e)
 		info.installed = &p
+		if exact && p.enabled {
+			info.server = library.PluginServers()[plugin.Name(p.id)]
+		}
 		info.version = plugin.Installed(e.Spec)
 		dir := plugin.Target(e.Spec)
 		info.window, _ = plugin.Window(dir)
@@ -319,7 +324,7 @@ func (d *Editor) pluginInfo(p extension) {
 		detail := &pluginDetail{name: p.id}
 		detail.info.Data = info
 		detail.canCheck = info.installed.enabled && info.installed.advisory == "" && info.hosted
-		return &core.Sheet{Title: "插件详情", Body: func(c *ui.Context) {
+		return &core.Sheet{Back: true, Title: "插件详情", Body: func(c *ui.Context) {
 			detail.installedBody(c, d)
 		}, Dismiss: func() {
 			if detail.runtime.Data != nil || detail.runtime.Issue != "" {
@@ -336,8 +341,46 @@ func (detail *pluginDetail) installedBody(c *ui.Context, d *Editor) {
 	p := info.installed
 	pluginIdentity(c, "插件", widgets.Fallback(p.pageTitle, p.name), plugin.WithoutUser(p.id))
 	detail.runtimeBody(c, d)
+	if server := info.server; server.Name != "" {
+		widgets.SectionLabel(c, "MCP 服务")
+		widgets.LinkRow(c, server.Name, "查看工具与分配", func() {
+			d.Host.PromptSheet(nil)
+			d.Host.Navigate(core.Location{Section: "Library", Sub: "MCP 服务", Tab: "概览", Query: d.Base(), ResourceQuery: server.Name})
+		})
+		widgets.SwitchRow(c, "向 Agent 提供工具", server.On, false, func(on bool) { d.pluginToolAccess(*p, server, on) })
+	}
 	detail.actions(c, d, func() { d.editPluginOptions(*p) })
 	info.render(c)
+}
+
+func (d *Editor) pluginToolAccess(p extension, server library.PluginServer, on bool) {
+	verb, note := "隐藏工具", "从所有 Agent 和 MCP Hub 撤下此服务，保留插件及原分配。"
+	if on {
+		verb, note = "启用工具", "恢复原分配。若没有已保存的分配，将提供给使用 Hub 的 Agent 或所有可用的 Agent。"
+	}
+	var partial bool
+	s := core.Confirmation(verb+" · "+server.Name, note, verb, func() error {
+		if _, err := p.entry(); err != nil {
+			return err
+		}
+		if library.PluginServers()[server.Plugin] != server {
+			return core.ErrChanged
+		}
+		result, err := library.PluginServerOn(server.Plugin, on)
+		if err != nil {
+			return err
+		}
+		partial = result != nil && len(result.Problems) > 0
+		return nil
+	})
+	s.Success = func(string) {
+		if partial {
+			d.Tell("工具设置已保存，部分 Agent 同步失败，请在资源库检查分配")
+			return
+		}
+		d.pluginInfo(p)
+	}
+	d.Host.PromptSheet(s)
 }
 
 func (p extension) entry() (plugin.Entry, error) {
@@ -385,7 +428,7 @@ func (d *Editor) editPluginOptions(p extension) {
 			}
 			text = string(doc)
 		}
-		return &core.Sheet{Title: "插件选项", Submit: "保存", Body: func(c *ui.Context) {
+		return &core.Sheet{Back: true, Title: "插件选项", Submit: "保存", Body: func(c *ui.Context) {
 			widgets.Paragraph(c, p.name)
 			widgets.Area(c, "JSON 对象 · 最多 1 MiB", &text, 180)
 		}, Apply: func(context.Context) (string, error) {

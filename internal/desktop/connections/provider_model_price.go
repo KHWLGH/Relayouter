@@ -204,7 +204,7 @@ func (d *Manager) modelPrice(p ProviderInfo, m widgets.Item) {
 		tiered := fields.above != "" || hints.above != ""
 		restore := false
 		ref := p.ID + "/" + m.ID
-		return &core.Sheet{Title: title, Submit: "保存价格", Body: func(c *ui.Context) {
+		return &core.Sheet{Back: true, Title: title, Submit: "保存价格", Body: func(c *ui.Context) {
 			widgets.Row(c, 34).Gap(8).Children(func() {
 				widgets.Tip(c, widgets.Flex(widgets.Heading(c, m.ID)), ref)
 				if info.custom {

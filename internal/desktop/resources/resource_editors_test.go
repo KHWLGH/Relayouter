@@ -372,6 +372,85 @@ func TestResourceEditorInstructionSet(t *testing.T) {
 	}
 }
 
+func TestInstructionFiles(t *testing.T) {
+	d, h := editorFixture(t, &library.Library{})
+	v, err := library.ReadInstructionsAPI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var a library.AgentInstructions
+	for _, item := range v.Agents {
+		if item.Agent == "claude" {
+			a = item
+		}
+	}
+	if a.Path == "" {
+		t.Fatal("no Claude fixture")
+	}
+	if err := edit.WritePrivate(a.Path, []byte("body-original")); err != nil {
+		t.Fatal(err)
+	}
+	v, err = library.ReadInstructionsAPI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range v.Agents {
+		if item.Agent == a.Agent {
+			a = item
+		}
+	}
+	d.importInstructions(v, nil, a)
+	if err := edit.WritePrivate(a.Path, []byte("body-external")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = h.sheet.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("lost external edit", err)
+	}
+	d.importInstructions(v, nil, a)
+	h.submit("确认导入")
+	v, err = library.ReadInstructionsAPI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(v.Sets, func(s library.SetView) bool { return strings.Contains(s.Text, "body-external") })
+	if i < 0 {
+		t.Fatal("new set missing own text")
+	}
+	id := v.Sets[i].ID
+	d.editInstructions(id)
+	form := editorView(h.sheet)
+	enterEditorText(t, form, "指令内容", "draft-preview")
+	if err := form.Click("预览写入内容"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(editorView(h.sheet).Texts(), ""), "draft-preview") {
+		t.Fatal("preview missing draft")
+	}
+	if b, err := os.ReadFile(a.Path); err != nil || strings.Contains(string(b), "draft-preview") {
+		t.Fatal("preview wrote to disk", err)
+	}
+	h.back(t)
+	for _, name := range []string{"first.md", "second.md"} {
+		d.editInstructions(id)
+		clickAccount(t, h, "添加子规则")
+		form = editorView(h.sheet)
+		enterEditorText(t, form, "相对路径", name)
+		enterEditorText(t, form, "子规则内容", "content")
+		h.submit("添加")
+	}
+	clickAccount(t, h, "下移")
+	h.submit("调整顺序")
+	clickAccount(t, h, "移动或改名")
+	enterEditorText(t, editorView(h.sheet), "新的相对路径", "new.md")
+	h.submit("移动或改名")
+	clickAccount(t, h, "删除")
+	h.submit("删除")
+	v, err = library.ReadInstructionsAPI()
+	if err != nil || len(v.Sets[i].Subs) != 1 || v.Sets[i].Subs[0].Name != "first.md" {
+		t.Fatal("wrong rule after edit", err)
+	}
+}
+
 func TestResourceEditorManagedInstructions(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "linked.md")
 	if err := edit.WritePrivate(path, []byte("external source")); err != nil {

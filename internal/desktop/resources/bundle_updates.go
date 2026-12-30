@@ -59,7 +59,7 @@ func (d *Library) bundleTags(lib *ResourceLibrary, name string) {
 }
 
 func (d *Library) bundleTagSheet(lib *ResourceLibrary, pin *library.PluginPin) *core.Sheet {
-	return &core.Sheet{Title: "版本标签 · " + pin.Name, Body: func(c *ui.Context) {
+	return &core.Sheet{Back: true, Title: "版本标签 · " + pin.Name, Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "当前标签", pin.Pin)
 		if len(pin.Newer) == 0 {
 			widgets.Empty(c, "已是最新稳定版本")
@@ -176,7 +176,7 @@ func (d *Library) bundleCheckSheet(lib *ResourceLibrary, kind string, checks []l
 				sheet.Issue = "请先选择要更新的插件包"
 				return
 			}
-			d.confirmBundleUpdates(lib, kind, names, sheet)
+			d.confirmBundleUpdates(lib, kind, names)
 		}
 	}
 	sheet.Body = func(c *ui.Context) {
@@ -227,11 +227,10 @@ func (d *Library) bundleCheckSheet(lib *ResourceLibrary, kind string, checks []l
 	return sheet
 }
 
-func (d *Library) confirmBundleUpdates(lib *ResourceLibrary, kind string, names []string, back *core.Sheet) {
+func (d *Library) confirmBundleUpdates(lib *ResourceLibrary, kind string, names []string) {
 	var report *core.Sheet
-	d.Host.PromptSheet(&core.Sheet{Title: "确认批量更新", Submit: "确认更新", Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "确认批量更新", Submit: "确认更新", Body: func(c *ui.Context) {
 		widgets.Paragraph(c, fmt.Sprintf("将从各自来源更新以下 %d 个%s，保留分配、启停状态和当前版本标签。出现新增警告的插件包会暂停更新。", len(names), kind))
-		widgets.Button(c, "返回选择", false, func() { d.Host.PromptSheet(back) })
 		widgets.SectionLabel(c, "所选插件包")
 		widgets.Paragraph(c, strings.Join(names, "\n"))
 	}, Apply: func(ctx context.Context) (string, error) {

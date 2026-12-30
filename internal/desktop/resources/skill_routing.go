@@ -12,7 +12,7 @@ import (
 )
 
 func (d *Library) skillPolicy(lib *ResourceLibrary, title string, body func(*ui.Context), apply func() (*library.Result, error)) {
-	d.Host.PromptSheet(&core.Sheet{Title: title, Submit: "应用", Body: body, Apply: func(ctx context.Context) (string, error) {
+	d.Host.PromptSheet(&core.Sheet{Back: true, Title: title, Submit: "应用", Body: body, Apply: func(ctx context.Context) (string, error) {
 		if err := bundleCurrent(ctx, lib); err != nil {
 			return "", err
 		}
@@ -29,7 +29,7 @@ func (d *Library) skillRouting(lib *ResourceLibrary, saved *library.Library) {
 	way := widgets.Fallback(saved.SkillOwnWay, library.OwnAsk)
 	conflicts := []widgets.NamedValue{{Value: library.OwnAsk, Name: "逐项处理"}, {Value: library.OwnKeep, Name: "保留 Agent 版本"}, {Value: library.OwnLibrary, Name: "使用资源库版本"}}
 	router := widgets.Fallback(saved.SkillRouterName, library.RouterSkill)
-	d.Host.PromptSheet(&core.Sheet{Title: "技能同步与路由", Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "技能同步与路由", Body: func(c *ui.Context) {
 		widgets.LinkRow(c, "默认同步方式", widgets.NameOf(options, how), func() {
 			next := how
 			d.skillPolicy(lib, "默认同步方式", func(c *ui.Context) {
@@ -82,7 +82,7 @@ func (d *Library) skillRouting(lib *ResourceLibrary, saved *library.Library) {
 func (d *Library) agentSkillHow(lib *ResourceLibrary, saved *library.Library, options []widgets.NamedValue, how string) {
 	choices := append([]widgets.NamedValue{{Name: "跟随默认 · " + widgets.NameOf(options, how)}}, options...)
 	targets := lib.agentsFor("技能")
-	d.Host.PromptSheet(&core.Sheet{Title: "按 Agent 设置", Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "按 Agent 设置", Body: func(c *ui.Context) {
 		if len(targets) == 0 {
 			widgets.Empty(c, "暂无可分配技能的 Agent")
 		}
@@ -110,7 +110,7 @@ func (d *Library) skillSettings(lib *ResourceLibrary, name string) {
 			return nil, core.ErrChanged
 		}
 		s := saved.Skills[i]
-		return &core.Sheet{Title: name, Body: func(c *ui.Context) {
+		return &core.Sheet{Back: true, Title: name, Body: func(c *ui.Context) {
 			widgets.LinkRow(c, "个人备注", widgets.Fallback(s.Note, "添加备注"), func() {
 				next := s.Note
 				d.skillPolicy(lib, "个人备注", func(c *ui.Context) {
@@ -118,6 +118,7 @@ func (d *Library) skillSettings(lib *ResourceLibrary, name string) {
 				}, func() (*library.Result, error) { return library.SkillNote(name, strings.TrimSpace(next)) })
 			})
 			widgets.LinkRow(c, "本机扫描", "检查本机技能文件", func() { d.scanResource(lib, "技能", name) })
+			widgets.LinkRow(c, "同名技能副本", "扫描 Agent 目录，比较并选择保留的版本", func() { d.openSkillCopies(lib, name) })
 			widgets.SwitchRow(c, "始终使用独立入口", s.Router == library.SkillDirect, false, func(on bool) {
 				note := "跟随全局技能路由设置，允许将此技能放入统一入口。"
 				if on {

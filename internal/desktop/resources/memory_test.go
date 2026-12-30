@@ -37,7 +37,11 @@ func (h *resourceDialog) submit(verb string) {
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	h.sheet = nil
+	if s.Resume && len(h.stack) > 0 {
+		h.back(h.t)
+	} else {
+		h.PromptSheet(nil)
+	}
 	if s.Success != nil {
 		s.Success(msg)
 	}

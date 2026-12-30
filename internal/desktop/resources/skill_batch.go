@@ -76,9 +76,12 @@ func canBatchSkill(s *library.Skill, action string, linked bool) bool {
 	return false
 }
 
-func (lib *ResourceLibrary) applyManagedSkills(ctx context.Context, action string, names []string) (string, error) {
-	if len(names) == 0 {
+func (lib *ResourceLibrary) applyManagedSkills(ctx context.Context, action string, names []string, additions ...library.NewSkill) (string, error) {
+	if len(names) == 0 && len(additions) == 0 {
 		return "", errors.New("请至少选择一个技能")
+	}
+	if len(additions) > 0 && action != skillUpdate && action != skillAddNew && action != skillIgnoreNew {
+		return "", core.ErrChanged
 	}
 	saved, err := lib.skillCatalog(ctx)
 	if err != nil {
@@ -99,19 +102,10 @@ func (lib *ResourceLibrary) applyManagedSkills(ctx context.Context, action strin
 		}
 		delete(index, name)
 	}
-	if action == skillUpdate {
+	if action == skillUpdate || len(additions) > 0 {
 		trashMu.Lock()
 		defer trashMu.Unlock()
-		if _, err := lib.current(); err != nil {
-			return "", err
-		}
-		if err := ctx.Err(); err != nil {
-			return "", err
-		}
-		// UpdateSkillsCtx also installs newly found siblings. Only the
-		// explicitly selected names belong to this preview.
-		res, err := library.UpdateSomeSkills(names)
-		return skillOperationResult(action, names, res, err)
+		return lib.applySkillUpdates(ctx, action, names, additions)
 	}
 	return lib.changeSkillsInOrder(ctx, action, targets)
 }

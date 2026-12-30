@@ -10,6 +10,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
@@ -52,7 +54,40 @@ func excludeAccount(id string) string {
 	return id[:at] + access.ExcludeMark + id[at:]
 }
 
-func scopeCatalog(ctx context.Context, accounts, reveal bool) ([]widgets.Item, error) {
+type scopeKind string
+
+const (
+	scopeModels   scopeKind = "模型范围"
+	scopeAccounts scopeKind = "账号范围"
+	scopeMCP      scopeKind = "MCP 工具"
+)
+
+func mcpCatalog(ctx context.Context) []widgets.Item {
+	var items []widgets.Item
+	add := func(name, title string, tools []string) {
+		items = append(items, widgets.Item{ID: name, Name: name, Note: widgets.Fallback(title, "服务") + " · 全部工具"})
+		for _, tool := range tools {
+			items = append(items, widgets.Item{ID: name + "/" + tool, Name: tool, Note: name})
+		}
+	}
+	for _, server := range gateway.OwnMCPTools(ctx) {
+		add(server.Name, server.Title, server.Tools)
+	}
+	for _, server := range library.KeyMCPServers() {
+		var tools []string
+		for _, t := range server.Tools {
+			tools = append(tools, t.Name)
+		}
+		add(server.Name, server.Title, tools)
+	}
+	return items
+}
+
+func scopeCatalog(ctx context.Context, kind scopeKind, reveal bool) ([]widgets.Item, error) {
+	if kind == scopeMCP {
+		return mcpCatalog(ctx), ctx.Err()
+	}
+	accounts := kind == scopeAccounts
 	if err := provider.FileError(); err != nil {
 		return nil, err
 	}
@@ -113,7 +148,7 @@ func scopeCatalog(ctx context.Context, accounts, reveal bool) ([]widgets.Item, e
 
 type keyScope struct {
 	key      Caller
-	accounts bool
+	kind     scopeKind
 	catalog  []widgets.Item
 	items    []widgets.Item
 	values   []string
@@ -123,34 +158,33 @@ type keyScope struct {
 	filtered []int
 }
 
-func (d *Manager) editKeyScope(k Caller, accounts bool) {
-	title := "模型范围"
-	if accounts {
-		title = "账号范围"
-	}
-	title += "   /   " + k.Name
+func (d *Manager) editKeyScope(k Caller, kind scopeKind) {
+	title := string(kind) + "   /   " + k.Name
 	reveal := d.Options.RevealAccounts
 	d.Host.Prepare(title, func(ctx context.Context) (*core.Sheet, error) {
-		catalog, err := scopeCatalog(ctx, accounts, reveal)
+		catalog, err := scopeCatalog(ctx, kind, reveal)
 		if err != nil {
 			return nil, err
 		}
-		edit := newKeyScope(k, accounts, catalog)
+		edit := newKeyScope(k, kind, catalog)
 		return &core.Sheet{Title: title, Body: edit.view, Apply: edit.save}, nil
 	})
 }
 
-func newKeyScope(k Caller, accounts bool, catalog []widgets.Item) *keyScope {
-	e := &keyScope{key: k, accounts: accounts, catalog: catalog}
+func newKeyScope(k Caller, kind scopeKind, catalog []widgets.Item) *keyScope {
+	e := &keyScope{key: k, kind: kind, catalog: catalog}
 	values := k.Models
-	if accounts {
+	switch kind {
+	case scopeAccounts:
 		values = k.Accounts
+	case scopeMCP:
+		values = k.MCP
 	}
 	if len(values) > 0 {
 		e.mode = "list"
 		e.values = slices.Clone(values)
 	}
-	if !accounts && slices.Equal(values, []string{access.NoModels}) {
+	if e.offValue() != "" && slices.Equal(values, []string{e.offValue()}) {
 		e.mode, e.values = "off", nil
 	}
 	e.buildRows()
@@ -168,7 +202,7 @@ func (e *keyScope) buildRows() {
 	e.items = e.items[:0]
 	for _, value := range e.values {
 		id := value
-		if e.accounts && accountExcluded(value) {
+		if e.kind == scopeAccounts && accountExcluded(value) {
 			start := strings.LastIndexByte(value, '/') + 1
 			id = value[:start] + strings.TrimPrefix(value[start:], access.ExcludeMark)
 		}
@@ -178,7 +212,7 @@ func (e *keyScope) buildRows() {
 		}
 		if !known {
 			item = &widgets.Item{ID: id, Name: id, Note: "手动规则"}
-			if e.accounts {
+			if e.kind == scopeAccounts {
 				item.Name, item.Note = widgets.OpaqueName(stats.AccountID("gateway", id)), "当前目录中找不到此账号或组"
 			}
 		}
@@ -198,7 +232,7 @@ func (e *keyScope) filter() {
 	e.filtered = e.filtered[:0]
 	for i, item := range e.items {
 		id := item.ID
-		if e.accounts {
+		if e.kind == scopeAccounts {
 			id, _, _ = strings.Cut(id, "/")
 		}
 		if widgets.Matches(e.query, item.Name, item.Note, id) {
@@ -207,14 +241,17 @@ func (e *keyScope) filter() {
 	}
 }
 
-func scopeLines(text string) []string {
+func scopeLines(text string, kind scopeKind) []string {
 	var out []string
 	seen := map[string]bool{}
 	for _, line := range strings.Split(text, "\n") {
 		line = strings.TrimSpace(line)
-		// A regular expression can contain commas, as in {2,4}.
+		if line == "" {
+			continue
+		}
+		// MCP tool names and regular expressions may contain commas or spaces.
 		entries := []string{line}
-		if !access.IsPattern(line) {
+		if kind != scopeMCP && !access.IsPattern(line) {
 			entries = widgets.SplitList(line)
 		}
 		for _, value := range entries {
@@ -227,10 +264,20 @@ func scopeLines(text string) []string {
 	return out
 }
 
+func (e *keyScope) offValue() string {
+	switch e.kind {
+	case scopeModels:
+		return access.NoModels
+	case scopeMCP:
+		return access.NoMCP
+	}
+	return ""
+}
+
 func (e *keyScope) changeMode(mode string) {
 	if e.mode == "text" {
-		e.values = scopeLines(e.text)
-		if !e.accounts && mode == "list" && slices.Equal(e.values, []string{access.NoModels}) {
+		e.values = scopeLines(e.text, e.kind)
+		if e.offValue() != "" && mode == "list" && slices.Equal(e.values, []string{e.offValue()}) {
 			mode = "off"
 		}
 	}
@@ -250,7 +297,10 @@ func (e *keyScope) choose(id, value string) {
 	e.mode = "list"
 	excluded := excludeAccount(id)
 	e.values = slices.DeleteFunc(e.values, func(v string) bool {
-		return v == id || e.accounts && v == excluded
+		if e.kind == scopeMCP && !strings.Contains(id, "/") && value != "" && strings.HasPrefix(v, id+"/") {
+			return true
+		}
+		return v == id || e.kind == scopeAccounts && v == excluded
 	})
 	if value != "" {
 		e.values = append(e.values, value)
@@ -261,9 +311,9 @@ func (e *keyScope) save(ctx context.Context) (string, error) {
 	values := e.values
 	switch e.mode {
 	case "off":
-		values = []string{access.NoModels}
+		values = []string{e.offValue()}
 	case "text":
-		values = scopeLines(e.text)
+		values = scopeLines(e.text, e.kind)
 	}
 	if len(values) == 0 && e.mode != "" {
 		return "", errors.New("请先选择或输入规则，恢复默认范围请点「默认」")
@@ -271,7 +321,17 @@ func (e *keyScope) save(ctx context.Context) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	if e.accounts {
+	if e.kind == scopeMCP {
+		clean, err := access.CleanMCP(values)
+		if err != nil {
+			return "", errors.New("请检查服务名和工具名，最多允许 500 项")
+		}
+		if len(clean) == 0 && e.mode != "" {
+			return "", errors.New("请选择服务或工具")
+		}
+		return e.key.update("mcp-key", access.Change{MCP: clean})
+	}
+	if e.kind == scopeAccounts {
 		return e.key.update("accounts-key", access.Change{Accounts: values})
 	}
 	return e.key.update("models-key", access.Change{Models: values})
@@ -279,7 +339,9 @@ func (e *keyScope) save(ctx context.Context) (string, error) {
 
 func (e *keyScope) view(c *ui.Context) {
 	modes := []widgets.NamedValue{{Name: "默认"}, {Value: "list", Name: "指定"}, {Value: "text", Name: "手动"}}
-	if !e.accounts {
+	if e.kind == scopeMCP {
+		modes = append(modes, widgets.NamedValue{Value: "off", Name: "禁用 MCP"})
+	} else if e.kind == scopeModels {
 		modes = append(modes, widgets.NamedValue{Value: "off", Name: "禁用模型"})
 	}
 	widgets.Row(c, 44).Gap(8).Children(func() {
@@ -295,11 +357,17 @@ func (e *keyScope) view(c *ui.Context) {
 	_, height := c.Size()
 	switch e.mode {
 	case "off":
-		widgets.Paragraph(c, "这把密钥将无法调用任何模型。")
+		if e.kind == scopeMCP {
+			widgets.Paragraph(c, "这把密钥将无法调用任何 MCP 工具。")
+		} else {
+			widgets.Paragraph(c, "这把密钥将无法调用任何模型。")
+		}
 		return
 	case "text":
 		hint := "每行填写模型、供应商通配符、路由组或 re: 正则表达式。"
-		if e.accounts {
+		if e.kind == scopeMCP {
+			hint = "每行填写服务名或 服务名/工具名。选择整个服务会包含它的全部工具。"
+		} else if e.kind == scopeAccounts {
 			hint = "每行填写 供应商/账号ID 或 @账号组。用 供应商/!账号ID 或 !@账号组 排除。"
 		}
 		widgets.Paragraph(c, hint)
@@ -308,7 +376,10 @@ func (e *keyScope) view(c *ui.Context) {
 	}
 	hint := "搜索模型、供应商或路由组"
 	info := "可选择单个模型或供应商的全部模型"
-	if e.accounts {
+	if e.kind == scopeMCP {
+		hint = "搜索 MCP 服务、工具"
+		info = "选择整个服务将开放其所有工具。未列出的工具可手动填写。"
+	} else if e.kind == scopeAccounts {
 		hint = "搜索账号、密钥、供应商或账号组"
 		info = "同一供应商只用指定项，排除项始终跳过"
 	} else if slices.ContainsFunc(e.key.Accounts, func(v string) bool { return !accountExcluded(v) }) {
@@ -332,10 +403,10 @@ func (e *keyScope) view(c *ui.Context) {
 	ui.List(c.Key(e.query), nil, len(e.filtered), func(i int) {
 		item := e.items[e.filtered[i]]
 		widgets.Row(c.Key(item.ID), 49).PaddingX(5).Gap(8).Children(func() {
-			if e.accounts {
+			if e.kind == scopeAccounts {
 				e.accountRow(c, item)
 			} else {
-				e.modelRow(c, item)
+				e.scopeRow(c, item)
 			}
 		})
 		widgets.Rule(c)
@@ -359,7 +430,17 @@ func (e *keyScope) accountRow(c *ui.Context, item widgets.Item) {
 	widgets.ChoiceBar(c, "授权账号 "+label, current, modes, false, func(v string) { e.choose(item.ID, v) })
 }
 
-func (e *keyScope) modelRow(c *ui.Context, item widgets.Item) {
+func (e *keyScope) scopeRow(c *ui.Context, item widgets.Item) {
+	label := "模型 "
+	if e.kind == scopeMCP {
+		label = "MCP "
+		if server, _, tool := strings.Cut(item.ID, "/"); tool && slices.Contains(e.values, server) {
+			widgets.Icon(c, "ok", 16, widgets.Body)
+			catalogLabel(c, item)
+			widgets.Label(c, "随服务授权", 12, widgets.Body)
+			return
+		}
+	}
 	checked := slices.Contains(e.values, item.ID)
 	toggle := func() {
 		value := item.ID
@@ -369,6 +450,6 @@ func (e *keyScope) modelRow(c *ui.Context, item widgets.Item) {
 		e.choose(item.ID, value)
 	}
 	on := checked
-	ui.Checkbox(c.Key(item.ID), &on, "").Label("授权模型 " + item.ID).OnChange(toggle)
-	widgets.Flex(widgets.TextAction(c, "切换授权模型 "+item.ID, toggle)).Height(45).Children(func() { catalogLabel(c, item) })
+	ui.Checkbox(c.Key(item.ID), &on, "").Label("授权" + label + item.ID).OnChange(toggle)
+	widgets.Flex(widgets.TextAction(c, "切换授权"+label+item.ID, toggle)).Height(45).Children(func() { catalogLabel(c, item) })
 }

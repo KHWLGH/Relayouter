@@ -33,6 +33,10 @@ type skillGroupChange struct {
 }
 
 func (d *Library) skillGroups(lib *ResourceLibrary) {
+	d.Host.PromptSheet(d.skillGroupSheet(lib))
+}
+
+func (d *Library) skillGroupSheet(lib *ResourceLibrary) *core.Sheet {
 	// Group operations use the whole library, even when the page is scoped
 	// to a project, a single agent, or a search result.
 	skills := lib.Categories["技能"]
@@ -80,7 +84,7 @@ func (d *Library) skillGroups(lib *ResourceLibrary) {
 			})
 		}
 	}
-	d.Host.PromptSheet(form)
+	return form
 }
 
 // Only installed, eligible targets may receive a new assignment. An agent
@@ -131,7 +135,7 @@ func (d *Library) editSkillGroup(lib *ResourceLibrary, group, action string) {
 		options = lib.skillGroupAgents(candidates, action == groupWithdraw)
 	}
 	var query string
-	form := &core.Sheet{Title: action, Submit: "预览操作", Transient: true}
+	form := &core.Sheet{Back: true, Title: action, Submit: "预览操作", Transient: true}
 	form.Body = func(c *ui.Context) {
 		if group != "" {
 			widgets.KeyValue(c, "当前分组", group)
@@ -169,27 +173,41 @@ func (d *Library) editSkillGroup(lib *ResourceLibrary, group, action string) {
 		}
 		skillPicker(c, candidates, selected, &query, false)
 	}
-	form.Apply = func(ctx context.Context) (string, error) {
-		draft.skills = nil
+	form.SubmitLocal = func() {
+		form.Issue = ""
+		change := draft
 		for i, skill := range candidates {
 			if selected[i] {
-				draft.skills = append(draft.skills, skill.Name)
+				change.skills = append(change.skills, skill.Name)
 			}
 		}
-		draft.agents = chosenAgents(options)
-		return lib.skillGroupPreview(ctx, draft)
-	}
-	form.Success = func(summary string) {
-		// Returning to the editor and changing a selection requires a new
-		// preview. Neither list aliases the form's checkbox state.
-		change := draft
-		d.Host.PromptSheet(&core.Sheet{Title: "操作预览", Submit: "确认" + change.action, Body: func(c *ui.Context) {
-			widgets.Paragraph(c, summary)
-			widgets.Paragraph(c, syncScope("技能"))
-			widgets.Button(c, "返回修改", false, func() { d.Host.PromptSheet(form) })
-		}, Apply: func(ctx context.Context) (string, error) {
-			return lib.applySkillGroup(ctx, change)
-		}, Success: d.Tell})
+		change.agents = chosenAgents(options)
+		if (action == groupCreate || action == groupRename) && strings.TrimSpace(change.name) == "" {
+			form.Issue = "请填写分组名称"
+			return
+		}
+		if action != groupRename && action != groupDissolve && len(change.skills) == 0 {
+			form.Issue = "请至少选择一个技能"
+			return
+		}
+		if batch && len(change.agents) == 0 {
+			form.Issue = "请至少选择一个 Agent"
+			return
+		}
+		d.Host.Prepare("操作预览", func(ctx context.Context) (*core.Sheet, error) {
+			summary, err := lib.skillGroupPreview(ctx, change)
+			if err != nil {
+				return nil, err
+			}
+			return &core.Sheet{Back: true, Title: "操作预览", Submit: "确认" + action, Body: func(c *ui.Context) {
+				widgets.Paragraph(c, summary)
+				widgets.Paragraph(c, syncScope("技能"))
+			}, Apply: func(ctx context.Context) (string, error) {
+				return lib.applySkillGroup(ctx, change)
+			}, Success: d.reopen(lib, "技能分组", func(_ context.Context, fresh *ResourceLibrary) (*core.Sheet, error) {
+				return d.skillGroupSheet(fresh), nil
+			})}, nil
+		})
 	}
 	d.Host.PromptSheet(form)
 }
@@ -226,9 +244,9 @@ func resourcePicker(c *ui.Context, kind string, rows []Resource, selected []bool
 	if len(visible) == 0 {
 		widgets.Empty(c, "没有匹配的"+kind)
 	}
-	for _, i := range visible {
+	draw := func(i int) {
 		s := rows[i]
-		row := c.Key(s.Name)
+		row := c.Key(i)
 		widgets.Row(row, 36).Gap(6).Children(func() {
 			widgets.Flex(ui.Checkbox(row, &selected[i], s.Name).Label("选择" + kind + " " + s.Name))
 			if s.disabled {
@@ -239,8 +257,20 @@ func resourcePicker(c *ui.Context, kind string, rows []Resource, selected []bool
 			}
 		})
 		if showNotes && s.Note != "" {
-			widgets.Tip(row, widgets.Label(row, s.Note, 13, widgets.Body).FillWidth(), s.Note)
+			widgets.Row(row, 22).PaddingLeft(24).MarginBottom(5).Children(func() {
+				widgets.Tip(row, widgets.Flex(widgets.Label(row, s.Note, 13, widgets.Body)), s.Note)
+			})
 		}
+	}
+	if len(visible) > 20 {
+		_, height := c.Size()
+		ui.List(c.Key(kind).Key(*query), nil, len(visible), func(i int) {
+			draw(visible[i])
+		}).FillWidth().Height(max(150, height-360)).PaddingRight(widgets.ScrollGutter)
+		return
+	}
+	for _, i := range visible {
+		draw(i)
 	}
 }
 

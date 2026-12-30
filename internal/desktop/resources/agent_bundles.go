@@ -390,7 +390,7 @@ func (d *Library) reviewBundle(lib *ResourceLibrary, change bundleChange) {
 	}
 	var review []library.HeldUpdate
 	var installedKind string
-	s := &core.Sheet{Title: title, Submit: verb, Body: func(c *ui.Context) {
+	s := &core.Sheet{Back: true, Title: title, Submit: verb, Body: func(c *ui.Context) {
 		if len(change.items) == 0 {
 			widgets.KeyValue(c, "资源类型", info.kind)
 			if change.tag != "" {

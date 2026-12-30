@@ -85,7 +85,9 @@ func TestMCPAccountsHeaders(t *testing.T) {
 		got.Accounts[0].Headers["Authorization"] != "Bearer private-fixture" || got.Headers["Authorization"] != s.Headers["Authorization"] {
 		t.Fatal("adding an account lost credentials or failed to select it")
 	}
-	d.serverAccounts(readCatalog(t), s.Name)
+	if h.sheet == nil || h.sheet.Title != "登录与账号" {
+		t.Fatal("did not resume account management")
+	}
 	clickAccount(t, h, "切换")
 	h.submit("切换")
 	got, err = storedServer(s.Name)

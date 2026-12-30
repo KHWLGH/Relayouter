@@ -9,16 +9,18 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
 
-func (d *Library) projectOptions(c *ui.Context, lib *ResourceLibrary, p *library.Project) {
+func (d *Library) projectOptions(c *ui.Context, lib *ResourceLibrary, p *library.Project, done func(string)) {
 	widgets.LinkRow(c, "项目配置迁移", "导入或导出 Magpie 项目文件", func() { d.projectTransfer(lib, p) })
 	option := func(title, current, verb, effect string, change func(string, bool) (*library.Result, error), value bool) {
 		widgets.LinkRow(c, title, current, func() {
-			d.Host.Confirm(verb, p.Dir+"\n\n"+effect, verb, func() error {
+			confirm := core.Confirmation(verb, p.Dir+"\n\n"+effect, verb, func() error {
 				if _, err := lib.current(); err != nil {
 					return err
 				}
 				return libraryResult(change(p.Dir, value))
 			})
+			confirm.Success = func(string) { done("已更新" + title) }
+			d.Host.PromptSheet(confirm)
 		})
 	}
 	if p.Copy {
@@ -36,7 +38,7 @@ func (d *Library) projectOptions(c *ui.Context, lib *ResourceLibrary, p *library
 func (d *Library) projectClaude(lib *ResourceLibrary, project *library.Project) {
 	d.Host.Prepare("项目 Claude 插件", func(ctx context.Context) (*core.Sheet, error) {
 		items := nativeClaudePackages(lib.projects)
-		return &core.Sheet{Title: "项目 Claude 插件", Body: func(c *ui.Context) {
+		return &core.Sheet{Back: true, Title: "项目 Claude 插件", Body: func(c *ui.Context) {
 			widgets.Paragraph(c, project.Dir)
 			count := 0
 			for _, p := range items {

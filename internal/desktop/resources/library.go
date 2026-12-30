@@ -272,6 +272,31 @@ func ReadLibrary(ctx context.Context) (*ResourceLibrary, error) {
 	return out, ctx.Err()
 }
 
+// Committed changes invalidate the opener's revision. Rebuild the panel
+// from disk so the next edit sees the new assignments and credentials.
+func (d *Library) reopen(lib *ResourceLibrary, title string, build func(context.Context, *ResourceLibrary) (*core.Sheet, error)) func(string) {
+	return func(message string) {
+		d.Host.Prepare(title, func(ctx context.Context) (*core.Sheet, error) {
+			fresh, err := ReadLibrary(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if fresh.dir != lib.dir {
+				return nil, core.ErrChanged
+			}
+			form, err := build(ctx, fresh)
+			if err != nil {
+				return nil, err
+			}
+			form.Opened = func() {
+				form.Opened = nil
+				d.Tell(message)
+			}
+			return form, nil
+		})
+	}
+}
+
 func (d *Library) OpenResourceKind(kind string) {
 	d.ResourceMenu.Selected, d.Sub = kind, kind
 	if !supportsProjectFilter(kind) {
@@ -282,6 +307,8 @@ func (d *Library) OpenResourceKind(kind string) {
 		d.Shelf.Data.memories.Stale = true
 	}
 }
+
+func (d *Library) OpenSharedInstructions() { d.editInstructions("") }
 
 func (d *Library) OpenLibraryManager(lib *ResourceLibrary, kind string) {
 	switch kind {
@@ -339,14 +366,14 @@ func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 				} else {
 					widgets.IconButton(c, "plus", "新建技能", false, func() { d.newSkill(lib) })
 				}
-				widgets.IconButton(c, "export", "安装技能", true, func() { d.installSkill(lib) })
+				widgets.IconButton(c, "export", "安装技能", true, func() { d.OpenResourceImport(lib, kind) })
 			case "MCP 服务":
 				widgets.Button(c, "管理", false, func() { d.OpenLibraryManager(lib, kind) }).Label("MCP 管理")
 				widgets.Button(c, "MCP 市场", false, func() { d.OpenResourceMarket(lib, "MCP 服务") })
 				widgets.IconButton(c, "plus", "添加服务", true, func() { d.editServer("") })
 			case "指令集":
 				widgets.IconButton(c, "plus", "新建指令集", false, d.newInstructionSet)
-				widgets.IconButton(c, "edit", "编辑共享指令", true, func() { d.editInstructions("") })
+				widgets.IconButton(c, "edit", "编辑共享指令", true, d.OpenSharedInstructions)
 			case "项目":
 				widgets.IconButton(c, "folder", "添加项目", true, func() {
 					d.Host.EditText("添加项目", "本机项目目录", "", false, func(v string) error {
@@ -357,6 +384,9 @@ func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 					})
 				})
 			case "规则", "命令", "环境变量", "Hooks", "子 Agent":
+				if kind == "子 Agent" {
+					widgets.IconButton(c, "folder", "导入", false, func() { d.OpenResourceImport(lib, kind) }).Label("导入子 Agent")
+				}
 				widgets.IconButton(c, "plus", "新建"+kind, true, func() { d.editResource(kind, "") })
 			}
 		})

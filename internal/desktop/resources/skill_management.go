@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -74,6 +75,9 @@ func (d *Library) skillManagement(lib *ResourceLibrary) {
 				d.autoUpdateSkills(lib, auto, remote)
 			})
 			widgets.LinkRow(c, "同步与路由", "分配方式、同名冲突与技能入口", func() { d.skillRouting(lib, saved) })
+			widgets.LinkRow(c, "同仓库新增技能", "查看上次检查发现的技能，选择添加或忽略", func() {
+				d.openSkillOffers(lib, skillBatch{})
+			})
 			widgets.LinkRow(c, "发现已有技能", "扫描本机 Agent 与共享目录", func() { d.discoverSkills(lib) })
 			if len(saved.Skills) > 0 {
 				widgets.LinkRow(c, "扫描所有技能", "查看本机扫描结果", func() { d.scanResources(lib, "技能") })
@@ -90,21 +94,25 @@ func (d *Library) skillManagement(lib *ResourceLibrary) {
 			}
 			for _, batch := range batches {
 				widgets.LinkRow(c, batch.action, fmt.Sprintf("%d 个可选技能", len(batch.rows)), func() {
-					d.pickSkills(lib, batch, func(ctx context.Context, names []string) (string, error) {
-						return lib.applyManagedSkills(ctx, batch.action, names)
-					})
+					if batch.action == skillUpdate {
+						d.openSkillOffers(lib, batch)
+						return
+					}
+					d.Host.PromptSheet(d.skillBatchSheet(lib, batch, nil, lib.applyManagedSkills))
 				})
 			}
 		}}, nil
 	})
 }
 
+const skillAutoEnable = "开启自动更新"
+
 func (d *Library) autoUpdateSkills(lib *ResourceLibrary, enabled bool, remote []string) {
-	verb := "开启自动更新"
+	verb := skillAutoEnable
 	if enabled {
 		verb = "关闭自动更新"
 	}
-	d.Host.PromptSheet(&core.Sheet{Title: "技能自动更新", Submit: verb, Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Title: "技能自动更新", Back: true, Submit: verb, Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "本机", widgets.EnabledText(enabled))
 		if enabled {
 			widgets.Paragraph(c, "关闭后，仍可手动检查和更新技能。")
@@ -136,7 +144,7 @@ func (d *Library) autoUpdateSkills(lib *ResourceLibrary, enabled bool, remote []
 		}
 		res, err := library.SetAutoUpdateSkillsCtx(ctx, !enabled)
 		return skillOperationResult(verb, nil, res, err)
-	}, Success: func(message string) { d.skillOperationDone(message, !enabled) }})
+	}, Success: func(message string) { d.skillOperationDone(message, verb) }})
 }
 
 type skillBatch struct {
@@ -144,27 +152,27 @@ type skillBatch struct {
 	rows         []Resource
 }
 
-func (d *Library) pickSkills(lib *ResourceLibrary, batch skillBatch, apply func(context.Context, []string) (string, error)) {
-	var query string
+func (d *Library) skillBatchSheet(lib *ResourceLibrary, batch skillBatch, offers []library.NewSkill,
+	apply func(context.Context, string, []string, ...library.NewSkill) (string, error)) *core.Sheet {
+	var query, newQuery string
 	selected := make([]bool, len(batch.rows))
-	form := &core.Sheet{Title: batch.action, Transient: true}
+	newRows := skillOfferRows(offers)
+	picked := make([]bool, len(offers))
+	form := &core.Sheet{Title: batch.action, Back: true, Transient: true, Submit: "预览操作"}
 	form.Body = func(c *ui.Context) {
 		widgets.Paragraph(c, batch.note)
-		skillPicker(c, batch.rows, selected, &query, true)
-	}
-	if len(selected) == 0 {
-		d.Host.PromptSheet(form)
-		return
-	}
-	var preview *core.Sheet
-	form.Submit = "预览操作"
-	form.Apply = func(ctx context.Context) (string, error) {
-		if err := ctx.Err(); err != nil {
-			return "", err
+		if len(batch.rows) > 0 {
+			skillPicker(c, batch.rows, selected, &query, true)
 		}
-		if _, err := lib.current(); err != nil {
-			return "", err
+		if len(offers) > 0 {
+			if batch.action == skillUpdate {
+				widgets.SectionLabel(c, "可随更新添加 · 整组安装的目录")
+			}
+			resourcePicker(c.Key("new"), "新增技能", newRows, picked, &newQuery, true)
 		}
+	}
+	form.SubmitLocal = func() {
+		form.Issue = ""
 		var names, details []string
 		for i, row := range batch.rows {
 			if !selected[i] {
@@ -183,39 +191,68 @@ func (d *Library) pickSkills(lib *ResourceLibrary, batch skillBatch, apply func(
 			}
 			details = append(details, line)
 		}
-		if len(names) == 0 {
-			return "", errors.New("请至少选择一个技能")
+		var additions []library.NewSkill
+		for i, on := range picked {
+			if on {
+				additions = append(additions, offers[i])
+			}
+		}
+		if len(names)+len(additions) == 0 {
+			form.Issue = "请至少选择一个技能"
+			return
 		}
 		if err := uniqueSkillNames(names); err != nil {
-			return "", err
+			form.Issue = err.Error()
+			return
 		}
-		// Capture this preview's names. Going back and selecting different
-		// rows must never change a confirmation already on display.
-		preview = &core.Sheet{Title: "操作预览", Submit: "确认" + batch.action, Body: func(c *ui.Context) {
-			widgets.KeyValue(c, batch.action, fmt.Sprintf("%d 个技能", len(names)))
-			widgets.Paragraph(c, batch.note)
-			if batch.action != skillLeave {
-				widgets.Paragraph(c, syncScope("技能"))
+		action := batch.action
+		if action == skillUpdate && len(names) == 0 {
+			action = skillAddNew
+		}
+		d.Host.Prepare("操作预览", func(ctx context.Context) (*core.Sheet, error) {
+			if _, err := lib.current(); err != nil {
+				return nil, err
 			}
-			widgets.Button(c, "返回修改", false, func() { d.Host.PromptSheet(form) })
-			for _, line := range details {
-				widgets.Rule(c)
-				widgets.Paragraph(c, line)
+			preview := &core.Sheet{Title: "操作预览", Back: true, Submit: "确认" + action}
+			if action == skillAddNew && slices.ContainsFunc(additions, func(n library.NewSkill) bool { return n.Scan != nil }) {
+				preview.Submit = "确认警告并添加"
 			}
-		}, Apply: func(ctx context.Context) (string, error) {
-			return apply(ctx, names)
-		}, Success: func(message string) { d.skillOperationDone(message, batch.action == skillUpdate) }}
-		return "", nil
+			preview.Body = func(c *ui.Context) {
+				if len(names) > 0 {
+					widgets.KeyValue(c, action, fmt.Sprintf("%d 个技能", len(names)))
+					widgets.Paragraph(c, batch.note)
+				}
+				if action != skillLeave && action != skillIgnoreNew {
+					widgets.Paragraph(c, syncScope("技能"))
+				}
+				for _, line := range details {
+					widgets.Rule(c)
+					widgets.Paragraph(c, line)
+				}
+				previewSkillOffers(c, additions, action == skillIgnoreNew)
+			}
+			preview.Apply = func(ctx context.Context) (string, error) {
+				return apply(ctx, action, names, additions...)
+			}
+			preview.Success = func(message string) { d.skillOperationDone(message, action) }
+			return preview, ctx.Err()
+		})
 	}
-	form.Success = func(string) { d.Host.PromptSheet(preview) }
-	d.Host.PromptSheet(form)
+	return form
 }
 
-func (d *Library) skillOperationDone(message string, updates bool) {
-	d.skillChecks = nil
+func (d *Library) skillOperationDone(message, action string) {
+	// After an addition or dismissal, match the other cached checks
+	// against the new revision before offering another action.
+	if action != skillAddNew && action != skillIgnoreNew {
+		d.skillChecks = nil
+	}
 	d.Host.PromptSheet(&core.Sheet{Title: "技能操作结果", Body: func(c *ui.Context) {
 		widgets.Paragraph(c, message)
-		if updates {
+		switch action {
+		case skillAddNew, skillIgnoreNew:
+			widgets.LinkRow(c, "查看检查结果", "继续处理其他更新和新增技能", func() { d.skillUpdateList("", true) })
+		case skillUpdate, skillAutoEnable:
 			widgets.LinkRow(c, "检查更新", "逐项查看来源状态、改动和警告", d.CheckSkillUpdates)
 		}
 	}})
@@ -243,6 +280,9 @@ func skillOperationResult(action string, names []string, res *library.Result, er
 	add("已更新", res.Updated)
 	add("已是最新", res.Current)
 	add("已新装", res.Installed)
+	add("已有同源技能", res.Had)
+	add("已链接", res.Linked)
+	add("已备份原版", res.LinkedKept)
 	add("来源已移除，保留本地版", res.Gone)
 	var warned []string
 	for _, h := range res.Warned {
@@ -266,7 +306,11 @@ func skillOperationResult(action string, names []string, res *library.Result, er
 	problems("移除失败，请检查目录权限", res.Unremoved)
 	problems("已跳过", res.Skipped)
 	if len(names) == 0 {
-		lines = append([]string{"已" + action}, lines...)
+		if action != skillAddNew {
+			lines = append([]string{"已" + action}, lines...)
+		} else if len(lines) == 0 {
+			lines = append(lines, "未确认添加结果，请重新检查新增技能")
+		}
 	} else {
 		// Import, takeover and removal list only their failures. Updates
 		// explicitly list successes, so an unreported update is unresolved.

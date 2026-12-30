@@ -34,17 +34,17 @@ func TestKeyScopeRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	read := func(accounts bool) *keyScope {
+	read := func(kind scopeKind) *keyScope {
 		t.Helper()
 		keys, err := access.List()
 		if err != nil || len(keys) != 1 {
 			t.Fatal("expected isolated gateway key", err)
 		}
-		items, err := scopeCatalog(t.Context(), accounts, false)
+		items, err := scopeCatalog(t.Context(), kind, false)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return newKeyScope(Caller{Key: keys[0]}, accounts, items)
+		return newKeyScope(Caller{Key: keys[0]}, kind, items)
 	}
 	identity := func() access.Identity {
 		t.Helper()
@@ -60,7 +60,52 @@ func TestKeyScopeRules(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	edit, stale := read(false), read(true)
+	mcp := read(scopeMCP)
+	mcp.choose("notes/read", "notes/read")
+	save(mcp)
+	if who := identity(); !who.MCPAllows("notes", "read") || who.MCPAllows("notes", "write") || who.MCPAllows("docs", "read") {
+		t.Fatal("tool permission widened")
+	}
+	mcp = read(scopeMCP)
+	if !slices.Contains(mcp.values, "notes/read") {
+		t.Fatal("unknown tool was discarded")
+	}
+	mcp.choose("notes", "notes")
+	if !slices.Equal(mcp.values, []string{"notes"}) {
+		t.Fatal("redundant tool when server selected")
+	}
+	save(mcp)
+	if who := identity(); !who.MCPAllows("notes", "write") || who.MCPAllows("docs", "read") {
+		t.Fatal("server restriction lost")
+	}
+	mcp = read(scopeMCP)
+	mcp.changeMode("text")
+	mcp.text = " \r\n "
+	if _, err := mcp.save(t.Context()); err == nil || identity().MCPAllows("docs", "read") {
+		t.Fatal("empty manual list restored full access")
+	}
+	mcp.text = " notes/find all,here \r\n\n"
+	mcp.changeMode("list")
+	if !slices.Equal(mcp.values, []string{"notes/find all,here"}) {
+		t.Fatal("manual tool name split into multiple rules")
+	}
+	save(mcp)
+	if who := identity(); !who.MCPAllows("notes", "find all,here") || who.MCPAllows("here", "read") {
+		t.Fatal("manual MCP rule changed")
+	}
+	mcp = read(scopeMCP)
+	mcp.changeMode("off")
+	save(mcp)
+	if !identity().MCPOff() {
+		t.Fatal("MCP not disabled")
+	}
+	mcp = read(scopeMCP)
+	mcp.changeMode("")
+	save(mcp)
+	if !identity().MCPAllows("docs", "read") {
+		t.Fatal("MCP access not restored")
+	}
+	edit, stale := read(scopeModels), read(scopeAccounts)
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(widgets.WindowTheme)
 		ui.Column(c).FillWidth().Children(func() { edit.view(c) })
@@ -76,7 +121,7 @@ func TestKeyScopeRules(t *testing.T) {
 	if _, err := stale.save(t.Context()); !errors.Is(err, core.ErrChanged) {
 		t.Fatal("stale key edit not rejected", err)
 	}
-	edit = read(true)
+	edit = read(scopeAccounts)
 	tt.Frame()
 	if !tt.HasText("Work") || tt.HasText(p.Key) || tt.HasText(p.Keys[0].Key) || tt.HasText(token) {
 		t.Fatal("upstream key label missing or credentials visible")
@@ -89,7 +134,7 @@ func TestKeyScopeRules(t *testing.T) {
 	if !who.AllowsAccount("relay", work) || who.AllowsAccount("relay", primary) || who.Allows("relay/other") {
 		t.Fatal("authorization on one axis widened the other")
 	}
-	edit = read(true)
+	edit = read(scopeAccounts)
 	tt.Frame()
 	if err := tt.Click("授权账号 relay/" + work + " 排除"); err != nil {
 		t.Fatal(err)
@@ -99,7 +144,7 @@ func TestKeyScopeRules(t *testing.T) {
 	if who.AllowsAccount("relay", work) || !who.AllowsAccount("relay", primary) {
 		t.Fatal("exclude kept previous positive grant")
 	}
-	edit = read(true)
+	edit = read(scopeAccounts)
 	edit.changeMode("text")
 	if edit.text != "relay/!"+work {
 		t.Fatal("lost excluded account in manual mode")
@@ -113,7 +158,7 @@ func TestKeyScopeRules(t *testing.T) {
 	if identity().AllowsAccount("relay", work) || !identity().AllowsAccount("relay", primary) {
 		t.Fatal("account group exclusion was not applied")
 	}
-	edit = read(true)
+	edit = read(scopeAccounts)
 	edit.choose("@"+g.ID, "")
 	if _, err := edit.save(t.Context()); err == nil || identity().AllowsAccount("relay", work) {
 		t.Fatal("empty selection removed all restrictions", err)
@@ -123,7 +168,7 @@ func TestKeyScopeRules(t *testing.T) {
 	if !identity().AllowsAccount("relay", work) || identity().Allows("relay/other") {
 		t.Fatal("default account scope did not preserve model rules")
 	}
-	edit = read(false)
+	edit = read(scopeModels)
 	edit.changeMode("text")
 	edit.text = "re:^model[0-9]{2,4}$\nrelay/other\nunknown/old"
 	edit.changeMode("list")
@@ -133,16 +178,16 @@ func TestKeyScopeRules(t *testing.T) {
 		t.Fatal("unlisted rule unavailable")
 	}
 	save(edit)
-	if got := read(false).values; !slices.Equal(got, []string{"re:^model[0-9]{2,4}$", "relay/other", "unknown/old"}) {
+	if got := read(scopeModels).values; !slices.Equal(got, []string{"re:^model[0-9]{2,4}$", "relay/other", "unknown/old"}) {
 		t.Fatal("round-trip changed regex or unlisted rules", got)
 	}
-	edit = read(false)
+	edit = read(scopeModels)
 	edit.changeMode("off")
 	save(edit)
 	if !identity().ModelsOff() {
 		t.Fatal("key still allowed models")
 	}
-	edit = read(false)
+	edit = read(scopeModels)
 	edit.changeMode("")
 	save(edit)
 	if !identity().Allows("relay/other") || !identity().Allows("relay/demo") {
@@ -150,8 +195,64 @@ func TestKeyScopeRules(t *testing.T) {
 	}
 }
 
+func TestProviderKeyAccess(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
+	p := provider.Provider{ID: "relay", Name: "Relay", Chat: "http://127.0.0.1:1/v1", NoBalanceProbe: true, Models: []string{"demo"}, Key: "fixture-private"}
+	if err := provider.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.Save(provider.Provider{ID: "next", Name: "Next", Chat: "http://127.0.0.1:2/v1", Models: []string{"other"}, Key: "fixture-next"}); err != nil {
+		t.Fatal(err)
+	}
+	token, err := access.Update("add-key", access.Change{Name: "Demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &gatewayGuideHost{t: t}
+	d := &Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}
+	live, err := provider.Find(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pick := func() *core.Sheet {
+		d.ProviderKeyAccess(ProviderInfo{ID: p.ID, Host: live.Host(), Name: p.Name})
+		text := ui.NewTester(func(c *ui.Context) {
+			c.SetTheme(widgets.WindowTheme)
+			ui.Column(c).Fill().Children(func() { h.sheet.Body(c) })
+		}, 458, 600)
+		if text.HasText(token) || text.HasText(p.Key) {
+			t.Fatal("secret appeared in authorization picker")
+		}
+		if err := text.Click("授权 Demo"); err != nil {
+			t.Fatal(err)
+		}
+		h.sheet.SubmitLocal()
+		if h.sheet.Apply == nil {
+			t.Fatal("missing confirmation", h.sheet.Issue)
+		}
+		return h.sheet
+	}
+	stale := pick()
+	if _, err := stale.Apply(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if who, err := access.Check(token); err != nil || who.Allows("relay/demo") || !who.Allows("next/other") {
+		t.Fatal("wrong authorization after removal", err)
+	}
+	if _, err := stale.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("accepted stale key list", err)
+	}
+	if _, err := pick().Apply(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if who, err := access.Check(token); err != nil || !who.Allows("relay/demo") || !who.Allows("next/other") {
+		t.Fatal("wrong authorization after restoring", err)
+	}
+}
+
 func TestKeyScopeRemoteAndPatternRules(t *testing.T) {
-	e := newKeyScope(Caller{Key: access.Key{Accounts: []string{"remote/codex/!abc", "!@one", "relay/xyz"}}}, true, nil)
+	e := newKeyScope(Caller{Key: access.Key{Accounts: []string{"remote/codex/!abc", "!@one", "relay/xyz"}}}, scopeAccounts, nil)
 	if excludeAccount(e.items[0].ID) != "remote/codex/!abc" || e.items[1].ID != "@one" || !strings.Contains(accountScopeSummary(e.values), "排除 2") {
 		t.Fatal("lost remote or group exclusion")
 	}
@@ -160,7 +261,7 @@ func TestKeyScopeRemoteAndPatternRules(t *testing.T) {
 	if e.text != "remote/codex/!abc\n!@one" {
 		t.Fatal("editing one entry discarded another")
 	}
-	if v := scopeLines("one/a,two/b\r\nre:^x{1,8}$"); !slices.Equal(v, []string{"one/a", "two/b", "re:^x{1,8}$"}) {
+	if v := scopeLines("one/a,two/b\r\nre:^x{1,8}$", scopeModels); !slices.Equal(v, []string{"one/a", "two/b", "re:^x{1,8}$"}) {
 		t.Fatal("comma-separated model rules or regex quantifier corrupted")
 	}
 	e.text = "codex/me@example.test\ncodex/me@example.test"

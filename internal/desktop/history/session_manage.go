@@ -424,7 +424,7 @@ func (d *Browser) AskPurge(rows []sessions.Trashed) {
 		titles[row.Key] = widgets.Fallback(row.Title, row.ID)
 	}
 	var out sessionOutcome
-	d.Host.PromptSheet(&core.Sheet{Title: "永久删除会话", Submit: "永久删除", Transient: true, Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "永久删除会话", Submit: "永久删除", Transient: true, Body: func(c *ui.Context) {
 		widgets.Paragraph(c, fmt.Sprintf("将从回收站永久删除 %d 个会话及其文件。此操作无法撤销。", len(keys)))
 		for _, key := range keys[:min(8, len(keys))] {
 			widgets.KeyValue(c, "会话", titles[key])
@@ -500,7 +500,7 @@ func retentionLimit(raw string, maximum int, name string) (int, error) {
 
 func (d *Browser) editGatewayRetention(days, mb int) {
 	duration, size := strconv.Itoa(days), strconv.Itoa(mb)
-	d.Host.PromptSheet(&core.Sheet{Title: "网关会话保留策略", Submit: "保存策略", Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "网关会话保留策略", Submit: "保存策略", Body: func(c *ui.Context) {
 		widgets.Paragraph(c, fmt.Sprintf("填 0 使用默认值（%d 天、%d MiB），填 -1 取消对应限制。缩短期限或降低上限后，网关会清理超出范围的旧记录。", settings.GatewayKeepDaysDefault, settings.GatewayKeepMBDefault))
 		widgets.Input(c, "保留天数", "", &duration).Label("网关会话保留天数")
 		widgets.Input(c, "空间上限（MiB）", "", &size).Label("网关会话空间上限")
@@ -524,7 +524,7 @@ func (d *Browser) editGatewayRetention(days, mb int) {
 }
 
 func (d *Browser) clearGatewayRecording() {
-	d.Host.PromptSheet(&core.Sheet{Title: "清除网关会话记录", Submit: "停用并清除", Transient: true, Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "清除网关会话记录", Submit: "停用并清除", Transient: true, Body: func(c *ui.Context) {
 		widgets.Paragraph(c, "将停用记录并永久清除本机保存的网关对话正文，包括回收站内的正文。用量统计与 Agent 自己的会话文件会保留。")
 	}, Apply: func(ctx context.Context) (string, error) {
 		return "", magpieapi.Local.Call(ctx, "sessions/recording", nil, map[string]bool{"clear": true}, nil)

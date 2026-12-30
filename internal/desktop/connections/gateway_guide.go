@@ -138,7 +138,7 @@ func (d *Manager) gatewayExampleSheet(g *GatewayView, base string, models, decis
 	if len(decisions) > 0 {
 		decision = decisions[0].Value
 	}
-	return &core.Sheet{Title: "接入示例", Body: func(c *ui.Context) {
+	return &core.Sheet{Back: true, Title: "接入示例", Body: func(c *ui.Context) {
 		if len(addresses) > 1 {
 			widgets.SelectValue(c, "接入地址", base, addresses, func(value string) { base = value }).FillWidth()
 		} else {

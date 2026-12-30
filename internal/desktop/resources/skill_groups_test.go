@@ -91,7 +91,7 @@ func TestSkillGroupsEntryAndStalePreview(t *testing.T) {
 	editor := groupTestView(h.sheet)
 	groupTestClick(t, editor, "选择技能 alpha")
 	groupTestClick(t, editor, "选择 offline")
-	h.submit("预览操作")
+	previewSkills(t, h)
 	if _, err := lib.current(); err != nil {
 		t.Fatal("preview wrote the catalog", err)
 	}
@@ -124,7 +124,7 @@ func TestSkillGroupsPanel(t *testing.T) {
 		if !h.sheet.Transient {
 			t.Fatal("preview should not refresh the catalog")
 		}
-		h.submit("预览操作")
+		previewSkills(t, h)
 		v := groupTestView(h.sheet)
 		if !strings.Contains(strings.Join(v.Texts(), " "), want) || h.sheet.Transient {
 			t.Fatal("missing preview or refresh", v.Texts())
@@ -141,12 +141,15 @@ func TestSkillGroupsPanel(t *testing.T) {
 	if got := readCatalog(t).Categories["技能"]; got[2].group != "Other" || got[3].group != "" {
 		t.Fatal("preview wrote group membership")
 	}
-	groupTestClick(t, groupTestView(h.sheet), "返回修改")
+	h.back(t)
 	if !groupTestView(h.sheet).HasText("已选 2") {
 		t.Fatal("lost selected skills across filter and preview")
 	}
 	preview("从「Other」移入")
 	h.submit("确认新建分组")
+	if h.sheet == nil || h.sheet.Title != "技能分组" || !groupTestView(h.sheet).HasText("Tools") {
+		t.Fatal("group list was not refreshed after saving")
+	}
 	v = open("重命名 Tools")
 	groupTestClick(t, v, "输入分组名称")
 	v.Key(ui.Cmd, ui.KeyA)
@@ -195,7 +198,7 @@ func TestSkillGroupsBatchAssignments(t *testing.T) {
 	}
 	groupTestClick(t, view, "选择 test-a")
 	groupTestClick(t, view, "选择 test-b")
-	h.submit("预览操作")
+	previewSkills(t, h)
 	text := strings.Join(groupTestView(h.sheet).Texts(), " ")
 	if !strings.Contains(text, "test-a · 1 个技能　beta（本机禁用）") || !strings.Contains(text, "test-b · 1 个技能　alpha") {
 		t.Fatal("preview should show only changed pairs", text)
@@ -219,7 +222,7 @@ func TestSkillGroupsBatchAssignments(t *testing.T) {
 	view = groupTestView(h.sheet)
 	groupTestClick(t, view, "选择 offline")
 	groupTestClick(t, view, "选择 test-a")
-	h.submit("预览操作")
+	previewSkills(t, h)
 	h.submit("确认批量撤下")
 	verify(map[string][]string{"alpha": {"test-b"}, "beta": {"test-b"}, "gamma": {"test-a"}})
 	d.skillGroups(groupTestCatalog(t))
@@ -228,7 +231,7 @@ func TestSkillGroupsBatchAssignments(t *testing.T) {
 	groupTestClick(t, view, "选择技能 alpha")
 	groupTestClick(t, view, "选择技能 delta")
 	groupTestClick(t, view, "选择 test-a")
-	h.submit("预览操作")
+	previewSkills(t, h)
 	h.submit("确认批量分配")
 	verify(map[string][]string{"alpha": {"test-a", "test-b"}, "beta": {"test-b"}, "gamma": {"test-a"}, "delta": {"test-a"}})
 }

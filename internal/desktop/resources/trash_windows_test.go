@@ -318,9 +318,28 @@ func TestTrashRollback(t *testing.T) {
 type recycleDialog struct {
 	Host
 	sheet *core.Sheet
+	stack []*core.Sheet
 }
 
-func (h *recycleDialog) PromptSheet(s *core.Sheet) { h.sheet = s }
+func (h *recycleDialog) PromptSheet(s *core.Sheet) {
+	if s == nil || !s.Back || h.sheet == nil {
+		h.stack = nil
+	} else if i := len(h.stack) - 1; i >= 0 && h.stack[i] == s {
+		h.stack = h.stack[:i]
+	} else {
+		h.stack = append(h.stack, h.sheet)
+	}
+	h.sheet = s
+}
+
+func (h *recycleDialog) back(t *testing.T) {
+	t.Helper()
+	if len(h.stack) == 0 || !h.sheet.Back {
+		t.Fatal("missing parent for", h.sheet.Title)
+	}
+	i := len(h.stack) - 1
+	h.sheet, h.stack = h.stack[i], h.stack[:i]
+}
 func (h *recycleDialog) Confirm(title, note, verb string, apply func() error) {
 	h.sheet = core.Confirmation(title, note, verb, apply)
 }

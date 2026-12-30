@@ -260,17 +260,16 @@ func (scan *discovery) selection(host Host) *core.Sheet {
 				sheet.Issue = "请先选择要导入的资源"
 				return
 			}
-			host.PromptSheet(scan.confirmation(host, sheet, picked))
+			host.PromptSheet(scan.confirmation(host, picked))
 		}
 	}
 	return sheet
 }
 
-func (scan *discovery) confirmation(host Host, back *core.Sheet, picked []discoveryItem) *core.Sheet {
+func (scan *discovery) confirmation(host Host, picked []discoveryItem) *core.Sheet {
 	var report discoveryReport
-	return &core.Sheet{Title: "确认导入本机资源", Submit: "确认导入", Body: func(c *ui.Context) {
+	return &core.Sheet{Back: true, Title: "确认导入本机资源", Submit: "确认导入", Body: func(c *ui.Context) {
 		widgets.Paragraph(c, fmt.Sprintf("将以下 %d 项交由 Magpie 管理，沿用来源 Agent 的分配，并同步整个资源库的 Agent 和项目配置。技能目录可能移入资源库，原位置改用链接或副本。", len(picked)))
-		widgets.Button(c, "返回选择", false, func() { host.PromptSheet(back) })
 		for _, item := range picked {
 			widgets.Rule(c)
 			lines := []string{item.title(), "来源 · " + item.source}

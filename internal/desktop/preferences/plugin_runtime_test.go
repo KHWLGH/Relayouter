@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
@@ -179,6 +180,33 @@ func TestPluginStopPartialFailure(t *testing.T) {
 	}
 	if _, err := s.Apply(t.Context()); !errors.Is(err, core.ErrChanged) || calls != 2 {
 		t.Fatal("repeated an already committed operation", err)
+	}
+}
+
+func TestPluginServerControls(t *testing.T) {
+	d, h := isolatedPluginEditor(t)
+	e := plugin.Entry{Spec: "probe@1.0.0"}
+	writePluginJSON(t, plugin.ListPath(), plugin.List{Plugins: []plugin.Entry{e}})
+	writePluginFixture(t, filepath.Join(plugin.Target(e.Spec), "package.json"), `{"name":"probe","version":"1.0.0","main":"index.js"}`)
+	writePluginJSON(t, filepath.Join(settings.Dir(), "library.json"), library.Library{MCP: []*library.Server{{Plugin: "probe", Name: "probe-tools", Transport: "http", URL: "https://example.invalid", Agents: []string{"claude"}}}})
+	d.pluginInfo(installedExtension(e))
+	if h.sheet == nil || h.sheet.Body == nil {
+		t.Fatal("missing plugin")
+	}
+	if err := ui.NewTester(h.sheet.Body, 460, 1200).Click("向 Agent 提供工具"); err != nil {
+		t.Fatal(err)
+	}
+	if h.sheet.Submit != "隐藏工具" {
+		t.Fatal("switch must confirm before saving")
+	}
+	if _, err := h.sheet.Apply(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if s, ok := library.PluginServers()["probe"]; !ok || s.On {
+		t.Fatal("server not hidden")
+	}
+	if _, err := h.sheet.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("stale plugin action", err)
 	}
 }
 

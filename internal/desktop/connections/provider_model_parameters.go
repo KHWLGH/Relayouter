@@ -26,13 +26,13 @@ func (d *Manager) modelText(p ProviderInfo, m widgets.Item, note bool) {
 			return nil, err
 		}
 		if live.DecideOnly() {
-			return &core.Sheet{Title: title, Body: func(c *ui.Context) {
+			return &core.Sheet{Back: true, Title: title, Body: func(c *ui.Context) {
 				widgets.Paragraph(c, "仅供路由决策的模型没有此选项。")
 			}}, nil
 		}
 		before := read(p.ID, m.ID)
 		value := before
-		return &core.Sheet{Title: title, Body: func(c *ui.Context) {
+		return &core.Sheet{Back: true, Title: title, Body: func(c *ui.Context) {
 			widgets.KeyValue(c, "模型", p.ID+"/"+m.ID)
 			if note {
 				widgets.Input(c, "模型备注", "留空移除备注", &value).Label("编辑模型备注")
@@ -83,7 +83,7 @@ func (d *Manager) modelSpeed(p ProviderInfo, m widgets.Item) {
 				options = modelSpeeds
 			}
 		}
-		sheet := &core.Sheet{Title: title, Body: func(c *ui.Context) {
+		sheet := &core.Sheet{Back: true, Title: title, Body: func(c *ui.Context) {
 			widgets.KeyValue(c, "模型", p.ID+"/"+m.ID)
 			if len(options) == 1 && before == "" {
 				widgets.Paragraph(c, "此模型当前仅支持标准速度。")
@@ -132,7 +132,7 @@ func (d *Manager) modelHeaders(p ProviderInfo, m widgets.Item) {
 		for _, name := range slices.Sorted(maps.Keys(before)) {
 			editor.options.headers = append(editor.options.headers, &providerParam{name: name, saved: true})
 		}
-		return &core.Sheet{Title: title, Body: func(c *ui.Context) {
+		return &core.Sheet{Back: true, Title: title, Body: func(c *ui.Context) {
 			widgets.KeyValue(c, "模型", ref)
 			widgets.Paragraph(c, "仅此模型使用，同名项覆盖供应商请求头。移除后恢复供应商设置。")
 			editor.params(c, "模型请求头", "头名称", "请求头值", &editor.options.headers, nil)

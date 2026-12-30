@@ -248,11 +248,16 @@ type Sheet struct {
 	Dismiss              func()
 	Opened               func()
 	Transient            bool
-	Width                float32
+	// Back keeps the opener alive until this step is cancelled or committed.
+	Back bool
+	// Resume returns to a still-valid parent after a successful submission.
+	Resume bool
+	Scroll ui.ScrollState
+	Width  float32
 }
 
 func Confirmation(title, explanation, verb string, apply func() error) *Sheet {
-	return &Sheet{Title: title, Submit: verb, Body: func(c *ui.Context) {
+	return &Sheet{Back: true, Title: title, Submit: verb, Body: func(c *ui.Context) {
 		widgets.Paragraph(c, explanation)
 	}, Apply: func(context.Context) (string, error) { return "", apply() }}
 }

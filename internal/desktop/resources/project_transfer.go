@@ -22,7 +22,7 @@ import (
 var projectFiles = []mygo.FileFilter{{Name: "Magpie 项目配置", Extensions: []string{"json"}}}
 
 func (d *Library) projectTransfer(lib *ResourceLibrary, p *library.Project) {
-	d.Host.PromptSheet(&core.Sheet{Title: "项目配置迁移", Submit: "选择文件导入", Transient: true, Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "项目配置迁移", Resume: true, Submit: "选择文件导入", Transient: true, Body: func(c *ui.Context) {
 		widgets.Paragraph(c, p.Dir)
 		widgets.LinkRow(c, "导出当前配置", "预览并另存为 JSON", func() { d.exportProject(lib, p) })
 		widgets.SectionLabel(c, "从文件导入")
@@ -35,7 +35,6 @@ func (d *Library) projectTransfer(lib *ResourceLibrary, p *library.Project) {
 		return paths[0], ctx.Err()
 	}, Success: func(path string) {
 		if path == "" {
-			d.project(lib, p)
 			return
 		}
 		d.Host.Prepare("预览项目配置", func(ctx context.Context) (*core.Sheet, error) {
@@ -121,7 +120,7 @@ func (d *Library) exportProject(lib *ResourceLibrary, p *library.Project) {
 		if err != nil {
 			return nil, err
 		}
-		return &core.Sheet{Title: "导出项目配置", Submit: "另存为 JSON", Transient: true, Body: func(c *ui.Context) {
+		return &core.Sheet{Back: true, Title: "导出项目配置", Resume: true, Submit: "另存为 JSON", Transient: true, Body: func(c *ui.Context) {
 			widgets.Paragraph(c, "文件包含资源分配、项目指令、Hooks 和子 Agent 定义。MCP 服务只记录名称。")
 			preview(c)
 		}, Apply: func(ctx context.Context) (string, error) {
@@ -142,8 +141,6 @@ func (d *Library) exportProject(lib *ResourceLibrary, p *library.Project) {
 		}, Success: func(msg string) {
 			if msg != "" {
 				d.Tell(msg)
-			} else {
-				d.projectTransfer(lib, p)
 			}
 		}}, ctx.Err()
 	})
@@ -187,7 +184,7 @@ func (d *Library) importProject(lib *ResourceLibrary, p *library.Project, data [
 		return nil, err
 	}
 	var result *library.ProjectApplied
-	return &core.Sheet{Title: "合并项目配置", Submit: "确认合并", Body: func(c *ui.Context) {
+	return &core.Sheet{Back: true, Title: "合并项目配置", Submit: "确认合并", Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "目标项目", p.Dir)
 		widgets.Paragraph(c, "保留现有分配并合并所选配置。缺失的独立 Hooks 和子 Agent 定义会写入资源库，其他缺失资源将在结果中列出。")
 		if e.Instr != "" && p.Instr != "" {
@@ -235,7 +232,7 @@ func (d *Library) projectResult(dir string, out *library.ProjectApplied) {
 			issues = append(issues, bundleText(core.ErrorText(err)))
 		}
 	}
-	d.Host.PromptSheet(&core.Sheet{Title: "项目合并结果", Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "项目合并结果", Body: func(c *ui.Context) {
 		widgets.Paragraph(c, dir)
 		widgets.KeyValue(c, "新增资源定义", widgets.Number(len(out.Saved)))
 		for _, name := range out.Saved {

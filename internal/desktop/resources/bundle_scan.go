@@ -38,8 +38,7 @@ func (d *Library) scanBundle(lib *ResourceLibrary, r Resource) {
 		if err := bundleCurrent(ctx, lib); err != nil {
 			return nil, err
 		}
-		return &core.Sheet{Title: "本地扫描 · " + r.Name, Body: func(c *ui.Context) {
-			widgets.Button(c, "返回详情", false, func() { d.bundleDetails(lib, r) })
+		return &core.Sheet{Back: true, Title: "本地扫描 · " + r.Name, Body: func(c *ui.Context) {
 			bundleFindings(c, report)
 		}}, nil
 	})

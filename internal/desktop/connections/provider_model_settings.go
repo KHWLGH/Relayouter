@@ -55,7 +55,7 @@ func (d *Manager) modelMapping(p ProviderInfo, m widgets.Item) {
 			return nil, err
 		}
 		if !live.TakesModelIDs() {
-			return &core.Sheet{Title: title, Body: func(c *ui.Context) {
+			return &core.Sheet{Back: true, Title: title, Body: func(c *ui.Context) {
 				widgets.Paragraph(c, "仅供路由决策的供应商不支持模型 ID 映射。")
 			}}, nil
 		}
@@ -129,7 +129,7 @@ func (d *Manager) modelImages(p ProviderInfo, m widgets.Item) {
 				mode = "允许"
 			}
 		}
-		return &core.Sheet{Title: title, Body: func(c *ui.Context) {
+		return &core.Sheet{Back: true, Title: title, Body: func(c *ui.Context) {
 			widgets.KeyValue(c, "模型", m.ID)
 			widgets.KeyValue(c, "供应商列表", listed)
 			widgets.Choice(c, "向 Agent 声明图片输入能力", &mode, []string{"自动", "允许", "禁用"})
@@ -187,7 +187,7 @@ func (d *Manager) modelReasoning(p ProviderInfo, m widgets.Item) {
 		} else if len(before) != 0 {
 			mode = "自选"
 		}
-		return &core.Sheet{Title: title, Body: func(c *ui.Context) {
+		return &core.Sheet{Back: true, Title: title, Body: func(c *ui.Context) {
 			widgets.KeyValue(c, "模型", m.ID)
 			widgets.Choice(c, "推理等级", &mode, []string{"自动", "自选", "禁用"})
 			switch mode {

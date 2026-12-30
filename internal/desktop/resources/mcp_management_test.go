@@ -18,6 +18,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/library"
+	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/tooldefaults"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
@@ -84,10 +85,10 @@ func TestMCPToolWorkflow(t *testing.T) {
 	}
 	enterEditorText(t, view, "JSON 默认值", "12")
 	h.sheet.SubmitLocal()
-	if h.sheet.Submit != "返回工具列表" {
+	if h.sheet.Title != "find_notes" {
 		t.Fatal(h.sheet.Issue)
 	}
-	h.sheet.SubmitLocal()
+	h.back(t)
 	h.submit("")
 	current, err := storedServer(s.Name)
 	if err != nil || !slices.Equal(current.DisabledTools, []string{"old_tool", "save_notes"}) ||
@@ -141,6 +142,52 @@ func TestMCPBatchSelection(t *testing.T) {
 		if err != nil || b.Hidden {
 			t.Fatal("unselected service changed", err)
 		}
+	}
+}
+
+func TestMCPHubControls(t *testing.T) {
+	d, h := editorFixture(t, &library.Library{MCP: []*library.Server{
+		{Name: "notes", Transport: "stdio", Command: "fixture", Env: map[string]string{"SECRET": "private-fixture"}},
+		{Name: "events", Transport: "sse", URL: "http://localhost/test"},
+	}})
+	lib := readCatalog(t)
+	d.hubSettings(lib)
+	drawMCPPreview(t, h.sheet, "mcp-management", 606)
+	clickAccount(t, h, "Hub 工具与说明")
+	editor := editorView(h.sheet)
+	for _, label := range []string{"始终列出全部工具", "允许代码模式"} {
+		if err := editor.Click(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	enterEditorText(t, editor, "本机标识", "test  hub")
+	orig := h.sheet
+	h.submit("")
+	got := settings.Ref()
+	if !got.RouterNoCode || !got.RouterAllTools || got.RouterNote != "test hub" {
+		t.Fatal("missing router settings")
+	}
+	if _, err := orig.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("stale router save", err)
+	}
+	d.OpenServerConfig(lib)
+	clickAccount(t, h, "选择服务 notes")
+	h.sheet.SubmitLocal()
+	if h.sheet.Submit != "复制完整配置" {
+		t.Fatal("missing preview")
+	}
+	clickAccount(t, h, "显示完整配置")
+	if !strings.Contains(strings.Join(editorView(h.sheet).Texts(), ""), "private-fixture") {
+		t.Fatal("configuration missing env")
+	}
+	h.sheet.Dismiss()
+	d.serverConfigPreview(lib, "codex", []string{"events"})
+	if h.sheet.Apply != nil || !strings.Contains(strings.Join(editorView(h.sheet).Texts(), ""), "events") {
+		t.Fatal("SSE skip missing")
+	}
+	d.OpenHubClients()
+	if strings.Contains(strings.Join(editorView(h.sheet).Texts(), ""), "mcp/install") {
+		t.Fatal("generated link visible")
 	}
 }
 

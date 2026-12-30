@@ -238,7 +238,7 @@ func (d *Library) editServer(old string) {
 			title = "编辑 MCP 服务"
 		}
 		editor := newServerEditor(current)
-		return &core.Sheet{Title: title, Body: editor.body, Apply: func(context.Context) (string, error) {
+		return &core.Sheet{Back: true, Title: title, Body: editor.body, Apply: func(context.Context) (string, error) {
 			s, err := editor.server()
 			if err != nil {
 				return "", err
@@ -297,8 +297,12 @@ func serverFeedback(h library.ServerHealth) (string, error) {
 }
 
 func (d *Library) checkServer(lib *ResourceLibrary, name string) {
+	d.checkTools(lib, name, func(h *library.ServerHealth) { d.serverTools(lib, name, h) })
+}
+
+func (d *Library) checkTools(lib *ResourceLibrary, name string, show func(*library.ServerHealth)) {
 	var health library.ServerHealth
-	d.Host.PromptSheet(&core.Sheet{Title: "检查 MCP 服务", Submit: "开始检查", Transient: true, Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "检查 MCP 服务", Resume: true, Submit: "开始检查", Transient: true, Body: func(c *ui.Context) {
 		widgets.Paragraph(c, "按现有配置连接或启动 "+name+"，读取工具、权限及参数定义。")
 	}, Apply: func(ctx context.Context) (string, error) {
 		if err := bundleCurrent(ctx, lib); err != nil {
@@ -318,5 +322,5 @@ func (d *Library) checkServer(lib *ResourceLibrary, name string) {
 			return "", err
 		}
 		return serverFeedback(health)
-	}, Success: func(string) { d.serverTools(lib, name, &health) }})
+	}, Success: func(string) { show(&health) }})
 }

@@ -78,7 +78,7 @@ func (d *Library) OpenResourceMarket(lib *ResourceLibrary, kind string) {
 			return &out, ctx.Err()
 		})
 	}
-	d.Host.PromptSheet(&core.Sheet{Title: title, Width: 560, Dismiss: func() { core.DiscardData(&results) }, FullBody: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Back: true, Title: title, Width: 560, Dismiss: func() { core.DiscardData(&results) }, FullBody: func(c *ui.Context) {
 		widgets.Row(c, 50).Gap(8).Children(func() {
 			widgets.Flex(widgets.SearchField(c, title+"搜索", &query, "输入关键词，回车搜索")).OnSubmit(open)
 			widgets.Button(c, "搜索", true, open)
@@ -119,7 +119,7 @@ func (d *Library) OpenResourceMarket(lib *ResourceLibrary, kind string) {
 func (d *Library) marketInputs(lib *ResourceLibrary, item marketEntry) {
 	inputs := item.server.Inputs
 	values := make([]string, len(inputs))
-	form := &core.Sheet{Title: item.title, Submit: "检查并预览"}
+	form := &core.Sheet{Back: true, Title: item.title, Submit: "检查并预览"}
 	form.Body = func(c *ui.Context) {
 		widgets.Paragraph(c, bundleText(item.server.Description))
 		for i, input := range inputs {
@@ -172,7 +172,7 @@ func (d *Library) reviewMarket(lib *ResourceLibrary, item marketEntry, values ma
 			return nil, fmt.Errorf("无法检查%s，请重新搜索并检查来源", kind)
 		}
 		targets := assignments(lib.agentsFor(kind), nil)
-		return &core.Sheet{Title: "安装" + kind, Submit: "确认安装", Body: func(c *ui.Context) {
+		return &core.Sheet{Back: true, Title: "安装" + kind, Submit: "确认安装", Body: func(c *ui.Context) {
 			widgets.KeyValue(c, item.title, item.note)
 			if description != "" {
 				widgets.Paragraph(c, bundleText(description))

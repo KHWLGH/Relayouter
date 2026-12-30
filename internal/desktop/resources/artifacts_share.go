@@ -73,7 +73,7 @@ func (d *Library) shareArtifact(a *artifact.Artifact) {
 }
 
 func (d *Library) confirmShare(a *artifact.Artifact, title, body, verb string, change func(context.Context) (string, error)) {
-	d.Host.PromptSheet(&core.Sheet{Title: title, Submit: verb, Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Back: true, Title: title, Submit: verb, Body: func(c *ui.Context) {
 		widgets.Paragraph(c, body)
 	}, Apply: func(ctx context.Context) (string, error) {
 		if err := checkArtifact(a); err != nil {
@@ -229,6 +229,7 @@ func (d *Library) shareAccess(a *artifact.Artifact, s publicShare) {
 }
 
 func (d *Library) accessForm(a *artifact.Artifact, s publicShare, form *core.Sheet) {
+	form.Back = true
 	apply := form.Apply
 	form.Apply = func(ctx context.Context) (string, error) {
 		if err := s.check(a.ID); err != nil {

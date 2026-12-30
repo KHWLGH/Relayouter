@@ -410,6 +410,7 @@ func (d *Manager) ConnectGuide() {
 		}
 		widgets.SectionLabel(c, "客户端配置")
 		widgets.LinkRow(c, "接入示例", "选择协议和模型，复制 PowerShell 请求", func() { d.gatewayExamples(g, selected.Url) })
+		widgets.LinkRow(c, "接入 MCP Hub", "Cursor、VS Code", d.Host.OpenHubClients)
 		widgets.LinkRow(c, "接入 Agent", "配置本机 Agent", func() { d.Host.PromptSheet(nil); d.Host.Visit("Agents", "") })
 		widgets.LinkRow(c, "管理密钥", "创建、轮换与限额", func() { d.Host.PromptSheet(nil); d.Host.Visit("Gateway", "网关密钥") })
 	}})

@@ -75,6 +75,8 @@ func (v skillCheck) status() string {
 }
 
 func checkSkillUpdates(ctx context.Context) ([]skillCheck, error) {
+	trashMu.Lock()
+	defer trashMu.Unlock()
 	dir := library.Dir()
 	before, err := storedLibrary()
 	if err != nil {
@@ -90,8 +92,9 @@ func checkSkillUpdates(ctx context.Context) ([]skillCheck, error) {
 		}
 		sources[s.Name] = *s.Source
 	}
-	if len(sources) == 0 || ctx.Err() != nil {
-		return nil, ctx.Err()
+	// A catalog of linked folders alone can also have new siblings.
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	// CheckSkillsUpdating would also install updates under auto-update.
 	results, err := library.CheckSkills()
@@ -106,7 +109,7 @@ func checkSkillUpdates(ctx context.Context) ([]skillCheck, error) {
 	for _, s := range after.Skills {
 		current[s.Name] = s
 	}
-	var checks []skillCheck
+	checks := make([]skillCheck, 0, len(results))
 	for _, c := range results {
 		s := current[c.Name]
 		if s == nil || !remoteSkill(s) || sources[c.Name] != *s.Source || library.Dir() != dir {
@@ -130,23 +133,94 @@ func checkSkillUpdates(ctx context.Context) ([]skillCheck, error) {
 // stays available when returning from one skill's details.
 func (d *Library) CheckSkillUpdates() { d.skillUpdateList("", d.skillChecks != nil) }
 
+type skillUpdateReport struct {
+	lib    *ResourceLibrary
+	checks []skillCheck
+	offers []library.NewSkill
+	batch  skillBatch
+}
+
+// The check result is cached across dialogs. As in Magpie's update
+// selection, edited versions and warnings need individual review.
+func (r *skillUpdateReport) matchChecks(saved *library.Library, skills []library.SkillView, checks []skillCheck) {
+	versions := make(map[string][32]byte)
+	for _, s := range saved.Skills {
+		if validSkillSource(s) {
+			versions[s.Name] = skillVersion(s)
+		}
+	}
+	eligible := make(map[string]skillCheck)
+	dir := library.Dir()
+	for _, v := range checks {
+		if v.dir != dir || versions[v.check.Name] != v.version {
+			continue
+		}
+		r.checks = append(r.checks, v)
+		if v.canUpdate() && v.check.Held == nil && !v.replace {
+			eligible[v.check.Name] = v
+		}
+	}
+	for _, s := range skills {
+		if s.Edited || s.Gone != "" || s.Check != nil && s.Check.Held != nil {
+			delete(eligible, s.Name)
+		}
+	}
+	for _, row := range r.lib.Categories["技能"] {
+		if v, ok := eligible[row.Name]; ok && !row.external && row.bundle == "" {
+			row.Note = "来源版本 " + shortCommit(v.check.Commit)
+			r.batch.rows = append(r.batch.rows, row)
+		}
+	}
+}
+
 func (d *Library) skillUpdateList(focus string, checked bool) {
+	if !checked {
+		d.Host.PromptSheet(d.skillUpdateSheet(focus, nil))
+		return
+	}
+	checks := slices.Clone(d.skillChecks)
+	d.Host.Prepare("检查技能更新", func(ctx context.Context) (*core.Sheet, error) {
+		lib, err := ReadLibrary(ctx)
+		if err != nil {
+			return nil, err
+		}
+		report, err := lib.skillUpdateReport(ctx, checks)
+		if err != nil {
+			return nil, err
+		}
+		return d.skillUpdateSheet("", report), ctx.Err()
+	})
+}
+
+func (d *Library) skillUpdateSheet(focus string, report *skillUpdateReport) *core.Sheet {
 	query, submit := "", "开始检查"
-	if checked {
+	var auto []library.NewSkill
+	if report != nil {
 		submit = "重新检查"
+		auto = automaticOffers(report.offers)
 	}
 	var results []skillCheck
-	d.Host.PromptSheet(&core.Sheet{Title: "检查技能更新", Submit: submit, Body: func(c *ui.Context) {
-		if !checked {
-			widgets.Paragraph(c, "检查整个资源库的 GitHub 和 Git 来源。Magpie 会记录版本和来源状态，每项更新单独确认。")
+	return &core.Sheet{Title: "检查技能更新", Back: true, Submit: submit, Body: func(c *ui.Context) {
+		if report == nil {
+			widgets.Paragraph(c, "检查 GitHub 和 Git 技能的版本，以及同仓库或已链接目录中的新增技能。检查后可选择更新、添加或忽略。")
 			return
 		}
-		if len(d.skillChecks) == 0 {
-			widgets.Empty(c, "没有可检查的 GitHub 或 Git 技能")
+		lib, batch := report.lib, report.batch
+		d.skillOfferActions(c, lib, report.offers)
+		if len(batch.rows)+len(auto) > 0 {
+			note := fmt.Sprintf("%d 个更新 · %d 个可随更新添加", len(batch.rows), len(auto))
+			widgets.LinkRow(c, skillUpdate, note, func() {
+				d.Host.PromptSheet(d.skillBatchSheet(lib, batch, auto, lib.applyManagedSkills))
+			})
+		}
+		if len(report.checks) == 0 {
+			if len(report.offers) == 0 {
+				widgets.Empty(c, "没有可检查的远程技能或待处理的新增技能")
+			}
 			return
 		}
 		widgets.SearchField(c, "筛选技能更新", &query, "搜索技能或检查状态").FillWidth()
-		for _, v := range d.skillChecks {
+		for _, v := range report.checks {
 			e := v.check
 			if !widgets.Matches(query, e.Name, v.status(), e.Message) {
 				continue
@@ -170,7 +244,7 @@ func (d *Library) skillUpdateList(focus string, checked bool) {
 			}
 		}
 		d.skillUpdateList("", true)
-	}})
+	}}
 }
 
 func (d *Library) viewSkillUpdate(name string) {
@@ -197,7 +271,7 @@ func (v skillCheck) canUpdate() bool {
 
 func (d *Library) showSkillUpdate(v skillCheck) {
 	e := v.check
-	s := &core.Sheet{Title: "技能更新 · " + e.Name, Body: func(c *ui.Context) {
+	s := &core.Sheet{Title: "技能更新 · " + e.Name, Back: true, Body: func(c *ui.Context) {
 		widgets.Row(c, 38).Gap(8).Children(func() {
 			widgets.Button(c, "检查结果", false, d.CheckSkillUpdates)
 			widgets.Button(c, "导出本地版", false, func() { d.exportSkill(e.Name) })

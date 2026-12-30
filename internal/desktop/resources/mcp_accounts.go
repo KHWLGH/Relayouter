@@ -110,25 +110,35 @@ func (p *mcpAccounts) current(ctx context.Context) error {
 
 func (d *Library) serverAccounts(lib *ResourceLibrary, name string) {
 	d.Host.Prepare("登录与账号", func(ctx context.Context) (*core.Sheet, error) {
-		p, err := readMCPAccounts(ctx, lib, name)
-		if err != nil {
-			return nil, err
-		}
-		return &core.Sheet{Title: "登录与账号", Body: func(c *ui.Context) {
-			widgets.KeyValue(c, "MCP 服务", name)
-			if p.http {
-				p.oauthRows(c, d)
-			}
-			widgets.SectionLabel(c, "请求头账号")
-			widgets.Paragraph(c, "账号的同名请求头会覆盖服务默认值，并随分配写入 Agent 配置。")
-			p.headerRow(c, d, widgets.Item{Name: "服务默认请求头"})
-			for _, a := range p.headers {
-				p.headerRow(c, d, a)
-			}
-			widgets.LinkRow(c, "添加请求头账号", "添加后立即使用", func() { p.addHeader(d) })
-			widgets.LinkRow(c, "重新连接", "刷新网关持有的连接", func() { d.reconnectServer(lib, name) })
-		}}, nil
+		return d.accountSheet(ctx, lib, name)
 	})
+}
+
+func (p *mcpAccounts) saved(d *Library) func(string) {
+	return d.reopen(p.lib, "登录与账号", func(ctx context.Context, fresh *ResourceLibrary) (*core.Sheet, error) {
+		return d.accountSheet(ctx, fresh, p.name)
+	})
+}
+
+func (d *Library) accountSheet(ctx context.Context, lib *ResourceLibrary, name string) (*core.Sheet, error) {
+	p, err := readMCPAccounts(ctx, lib, name)
+	if err != nil {
+		return nil, err
+	}
+	return &core.Sheet{Back: true, Title: "登录与账号", Body: func(c *ui.Context) {
+		widgets.KeyValue(c, "MCP 服务", name)
+		if p.http {
+			p.oauthRows(c, d)
+		}
+		widgets.SectionLabel(c, "请求头账号")
+		widgets.Paragraph(c, "账号的同名请求头会覆盖服务默认值，并随分配写入 Agent 配置。")
+		p.headerRow(c, d, widgets.Item{Name: "服务默认请求头"})
+		for _, a := range p.headers {
+			p.headerRow(c, d, a)
+		}
+		widgets.LinkRow(c, "添加请求头账号", "添加后立即使用", func() { p.addHeader(d) })
+		widgets.LinkRow(c, "重新连接", "刷新网关持有的连接", func() { d.reconnectServer(lib, name) })
+	}}, nil
 }
 
 func mcpAccountRow(c *ui.Context, label string, active, dead bool, use, remove func()) {
@@ -183,7 +193,7 @@ func mcpAccountResult(res *library.Result, err error) error {
 }
 
 func (p *mcpAccounts) confirm(d *Library, title, verb, note string, apply func() error) {
-	d.Host.PromptSheet(&core.Sheet{Title: title, Submit: verb, Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Back: true, Title: title, Submit: verb, Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "MCP 服务", p.name)
 		widgets.Paragraph(c, note+" Magpie 将同步资源库分配。")
 	}, Apply: func(ctx context.Context) (string, error) {
@@ -191,7 +201,7 @@ func (p *mcpAccounts) confirm(d *Library, title, verb, note string, apply func()
 			return "", err
 		}
 		return changeResult("已更新服务账号", apply())
-	}, Success: d.Tell})
+	}, Success: p.saved(d)})
 }
 
 func (p *mcpAccounts) checkLabel(label string, oauth bool) error {
@@ -216,7 +226,7 @@ func (p *mcpAccounts) checkLabel(label string, oauth bool) error {
 func (p *mcpAccounts) addHeader(d *Library) {
 	var label string
 	fields := serverFields{{name: "Authorization"}}
-	d.Host.PromptSheet(&core.Sheet{Title: "添加请求头账号", Submit: "添加并使用", Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "添加请求头账号", Submit: "添加并使用", Body: func(c *ui.Context) {
 		widgets.Paragraph(c, "将为 "+p.name+" 保存并启用此账号，随资源库分配同步到 Agent。请填写完整的请求头值，如 Bearer 加空格和令牌。")
 		if len(p.signIns) > 0 && !p.otherURL {
 			widgets.Paragraph(c, "OAuth 登录期间，网关优先使用 OAuth 的 Authorization。")
@@ -244,11 +254,11 @@ func (p *mcpAccounts) addHeader(d *Library) {
 			return "", err
 		}
 		return changeResult("已添加并启用请求头账号", mcpAccountResult(library.AddServerAccount(p.name, name, headers)))
-	}, Success: d.Tell})
+	}, Success: p.saved(d)})
 }
 
 func (d *Library) reconnectServer(lib *ResourceLibrary, name string) {
-	d.Host.PromptSheet(&core.Sheet{Title: "重新连接 MCP 服务", Submit: "重连并检查", Transient: true, Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Back: true, Resume: true, Title: "重新连接 MCP 服务", Submit: "重连并检查", Transient: true, Body: func(c *ui.Context) {
 		widgets.Paragraph(c, "将中断网关中 "+name+" 正在进行的调用，刷新托管连接，再按已保存配置连接或启动服务并检查工具。")
 	}, Apply: func(ctx context.Context) (string, error) {
 		s, err := mcpAccountServer(ctx, lib, name)

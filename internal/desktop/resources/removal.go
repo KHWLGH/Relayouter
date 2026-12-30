@@ -100,7 +100,7 @@ func (d *Library) confirmRemove(lib *ResourceLibrary, kind string, r Resource) {
 		return
 	}
 	text := lib.removalImpact(kind, r)
-	d.Host.PromptSheet(&core.Sheet{Title: "移入回收站", Submit: "移入回收站", Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "移入回收站", Submit: "移入回收站", Body: func(c *ui.Context) {
 		if kind == "插件" {
 			widgets.Paragraph(c, "将移除"+r.kindLabel(kind)+"「"+r.Name+"」及其组件。可在「资源库 → 回收站」一起恢复。")
 		} else {

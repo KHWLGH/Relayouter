@@ -21,19 +21,72 @@ func (d *desktop) EditText(title, field, value string, private bool, save func(s
 
 func (d *desktop) Showing(s *core.Sheet) bool { return d.Dialog == s }
 
+type sheetParent struct {
+	sheet  *core.Sheet
+	cancel context.CancelFunc
+}
+
+func (p sheetParent) release() {
+	if p.cancel != nil {
+		p.cancel()
+	}
+	if p.sheet != nil && p.sheet.Dismiss != nil {
+		p.sheet.Dismiss()
+	}
+}
+
+func (d *desktop) clearParents() {
+	for i := len(d.parents) - 1; i >= 0; i-- {
+		d.parents[i].release()
+	}
+	d.parents = nil
+}
+
+// Resuming an existing form must neither repeat Opened nor cancel its read.
+func (d *desktop) backSheet() {
+	if d.Dialog == nil || d.Dialog.Working {
+		return
+	}
+	if len(d.parents) == 0 {
+		d.PromptSheet(nil)
+		return
+	}
+	sheetParent{d.Dialog, d.cancelSheet}.release()
+	d.loadingSheet = nil
+	i := len(d.parents) - 1
+	d.Dialog, d.cancelSheet = d.parents[i].sheet, d.parents[i].cancel
+	d.parents[i] = sheetParent{}
+	d.parents = d.parents[:i]
+}
+
 func (d *desktop) PromptSheet(s *core.Sheet) {
 	d.Picker = widgets.UsagePicker{}
-	if d.cancelSheet != nil {
-		d.cancelSheet()
-		d.cancelSheet = nil
+	if s != nil {
+		if d.Dialog == s {
+			return
+		}
+		for i, p := range d.parents {
+			if p.sheet == s {
+				for len(d.parents) > i && !d.Dialog.Working {
+					d.backSheet()
+				}
+				return
+			}
+		}
 	}
-	if prev := d.Dialog; prev != nil && prev.Dismiss != nil {
-		prev.Dismiss()
+	prev := sheetParent{d.Dialog, d.cancelSheet}
+	d.cancelSheet = nil
+	if s != nil && s.Back && d.Dialog != nil && d.Dialog != d.loadingSheet && !d.Dialog.Working {
+		d.parents = append(d.parents, prev)
+	} else {
+		prev.release()
+		d.clearParents()
 	}
 	d.showSheet(s)
 }
 
 func (d *desktop) showSheet(s *core.Sheet) {
+	d.loadingSheet = nil
 	d.Dialog = s
 	if s == nil {
 		return
@@ -48,12 +101,21 @@ func (d *desktop) showSheet(s *core.Sheet) {
 // Read a single editor's choices only when it opens. Closing it revokes
 // ownership of the result, even if another editor is opened immediately.
 func (d *desktop) Prepare(title string, read func(context.Context) (*core.Sheet, error)) {
-	pending := &core.Sheet{Title: title, Body: func(c *ui.Context) { widgets.Empty(c, "正在读取…") }}
+	// A prepared child may return to an ordinary form or a browser
+	// explicitly participating in navigation. Watchers are dismissed.
+	s := d.Dialog
+	back := s != nil && s != d.loadingSheet && s.Opened == nil && (s.Back || s.FullBody == nil && s.Dismiss == nil)
+	pending := &core.Sheet{Back: back, Title: title, Body: func(c *ui.Context) { widgets.Empty(c, "正在读取…") }}
 	d.PromptSheet(pending)
+	d.readSheet(pending, read)
+}
+
+func (d *desktop) readSheet(pending *core.Sheet, read func(context.Context) (*core.Sheet, error)) {
 	if d.Win == nil {
 		return
 	}
 	ctx, cancel := context.WithCancel(d.Ctx)
+	d.loadingSheet = pending
 	pending.Dismiss = cancel
 	go func() {
 		form, err := read(ctx)
@@ -71,6 +133,7 @@ func (d *desktop) Prepare(title string, read func(context.Context) (*core.Sheet,
 				release()
 				return
 			}
+			d.loadingSheet = nil
 			if err != nil {
 				cancel()
 				pending.Dismiss = nil
@@ -78,7 +141,10 @@ func (d *desktop) Prepare(title string, read func(context.Context) (*core.Sheet,
 				message := core.ErrorText(err)
 				pending.Body = func(c *ui.Context) {
 					widgets.Paragraph(c, message)
-					widgets.Button(c, "重新加载", false, func() { d.Prepare(title, read) }).MarginTop(12)
+					widgets.Button(c, "重新加载", false, func() {
+						pending.Body = func(c *ui.Context) { widgets.Empty(c, "正在读取…") }
+						d.readSheet(pending, read)
+					}).MarginTop(12)
 				}
 				return
 			}
@@ -88,6 +154,9 @@ func (d *desktop) Prepare(title string, read func(context.Context) (*core.Sheet,
 			}
 			// A successful login form keeps watching the authorization
 			// flow with this same context until the user closes the sheet.
+			if !form.Back {
+				d.clearParents()
+			}
 			d.cancelSheet = cancel
 			d.showSheet(form)
 		})
@@ -120,7 +189,11 @@ func (d *desktop) submitSheet(s *core.Sheet) {
 				s.Issue = core.ErrorText(err)
 				return
 			}
-			d.PromptSheet(nil)
+			if s.Resume {
+				d.backSheet()
+			} else {
+				d.PromptSheet(nil)
+			}
 			if s.Success != nil {
 				s.Success(value)
 			} else {
@@ -145,7 +218,12 @@ func (d *desktop) renderDialog(c *ui.Context, h float32) {
 		}
 		available, _ := c.Size()
 		panel.Absolute().Right(0).Top(0).Height(h).Width(min(width, available)).PaddingX(26).Background(widgets.Paper).Font(widgets.Tokens.Font.En)
-		widgets.Row(c, 66).Children(func() {
+
+		nested := len(d.parents) > 0
+		widgets.Row(c, 66).Gap(8).Children(func() {
+			if nested {
+				widgets.Quick(c, "prev", "返回上一级", d.backSheet).Size(34, 34).Disabled(s.Working)
+			}
 			widgets.Flex(widgets.Label(c, s.Title, 24, widgets.Ink)).FontWeight(700)
 			widgets.Action(c, "关闭面板", func() { d.PromptSheet(nil) }).Size(38, 38).Disabled(s.Working).Children(func() {
 				ui.Icon(c, widgets.CloseIcon).Size(20, 20).TextColor(widgets.Ink)
@@ -156,13 +234,14 @@ func (d *desktop) renderDialog(c *ui.Context, h float32) {
 			s.FullBody(c)
 			return
 		}
-		widgets.ScrollPage(c, "form", func() {
-			ui.Box(c).Height(20)
-			if s.Working {
-				widgets.Empty(c, "正在处理…")
-				return
-			}
-			s.Body(c)
+		widgets.Scroll(c.Key("form")).TrackScroll(&s.Scroll).Children(func() {
+			ui.Column(c).FillWidth().PaddingTop(20).PaddingBottom(28).Shrink(0).Children(func() {
+				if s.Working {
+					widgets.Empty(c, "正在处理…")
+					return
+				}
+				s.Body(c)
+			})
 		})
 		if s.Issue != "" {
 			widgets.Paragraph(c, s.Issue)
@@ -172,8 +251,11 @@ func (d *desktop) renderDialog(c *ui.Context, h float32) {
 			name := "取消"
 			if s.Apply == nil && s.SubmitLocal == nil && s.Dismiss == nil {
 				name = "完成"
+				if nested {
+					name = "返回"
+				}
 			}
-			widgets.Button(c, name, false, func() { d.PromptSheet(nil) }).Disabled(s.Working)
+			widgets.Button(c, name, false, d.backSheet).Disabled(s.Working)
 			if s.SubmitLocal != nil {
 				widgets.Button(c, s.Submit, true, s.SubmitLocal)
 			} else if s.Apply != nil {
@@ -182,6 +264,6 @@ func (d *desktop) renderDialog(c *ui.Context, h float32) {
 		})
 	})
 	if !open && !s.Working && d.Dialog == s {
-		d.PromptSheet(nil)
+		d.backSheet()
 	}
 }

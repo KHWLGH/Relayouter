@@ -32,7 +32,7 @@ func (d *Manager) ManageProxies() {
 				singles++
 			}
 		}
-		sheet := &core.Sheet{Title: "代理管理"}
+		sheet := &core.Sheet{Back: true, Title: "代理管理"}
 		sheet.Body = func(c *ui.Context) {
 			widgets.Row(c, 40).Gap(8).Children(func() {
 				widgets.IconButton(c, "plus", "添加代理", true, func() {
@@ -86,7 +86,7 @@ func (d *Manager) proxyForm(rows []proxyRow, v proxyDraft, remove bool) {
 	}
 	// Proxy selectors read settings when opened. Reload just this list on
 	// success rather than running unrelated provider and agent discovery.
-	sheet := &core.Sheet{Title: verb + noun, Submit: "保存" + noun, Transient: true}
+	sheet := &core.Sheet{Back: true, Title: verb + noun, Submit: "保存" + noun, Transient: true}
 	if remove {
 		sheet.Title, sheet.Submit = "删除"+noun, "确认删除"
 	}

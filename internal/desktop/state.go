@@ -30,8 +30,9 @@ type desktop struct {
 	quota.Dashboard
 	resources.Library
 	appearance                           appearance
-	Dialog                               *core.Sheet
+	Dialog, loadingSheet                 *core.Sheet
 	cancelSheet                          context.CancelFunc
+	parents                              []sheetParent
 	originalCache                        string
 	cache                                *stats.Cache
 	refreshPending                       bool

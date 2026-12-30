@@ -69,6 +69,41 @@ func TestBannerMotion(t *testing.T) {
 	}
 }
 
+func TestNestedSheets(t *testing.T) {
+	widgets.LoadDesign()
+	d := newDesktop()
+	d.Ctx = t.Context()
+	body := func(c *ui.Context) { widgets.Paragraph(c, "正文") }
+	opened, closed := 0, 0
+	parent := &core.Sheet{Title: "管理", Body: body, Opened: func() { opened++ }, Dismiss: func() { closed++ }}
+	d.PromptSheet(parent)
+	parent.Scroll.Y = 62
+	ctx, cancel := context.WithCancel(t.Context())
+	d.cancelSheet = cancel
+	child := &core.Sheet{Title: "修改", Back: true, Body: body, Issue: "保留草稿"}
+	d.PromptSheet(child)
+	d.PromptSheet(core.Confirmation("是否保存", "确认操作", "应用", func() error { return nil }))
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(widgets.WindowTheme)
+		if d.Dialog != nil {
+			d.renderDialog(c, 520)
+		}
+	}, 510, 520)
+	if err := tt.Click("取消"); err != nil || d.Dialog != child || child.Issue == "" {
+		t.Fatal("cancel lost draft", err)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if d.Dialog != parent || opened != 1 || closed != 0 || ctx.Err() != nil {
+		t.Fatalf("resume lost owner or repeated open, opened=%d dismissed=%d", opened, closed)
+	}
+	d.PromptSheet(child)
+	d.PromptSheet(nil)
+	if closed != 1 || ctx.Err() == nil || len(d.parents) != 0 {
+		t.Fatal("parent ownership leaked")
+	}
+}
+
 func TestReplaceLoadingSheet(t *testing.T) {
 	d := newDesktop()
 	d.Ctx, d.Win = t.Context(), &mygo.Window{}
@@ -80,7 +115,7 @@ func TestReplaceLoadingSheet(t *testing.T) {
 		return &core.Sheet{Dismiss: func() { close(released) }}, nil
 	})
 	ctx := <-started
-	next := &core.Sheet{Title: "另一个面板"}
+	next := &core.Sheet{Back: true, Title: "另一个面板"}
 	d.PromptSheet(next)
 	if ctx.Err() == nil {
 		t.Fatal("replacing a sheet left its read running")

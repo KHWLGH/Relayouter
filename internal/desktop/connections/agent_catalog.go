@@ -24,6 +24,7 @@ type AgentCatalog struct {
 	order     []string
 	hidden    []string
 	shown     []string
+	tools     agentTools
 }
 
 type modelTarget struct {

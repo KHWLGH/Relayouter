@@ -127,11 +127,16 @@ func (d *Library) serverTools(lib *ResourceLibrary, name string, health *library
 		if err != nil {
 			return nil, err
 		}
-		p := newToolPanel(s, health)
-		form := &core.Sheet{Title: "工具与参数", Success: d.Tell}
-		if len(p.entries) > 0 {
-			form.Apply = func(ctx context.Context) (string, error) { return p.save(ctx, lib) }
+		var p *toolPanel
+		form := &core.Sheet{Back: true, Title: "工具与参数", Success: d.reopenServer(lib, name)}
+		refresh := func(result *library.ServerHealth) {
+			p = newToolPanel(s, result)
+			form.Apply = nil
+			if len(p.entries) > 0 {
+				form.Apply = func(ctx context.Context) (string, error) { return p.save(ctx, lib) }
+			}
 		}
+		refresh(health)
 		form.Body = func(c *ui.Context) {
 			if p.checked {
 				note := fmt.Sprintf("已连接 · %d 个工具", p.count)
@@ -146,7 +151,7 @@ func (d *Library) serverTools(lib *ResourceLibrary, name string, health *library
 				widgets.Paragraph(c, "检查连接可从 "+s.Name+" 读取工具列表和参数定义。下方列出已保存设置的工具。")
 			}
 			if !p.checked || len(p.entries) == 0 {
-				widgets.Button(c, "检查并读取工具", true, func() { d.checkServer(lib, name) }).
+				widgets.Button(c, "检查并读取工具", true, func() { d.checkTools(lib, name, refresh) }).
 					Disabled(len(p.edits) > 0 || !slices.Equal(p.disabled(), s.DisabledTools)).MarginBottom(12)
 			}
 			if len(p.entries) == 0 {
@@ -177,7 +182,7 @@ func (d *Library) serverTools(lib *ResourceLibrary, name string, health *library
 				widgets.Empty(c, "暂无匹配的工具")
 			}
 			for _, e := range shown {
-				p.toolRow(c.Key(e.Name), e, func() { d.editToolDefaults(p, e, form) })
+				p.toolRow(c.Key(e.Name), e, func() { d.editToolDefaults(p, e) })
 			}
 		}
 		return form, nil
@@ -241,19 +246,19 @@ func (p *toolPanel) setDefault(e *toolEntry, key, value string) error {
 	return nil
 }
 
-func (d *Library) editToolDefaults(p *toolPanel, e *toolEntry, parent *core.Sheet) {
-	args := map[string]tooldefaults.Arg{}
-	for key := range p.server.ToolDefaults[e.Name] {
-		args[key] = tooldefaults.Arg{Name: key}
-	}
-	for key := range p.edits[e.Name] {
-		args[key] = tooldefaults.Arg{Name: key}
-	}
-	for _, a := range e.Takes.Args {
-		args[a.Name] = a
-	}
-	form := &core.Sheet{Title: e.Name, Submit: "返回工具列表", SubmitLocal: func() { d.Host.PromptSheet(parent) }}
+func (d *Library) editToolDefaults(p *toolPanel, e *toolEntry) {
+	form := &core.Sheet{Back: true, Title: e.Name}
 	form.Body = func(c *ui.Context) {
+		args := map[string]tooldefaults.Arg{}
+		for key := range p.server.ToolDefaults[e.Name] {
+			args[key] = tooldefaults.Arg{Name: key}
+		}
+		for key := range p.edits[e.Name] {
+			args[key] = tooldefaults.Arg{Name: key}
+		}
+		for _, a := range e.Takes.Args {
+			args[a.Name] = a
+		}
 		if e.Description != "" {
 			widgets.Paragraph(c, e.Description)
 		}
@@ -274,10 +279,10 @@ func (d *Library) editToolDefaults(p *toolPanel, e *toolEntry, parent *core.Shee
 			} else if len(p.server.ToolDefaults[e.Name][key]) > 0 {
 				note += " · 已设置"
 			}
-			widgets.LinkRow(c.Key(key), key, note, func() { d.toolValue(p, e, a, parent, form) })
+			widgets.LinkRow(c.Key(key), key, note, func() { d.toolValue(p, e, a, form) })
 		}
 		if e.Takes.Open {
-			widgets.Button(c, "添加自定义参数", false, func() { d.toolValue(p, e, tooldefaults.Arg{}, parent, form) }).MarginTop(12)
+			widgets.Button(c, "添加自定义参数", false, func() { d.toolValue(p, e, tooldefaults.Arg{}, form) }).MarginTop(12)
 		} else if len(args) == 0 {
 			widgets.Empty(c, "工具未声明参数")
 		}
@@ -285,14 +290,14 @@ func (d *Library) editToolDefaults(p *toolPanel, e *toolEntry, parent *core.Shee
 	d.Host.PromptSheet(form)
 }
 
-func (d *Library) toolValue(p *toolPanel, e *toolEntry, a tooldefaults.Arg, parent, previous *core.Sheet) {
+func (d *Library) toolValue(p *toolPanel, e *toolEntry, a tooldefaults.Arg, previous *core.Sheet) {
 	key := a.Name
 	value := string(p.server.ToolDefaults[e.Name][key])
 	if v, ok := p.edits[e.Name][key]; ok {
 		value = v
 	}
 	reveal := false
-	form := &core.Sheet{Title: "编辑默认值", Submit: "确认修改"}
+	form := &core.Sheet{Back: true, Title: "编辑默认值", Submit: "确认修改"}
 	form.Body = func(c *ui.Context) {
 		widgets.KeyValue(c, "工具", e.Name)
 		if a.Name == "" {
@@ -319,7 +324,6 @@ func (d *Library) toolValue(p *toolPanel, e *toolEntry, a tooldefaults.Arg, pare
 		}
 		widgets.Checked(c, "显示默认值", &reveal)
 		widgets.Row(c, 54).Gap(10).Children(func() {
-			widgets.Button(c, "返回参数列表", false, func() { d.Host.PromptSheet(previous) })
 			widgets.Button(c, "清除默认值", false, func() { value = "" })
 		})
 	}
@@ -328,7 +332,7 @@ func (d *Library) toolValue(p *toolPanel, e *toolEntry, a tooldefaults.Arg, pare
 			form.Issue = err.Error()
 			return
 		}
-		d.editToolDefaults(p, e, parent)
+		d.Host.PromptSheet(previous)
 	}
 	d.Host.PromptSheet(form)
 }

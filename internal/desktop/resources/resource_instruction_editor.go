@@ -149,7 +149,7 @@ func (d *Library) sharedInstructions(v *library.InstructionsView, global []strin
 			selected = a.Agent
 		}
 	}
-	return &core.Sheet{Title: "共享指令", Width: 750, Body: func(c *ui.Context) {
+	return &core.Sheet{Back: true, Title: "共享指令", Width: 750, Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "共享正文来源", widgets.Fallback(source.Name, "默认指令集"))
 		if source.Managed {
 			widgets.Paragraph(c, "正文由外部文件管理。可在这里调整接收指令的 Agent。")
@@ -162,7 +162,26 @@ func (d *Library) sharedInstructions(v *library.InstructionsView, global []strin
 			for i := range agents {
 				if agents[i].Agent == selected {
 					ui.Column(c.Key("extra " + selected)).FillWidth().Children(func() {
+						a := agents[i]
 						widgets.Area(c, "附加内容", &agents[i].Extra, 145)
+						if a.Path != "" && !a.Unseen && a.Asleep == "" && len(a.Elsewhere) == 0 {
+							widgets.KeyValue(c, "指令文件", a.Path)
+							if a.Override != "" {
+								widgets.Paragraph(c, "此 Agent 优先读取 "+a.Override)
+							}
+							if a.Edited {
+								widgets.Paragraph(c, "此文件中的托管段已在外部修改。")
+							}
+							clean := text == v.Shared && reflect.DeepEqual(agents, v.Agents) && sameAgents(sharedAgents(global, agents, options), global)
+							if clean {
+								widgets.LinkRow(c, "预览写入内容", a.Name, func() { d.previewInstructions(v, global, a, library.InstructionsChange{}) })
+								if a.Own > 0 && !a.Profile {
+									widgets.LinkRow(c, "导入已有指令", fmt.Sprintf("%d 行自有内容", a.Own), func() { d.importInstructions(v, global, a) })
+								}
+							} else {
+								widgets.Paragraph(c, "保存共享分配和附加内容后可预览或导入。")
+							}
+						}
 					})
 					break
 				}
@@ -209,7 +228,17 @@ func (d *Library) instructionSet(lib *ResourceLibrary, v *library.InstructionsVi
 	draft := set
 	draft.Subs = slices.Clone(set.Subs)
 	title := widgets.Fallback(set.Name, "默认指令集")
-	return &core.Sheet{Title: title, Width: 750, Body: func(c *ui.Context) {
+	var targets []widgets.NamedValue
+	for _, a := range v.Agents {
+		if a.On && a.Path != "" && a.Asleep == "" && !a.Unseen && len(a.Elsewhere) == 0 && (slices.Contains(assigned, a.Agent) || slices.ContainsFunc(a.Same, func(id string) bool { return slices.Contains(assigned, id) })) {
+			targets = append(targets, widgets.NamedValue{Name: a.Name, Value: a.Agent})
+		}
+	}
+	var target string
+	if len(targets) > 0 {
+		target = targets[0].Value
+	}
+	return &core.Sheet{Back: true, Title: title, Width: 750, Body: func(c *ui.Context) {
 		if set.Managed {
 			widgets.Paragraph(c, "正文由外部文件管理。可在这里调整接收指令的 Agent。")
 		} else {
@@ -218,6 +247,25 @@ func (d *Library) instructionSet(lib *ResourceLibrary, v *library.InstructionsVi
 			widgets.Area(c, "指令内容", &draft.Text, 285)
 		}
 		pickAgents(c, options)
+		clean := !set.Managed && reflect.DeepEqual(draft, set) && sameAgents(assigned, chosenAgents(options))
+		if len(targets) > 0 && set.On && !set.Managed {
+			widgets.Row(c, 48).Gap(10).Children(func() {
+				widgets.Flex(widgets.SelectValue(c, "预览 Agent", target, targets, func(id string) { target = id }))
+				widgets.Button(c, "预览写入内容", false, func() {
+					change, err := setEdits(set, draft)
+					if err != nil {
+						d.Tell(err.Error())
+						return
+					}
+					for _, a := range v.Agents {
+						if a.Agent == target {
+							d.previewInstructions(v, global, a, change)
+							return
+						}
+					}
+				}).Disabled(!draft.On || !sameAgents(assigned, chosenAgents(options)))
+			})
+		}
 		for _, issue := range set.Issues {
 			widgets.KeyValue(c, widgets.Fallback(issue.File, "正文")+" · 链接失效", issue.Target)
 		}
@@ -231,9 +279,21 @@ func (d *Library) instructionSet(lib *ResourceLibrary, v *library.InstructionsVi
 					widgets.Area(c, sub.Name, &sub.Text, 150)
 				}
 				widgets.Checked(c, "锁定子规则", &sub.Locked)
+				if clean {
+					widgets.Row(c, 38).Gap(7).Children(func() {
+						move := func(delta int) { d.subruleAction(v, global, set, i, delta, "调整顺序") }
+						widgets.Button(c, "上移", false, func() { move(-1) }).Disabled(i == 0)
+						widgets.Button(c, "下移", false, func() { move(1) }).Disabled(i+1 == len(set.Subs))
+						if !sub.Locked {
+							ui.Spacer(c)
+							widgets.Button(c, "移动或改名", false, func() { d.subruleAction(v, global, set, i, 0, "移动或改名") })
+							widgets.Button(c, "删除", false, func() { d.subruleAction(v, global, set, i, 0, "删除") })
+						}
+					})
+				}
 			})
 		}
-		if !set.Managed && reflect.DeepEqual(draft, set) && sameAgents(assigned, chosenAgents(options)) {
+		if clean {
 			widgets.IconButton(c, "plus", "添加子规则", false, func() {
 				d.addSubrule(v, global, set.ID)
 			}).MarginTop(14)
@@ -304,7 +364,7 @@ func setEdits(set, draft library.SetView) (library.InstructionsChange, error) {
 // Keep creation in its own sheet so a rejected path never partly saves edits.
 func (d *Library) addSubrule(v *library.InstructionsView, global []string, id string) {
 	sub := library.SubChange{Set: id}
-	d.Host.PromptSheet(&core.Sheet{Title: "添加子规则", Submit: "添加", Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "添加子规则", Submit: "添加", Body: func(c *ui.Context) {
 		widgets.Input(c, "相对路径", "例如 guides/style.md", &sub.Name)
 		widgets.Area(c, "子规则内容", &sub.Text, 250)
 	}, Apply: func(context.Context) (string, error) {

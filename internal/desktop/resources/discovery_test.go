@@ -108,7 +108,7 @@ func TestDiscoverySelectionAndConfirmation(t *testing.T) {
 		}
 		return &library.Result{Commands: &library.CommandsImported{Added: []string{"format"}}}, nil
 	}
-	host := &workHost{}
+	host := &recycleDialog{}
 	selection := scan.selection(host)
 	host.PromptSheet(selection)
 	tt := ui.NewTester(func(c *ui.Context) {
@@ -148,7 +148,8 @@ func TestDiscoverySelectionAndConfirmation(t *testing.T) {
 	if host.sheet.Submit != "确认导入" || host.sheet.Apply == nil || len(calls) != 0 || strings.Contains(strings.Join(tt.Texts(), " "), "private") {
 		t.Fatal("expected a private, read-only review")
 	}
-	click("返回选择")
+	host.back(t)
+	tt.Frame()
 	if host.sheet != selection || !tt.HasText("已选 3 / 5") {
 		t.Fatal("lost choices on return", tt.Texts())
 	}

@@ -415,9 +415,7 @@ func TestAgentBundleUpdateBatchAndWarnings(t *testing.T) {
 	if !v.HasText("atlas") || v.HasText("berry") || v.HasText("cedar") {
 		t.Fatal("wrong confirmation", v.Texts())
 	}
-	if err := v.Click("返回选择"); err != nil {
-		t.Fatal(err)
-	}
+	h.back(t)
 	v = narrowBundleView(h.sheet)
 	if !v.HasText("已选 1 项") {
 		t.Fatal("selection reset", v.Texts())

@@ -208,7 +208,7 @@ func (d *Library) nativePackageRow(c *ui.Context, lib *ResourceLibrary, p native
 }
 
 func (d *Library) confirmClaude(lib *ResourceLibrary, p nativePackage, project *library.Project, verb string) {
-	d.Host.PromptSheet(&core.Sheet{Title: verb + " · Claude 插件", Submit: verb, Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Back: true, Title: verb + " · Claude 插件", Submit: verb, Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "Claude 插件", p.name)
 		widgets.Paragraph(c, project.Dir)
 		if !project.MainOnly {

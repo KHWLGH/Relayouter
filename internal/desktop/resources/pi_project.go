@@ -54,7 +54,7 @@ func (d *Library) openPiProject(lib *ResourceLibrary, p *library.Project, source
 		if source != "" {
 			return v.selectSource(d, source), ctx.Err()
 		}
-		return &core.Sheet{Title: title, Width: 560, Body: func(c *ui.Context) {
+		return &core.Sheet{Back: true, Title: title, Width: 560, Body: func(c *ui.Context) {
 			widgets.Paragraph(c, p.Dir)
 			piLink(c, "添加来源", "指定 npm 包或 Git 仓库", func() {
 				d.piSourceForm(lib, "添加项目 Pi 包", func(pkg library.PiMarketPackage) {
@@ -212,7 +212,7 @@ func (v *piProjectView) selectSource(d *Library, source string) *core.Sheet {
 }
 
 func (v *piProjectView) actions(d *Library, item piProjectItem, name string) *core.Sheet {
-	return &core.Sheet{Title: "管理项目 Pi 包", Body: func(c *ui.Context) {
+	return &core.Sheet{Back: true, Title: "管理项目 Pi 包", Body: func(c *ui.Context) {
 		widgets.Paragraph(c, v.project.Dir)
 		widgets.Paragraph(c, name)
 		widgets.Paragraph(c, item.status())
@@ -243,7 +243,7 @@ func (v *piProjectView) actions(d *Library, item piProjectItem, name string) *co
 
 func (v *piProjectView) confirm(d *Library, item piProjectItem, name, verb, state string) *core.Sheet {
 	p := v.project
-	return &core.Sheet{Title: "确认" + verb, Submit: verb, Body: func(c *ui.Context) {
+	return &core.Sheet{Back: true, Title: "确认" + verb, Submit: verb, Body: func(c *ui.Context) {
 		widgets.Paragraph(c, p.Dir)
 		widgets.Paragraph(c, name)
 		if !p.MainOnly {

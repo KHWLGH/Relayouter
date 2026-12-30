@@ -15,6 +15,8 @@ func TestCommandSearchTargets(t *testing.T) {
 		{"openia", "OpenAI"}, {"电脑休眠与平幕常亮", "电脑休眠与屏幕常亮"}, {"暗色模式", "主题"}, {"开机自启", "登录系统时启动 Relayouter"}, {"WebDAV", "备份与恢复"},
 		{"openAI 代理", "代理与兼容"}, {"openai primary", "Primary"}, {"Claude 上下文", "上下文与压缩"},
 		{"OpenAI favicon", "供应商图标"}, {"OpenAI 请求体", "额外请求体"}, {"Codex 推理强度", "推理强度"},
+		{"Codex RTK", "RTK"}, {"Claude Context Mode", "Context Mode"}, {"OpenAI 网关密钥授权", "网关密钥授权"}, {"MCP 复制", "生成项目配置"}, {"MCP run_code", "Hub 工具与说明"},
+		{"导入子智能体", "导入子 Agent"}, {"安装技能", "安装技能"},
 		{"技能 自动更新", "技能管理"}, {"MCP Hub", "MCP 管理"}, {"Notebook 工具", "Notebook"}, {"资源 还原", "资源回收站"},
 		{"技能 codex 审查", "代码审查"}, {"Claude 插件 团队", "团队开发工具"}, {"作品 趋势", "用量趋势对照"},
 		{"Relayouter 首次", "用量页首次打开优化"}, {"#5501", "查看请求路由 #5501"},

@@ -86,8 +86,8 @@ func (d *Manager) keyPermissions(c *ui.Context, k Caller) {
 		widgets.Paragraph(c, "只允许读取统计、额度和路由。设置限额或范围后，可单独授权查看范围内的额度。")
 		models, accounts = "额度模型范围", "额度账号范围"
 	}
-	widgets.LinkRow(c, models, modelScopeSummary(k), func() { d.editKeyScope(k, false) })
-	widgets.LinkRow(c, accounts, accountScopeSummary(k.Accounts), func() { d.editKeyScope(k, true) })
+	widgets.LinkRow(c, models, modelScopeSummary(k), func() { d.editKeyScope(k, scopeModels) })
+	widgets.LinkRow(c, accounts, accountScopeSummary(k.Accounts), func() { d.editKeyScope(k, scopeAccounts) })
 	d.Host.Toggle(c, "查看订阅额度", k.Quotas, func() error {
 		_, err := k.update("quotas-key", access.Change{Quotas: !k.Quotas})
 		return err
@@ -106,16 +106,11 @@ func (d *Manager) keyPermissions(c *ui.Context, k Caller) {
 			return err
 		})
 	}
-	widgets.LinkRow(c, "MCP 工具", widgets.Fallback(strings.Join(k.MCP, "、"), "全部"), func() {
-		value := strings.Join(k.MCP, "\n")
-		d.Host.PromptSheet(&core.Sheet{Title: "MCP 工具", Body: func(c *ui.Context) {
-			k.sharedNote(c)
-			widgets.Paragraph(c, "每行一个服务或工具。留空允许全部，单独填写 - 禁用全部 MCP 工具。")
-			widgets.Area(c, "授权列表", &value, 266)
-		}, Apply: func(context.Context) (string, error) {
-			return k.update("mcp-key", access.Change{MCP: widgets.SplitList(value)})
-		}})
-	})
+	summary := widgets.Fallback(strings.Join(k.MCP, "、"), "全部")
+	if summary == access.NoMCP {
+		summary = "已禁用"
+	}
+	widgets.LinkRow(c, "MCP 工具", summary, func() { d.editKeyScope(k, scopeMCP) })
 	d.gatewayRequestSettings(c, k)
 	if k.issued() {
 		return

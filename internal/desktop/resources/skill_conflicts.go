@@ -85,7 +85,7 @@ func (d *Library) showSyncReport(report syncReport) {
 
 func (d *Library) openSkillConflict(lib *ResourceLibrary, item skillConflict) {
 	d.Host.Prepare("处理技能冲突", func(ctx context.Context) (*core.Sheet, error) {
-		plan, err := lib.skillConflictPlan(item)
+		plan, err := lib.skillConflictPlan(ctx, item)
 		if err != nil {
 			return nil, err
 		}
@@ -95,13 +95,13 @@ func (d *Library) openSkillConflict(lib *ResourceLibrary, item skillConflict) {
 
 type skillResolution struct {
 	skillConflict
-	shared   []string
-	path     string
-	identity [3]uint32
-	diff     []library.FileDiff
+	shared  []string
+	path    string
+	version [32]byte
+	diff    []library.FileDiff
 }
 
-func (lib *ResourceLibrary) skillConflictPlan(item skillConflict) (skillResolution, error) {
+func (lib *ResourceLibrary) skillConflictPlan(ctx context.Context, item skillConflict) (skillResolution, error) {
 	plan := skillResolution{skillConflict: item}
 	data, err := lib.current()
 	if err != nil {
@@ -126,8 +126,8 @@ func (lib *ResourceLibrary) skillConflictPlan(item skillConflict) (skillResoluti
 		path := filepath.Join(t.Skills, item.name)
 		if len(t.Desktop) == 0 && t.OMB == "" && plainDir(path, false) == nil && plainDir(library.SkillPath(item.name), false) == nil {
 			if diff, err := library.SkillCopyDiff(item.name, path); err == nil && len(diff) > 0 {
-				if id, err := entryID(path); err == nil {
-					plan.path, plan.identity, plan.diff = path, id, diff
+				if version, err := copyFingerprint(ctx, []string{library.SkillPath(item.name), path}); err == nil {
+					plan.path, plan.version, plan.diff = path, version, diff
 				}
 			}
 		}
@@ -136,9 +136,14 @@ func (lib *ResourceLibrary) skillConflictPlan(item skillConflict) (skillResoluti
 	return plan, core.ErrChanged
 }
 
-func (lib *ResourceLibrary) resolveSkill(plan skillResolution, useLibrary bool) (*library.Result, error) {
-	fresh, err := lib.skillConflictPlan(plan.skillConflict)
+func (lib *ResourceLibrary) resolveSkill(ctx context.Context, plan skillResolution, useLibrary bool) (*library.Result, error) {
+	trashMu.Lock()
+	defer trashMu.Unlock()
+	fresh, err := lib.skillConflictPlan(ctx, plan.skillConflict)
 	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if !reflect.DeepEqual(fresh, plan) {
@@ -156,7 +161,7 @@ func (lib *ResourceLibrary) resolveSkill(plan skillResolution, useLibrary bool) 
 func (d *Library) skillConflictSheet(lib *ResourceLibrary, plan skillResolution) *core.Sheet {
 	choice := "own"
 	var next syncReport
-	return &core.Sheet{Title: "处理技能冲突", Submit: "确认处理", Body: func(c *ui.Context) {
+	return &core.Sheet{Title: "处理技能冲突", Back: true, Submit: "确认处理", Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "技能", plan.name)
 		widgets.KeyValue(c, "Agent", plan.agent)
 		if len(plan.shared) > 0 {
@@ -172,28 +177,27 @@ func (d *Library) skillConflictSheet(lib *ResourceLibrary, plan skillResolution)
 		} else {
 			widgets.Paragraph(c, "保留 Agent 的同名技能，并取消资源库对该 Agent 及共用此目录的 Agent 的分配。")
 		}
+		widgets.LinkRow(c, "比较全部副本", "查看各 Agent 版本，选择合并", func() { d.openSkillCopies(lib, plan.name) })
 		if plan.path != "" {
 			widgets.KeyValue(c, "本地目录", plan.path)
-			widgets.SectionLabel(c, "与资源库不同的文件")
-			for _, f := range plan.diff {
-				note := "内容不同"
-				if f.Binary {
-					note = "二进制或大文件"
-				} else if f.Cut {
-					note = "差异较长"
-				}
-				widgets.KeyValue(c, f.Path, note)
-			}
+			widgets.LinkRow(c, "查看差异", fmt.Sprintf("%d 个文件", len(plan.diff)), func() {
+				d.Host.Prepare("查看差异", func(ctx context.Context) (*core.Sheet, error) {
+					return skillDiffSheet(plan.name, plan.agent, plan.diff), ctx.Err()
+				})
+			})
 		}
 	}, Apply: func(ctx context.Context) (string, error) {
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
-		res, err := lib.resolveSkill(plan, choice == "library")
+		res, err := lib.resolveSkill(ctx, plan, choice == "library")
 		if err != nil {
 			return "", err
 		}
 		next = newSyncReport(res)
 		return "", nil
-	}, Success: func(string) { d.showSyncReport(next) }}
+	}, Success: func(string) {
+		d.skillChecks = nil
+		d.showSyncReport(next)
+	}}
 }

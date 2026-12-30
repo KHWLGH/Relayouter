@@ -28,7 +28,7 @@ const (
 )
 
 func (d *Library) skillScanScope(lib *ResourceLibrary, options []assignment) {
-	d.Host.PromptSheet(&core.Sheet{Title: "扫描范围", Submit: "保存扫描范围", Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "扫描范围", Submit: "保存扫描范围", Body: func(c *ui.Context) {
 		widgets.Paragraph(c, "勾选要跳过的 Agent。共享目录仍会扫描。清空选择可恢复扫描全部 Agent。")
 		for i := range options {
 			a := &options[i]
@@ -49,7 +49,7 @@ func (d *Library) skillScanScope(lib *ResourceLibrary, options []assignment) {
 
 func (d *Library) discoverSkills(lib *ResourceLibrary) {
 	var scan *skillDiscovery
-	d.Host.PromptSheet(&core.Sheet{Title: "发现已有技能", Submit: "开始扫描", Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Title: "发现已有技能", Back: true, Submit: "开始扫描", Body: func(c *ui.Context) {
 		widgets.Paragraph(c, "扫描本机 Agent 和共享目录中的技能，列出来源、相同副本和同名冲突。接管前可选择和预览。")
 		widgets.Paragraph(c, "扫描时 Magpie 会收录手动放入资源库的技能目录，修复已移动的链接并清理已被外部工具移除的记录，可能触发同步。")
 	}, Apply: func(ctx context.Context) (string, error) {
@@ -71,6 +71,7 @@ type skillDiscovery struct {
 	catalog          ResourceLibrary
 	found, shared    []Resource
 	versions         map[string]skillLocation
+	copies           []Resource
 	conflicts        []skillConflict
 	shareAll, direct bool
 }
@@ -188,8 +189,19 @@ func scanExistingSkills(ctx context.Context, dir string) (*skillDiscovery, error
 		scan.found = append(scan.found, row)
 		scan.versions[f.Name] = locateSkill(f.Path, f)
 	}
+	// SameNameSkills groups agents sharing one directory. Include copies
+	// outside current assignments and copies with identical contents too.
 	for _, s := range view.SameNameSkills {
-		if !s.Same && simpleName(s.Name) {
+		if !simpleName(s.Name) {
+			continue
+		}
+		if len(scan.copies) == 0 || scan.copies[len(scan.copies)-1].Name != s.Name {
+			scan.copies = append(scan.copies, Resource{Name: s.Name})
+		}
+		row := &scan.copies[len(scan.copies)-1]
+		row.Agents = append(row.Agents, s.Agents...)
+		if !s.Same {
+			row.Note = "有差异"
 			for _, id := range s.Given {
 				scan.conflicts = append(scan.conflicts, skillConflict{name: s.Name, agent: id})
 			}
@@ -221,7 +233,7 @@ func (d *Library) showExistingSkills(scan *skillDiscovery) {
 	}
 	rows := slices.Concat(scan.found, scan.shared)
 	d.Host.PromptSheet(&core.Sheet{Title: "已有技能", Body: func(c *ui.Context) {
-		if len(scan.found)+len(scan.shared)+len(scan.conflicts) == 0 {
+		if len(scan.found)+len(scan.shared)+len(scan.copies) == 0 {
 			widgets.Empty(c, "未发现可接管的技能")
 			return
 		}
@@ -230,13 +242,18 @@ func (d *Library) showExistingSkills(scan *skillDiscovery) {
 				continue
 			}
 			widgets.LinkRow(c, batch.action, fmt.Sprintf("%d 个可选技能", len(batch.rows)), func() {
-				d.pickSkills(&scan.catalog, batch, func(ctx context.Context, names []string) (string, error) {
-					return scan.apply(ctx, batch.action, names)
-				})
+				d.Host.PromptSheet(d.skillBatchSheet(&scan.catalog, batch, nil, scan.apply))
 			})
 		}
+		if len(scan.copies) > 0 {
+			widgets.SectionLabel(c, "同名技能副本")
+			for _, row := range scan.copies {
+				note := widgets.Fallback(row.Note, "内容相同") + " · " + strings.Join(row.Agents, "、")
+				widgets.LinkRow(c.Key(row.Name), row.Name, note, func() { d.openSkillCopies(&scan.catalog, row.Name) })
+			}
+		}
 		if len(scan.conflicts) > 0 {
-			widgets.SectionLabel(c, "与资源库同名的 Agent 技能")
+			widgets.SectionLabel(c, "逐个处理分配冲突")
 			for _, item := range scan.conflicts {
 				widgets.LinkRow(c, item.agent+" · "+item.name, "处理冲突", func() {
 					d.openSkillConflict(&scan.catalog, item)
@@ -249,7 +266,7 @@ func (d *Library) showExistingSkills(scan *skillDiscovery) {
 	}})
 }
 
-func (scan *skillDiscovery) apply(ctx context.Context, action string, names []string) (string, error) {
+func (scan *skillDiscovery) apply(ctx context.Context, action string, names []string, _ ...library.NewSkill) (string, error) {
 	trashMu.Lock()
 	defer trashMu.Unlock()
 	if _, err := scan.catalog.skillCatalog(ctx); err != nil {

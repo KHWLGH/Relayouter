@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/library"
@@ -38,24 +37,6 @@ func (d *Library) newSkill(lib *ResourceLibrary) {
 		}
 		d.editSkill(strings.TrimSpace(name), "")
 	}})
-}
-
-func (d *Library) installSkill(lib *ResourceLibrary) {
-	path, sub := "", ""
-	options := assignments(lib.agentsFor("技能"), nil)
-	d.Host.PromptSheet(&core.Sheet{Title: "安装技能", Submit: "安装到资源库", Body: func(c *ui.Context) {
-		widgets.LinkRow(c, "技能市场", "搜索并安装 skills.sh 和推荐技能", func() { d.OpenResourceMarket(lib, "技能") })
-		widgets.Input(c, "技能来源", "仓库地址或本机目录", &path)
-		widgets.Area(c, "子目录   /   每行一个，选填", &sub, 132)
-		pickAgents(c, options)
-	}, Apply: func(ctx context.Context) (string, error) {
-		if strings.TrimSpace(path) == "" {
-			return "", fmt.Errorf("请填写技能来源")
-		}
-		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-		defer cancel()
-		return changeResult("已安装技能", libraryResult(library.InstallSkillsCtx(ctx, strings.TrimSpace(path), widgets.SplitList(sub), chosenAgents(options))))
-	}, Success: d.Tell})
 }
 
 func (d *Library) editSkill(name, file string) {
