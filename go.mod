@@ -5,6 +5,7 @@ go 1.27.3
 
 require (
 	github.com/egoist/mygo v0.11.1
+	github.com/tidwall/jsonc v0.3.3
 	github.com/yetone/magpie v0.1.7906
 	golang.org/x/crypto v0.62.0
 	golang.org/x/net v0.65.0
@@ -126,7 +127,6 @@ require (
 	github.com/tc-hib/winres v0.3.1 // indirect
 	github.com/theupdateframework/go-tuf/v2 v2.4.2 // indirect
 	github.com/tidwall/gjson v1.19.0 // indirect
-	github.com/tidwall/jsonc v0.3.3 // indirect
 	github.com/tidwall/match v1.1.1 // indirect
 	github.com/tidwall/pretty v1.2.0 // indirect
 	github.com/transparency-dev/formats v0.1.1 // indirect
