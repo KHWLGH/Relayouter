@@ -116,9 +116,12 @@ func (d *Library) bundleView(c *ui.Context, lib *ResourceLibrary, kind string) {
 			}
 		}
 	}
-	summary := fmt.Sprintf("本机 %d  ·  托管 %d", len(native), len(managed))
+	summary := fmt.Sprintf("托管 %d  ·  本机 %d", len(managed), len(native))
 	if d.DetailWidth() < 395 || kind != piKind && kind != claudeKind {
 		summary = fmt.Sprintf("%d 项", len(native)+len(managed))
+	}
+	if lib.native.Busy {
+		summary = "正在读取本机安装…"
 	}
 	busy := d.Saving || d.Shelf.Busy || d.Shelf.Issue != ""
 	widgets.TitleRow(c, kind, summary, func() {
@@ -140,26 +143,34 @@ func (d *Library) bundleView(c *ui.Context, lib *ResourceLibrary, kind string) {
 	})
 	widgets.Rule(c)
 	d.resourceSearch(c, lib, kind, "搜索名称、组件或 Agent")
-	if lib.native.Busy {
-		widgets.Label(c, "正在读取本机安装…", 13, widgets.Body)
-	}
 	if len(native)+len(managed)+len(empty) == 0 {
+		if lib.native.Busy {
+			return
+		}
 		if d.filteredView() {
 			widgets.Empty(c, "暂无匹配的"+kind)
 			widgets.IconButton(c, "close", "清除筛选", false, func() { d.SetAgentFilter("") })
-		} else if !lib.native.Busy {
+		} else {
 			widgets.Empty(c, "暂无"+kind)
 		}
 		return
 	}
+	// Native discovery finishes asynchronously. Append those results so
+	// managed rows keep their positions and keys during a click.
 	list := c.Key(d.listKey(kind))
 	widgets.List(list, nil, len(native)+len(empty)+len(managed), func(i int) {
 		row := list.Key(i)
 		ui.Column(row).FillWidth().Children(func() {
+			j := i - len(managed)
 			switch {
-			case i < len(native):
-				r := native[i]
-				if i == 0 || r.group != native[i-1].group {
+			case i < len(managed):
+				if i == 0 {
+					bundleHeading(row, "资源库托管")
+				}
+				d.bundleRow(row.Key(managed[i].Name), lib, kind, managed[i])
+			case j < len(native):
+				r := native[j]
+				if j == 0 || r.group != native[j-1].group {
 					bundleHeading(row, r.group)
 				}
 				item := r.native
@@ -168,15 +179,14 @@ func (d *Library) bundleView(c *ui.Context, lib *ResourceLibrary, kind string) {
 				} else {
 					d.nativePackageRow(row, lib, item.claude)
 				}
-			case i < len(native)+len(empty):
-				pi := empty[i-len(native)]
-				widgets.KeyValue(row, piLabel(pi), widgets.Fallback(piUnavailable(pi), "暂无扩展或包"))
 			default:
-				j := i - len(native) - len(empty)
-				if j == 0 {
-					bundleHeading(row, "资源库托管")
-				}
-				d.bundleRow(row.Key(managed[j].Name), lib, kind, managed[j])
+				pi := empty[j-len(native)]
+				name := piLabel(pi)
+				status := widgets.Fallback(piUnavailable(pi), "暂无扩展或包")
+				widgets.Row(row, 36).PaddingX(10).Gap(10).Children(func() {
+					widgets.Tip(row, widgets.Flex(widgets.Label(row, name, 13, widgets.Body)).FontWeight(600), name)
+					widgets.Tip(row, widgets.Flex(widgets.Label(row, status, 13, widgets.Body)).TextAlign(ui.End), status)
+				})
 			}
 		})
 	})
