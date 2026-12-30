@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/access"
@@ -32,13 +33,13 @@ func TestGatewayGuideKeyList(t *testing.T) {
 	}
 	for query, id := range map[string]string{
 		"build-team": "runner", "已停用": "runner", "391c": "runner", "只读": "panel",
-		"浏览器扩展": "extension", "默认共享": "default", "临时": "short",
+		"浏览器扩展": "extension", "默认共享": "default", "临时": "short", "签发密钥停用中": "short",
 	} {
 		if rows := g.filterKeys(query); len(rows) != 1 || rows[0].ID != id {
 			t.Errorf("search %q should select %s", query, id)
 		}
 	}
-	if len(g.filterKeys("不分组")) != 4 || len(g.filterKeys("已启用")) != 4 || len(g.filterKeys("synthetic")) != 0 {
+	if len(g.filterKeys("不分组")) != 4 || len(g.filterKeys("已启用")) != 3 || len(g.filterKeys("synthetic")) != 0 {
 		t.Fatal("incorrect key status or unmasked search results")
 	}
 	row := g.Keys[0]
@@ -62,6 +63,98 @@ func TestGatewayGuideKeyList(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("1 项") || !tt.HasText("已停用") || tt.HasText("统计看板") {
 		t.Fatal("group search did not filter the list and detail together")
+	}
+}
+
+func TestGatewayIssuedKeyStatus(t *testing.T) {
+	gatewayLoopback(t, os.Getpid()+1)
+	widgets.LoadDesign()
+	if err := access.Restore([]access.Key{
+		{ID: "parent", Name: "Parent", Issues: true, Secret: "synthetic-parent-1234"},
+		{ID: "expired", Name: "Old", Expires: time.Now().Add(-time.Minute), Secret: "synthetic-old-5678"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	child, err := access.IssueKey(access.Issue{Name: "Child", Issuer: "parent", TTL: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &gatewayKeyHost{}
+	d := &Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context(), Section: "Gateway", Sub: "网关密钥"}}
+	check := func(id, state string) {
+		t.Helper()
+		g, err := ReadGateway(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.Gate.Data = g
+		rows := g.filterKeys(state)
+		if len(rows) != 1 || rows[0].ID != id || access.On(id) {
+			t.Errorf("expected only %s to match %s", id, state)
+		}
+		tt := ui.NewTester(func(c *ui.Context) {
+			c.SetTheme(widgets.WindowTheme)
+			ui.Column(c).Fill().Children(func() { d.keyDetail(c, g.Callers[id]) })
+		}, 500, 1800)
+		if !tt.HasText(state) || tt.HasText("已启用") {
+			t.Errorf("detail disagrees with effective status %s", state)
+		}
+		if id == "expired" {
+			if tt.HasText("轮换密钥") {
+				t.Error("rotating a secret cannot extend its expiry")
+			}
+			if _, err := g.Callers[id].update("on-key", access.Change{}); err == nil {
+				t.Error("could enable an expired credential")
+			}
+		} else if !tt.HasText("查看签发密钥") || !tt.HasText("Parent") {
+			t.Error("missing navigation to the issuer")
+		}
+	}
+	check("expired", "已过期")
+	parent := d.Gate.Data.Callers["parent"]
+	d.gatewayKeyForm(&parent)
+	if !modelSheetTester(h.sheet).HasText("已签发的临时密钥将失效") {
+		t.Fatal("rotation did not explain its effect on issued credentials")
+	}
+	if _, err := h.sheet.Apply(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	h.sheet.Dismiss()
+	h.PromptSheet(nil)
+	check(child.ID, "签发授权失效")
+}
+
+func TestGatewayAccountModelGrants(t *testing.T) {
+	gatewayLoopback(t, os.Getpid()+1)
+	const secret = "synthetic-client-1234"
+	if err := access.Restore([]access.Key{{
+		ID: "app", Name: "Client", Secret: secret, Models: []string{"first/demo"},
+		Accounts: []string{"second/key", "third/!skip", "first/key"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	g, err := ReadGateway(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := g.Callers["app"]
+	who, err := access.Check(secret)
+	if err != nil || !who.Allows("second/demo") || who.Allows("first/other") || who.Allows("third/demo") {
+		t.Fatal("unexpected fixture permissions", err)
+	}
+	if got := modelScopeSummary(k); got != "first/demo、second/*" {
+		t.Errorf("gateway detail omits account grants or overstates access: %s", got)
+	}
+	scope := newKeyScope(k, scopeModels, nil)
+	if len(scope.values) != 1 || scope.values[0] != "first/demo" {
+		t.Fatal("derived permissions became explicit model rules")
+	}
+	if _, err := access.Update("rotate-key", access.Change{Key: k.ID, Secret: "synthetic-second-1234"}); err != nil {
+		t.Fatal(err)
+	}
+	scope.changeMode("")
+	if _, err := scope.save(t.Context()); err == nil {
+		t.Error("a stale form granted access after rotation with the same mask")
 	}
 }
 

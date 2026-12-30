@@ -203,7 +203,7 @@ func (d *Manager) agentModels(c *ui.Context, a AgentInfo, field widgets.Item) {
 		var window string
 		if o != nil {
 			sub = widgets.Fallback(o.Ref, sub)
-			window = agentWindowText(o.Context)
+			window = widgets.ContextWindow(o.Context)
 			if o.Direct != "" && !o.Via {
 				sub = "直连 " + o.Direct + " · " + sub
 			}

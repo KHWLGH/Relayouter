@@ -39,19 +39,6 @@ func readAgentPreferences(s *settings.Settings, kind string) agentPreferences {
 	return p
 }
 
-func agentWindowText(n int) string {
-	switch {
-	case n <= 0:
-		return ""
-	case n%1000000 == 0:
-		return strconv.Itoa(n/1000000) + "M"
-	case n%1000 == 0:
-		return strconv.Itoa(n/1000) + "K"
-	default:
-		return strconv.Itoa(n)
-	}
-}
-
 func agentTokens(value string) (int, error) {
 	n, err := provider.ParseTokens(value)
 	if err != nil || n <= 0 {
@@ -95,7 +82,7 @@ func (p agentPreferences) mode() string {
 func (p agentPreferences) compactText() string {
 	text := "完整窗口"
 	if !p.compact.Full {
-		size := widgets.Fallback(agentWindowText(p.compact.At), agentWindowText(settings.WorkingWindow))
+		size := widgets.Fallback(widgets.ContextWindow(p.compact.At), widgets.ContextWindow(settings.WorkingWindow))
 		text = size + " 时压缩"
 	} else if p.compact.Default {
 		text = "模型默认窗口"
@@ -112,9 +99,9 @@ func (d *Manager) agentContext(c *ui.Context, a AgentInfo) {
 		widgets.Label(c, "窗口和压缩设置与 "+kind+" 共用", 13, widgets.Body).MarginTop(8)
 	}
 	if _, o := a.configuredModel(); o != nil && o.Context > 0 {
-		widgets.KeyValue(c, "当前模型目录窗口", agentWindowText(o.Context))
+		widgets.KeyValue(c, "当前模型目录窗口", widgets.ContextWindow(o.Context))
 	}
-	size := widgets.Fallback(agentWindowText(p.windows["*"]), "沿用各模型窗口")
+	size := widgets.Fallback(widgets.ContextWindow(p.windows["*"]), "沿用各模型窗口")
 	count := len(p.windows)
 	if p.windows["*"] > 0 {
 		count--
@@ -179,7 +166,7 @@ func newAgentWindows(a AgentInfo, entries []provider.Entry) *agentWindows {
 	source := a.preferences.windows
 	e := &agentWindows{kind: a.listID, original: source, values: map[string]string{}}
 	for id, size := range source {
-		e.values[id] = agentWindowText(size)
+		e.values[id] = widgets.ContextWindow(size)
 		if id != "*" {
 			e.ids = append(e.ids, id)
 		}
@@ -263,12 +250,12 @@ func (e *agentWindows) save(ctx context.Context) (string, error) {
 
 func (d *Manager) editAgentCompact(a AgentInfo) {
 	p := a.preferences
-	mode, at := p.mode(), agentWindowText(p.compact.At)
+	mode, at := p.mode(), widgets.ContextWindow(p.compact.At)
 	choices := []widgets.NamedValue{{Value: "", Name: "跟随全局"}, {Value: "at", Name: "指定阈值"}, {Value: "default", Name: "模型默认窗口"}, {Value: "full", Name: "完整窗口"}}
 	d.Host.PromptSheet(&core.Sheet{Title: a.Name + " · 长对话压缩", Body: func(c *ui.Context) {
 		widgets.NamedChoice(c, "压缩方式", &mode, choices)
 		if mode == "at" {
-			widgets.Input(c, "压缩阈值（Token）", agentWindowText(settings.WorkingWindow), &at)
+			widgets.Input(c, "压缩阈值（Token）", widgets.ContextWindow(settings.WorkingWindow), &at)
 		}
 		widgets.Paragraph(c, "对网关模型生效。模型或供应商单独设置的压缩阈值优先。")
 	}, Apply: func(ctx context.Context) (string, error) {

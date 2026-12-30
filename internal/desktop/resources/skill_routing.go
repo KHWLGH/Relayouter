@@ -118,6 +118,9 @@ func (d *Library) skillSettings(lib *ResourceLibrary, name string) {
 				}, func() (*library.Result, error) { return library.SkillNote(name, strings.TrimSpace(next)) })
 			})
 			widgets.LinkRow(c, "本机扫描", "检查本机技能文件", func() { d.scanResource(lib, "技能", name) })
+			widgets.LinkRow(c, "技能依赖", "查看同源调用，补全缺失的技能和分配", func() {
+				d.OpenSkillDependencies(lib, name)
+			})
 			widgets.LinkRow(c, "同名技能副本", "扫描 Agent 目录，比较并选择保留的版本", func() { d.openSkillCopies(lib, name) })
 			widgets.SwitchRow(c, "始终使用独立入口", s.Router == library.SkillDirect, false, func(on bool) {
 				note := "跟随全局技能路由设置，允许将此技能放入统一入口。"

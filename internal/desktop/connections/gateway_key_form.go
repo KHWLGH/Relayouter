@@ -37,6 +37,10 @@ func (d *Manager) gatewayKeyForm(rotate *Caller) {
 	if rotate != nil {
 		s.Title, s.Submit = "轮换密钥", "轮换密钥"
 	}
+	hasChildren := rotate != nil && view != nil && slices.ContainsFunc(view.Keys, func(item widgets.Item) bool {
+		child := view.Callers[item.ID]
+		return child.Issuer == rotate.ID && !child.expired()
+	})
 	s.Body = func(c *ui.Context) {
 		if rotate == nil {
 			// A shortcut can open the form before the gateway list arrives.
@@ -49,6 +53,11 @@ func (d *Manager) gatewayKeyForm(rotate *Caller) {
 		} else {
 			widgets.KeyValue(c, rotate.Name, rotate.Masked)
 			widgets.Paragraph(c, "更换后旧密钥随即失效，所有使用它的客户端都需要更新。")
+			if rotate.issued() {
+				widgets.Paragraph(c, "轮换仅更换密钥值，原有效期和签发限制继续生效。")
+			} else if hasChildren {
+				widgets.Paragraph(c, "轮换后，这把密钥已签发的临时密钥将失效。")
+			}
 		}
 		widgets.Input(c, "已有密钥（选填）", "留空自动生成，或输入客户端正在使用的密钥", &draft.secret).Password().Label("输入已有密钥").OnChange(func() {
 			draft.conflict, draft.allowUpstream, s.Issue = "", false, ""
@@ -98,6 +107,8 @@ func (e *gatewayKeyDraft) save(ctx context.Context, rotate *Caller) (Caller, err
 	var before []access.Key
 	var err error
 	if rotate == nil {
+		gatewayKeyMu.Lock()
+		defer gatewayKeyMu.Unlock()
 		in.Name = strings.TrimSpace(e.name)
 		if in.Name == "" || utf8.RuneCountInString(in.Name) > 120 {
 			return Caller{}, errors.New("应用名称需为 1 至 120 个字符")
@@ -146,6 +157,7 @@ func (e *gatewayKeyDraft) save(ctx context.Context, rotate *Caller) (Caller, err
 	e.secret, e.conflict = "", ""
 	// Update has committed. Only pass a redacted row back to the window,
 	// never a reusable secret or an error that would invite a duplicate save.
+	modified := keyStoreModified()
 	after, err := access.List()
 	if err != nil {
 		return Caller{}, nil
@@ -158,7 +170,7 @@ func (e *gatewayKeyDraft) save(ctx context.Context, rotate *Caller) (Caller, err
 		}
 		if rotate != nil {
 			if row.ID == rotate.ID {
-				return Caller{Key: row}, nil
+				return Caller{Key: row, storeModified: modified}, nil
 			}
 			continue
 		}
@@ -168,7 +180,7 @@ func (e *gatewayKeyDraft) save(ctx context.Context, rotate *Caller) (Caller, err
 		if saved.ID != "" {
 			return Caller{}, nil
 		}
-		saved.Key = row
+		saved = Caller{Key: row, storeModified: modified}
 	}
 	return saved, nil
 }

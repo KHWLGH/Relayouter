@@ -103,6 +103,16 @@ func (p *ProviderInfo) readModels(source *provider.Provider, cfg *settings.Setti
 				detail = append(detail, "单价待修正")
 			}
 		}
+		if choice := strings.TrimSpace(cfg.ModelProxies[ref]); choice != "" {
+			switch choice {
+			case "direct":
+				detail = append(detail, "模型代理 · 直连")
+			case provider.ModelProxyGlobal:
+				detail = append(detail, "模型代理 · 跟随全局")
+			default:
+				detail = append(detail, "独立模型代理")
+			}
+		}
 		if original := originals[m.ID]; original != "" && original != m.ID {
 			detail = append(detail, "原始 ID "+original)
 		}
@@ -483,6 +493,9 @@ func (d *Manager) providerModelRow(c *ui.Context, p ProviderInfo, m widgets.Item
 		menu.Separator()
 		if menu.Item("单模型价格").Disabled(busy || m.ID == "*").Chosen() {
 			d.modelPrice(p, m)
+		}
+		if menu.Item("模型代理").Disabled(busy || m.ID == "*").Chosen() {
+			d.OpenModelProxy(p, m)
 		}
 		menu.Submenu("模型参数", func(options *ui.Menu) {
 			if options.Item("系统提示词").Chosen() {

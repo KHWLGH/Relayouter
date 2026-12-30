@@ -37,7 +37,7 @@ func (d *Library) SetResourceFilters(project, assignment string) {
 		d.resourceFilter, d.memoryScope, _ = strings.Cut(assignment, "|")
 		return
 	}
-	if assignment == "assigned" || assignment == "free" {
+	if assignment == "assigned" || assignment == "free" || assignment == "off" && supportsExceptions(d.ResourceMenu.Selected) {
 		d.resourceFilter = assignment
 	}
 }
@@ -52,7 +52,7 @@ type projectUse struct {
 	Identity    [3]uint32
 }
 
-func (u projectUse) assigned() bool { return len(u.Agents)+len(u.Off)+len(u.ViaPlugin) > 0 }
+func (u projectUse) configured() bool { return len(u.Agents)+len(u.Off)+len(u.ViaPlugin) > 0 }
 
 func (u projectUse) note() string {
 	var parts []string
@@ -65,7 +65,7 @@ func (u projectUse) note() string {
 	if len(u.Off) > 0 {
 		parts = append(parts, "项目内禁用 "+strings.Join(u.Off, "、"))
 	}
-	if u.assigned() && u.Worktrees > 0 {
+	if u.configured() && u.Worktrees > 0 {
 		parts = append(parts, fmt.Sprintf("另有 %d 个工作树", u.Worktrees))
 	}
 	return widgets.Fallback(strings.Join(parts, " · "), "未分配")
@@ -235,6 +235,20 @@ func (r Resource) inScope(kind, agent, dir string) bool {
 	return false
 }
 
+func supportsExceptions(kind string) bool {
+	return kind == "技能" || kind == "MCP 服务"
+}
+
+func (r Resource) exceptionIn(agent, dir string) bool {
+	return slices.ContainsFunc(r.projects, func(p projectUse) bool {
+		return (dir == "" || p.Dir == dir) && len(p.Off) > 0 && (agent == "" || slices.Contains(p.Off, agent))
+	})
+}
+
+func (d *Library) listKey(kind string) [5]string {
+	return [5]string{kind, d.resourceFilter, d.ResourceQuery, d.AgentFilter, d.projectFilter}
+}
+
 func (d *Library) filteredView() bool {
 	return d.resourceFilter != "" || d.ResourceQuery != "" || d.AgentFilter != "" || d.projectFilter != ""
 }
@@ -248,12 +262,14 @@ func (d *Library) filtered(kind string, lib *ResourceLibrary, items []Resource) 
 		inScope := r.inScope(kind, d.AgentFilter, d.projectFilter)
 		// With a scope, an assignment elsewhere must not hide a resource
 		// the selected Agent or project has yet to receive.
-		assigned := inScope && len(r.Agents)+len(r.projects) > 0
+		configured := inScope && len(r.Agents)+len(r.projects) > 0
 		switch d.resourceFilter {
 		case "free":
-			inScope = !assigned
+			inScope = !configured
 		case "assigned":
-			inScope = assigned
+			inScope = configured
+		case "off":
+			inScope = r.exceptionIn(d.AgentFilter, d.projectFilter)
 		}
 		if inScope && lib.matches(r, d.ResourceQuery) {
 			shown = append(shown, r)
@@ -386,6 +402,9 @@ func (d *Library) rowNote(kind string, r Resource, quick []widgets.Item) string 
 	}
 	if len(r.projects) > 0 {
 		parts = append(parts, fmt.Sprintf("%d 个项目", len(r.projects)))
+		if r.exceptionIn(d.AgentFilter, "") {
+			parts = append(parts, "有项目内禁用")
+		}
 	}
 	if r.subRules > 0 {
 		parts = append(parts, fmt.Sprintf("%d 条子规则", r.subRules))

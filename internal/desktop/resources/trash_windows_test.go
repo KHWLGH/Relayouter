@@ -396,6 +396,14 @@ func TestAgentScopeAndHistory(t *testing.T) {
 	if p, a := d.ResourceFilters(); p != "B" || a != "assigned" {
 		t.Fatal("history lost scope")
 	}
+	d.SetResourceFilters("B", "off")
+	if len(d.filtered("技能", lib, lib.Categories["技能"])) != 1 {
+		t.Fatal("missing matching project exception")
+	}
+	d.SetResourceFilters("A", "off")
+	if len(d.filtered("技能", lib, lib.Categories["技能"])) != 0 {
+		t.Fatal("exception leaked between projects")
+	}
 	d.OpenResourceKind("MCP 服务")
 	if d.AgentFilter != "codex" {
 		t.Fatal("lost Agent")

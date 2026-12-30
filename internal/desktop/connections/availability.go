@@ -23,12 +23,13 @@ func pauseStatus(until *time.Time) string {
 }
 
 func (p ProviderInfo) setEnabled(on bool, pause time.Duration) error {
-	live, err := provider.Find(p.ID)
+	keySettingsMu.Lock()
+	defer keySettingsMu.Unlock()
+	live, err := p.requestTarget()
 	if err != nil {
 		return err
 	}
-	if live.ID != p.ID || live.Host() != p.Host || live.Off != p.off ||
-		!sameExpiry(live.OffUntilAt(), p.offUntil) {
+	if !sameExpiry(live.OffUntilAt(), p.offUntil) {
 		return core.ErrChanged
 	}
 	if pause > 0 {
@@ -46,6 +47,8 @@ func (p ProviderInfo) canPauseKey(k provider.KeyInfo) bool {
 }
 
 func (p ProviderInfo) setKeyEnabled(k provider.KeyInfo, on bool, pause time.Duration) error {
+	keySettingsMu.Lock()
+	defer keySettingsMu.Unlock()
 	live, err := currentKey(p, k)
 	if err != nil {
 		return err

@@ -22,17 +22,19 @@ type accessAgent struct {
 }
 
 type providerAccess struct {
-	id, host string
-	reveal   bool
-	only     []string
-	assigned map[string]string
-	limited  bool
-	clients  []accessAgent
-	choices  []widgets.NamedValue
-	labels   map[string]string
-	query    string
-	filtered []int
-	refresh  bool
+	id, host      string
+	addressDigest endpointDigest
+	off           bool
+	reveal        bool
+	only          []string
+	assigned      map[string]string
+	limited       bool
+	clients       []accessAgent
+	choices       []widgets.NamedValue
+	labels        map[string]string
+	query         string
+	filtered      []int
+	refresh       bool
 }
 
 func (d *Manager) agentAccessRow(c *ui.Context, p ProviderInfo) {
@@ -53,12 +55,9 @@ func (d *Manager) editProviderAccess(p ProviderInfo) {
 		if err := provider.FileError(); err != nil {
 			return nil, err
 		}
-		live, err := provider.Find(p.ID)
+		live, err := p.requestTarget()
 		if err != nil {
 			return nil, err
-		}
-		if live.ID != p.ID || live.Host() != p.Host || live.Hidden || live.Forgot {
-			return nil, core.ErrChanged
 		}
 		edit := newProviderAccess(live, detected, reveal)
 		return &core.Sheet{Title: title, Body: edit.view, Apply: edit.save}, ctx.Err()
@@ -67,7 +66,8 @@ func (d *Manager) editProviderAccess(p ProviderInfo) {
 
 func newProviderAccess(p *provider.Provider, detected *AgentCatalog, reveal bool) *providerAccess {
 	edit := &providerAccess{
-		id: p.ID, host: p.Host(), reveal: reveal, limited: p.KeptToSome(),
+		id: p.ID, host: p.Host(), addressDigest: addresses(p).digest(), off: p.Off,
+		reveal: reveal, limited: p.KeptToSome(),
 		only: slices.Clone(p.OnlyAgents), assigned: maps.Clone(p.AgentAccounts),
 	}
 	edit.choices, edit.labels = accessChoices(p, reveal)
@@ -197,6 +197,8 @@ func (e *providerAccess) save(ctx context.Context) (string, error) {
 		return "", errors.New("请至少选择一个 Agent，或改为允许全部 Agent")
 	}
 	slices.Sort(only)
+	keySettingsMu.Lock()
+	defer keySettingsMu.Unlock()
 	if err := provider.FileError(); err != nil {
 		return "", err
 	}
@@ -204,7 +206,8 @@ func (e *providerAccess) save(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if p.ID != e.id || p.Host() != e.host || p.Hidden || p.Forgot ||
+	if p.ID != e.id || p.Host() != e.host || p.Hidden || p.Forgot || p.Off != e.off ||
+		addresses(p).digest() != e.addressDigest ||
 		!slices.Equal(p.OnlyAgents, e.only) || !maps.Equal(p.AgentAccounts, e.assigned) {
 		return "", core.ErrChanged
 	}

@@ -134,7 +134,7 @@ func (d *Library) addBundle(lib *ResourceLibrary, kind string) {
 	var probe *library.PluginProbe
 	var change bundleChange
 	var options []bundleOption
-	d.Host.PromptSheet(&core.Sheet{Title: "安装 " + kind, Submit: "读取插件包", Transient: true, Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Title: "安装 " + kind, Submit: "读取插件包", Body: func(c *ui.Context) {
 		widgets.Input(c, kind+"来源（安装到资源库）", "本机目录、清单文件或 Git 仓库", &input).Label("输入插件包来源")
 	}, Apply: func(ctx context.Context) (string, error) {
 		if err := bundleCurrent(ctx, lib); err != nil {
@@ -164,14 +164,13 @@ func (d *Library) addBundle(lib *ResourceLibrary, kind string) {
 		}
 		probe = p
 		return "", bundleCurrent(ctx, lib)
-	}, Success: func(string) {
+	}, Next: func() *core.Sheet {
 		if len(probe.Candidates) == 1 {
-			d.reviewBundle(lib, change)
-			return
+			return d.bundleReview(lib, change)
 		}
-		d.Host.PromptSheet(d.bundlePicker(lib, "选择"+kind, kind, options, func() (*library.PluginProbe, error) {
+		return d.bundlePicker(lib, "选择"+kind, kind, options, func() (*library.PluginProbe, error) {
 			return probe, nil
-		}))
+		})
 	}})
 }
 
@@ -353,6 +352,10 @@ func (item bundleCandidate) preview(c *ui.Context) {
 }
 
 func (d *Library) reviewBundle(lib *ResourceLibrary, change bundleChange) {
+	d.Host.PromptSheet(d.bundleReview(lib, change))
+}
+
+func (d *Library) bundleReview(lib *ResourceLibrary, change bundleChange) *core.Sheet {
 	info := lib.bundles[change.name]
 	title := change.name
 	verb := "更新 " + info.kind
@@ -390,7 +393,7 @@ func (d *Library) reviewBundle(lib *ResourceLibrary, change bundleChange) {
 	}
 	var review []library.HeldUpdate
 	var installedKind string
-	s := &core.Sheet{Back: true, Title: title, Submit: verb, Body: func(c *ui.Context) {
+	return &core.Sheet{Back: true, Title: title, Submit: verb, Body: func(c *ui.Context) {
 		if len(change.items) == 0 {
 			widgets.KeyValue(c, "资源类型", info.kind)
 			if change.tag != "" {
@@ -452,7 +455,6 @@ func (d *Library) reviewBundle(lib *ResourceLibrary, change bundleChange) {
 		}
 		d.Tell(msg)
 	}}
-	d.Host.PromptSheet(s)
 }
 
 func (change bundleChange) installedKind() string {

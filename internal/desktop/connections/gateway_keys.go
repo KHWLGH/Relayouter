@@ -3,9 +3,11 @@ package connections
 import (
 	"context"
 	"fmt"
+	"os"
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/access"
@@ -16,10 +18,32 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
+// Both the provider picker and key details check a snapshot before
+// writing. Keep a local edit from landing between those two operations.
+var gatewayKeyMu sync.Mutex
+
+// A rotation can keep both the ID and every visible character of a key.
+// Use the store's write time to invalidate old forms without reading secrets.
+func keyStoreModified() int64 {
+	info, err := os.Stat(access.Path())
+	if err != nil {
+		return 0
+	}
+	return info.ModTime().UnixNano()
+}
+
 func (k Caller) update(action string, in access.Change) (string, error) {
+	gatewayKeyMu.Lock()
+	defer gatewayKeyMu.Unlock()
+	if k.expired() && (action == "on-key" || action == "rotate-key") {
+		return "", core.ErrChanged
+	}
 	list, err := access.List()
 	if err != nil {
 		return "", err
+	}
+	if k.storeModified != 0 && k.storeModified != keyStoreModified() {
+		return "", core.ErrChanged
 	}
 	for _, latest := range list {
 		if latest.ID == k.ID && reflect.DeepEqual(latest, k.Key) {
@@ -41,9 +65,20 @@ func (d *Manager) gatewayKeyControls(c *ui.Context, k Caller) {
 	} else {
 		widgets.Quick(c, "02-Requests", "请求记录 "+k.Name, requests)
 	}
+	if k.expired() {
+		return
+	}
 	on := !k.Off
-	widgets.Tip(c, widgets.Switch(c.Key(k.ID), &on).Label("启用 "+k.Name), widgets.SwitchText(!k.Off)+"密钥").Disabled(d.Saving || d.Gate.Busy).OnChange(func() {
-		d.Host.Change("已"+widgets.SwitchText(!k.Off)+k.Name, func() error {
+	tip := widgets.SwitchText(on) + "密钥"
+	if k.issuerIssue != "" {
+		tip = k.issuerIssue + "，可单独停用此密钥"
+	}
+	widgets.Tip(c, widgets.Switch(c.Key(k.ID), &on).Label("启用 "+k.Name), tip).Disabled(d.Saving || d.Gate.Busy).OnChange(func() {
+		message := "已" + widgets.SwitchText(!k.Off) + k.Name
+		if k.Off && k.Issuer != "" {
+			message = "已打开密钥开关，访问权限同时受签发密钥限制"
+		}
+		d.Host.Change(message, func() error {
 			verb := "off-key"
 			if k.Off {
 				verb = "on-key"
@@ -55,7 +90,7 @@ func (d *Manager) gatewayKeyControls(c *ui.Context, k Caller) {
 }
 
 func (d *Manager) keyDetail(c *ui.Context, k Caller) {
-	widgets.TitleRow(c, k.Name, k.Masked+" · "+widgets.EnabledText(!k.Off), func() { d.gatewayKeyControls(c, k) })
+	widgets.TitleRow(c, k.Name, k.status()+" · "+k.Masked, func() { d.gatewayKeyControls(c, k) })
 	gatewayKeyValue(c, k, nil)
 	widgets.Rule(c)
 	widgets.ScrollPage(c, k.ID, func() {
@@ -80,7 +115,9 @@ func (d *Manager) keyDetail(c *ui.Context, k Caller) {
 			d.keyPermissions(c, k)
 		}
 		widgets.SectionLabel(c, "密钥管理")
-		widgets.LinkRow(c, "轮换密钥", "重新生成或导入已有密钥", func() { d.gatewayKeyForm(&k) })
+		if !k.expired() {
+			widgets.LinkRow(c, "轮换密钥", "重新生成或导入已有密钥", func() { d.gatewayKeyForm(&k) })
+		}
 		widgets.LinkRow(c, "删除密钥", k.Masked, func() { d.confirmGatewayKeyRemoval(k) })
 	})
 }

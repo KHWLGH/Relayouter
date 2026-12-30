@@ -6,8 +6,11 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/library"
+	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/testenv"
 )
 
@@ -82,5 +85,32 @@ func TestQuickAssignment(t *testing.T) {
 	catalog, err = ReadLibrary(t.Context())
 	if err != nil || len(catalog.Categories["技能"]) != 0 {
 		t.Fatal("skill remained", err)
+	}
+}
+
+func TestSharedAssignmentTargets(t *testing.T) {
+	widgets.LoadDesign()
+	agents := []widgets.Item{{ID: "codex", Name: "Codex"}, {ID: "claude", Name: "Claude Code"}}
+	lib := &ResourceLibrary{Agents: agents, Targets: map[string][]widgets.Item{"技能": agents}, shared: map[string]map[string][]string{
+		"技能": {"codex": {"claude"}, "claude": {"codex"}},
+	}}
+	options := lib.resourceAssignments("技能", []string{"claude"}, false)
+	form := &core.Sheet{Body: func(c *ui.Context) { pickAgents(c, options) }}
+	v := editorView(form)
+	if len(chosenAgents(options)) != 2 {
+		t.Fatal("legacy single assignment not expanded")
+	}
+	groupTestClick(t, v, "选择 codex")
+	if len(chosenAgents(options)) != 0 {
+		t.Fatal("one shared grant would survive removal")
+	}
+	groupTestClick(t, v, "选择 claude")
+	if len(chosenAgents(options)) != 2 {
+		t.Fatal("a shared reader was missing")
+	}
+	options = lib.resourceAssignments("技能", nil, true)
+	groupTestClick(t, v, "选择 claude")
+	if !slices.Equal(chosenAgents(options), []string{"claude"}) {
+		t.Fatal("different project directories linked")
 	}
 }

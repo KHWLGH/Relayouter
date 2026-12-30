@@ -58,6 +58,10 @@ func hashSkillCopy(ctx context.Context, digest hash.Hash, path string) error {
 		return err
 	}
 	fmt.Fprintf(digest, "%q %v %q %v\n", path, id, real, target)
+	return hashSkillContents(ctx, digest, real)
+}
+
+func hashSkillContents(ctx context.Context, digest hash.Hash, real string) error {
 	root, err := os.OpenRoot(real)
 	if err != nil {
 		return err

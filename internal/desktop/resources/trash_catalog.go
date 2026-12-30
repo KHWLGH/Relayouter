@@ -249,7 +249,7 @@ func (p *trashPart) changeProjects(l *library.Library, restore, withProjects boo
 	}
 	for _, project := range l.Projects {
 		use := projectAssignment(project, p.Kind, p.Key)
-		if !use.assigned() {
+		if !use.configured() {
 			continue
 		}
 		if restore {

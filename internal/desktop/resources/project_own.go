@@ -228,7 +228,7 @@ func (d *Library) projectBatch(lib *ResourceLibrary, p *library.Project, done fu
 			rows[i].Note = r.useIn(p.Dir).note()
 		}
 		selected = make([]bool, len(rows))
-		options = assignments(lib.projectTargets(kind), nil)
+		options = lib.resourceAssignments(kind, nil, true)
 	}
 	change(kind)
 	form := &core.Sheet{Back: true, Title: "批量分配", Submit: "核对分配"}
@@ -290,6 +290,9 @@ func (d *Library) projectBatch(lib *ResourceLibrary, p *library.Project, done fu
 			save := library.ProjectSkills
 			switch kind {
 			case "子 Agent":
+				if err := lib.checkSubagentAssignment(names, ids); err != nil {
+					return "", err
+				}
 				save = library.ProjectSubagents
 			case "Hooks":
 				save = library.ProjectHooks

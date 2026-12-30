@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/testenv"
@@ -248,6 +249,66 @@ func TestProviderKeyAccess(t *testing.T) {
 	}
 	if who, err := access.Check(token); err != nil || !who.Allows("relay/demo") || !who.Allows("next/other") {
 		t.Fatal("wrong authorization after restoring", err)
+	}
+}
+
+func TestProviderKeyGroupBoundaries(t *testing.T) {
+	read := modelFixture(t, "http://127.0.0.1:1", []string{"demo"}, nil)
+	widgets.LoadDesign()
+	p := read()
+	// Older stores may still name the same group on the default key.
+	keys := []access.Key{
+		{ID: "one", Name: "One", Secret: "fixture-one-1111"},
+		{ID: "two", Name: "Two", Secret: "fixture-two-2222", Off: true},
+		{ID: "shared", Name: "Shared", Secret: "fixture-shared-3333"},
+	}
+	for i := range keys {
+		keys[i].Group = "Team"
+		keys[i].Models = []string{"other/*"}
+	}
+	if err := access.Restore(keys); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.Edit(func(s *settings.Settings) error {
+		s.LANKeyID = "shared"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h := &gatewayGuideHost{t: t}
+	d := &Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}
+	review := func() *core.Sheet {
+		t.Helper()
+		d.ProviderKeyAccess(p)
+		clickModelControl(t, modelSheetTester(h.sheet), "授权 One")
+		h.sheet.SubmitLocal()
+		if h.sheet.Apply == nil {
+			t.Fatal("expected a review sheet")
+		}
+		return h.sheet
+	}
+	for _, next := range []string{"fixture-next-4444", "fixture-same-4444"} {
+		stale := review()
+		if _, err := access.Update("rotate-key", access.Change{Key: "one", Secret: next}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := stale.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
+			t.Fatalf("a review for the old credential could grant the rotated key access: %v", err)
+		}
+	}
+	s := review()
+	if modelSheetTester(s).HasText("Shared") {
+		t.Error("default key included in the personal group's grant")
+	}
+	if _, err := s.Apply(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range keys {
+		row := gatewayKeyRow(t, k.ID)
+		allowed := access.ModelAllowed(row.Models, p.ID+"/demo")
+		if allowed != (k.ID != "shared") || row.Off != k.Off || !access.ModelAllowed(row.Models, "other/test") {
+			t.Errorf("unexpected permission or switch for %s", k.ID)
+		}
 	}
 }
 

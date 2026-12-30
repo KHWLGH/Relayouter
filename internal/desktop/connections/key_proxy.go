@@ -24,6 +24,10 @@ type keyProxyDraft struct {
 }
 
 func newKeyProxyDraft(p *provider.Provider, ref string) keyProxyDraft {
+	return newProxyOverride(p, p.AccountProxies[ref])
+}
+
+func newProxyOverride(p *provider.Provider, current string) keyProxyDraft {
 	// Reuse the provider editor's safe proxy labels and group snapshots.
 	o := newProviderOptions(p)
 	for i, choice := range o.proxies {
@@ -31,7 +35,7 @@ func newKeyProxyDraft(p *provider.Provider, ref string) keyProxyDraft {
 			o.proxies[i].Name = "跟随供应商"
 		}
 	}
-	return keyProxyDraft{mode: proxyChoice(p.AccountProxies[ref]), choices: o.proxies, digests: o.proxyDigests}
+	return keyProxyDraft{mode: proxyChoice(current), choices: o.proxies, digests: o.proxyDigests}
 }
 
 func (v *keyProxyDraft) label(mode string) string {
@@ -43,41 +47,51 @@ func (v *keyProxyDraft) label(mode string) string {
 	return "原代理已不可用"
 }
 
+func (v *keyProxyDraft) providerLabel(proxy string) string {
+	if proxy == "" {
+		return "跟随全局设置"
+	}
+	if proxyChoice(proxy) == "custom" {
+		return "已隐藏自定义地址"
+	}
+	return v.label(proxyChoice(proxy))
+}
+
+func (v *keyProxyDraft) fields(c *ui.Context, s *core.Sheet, original, parent string) {
+	widgets.KeyValue(c, "供应商代理", parent)
+	widgets.Rule(c)
+	widgets.Row(c, 48).Gap(8).Children(func() {
+		widgets.Label(c, "连接方式", 14, widgets.Ink)
+		widgets.Flex(widgets.PickValue(c, "连接方式", "switch", v.label(v.mode), v.mode, v.choices, func(mode string) {
+			v.mode, v.custom, s.Issue = mode, providerValue{}, ""
+		}))
+		if v.mode != original || v.custom.replace {
+			widgets.Button(c, "撤销", false, func() {
+				v.mode, v.custom, s.Issue = original, providerValue{}, ""
+			}).Label("撤销代理更改")
+		} else if original == "custom" {
+			widgets.Button(c, "更换", false, func() { v.custom.replace = true }).Label("更换代理地址")
+		}
+	})
+	if v.mode == "custom" {
+		if original == "custom" && !v.custom.replace {
+			providerHint(c, "已保留代理地址和登录信息。")
+		} else {
+			providerInput(c, "代理地址", "http://主机:端口 或 socks5://主机:端口", &v.custom.text).Password().FillWidth()
+		}
+	}
+}
+
 func (t keyTarget) proxySetting(p *provider.Provider, name string) keySetting {
 	v := newKeyProxyDraft(p, t.ref)
-	original := v.mode
-	parent := "跟随全局设置"
-	if p.Proxy != "" {
-		parent = v.label(proxyChoice(p.Proxy))
-	}
+	original, parent := v.mode, v.providerLabel(p.Proxy)
 	s := &core.Sheet{Title: "密钥代理", Submit: "保存代理"}
 	if t.account != nil {
 		s.Title = "账号代理"
 	}
 	s.Body = func(c *ui.Context) {
 		t.heading(c, name)
-		widgets.KeyValue(c, "供应商代理", parent)
-		widgets.Rule(c)
-		widgets.Row(c, 48).Gap(8).Children(func() {
-			widgets.Label(c, "连接方式", 14, widgets.Ink)
-			widgets.Flex(widgets.PickValue(c, "连接方式", "switch", v.label(v.mode), v.mode, v.choices, func(mode string) {
-				v.mode, v.custom, s.Issue = mode, providerValue{}, ""
-			}))
-			if v.mode != original || v.custom.replace {
-				widgets.Button(c, "撤销", false, func() {
-					v.mode, v.custom, s.Issue = original, providerValue{}, ""
-				}).Label("撤销代理更改")
-			} else if original == "custom" {
-				widgets.Button(c, "更换", false, func() { v.custom.replace = true }).Label("更换代理地址")
-			}
-		})
-		if v.mode == "custom" {
-			if original == "custom" && !v.custom.replace {
-				providerHint(c, "已保留代理地址和登录信息。")
-			} else {
-				providerInput(c, "代理地址", "http://主机:端口 或 socks5://主机:端口", &v.custom.text).Password().FillWidth()
-			}
-		}
+		v.fields(c, s, original, parent)
 		providerHint(c, "跟随供应商会移除此项的独立代理。模型单独指定的代理优先。")
 	}
 	s.Dismiss = func() { v.custom = providerValue{} }
@@ -113,12 +127,16 @@ func (v keyProxyDraft) resolve(old, parent string) (string, error) {
 }
 
 func keyProxyDigest(ref string) ([sha256.Size]byte, bool) {
-	if settings.IsProxyRef(ref) {
-		all := settings.Ref().Proxies
-		i := slices.IndexFunc(all, func(p settings.NamedProxy) bool { return settings.ProxyRef(p.ID) == ref })
-		if i >= 0 {
-			return savedProxyDigest(all[i], all), true
-		}
+	if !settings.IsProxyRef(ref) {
+		return [sha256.Size]byte{}, false
+	}
+	return proxyDigestIn(ref, settings.Ref().Proxies)
+}
+
+func proxyDigestIn(ref string, all []settings.NamedProxy) ([sha256.Size]byte, bool) {
+	i := slices.IndexFunc(all, func(p settings.NamedProxy) bool { return settings.ProxyRef(p.ID) == ref })
+	if i >= 0 {
+		return savedProxyDigest(all[i], all), true
 	}
 	return [sha256.Size]byte{}, false
 }

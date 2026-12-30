@@ -20,7 +20,7 @@ import (
 
 func (d *Library) newSkill(lib *ResourceLibrary) {
 	name, description := "", ""
-	options := assignments(lib.agentsFor("技能"), nil)
+	options := lib.resourceAssignments("技能", nil, false)
 	d.Host.PromptSheet(&core.Sheet{Title: "新建技能", Submit: "创建", Body: func(c *ui.Context) {
 		widgets.Input(c, "技能名称", "例如 code-review", &name)
 		widgets.Area(c, "说明", &description, 165)
@@ -58,7 +58,7 @@ func (d *Library) editSkill(name, file string) {
 		canUpdate := !external && skill.Bundle == "" && remoteSkill(skill)
 		original := strings.ReplaceAll(f.Text, "\r\n", "\n")
 		value := original
-		return &core.Sheet{Title: name, Width: 815, Body: func(c *ui.Context) {
+		return &core.Sheet{Back: true, Title: name, Width: 815, Body: func(c *ui.Context) {
 			widgets.Row(c, 36).Gap(8).Children(func() {
 				if lib := d.Shelf.Data; lib != nil {
 					widgets.Button(c, "技能设置", false, func() { d.skillSettings(lib, name) }).Disabled(value != original)
@@ -117,6 +117,7 @@ func (d *Library) editResource(kind, old string) {
 			title = "编辑" + kind
 		}
 		var name, description, content string
+		form := &core.Sheet{Title: title, Back: true, Success: d.Tell}
 		var fields func(*ui.Context)
 		var save func() (*library.Result, error)
 		showCommand := old == ""
@@ -143,32 +144,15 @@ func (d *Library) editResource(kind, old string) {
 			}
 		case "子 Agent":
 			v := editorCopy(saved.Subagents, func(r *library.Subagent) bool { return r.Name == old })
-			if v.Model == "" {
-				v.TakeFrontModel()
+			if v.Name != old {
+				return nil, core.ErrChanged
 			}
+			e := newSubagentEditor(saved, v, readSubagentModels())
 			name, description, content = v.Name, v.Description, v.Prompt
-			skills, servers := strings.Join(v.Skills, "\n"), strings.Join(v.MCP, "\n")
-			efforts := append([]widgets.NamedValue{{Name: "使用默认值"}}, widgets.Values(library.SubagentEfforts)...)
-			fields = func(c *ui.Context) {
-				if v.File != "" {
-					widgets.Paragraph(c, "此子 Agent 关联外部文件，保存将同步到来源文件。")
-				}
-				widgets.Input(c, "模型", "供应商/模型", &v.Model)
-				widgets.NamedChoice(c, "推理强度", &v.Effort, efforts)
-				widgets.Area(c, "技能名称   /   每行一个", &skills, 94)
-				widgets.Area(c, "MCP 服务名称   /   每行一个", &servers, 94)
-			}
+			fields = func(c *ui.Context) { e.fields(c, d, form) }
 			save = func() (*library.Result, error) {
-				if strings.TrimSpace(description) == "" {
-					return nil, fmt.Errorf("请填写子 Agent 说明")
-				}
-				next := v
-				next.Name, next.Prompt, next.Description = name, content, description
-				// nil retains imported front matter without letting a legacy
-				// model entry override the newly selected model.
-				next.Front = nil
-				next.Skills, next.MCP = widgets.SplitList(skills), widgets.SplitList(servers)
-				if err := checkSubagentEdit(saved, v, next); err != nil {
+				next, err := e.build(name, description, content)
+				if err != nil {
 					return nil, err
 				}
 				return library.SaveSubagent(old, next)
@@ -205,7 +189,7 @@ func (d *Library) editResource(kind, old string) {
 		if name != old || save == nil {
 			return nil, core.ErrChanged
 		}
-		return &core.Sheet{Title: title, Body: func(c *ui.Context) {
+		form.Body = func(c *ui.Context) {
 			widgets.Input(c, "名称", "", &name)
 			if kind == "环境变量" {
 				hint := "填写变量值"
@@ -233,7 +217,8 @@ func (d *Library) editResource(kind, old string) {
 				}
 			}
 			widgets.Area(c, field, &content, 255)
-		}, Apply: func(context.Context) (string, error) {
+		}
+		form.Apply = func(context.Context) (string, error) {
 			name = strings.TrimSpace(name)
 			if name == "" || kind != "环境变量" && strings.TrimSpace(content) == "" {
 				return "", fmt.Errorf("请填写名称和内容")
@@ -249,7 +234,8 @@ func (d *Library) editResource(kind, old string) {
 				return "环境变量未修改", nil
 			}
 			return changeResult("已保存"+kind, libraryResult(save()))
-		}, Success: d.Tell}, nil
+		}
+		return form, nil
 	})
 }
 

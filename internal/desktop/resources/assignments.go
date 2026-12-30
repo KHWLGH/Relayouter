@@ -14,12 +14,13 @@ import (
 )
 
 type assignment struct {
-	agent widgets.Item
-	on    bool
+	agent  widgets.Item
+	on     bool
+	shared []string
 }
 
 func (lib *ResourceLibrary) agentsFor(kind string) []widgets.Item {
-	if kind == "技能" || kind == "MCP 服务" || kind == "指令集" || kind == "环境变量" {
+	if kind == "技能" || kind == "MCP 服务" || kind == "指令集" || kind == "环境变量" || kind == "子 Agent" {
 		return lib.Targets[kind]
 	}
 	var ids []string
@@ -28,8 +29,6 @@ func (lib *ResourceLibrary) agentsFor(kind string) []widgets.Item {
 		ids = library.CommandAgents
 	case "规则":
 		ids = library.RuleAgents
-	case "子 Agent":
-		ids = library.SubagentAgents
 	}
 	if len(ids) > 0 {
 		return slices.DeleteFunc(slices.Clone(lib.Agents), func(a widgets.Item) bool {
@@ -49,9 +48,41 @@ func assignments(agents []widgets.Item, current []string) []assignment {
 		}
 	}
 	for _, a := range candidates {
-		out = append(out, assignment{a, slices.Contains(current, a.ID)})
+		out = append(out, assignment{agent: a, on: slices.Contains(current, a.ID)})
 	}
 	return out
+}
+
+// Magpie expands one global grant to every reader of the same file.
+// A project is linked only if those readers also share the project path.
+func (lib *ResourceLibrary) resourceAssignments(kind string, current []string, project bool) []assignment {
+	targets := lib.agentsFor(kind)
+	if project {
+		targets = lib.projectTargets(kind)
+	}
+	options := assignments(targets, current)
+	for i := range options {
+		a := &options[i]
+		peers := lib.shared[kind][a.agent.ID]
+		if len(peers) == 0 {
+			continue
+		}
+		if project {
+			where := library.ProjectSkillsDir
+			if kind == "MCP 服务" {
+				where = library.ProjectMCPFile
+			}
+			path := where(a.agent.ID)
+			if path == "" || slices.ContainsFunc(peers, func(id string) bool { return where(id) != path }) {
+				continue
+			}
+		}
+		a.shared = peers
+		if slices.ContainsFunc(peers, func(id string) bool { return slices.Contains(current, id) }) {
+			a.on = true
+		}
+	}
+	return options
 }
 
 func chosenAgents(options []assignment) []string {
@@ -70,12 +101,38 @@ func pickAgents(c *ui.Context, options []assignment) {
 		widgets.Empty(c, "尚未检测到可分配的 Agent")
 		return
 	}
+	agentChoices(c, options)
+}
+
+func agentChoices(c *ui.Context, options []assignment) {
+	var shared []string
 	ui.Row(c).FillWidth().Wrap().Gap(7).PaddingY(10).Children(func() {
 		for i := range options {
 			a := &options[i]
-			widgets.Tip(c, agentButton(c, "选择 "+a.agent.ID, a.agent, a.on, func() { a.on = !a.on }).MaxWidth(210), a.agent.Name)
+			toggle := func() {
+				a.on = !a.on
+				for j := range options {
+					if slices.Contains(a.shared, options[j].agent.ID) {
+						options[j].on = a.on
+					}
+				}
+			}
+			tip := a.agent.Name
+			if len(a.shared) > 0 {
+				group := append([]string{a.agent.ID}, a.shared...)
+				slices.Sort(group)
+				note := strings.Join(group, "、") + " 共用配置，选择会联动"
+				tip += " · " + note
+				if !slices.Contains(shared, note) {
+					shared = append(shared, note)
+				}
+			}
+			widgets.Tip(c, agentButton(c, "选择 "+a.agent.ID, a.agent, a.on, toggle).MaxWidth(210), tip)
 		}
 	})
+	for _, note := range shared {
+		widgets.Tip(c, widgets.Label(c, note, 13, widgets.Body).MarginBottom(6), note)
+	}
 }
 
 func agentButton(c *ui.Context, key string, agent widgets.Item, on bool, toggle func()) ui.Element {
@@ -119,8 +176,8 @@ func assignmentNote(kind string, r Resource, quick []widgets.Item) string {
 	return widgets.Fallback(strings.Join(others, "、"), "未分配") + "   /   " + r.Note
 }
 
-func (d *Library) quickAssignment(c *ui.Context, kind string, r Resource, agent widgets.Item, icon string) {
-	on := slices.Contains(r.Agents, agent.ID)
+func (d *Library) quickAssignment(c *ui.Context, kind string, r Resource, agent widgets.Item, icon string, peers []string) {
+	on := slices.Contains(r.Agents, agent.ID) || slices.ContainsFunc(peers, func(id string) bool { return slices.Contains(r.Agents, id) })
 	label := "将 " + r.Name + " 分配给 " + agent.Name
 	if on {
 		label = "从 " + agent.Name + " 取消分配 " + r.Name
@@ -134,6 +191,9 @@ func (d *Library) quickAssignment(c *ui.Context, kind string, r Resource, agent 
 		button.Border(1, widgets.Ink)
 	} else if !button.Hovered() {
 		button.Opacity(.55)
+	}
+	if len(peers) > 0 {
+		label += " · 同时影响 " + strings.Join(peers, "、")
 	}
 	widgets.Tip(c, button, label).Children(func() {
 		widgets.Brand(c, agent.ID, icon, 18)
@@ -194,7 +254,7 @@ func (d *Library) manageResource(lib *ResourceLibrary, kind string, r Resource) 
 		d.Tell("项目已移除，请刷新并重新选择项目")
 		return
 	}
-	options := assignments(lib.agentsFor(kind), r.Agents)
+	options := lib.resourceAssignments(kind, r.Agents, false)
 	d.Host.PromptSheet(&core.Sheet{Back: true, Title: r.Name, Submit: "保存分配", Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "资源类型", r.kindLabel(kind))
 		if kind == "插件" {
@@ -230,7 +290,7 @@ func (d *Library) manageResource(lib *ResourceLibrary, kind string, r Resource) 
 			})
 		}
 		if changed {
-			widgets.LinkRow(c, "撤销选择", "恢复上次保存的全局分配", func() { options = assignments(lib.agentsFor(kind), r.Agents) })
+			widgets.LinkRow(c, "撤销选择", "恢复上次保存的全局分配", func() { options = lib.resourceAssignments(kind, r.Agents, false) })
 			widgets.Paragraph(c, "请先保存或撤销选择，再进行其他操作。")
 			return
 		}
@@ -262,6 +322,11 @@ func (d *Library) manageResource(lib *ResourceLibrary, kind string, r Resource) 
 			}
 			server.Paused = ids
 			return changeResult("已更新禁用期间的分配", libraryResult(library.SaveServer(r.Name, *server)))
+		}
+		if kind == "子 Agent" {
+			if err := lib.checkSubagentAssignment([]string{r.Name}, ids); err != nil {
+				return "", err
+			}
 		}
 		save, ok := assignResource[kind]
 		if !ok {
@@ -331,7 +396,7 @@ func (d *Library) projectSheet(lib *ResourceLibrary, p *library.Project, search 
 	form.Body = func(c *ui.Context) {
 		widgets.Paragraph(c, p.Dir)
 		d.projectOptions(c, lib, p, done)
-		widgets.LinkRow(c, "安装项目技能", "从本机目录或仓库添加到此项目", func() { d.importSource(lib, "技能", p.Dir, done) })
+		widgets.LinkRow(c, "安装项目技能", "从技能市场、本机目录或仓库添加到此项目", func() { d.importSource(lib, "技能", p.Dir, done) })
 		widgets.LinkRow(c, "项目自有资源", "查看项目文件，接管或共享技能", func() { d.projectOwn(lib, p, done) })
 		widgets.LinkRow(c, "项目 Pi 包", "添加、暂停或接管", func() { d.projectPi(lib, p) })
 		widgets.LinkRow(c, "项目 Claude 插件", "分配已安装的插件", func() { d.projectClaude(lib, p) })
@@ -370,7 +435,7 @@ func (d *Library) projectSheet(lib *ResourceLibrary, p *library.Project, search 
 			started := false
 			for _, r := range lib.Categories[kind] {
 				use := r.useIn(p.Dir)
-				if search.assigned && !use.assigned() || !widgets.Matches(search.query, r.Name, r.Note, kind, use.note()) {
+				if search.assigned && !use.configured() || !widgets.Matches(search.query, r.Name, r.Note, r.model, kind, use.note()) {
 					continue
 				}
 				if !started {
@@ -425,7 +490,7 @@ func (u projectUse) checkAgents(name string, ids []string) error {
 func (d *Library) assignProject(lib *ResourceLibrary, p *library.Project, kind string, r Resource, done func(string)) {
 	name := r.Name
 	use := r.useIn(p.Dir)
-	opts := assignments(lib.projectTargets(kind), use.Agents)
+	opts := lib.resourceAssignments(kind, use.Agents, true)
 	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "项目分配", Submit: "应用到项目", Body: func(c *ui.Context) {
 		widgets.KeyValue(c, r.kindLabel(kind), name)
 		widgets.Paragraph(c, p.Dir)
@@ -454,6 +519,9 @@ func (d *Library) assignProject(lib *ResourceLibrary, p *library.Project, kind s
 		case "MCP 服务":
 			err = libraryResult(library.ProjectServer(p.Dir, name, ids))
 		case "子 Agent":
+			if err := lib.checkSubagentAssignment([]string{name}, ids); err != nil {
+				return "", err
+			}
 			err = libraryResult(library.ProjectSubagents(p.Dir, []string{name}, ids))
 		case "Hooks":
 			err = libraryResult(library.ProjectHooks(p.Dir, []string{name}, ids))

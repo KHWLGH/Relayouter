@@ -1,14 +1,18 @@
 package resources
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/library"
+	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 )
 
 func readSourceForm(t *testing.T, h *resourceDialog, path string) {
@@ -143,5 +147,116 @@ func TestSourceProjectSkills(t *testing.T) {
 	if err != nil || len(saved.Skills) != 1 || saved.Skills[0].Name != "review" || len(saved.Skills[0].Agents) != 0 ||
 		!slices.Equal(saved.Projects[0].Skills["review"], []string{"claude"}) || h.sheet.Title != filepath.Base(project.Dir) {
 		t.Fatal("project-only install failed", err)
+	}
+}
+
+func TestScopedSkillSourceCollision(t *testing.T) {
+	project := &library.Project{Dir: t.TempDir(), Copy: true}
+	d, h := editorFixture(t, &library.Library{Projects: []*library.Project{project}})
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	dir := t.TempDir()
+	writeFixtureSkill(t, dir, "review", "Original")
+	if err := libraryResult(library.InstallSkills(dir, []string{""}, []string{"claude"})); err != nil {
+		t.Fatal(err)
+	}
+	lib := readCatalog(t)
+	before := onlyRow(t, lib, "技能")
+	if !slices.Equal(before.Agents, []string{"claude"}) {
+		t.Fatal("unexpected initial targets", before.Agents)
+	}
+	d.OpenResourceKind("技能")
+	d.SetResourceFilters(project.Dir, "")
+	d.OpenResourceImport(lib, "技能")
+	if h.sheet.Title != "安装项目技能" {
+		t.Fatal("filtered install dropped the project")
+	}
+	other := t.TempDir()
+	writeFixtureSkill(t, other, "review", "Unrelated")
+	readSourceForm(t, h, other)
+	if h.sheet.SubmitLocal != nil {
+		t.Fatal("a different local folder was offered as an existing skill")
+	}
+	clickAccount(t, h, "已跳过")
+	if !strings.Contains(strings.Join(editorView(h.sheet).Texts(), ""), "同名技能") {
+		t.Fatal("skipped skill is unexplained")
+	}
+	h.back(t)
+	h.back(t)
+	d.OpenResourceImport(lib, "技能")
+	readSourceForm(t, h, dir)
+	clickAccount(t, h, "选择技能 review")
+	clickAccount(t, h, "选择 codex")
+	h.sheet.SubmitLocal()
+	h.submit("确认导入")
+	saved, err := storedLibrary()
+	if err != nil || len(saved.Skills) != 1 || !slices.Equal(saved.Skills[0].Agents, []string{"claude"}) ||
+		!slices.Equal(saved.Projects[0].Skills["review"], []string{"codex"}) {
+		t.Fatal("project reuse lost the project grant or changed global targets", err)
+	}
+}
+
+func TestProjectMarketKeepsScope(t *testing.T) {
+	project := &library.Project{Dir: t.TempDir(), Copy: true}
+	d, h := editorFixture(t, &library.Library{Projects: []*library.Project{project}})
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	if err := libraryResult(library.CreateSkill("review", "Review", []string{"claude"})); err != nil {
+		t.Fatal(err)
+	}
+	lib := readCatalog(t)
+	d.project(lib, project)
+	clickAccount(t, h, "安装项目技能")
+	clickAccount(t, h, "技能市场")
+	if h.sheet.FullBody == nil || h.sheet.Title != "技能市场" {
+		t.Fatal("missing project market")
+	}
+	returned := false
+	d.assignMarketSkill(lib, project, "review", func(string) { returned = true })
+	if h.sheet.Title != "项目分配" || !editorView(h.sheet).HasText(project.Dir) {
+		t.Fatal("existing market skill did not open project assignment")
+	}
+	clickAccount(t, h, "选择 codex")
+	h.submit("应用到项目")
+	saved, err := storedLibrary()
+	if err != nil || !returned || !slices.Equal(saved.Skills[0].Agents, []string{"claude"}) ||
+		!slices.Equal(saved.Projects[0].Skills["review"], []string{"codex"}) {
+		t.Fatal("market changed the global grant or lost the project", err)
+	}
+}
+
+func TestSkillDownloadCancelThenRetry(t *testing.T) {
+	_, h := editorFixture(t, &library.Library{})
+	started := make(chan struct{})
+	result := make(chan error, 1)
+	first := true
+	form := &core.Sheet{Title: "安装技能", Apply: func(ctx context.Context) (string, error) {
+		if first {
+			first = false
+			close(started)
+			<-ctx.Done()
+			return "", errors.New("failed")
+		}
+		return "saved", ctx.Err()
+	}}
+	trackSkillDownload(form)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		_, err := form.Apply(ctx)
+		result <- err
+	}()
+	<-started
+	h.PromptSheet(&core.Sheet{Body: form.Progress})
+	drawMCPPreview(t, h.sheet, "skill-download", 245)
+	clickAccount(t, h, "取消下载")
+	select {
+	case err := <-result:
+		if err == nil || !strings.Contains(err.Error(), "已取消") {
+			t.Fatal("no cancellation feedback", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the download did not stop")
+	}
+	if message, err := form.Apply(ctx); err != nil || message != "saved" {
+		t.Fatal("retry inherited cancellation", err)
 	}
 }

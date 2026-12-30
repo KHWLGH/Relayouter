@@ -24,6 +24,15 @@ func (k Caller) canManage() bool {
 	return !k.Browser && !k.ReadOnly && !k.issued() && !k.defaultKey()
 }
 
+// A key made the default after joining a group can retain its old name
+// in storage. Magpie excludes it from both directions of group updates.
+func (k Caller) sharedGroup() string {
+	if k.Group != "" && k.canManage() {
+		return k.Group
+	}
+	return ""
+}
+
 func (d *Manager) gatewayKeyIdentity(c *ui.Context, k Caller) {
 	widgets.LinkRow(c, "应用名称", k.Name, func() {
 		d.Host.EditText("重命名网关密钥", "应用名称", k.Name, false, func(v string) error {
@@ -34,8 +43,13 @@ func (d *Manager) gatewayKeyIdentity(c *ui.Context, k Caller) {
 	if !k.Expires.IsZero() {
 		widgets.KeyValue(c, "有效期", k.Expires.Local().Format("2006-01-02 15:04"))
 	}
-	if k.Issuer != "" {
-		widgets.KeyValue(c, "签发来源", "同时受签发密钥的权限限制")
+	if parent, ok := d.issuerOf(k); ok {
+		widgets.LinkRow(c, "查看签发密钥", parent.Name+" · "+parent.Masked, func() { d.OpenGatewayKey(parent.ID) })
+		if parent.ReadOnly {
+			widgets.Paragraph(c, "签发密钥为只读，这把临时密钥也只能读取信息。")
+		} else {
+			widgets.Paragraph(c, "临时密钥同时受签发密钥的权限限制。")
+		}
 	}
 	switch {
 	case k.Browser:
@@ -55,6 +69,9 @@ func (d *Manager) gatewayKeyIdentity(c *ui.Context, k Caller) {
 				title, note, verb = "改为普通密钥", "客户端将可按原有范围调用模型和 MCP 工具。", "改为普通"
 				if k.Issues {
 					note += "原有的临时密钥签发权限也将恢复。"
+				}
+				if parent, ok := d.issuerOf(k); ok && parent.ReadOnly {
+					note = "签发密钥当前为只读。签发密钥恢复普通权限后，客户端才可按原有范围调用模型和 MCP 工具。"
 				}
 			}
 			d.Host.Confirm(title, k.Name+"（"+k.Masked+"）\n"+note, verb, func() error {
@@ -79,6 +96,18 @@ func (d *Manager) gatewayKeyIdentity(c *ui.Context, k Caller) {
 	}
 }
 
+func (d *Manager) issuerOf(k Caller) (Caller, bool) {
+	if k.Issuer == "" || d.Gate.Data == nil {
+		return Caller{}, false
+	}
+	parent, ok := d.Gate.Data.Callers[k.Issuer]
+	return parent, ok
+}
+
+func (k Caller) hasScope() bool {
+	return len(k.Models) != 0 || len(k.Accounts) != 0 || len(k.Limits()) != 0
+}
+
 func (d *Manager) keyPermissions(c *ui.Context, k Caller) {
 	widgets.SectionLabel(c, "访问权限")
 	models, accounts := "模型范围", "账号范围"
@@ -88,7 +117,17 @@ func (d *Manager) keyPermissions(c *ui.Context, k Caller) {
 	}
 	widgets.LinkRow(c, models, modelScopeSummary(k), func() { d.editKeyScope(k, scopeModels) })
 	widgets.LinkRow(c, accounts, accountScopeSummary(k.Accounts), func() { d.editKeyScope(k, scopeAccounts) })
-	d.Host.Toggle(c, "查看订阅额度", k.Quotas, func() error {
+	// Unrestricted keys may already read all quotas. The stored switch
+	// only grants scoped access once a budget or restriction applies.
+	parent, hasParent := d.issuerOf(k)
+	title := "查看订阅额度"
+	if !k.hasScope() && !parent.hasScope() && (k.Issuer == "" || hasParent) {
+		title = "受限时查看订阅额度"
+		widgets.Paragraph(c, "有效密钥未设置限额、模型或账号范围时，可查看全部订阅额度。下方开关在设置限制后生效。")
+	} else if hasParent && !parent.Quotas {
+		widgets.Paragraph(c, "签发密钥未授权查看订阅额度，这把密钥单独开启也无法查看。")
+	}
+	d.Host.Toggle(c, title, k.Quotas, func() error {
 		_, err := k.update("quotas-key", access.Change{Quotas: !k.Quotas})
 		return err
 	})

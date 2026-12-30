@@ -528,7 +528,8 @@ func TestGatewayKeyTypes(t *testing.T) {
 		has, missing []string
 	}{
 		{access.Key{}, []string{"密钥组", "会话并发", "推理强度", "管理 API", "资料库 API", "查看本机全部请求与用量", "允许签发临时密钥"}, nil},
-		{access.Key{ReadOnly: true}, []string{"查看订阅额度", "额度账号范围"}, []string{"管理 API", "会话并发", "MCP 工具", "查看本机全部请求与用量", "允许签发临时密钥", "密钥组"}},
+		{access.Key{ReadOnly: true}, []string{"受限时查看订阅额度", "可查看全部订阅额度", "额度账号范围"}, []string{"管理 API", "会话并发", "MCP 工具", "查看本机全部请求与用量", "允许签发临时密钥", "密钥组"}},
+		{access.Key{Models: []string{"studio/*"}}, []string{"查看订阅额度"}, []string{"可查看全部订阅额度", "受限时查看订阅额度"}},
 		{access.Key{Browser: true, ReadOnly: true}, []string{"仅浏览器扩展连接", "轮换密钥"}, []string{"管理 API", "查看订阅额度", "模型范围", "MCP 工具", "密钥组", "添加限额"}},
 		{access.Key{LAN: true}, []string{"默认共享密钥", "会话并发"}, []string{"管理 API", "允许远程读写", "同时列出图像", "密钥组"}},
 		{access.Key{Expires: time.Now().Add(time.Hour)}, []string{"有效期", "路由策略"}, []string{"资料库 API", "允许签发临时密钥", "密钥组"}},

@@ -117,7 +117,6 @@ func (v *providerEditor) subscriptionFields(c *ui.Context) {
 		widgets.Flex(providerInput(c, "显示名称", "留空恢复默认名称", &v.name))
 	})
 	v.networkFields(c, p)
-	providerHint(c, "上游代理适用于此供应商，单独设置代理的账号优先使用自己的设置。")
 	v.maskingField(c)
 }
 
@@ -288,6 +287,9 @@ func (v *providerEditor) networkFields(c *ui.Context, p *provider.Provider) {
 		} else {
 			providerInput(c, "代理地址", "http://127.0.0.1:7890 或 socks5://…", &o.proxy.text).Password().FillWidth().MarginBottom(8)
 		}
+	}
+	if !v.adding {
+		providerHint(c, "模型代理优先于账号或密钥代理，最后使用供应商代理。可在「可用模型」的模型菜单中调整。")
 	}
 	widgets.Rule(c)
 	if p.Account == nil && p.TakesStreamOff() {

@@ -113,9 +113,7 @@ func (e *keyAliases) save(ctx context.Context) (string, error) {
 
 func (e *keyAliases) view(c *ui.Context) {
 	widgets.Label(c, "应用可用别名请求模型，网关按目标模型检查权限。", 14, widgets.Body)
-	if e.key.Group != "" {
-		widgets.Label(c, "将同步到密钥组   /   "+e.key.Group, 13, widgets.Body).MarginTop(8)
-	}
+	e.key.sharedNote(c)
 	widgets.Row(c, 55).Gap(8).Children(func() {
 		search := widgets.Flex(widgets.SearchField(c, "搜索模型别名", &e.query, "搜索别名、模型或路由组")).Label("搜索模型别名").OnChange(e.filter)
 		if c.Shortcut(ui.Cmd, ui.KeyF) {

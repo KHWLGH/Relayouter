@@ -94,6 +94,8 @@ func (d *desktop) connectionCommands(f *commandFinder, src commandSource) {
 			f.add(command{title: item.Name, note: "路由组", icon: "路由组", run: func() { d.OpenRouteGroup(item.ID) }}, item.ID, "group")
 		}
 	}
+	findProxy := strings.Contains(f.term, "模型代理") || strings.Contains(f.term, "model proxy") ||
+		f.scope == "模型" && (strings.Contains(f.term, "代理") || strings.Contains(f.term, "proxy"))
 	for _, item := range p.Items {
 		provider := p.Sources[item.ID]
 		if f.includes("连接") {
@@ -164,6 +166,12 @@ func (d *desktop) connectionCommands(f *commandFinder, src commandSource) {
 				title += " · " + model.ID
 			}
 			cmd := command{title: title, note: "模型 · " + item.Name, icon: "model", brand: item.ID, mark: provider.Icon, run: func() { d.OpenProviderModel(item.ID, model.ID) }}
+			if findProxy && model.ID != "" && model.ID != "*" {
+				entry := cmd
+				entry.title = "模型代理 · " + title
+				entry.run = func() { d.OpenModelProxy(provider, model) }
+				f.add(entry, "model proxy", item.ID)
+			}
 			if f.scope == "模型" {
 				f.add(cmd, model.ID, model.Name, model.Note, item.ID)
 			} else {
@@ -171,6 +179,20 @@ func (d *desktop) connectionCommands(f *commandFinder, src commandSource) {
 			}
 		}
 	}
+}
+
+// Selecting a skill action from quick find should use the same project
+// as clicking it in the library. A lookup by name still isolates the hit.
+func (d *desktop) visitResourceAction(kind, query string) {
+	to := core.Location{Section: "Library", Sub: kind, Tab: "概览", Query: d.Base(), ResourceQuery: query}
+	if kind == "技能" && d.Section == "Library" && d.Sub != "回收站" {
+		if d.ResourceMenu.Selected == kind {
+			return
+		}
+		to.ResourceAgent = d.AgentFilter
+		to.ResourceProject, _ = d.ResourceFilters()
+	}
+	d.Navigate(to)
 }
 
 func (d *desktop) resourceCommands(f *commandFinder, src commandSource) {
@@ -181,10 +203,14 @@ func (d *desktop) resourceCommands(f *commandFinder, src commandSource) {
 			{"导入子 Agent", "子 Agent", "导入子智能体 subagent Markdown GitHub 本地文件 仓库"},
 		} {
 			f.add(command{title: entry.title, note: "资源库 · " + entry.kind, icon: entry.kind, run: func() {
-				d.Visit("Library", entry.kind)
+				d.visitResourceAction(entry.kind, "")
 				d.OpenResourceImport(lib, entry.kind)
 			}}, entry.terms)
 		}
+		f.add(command{title: "新建子 Agent", note: "资源库 · 子 Agent", icon: "子 Agent", run: func() {
+			d.Visit("Library", "子 Agent")
+			d.NewSubagent()
+		}}, "新建子智能体 创建子Agent subagent 子agent模型 子智能体模型 选择模型 推理强度")
 		f.add(command{title: "共享指令", note: "资源库 · 指令集", icon: "指令集", run: d.OpenSharedInstructions}, "已有指令 导入 预览 写入 Agent 附加内容")
 		f.add(command{title: "Hub 工具与说明", note: "MCP 管理", icon: "MCP 服务", run: d.OpenHubOptions}, "MCP Hub 代码模式 run_code 路由 按需 工具列表 本机标识")
 		f.add(command{title: "接入 MCP Hub", note: "网关 · 接入说明", icon: "Gateway", run: d.OpenHubClients}, "Cursor VS Code vscode 安装 客户端")
@@ -207,10 +233,11 @@ func (d *desktop) resourceCommands(f *commandFinder, src commandSource) {
 			{"安装到 Pi", "Pi 包", "npm 市场 Pi 扩展"},
 		} {
 			f.add(command{title: entry.name, note: "资源库 · " + entry.kind, icon: entry.kind, run: func() {
-				d.Visit("Library", entry.kind)
+				d.visitResourceAction(entry.kind, "")
 				d.OpenResourceMarket(lib, entry.kind)
 			}}, entry.terms)
 		}
+		findDeps := strings.Contains(f.term, "依赖") || strings.Contains(f.term, "补全") || strings.Contains(f.term, "depend")
 		for _, item := range lib.Menu {
 			kind := item.ID
 			register := func(rows []resources.Resource, source string) {
@@ -221,6 +248,15 @@ func (d *desktop) resourceCommands(f *commandFinder, src commandSource) {
 					}
 					extra := lib.SearchTerms(r)
 					switch kind {
+					case "技能":
+						if findDeps && source == "" {
+							f.add(command{title: "技能依赖 · " + r.Name, note: "资源库 · 技能", icon: kind, run: func() {
+								d.visitResourceAction(kind, r.Name)
+								d.OpenSkillDependencies(lib, r.Name)
+							}}, "补全依赖 补全分配 同源依赖 dependencies", strings.Join(r.Agents, " "))
+						}
+					case "子 Agent":
+						extra += " 子智能体 子agent模型 subagent 模型 推理强度"
 					case "MCP 服务":
 						extra += " 工具 权限 默认值 图标 直连 超时"
 					case "项目":
@@ -232,7 +268,7 @@ func (d *desktop) resourceCommands(f *commandFinder, src commandSource) {
 							query = r.Note
 						}
 						d.Navigate(core.Location{Section: "Library", Sub: kind, Tab: "概览", Query: d.Base(), ResourceQuery: query})
-						if kind == "MCP 服务" || kind == "项目" || kind == "指令集" {
+						if kind == "MCP 服务" || kind == "项目" || kind == "指令集" || kind == "子 Agent" {
 							d.OpenResourceDetails(lib, kind, r)
 						}
 					}}, r.Note, strings.Join(r.Agents, " "), extra)

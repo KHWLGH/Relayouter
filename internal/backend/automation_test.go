@@ -266,8 +266,10 @@ func (ui *automation) checkWorkspaceNavigation(previews string) {
 	ui.find("添加额外请求头")
 	ui.snapshot(previews, "background-provider-options.png")
 	ui.press(ui.find("取消"))
+	ui.checkSubagentEditor(previews)
 	ui.checkSkillImport(previews)
 	ui.checkResourceTrash(previews)
+	ui.checkSkillDependencies(previews)
 	ui.hiddenWindows(1)
 }
 
@@ -359,7 +361,7 @@ func (ui *automation) checkSkillImport(previews string) {
 	ui.snapshot(previews, "background-skill-import.png")
 	ui.press(ui.find("核对所选"))
 	ui.find("确认导入")
-	if !slices.ContainsFunc(ui.nodes(), func(n uiNode) bool { return n.Label == "codex" }) {
+	if !slices.ContainsFunc(ui.nodes(), func(n uiNode) bool { return slices.Contains(strings.Split(n.Label, "、"), "codex") }) {
 		ui.t.Fatal("returning from preview lost the selected Agent")
 	}
 	ui.press(ui.find("关闭面板"))
@@ -367,6 +369,82 @@ func (ui *automation) checkSkillImport(previews string) {
 	if _, err := os.Lstat(library.SkillPath(name)); !os.IsNotExist(err) {
 		ui.t.Fatal("preview changed the library", err)
 	}
+}
+
+func (ui *automation) checkSkillDependencies(previews string) {
+	ui.t.Helper()
+	root := ui.t.TempDir()
+	const caller, dependency = "review-changes", "check-diff"
+	for _, skill := range []struct{ name, description, body string }{
+		{caller, "整理评审意见", "Call the Skill tool with 'check-diff'."},
+		{dependency, "检查变更范围", "Review the diff."},
+	} {
+		body := "---\nname: " + skill.name + "\ndescription: " + skill.description + "\n---\n" + skill.body + "\n"
+		if err := edit.WritePrivate(filepath.Join(root, "skills", skill.name, "SKILL.md"), []byte(body)); err != nil {
+			ui.t.Fatal(err)
+		}
+	}
+	ui.search("安装技能", "安装技能")
+	ui.call("act", map[string]any{"id": ui.find("输入资源来源"), "action": "focus"}, nil)
+	ui.input("text", root)
+	ui.press(ui.find("读取来源"))
+	ui.press(ui.find("选择 codex"))
+	ui.call("act", map[string]any{"id": ui.find("筛选技能"), "action": "focus"}, nil)
+	ui.input("text", caller)
+	ui.press(ui.find("全选匹配"))
+	ui.press(ui.find("核对所选"))
+	ui.press(ui.find("确认导入"))
+	ui.find("分配 " + caller)
+	if _, err := os.Lstat(library.SkillPath(dependency)); !os.IsNotExist(err) {
+		ui.t.Fatal("filtered import installed an unselected dependency", err)
+	}
+	ui.search(caller+" 依赖", "技能依赖 · "+caller)
+	ui.find("添加缺失技能")
+	ui.snapshot(previews, "background-skill-dependencies.png")
+	ui.press(ui.find("添加缺失技能"))
+	ui.press(ui.find("确认添加缺失技能"))
+	waitUntil(ui.t, "dependency completion did not refresh", func() bool {
+		return slices.ContainsFunc(ui.nodes(), func(n uiNode) bool {
+			return strings.Contains(n.Label, dependency+" · 已有技能，分配齐全")
+		})
+	})
+	ui.press(ui.find("关闭面板"))
+	ui.find("分配 " + dependency)
+}
+
+func (ui *automation) checkSubagentEditor(previews string) {
+	ui.t.Helper()
+	const name = "local-reviewer"
+	ui.search("新建子智能体", "新建子 Agent")
+	for _, field := range []struct{ label, value string }{{"名称", name}, {"说明", "检查代码改动和测试覆盖"}} {
+		ui.call("act", map[string]any{"id": ui.find(field.label), "action": "focus"}, nil)
+		ui.input("text", field.value)
+	}
+	ui.press(ui.find("选择 codex"))
+	ui.press(ui.find("选择模型"))
+	ui.find("选择模型 localtest/demo")
+	if ui.element("选择模型 sonnet") != "" {
+		ui.t.Fatal("Claude alias was offered to a Codex-only subagent")
+	}
+	ui.snapshot(previews, "background-subagent-models.png")
+	ui.call("act", map[string]any{"id": ui.find("搜索子 Agent 模型"), "action": "focus"}, nil)
+	ui.input("text", "other")
+	ui.press(ui.find("选择模型 localtest/other"))
+	ui.find("选择模型")
+	ui.snapshot(previews, "background-subagent-editor.png")
+	ui.call("act", map[string]any{"id": ui.find("内容"), "action": "focus"}, nil)
+	ui.input("text", "说明影响范围并列出需要补充的测试。")
+	ui.press(ui.find("保存"))
+	ui.find("编辑 " + name)
+	path := filepath.Join(os.Getenv("CODEX_HOME"), "agents", name+".toml")
+	if actual, ok := edit.GetTOMLTop(path, "model"); !ok || actual != "localtest/other" {
+		ui.t.Fatal("role model was not written into the temporary Codex profile", actual)
+	}
+	ui.search("local-reviewer other", name)
+	ui.press(ui.find("选择模型"))
+	ui.find("选择模型 localtest/other")
+	ui.press(ui.find("返回上一级"))
+	ui.press(ui.find("关闭面板"))
 }
 
 func (ui *automation) checkResourceTrash(previews string) {
@@ -417,6 +495,7 @@ func (ui *automation) checkResourceTrash(previews string) {
 		ui.press(ui.find("读取插件包"))
 		ui.find("取消")
 		waitUntil(ui.t, "package preview did not open", func() bool { return ui.element("读取插件包") == "" && ui.element("取消") != "" })
+		ui.find("返回上一级")
 		ui.press(ui.find("安装 " + pkg.kind))
 		ui.press(ui.find("移入回收站 " + pkg.id))
 		ui.press(ui.find("移入回收站"))

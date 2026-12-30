@@ -98,7 +98,7 @@ func (lib *ResourceLibrary) skillGroupAgents(skills []Resource, withdraw bool) [
 		slices.Sort(current)
 		current = slices.Compact(current)
 	}
-	options := assignments(lib.agentsFor("技能"), current)
+	options := lib.resourceAssignments("技能", current, false)
 	if withdraw {
 		options = slices.DeleteFunc(options, func(a assignment) bool { return !a.on })
 		for i := range options {
@@ -164,12 +164,7 @@ func (d *Library) editSkillGroup(lib *ResourceLibrary, group, action string) {
 				widgets.Empty(c, "这些技能尚未分配给 Agent")
 				return
 			}
-			ui.Row(c).FillWidth().Wrap().Gap(7).PaddingY(10).Children(func() {
-				for i := range options {
-					a := &options[i]
-					widgets.Tip(c, agentButton(c, "选择 "+a.agent.ID, a.agent, a.on, func() { a.on = !a.on }).MaxWidth(210), a.agent.Name)
-				}
-			})
+			agentChoices(c, options)
 		}
 		skillPicker(c, candidates, selected, &query, false)
 	}

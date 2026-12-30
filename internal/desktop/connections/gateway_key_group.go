@@ -26,8 +26,8 @@ func (d *Manager) gatewayGroup(current string) gatewayGroup {
 	counts := map[string]int{}
 	if g := d.Gate.Data; g != nil {
 		for _, k := range g.Callers {
-			if k.Group != "" && k.canManage() {
-				counts[k.Group]++
+			if group := k.sharedGroup(); group != "" {
+				counts[group]++
 			}
 		}
 	}
@@ -70,7 +70,7 @@ func (g gatewayGroup) resolve(keys []access.Key) (string, error) {
 		return "", fmt.Errorf("密钥组名称需为 1 至 %d 个字符，且不能包含控制字符", access.MaxGroupName)
 	}
 	exists := slices.ContainsFunc(keys, func(k access.Key) bool {
-		return k.Group == name && (Caller{Key: k}).canManage()
+		return (Caller{Key: k}).sharedGroup() == name
 	})
 	if creating && exists {
 		return "", errors.New("密钥组已存在，请在列表中选择")

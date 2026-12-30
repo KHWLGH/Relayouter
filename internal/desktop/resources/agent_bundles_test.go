@@ -311,12 +311,23 @@ func TestAgentBundleMarketplaceReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	v.Type(root)
+	source := h.sheet
+	h.submit("读取插件包")
+	h.back(t)
+	if h.sheet != source {
+		t.Fatal("return lost the plugin source form")
+	}
 	h.submit("读取插件包")
 	v = narrowBundleView(h.sheet)
 	for _, label := range []string{"全选新项", "选择插件包 atlas"} {
 		if err := v.Click(label); err != nil {
 			t.Fatal(err, v.Texts())
 		}
+	}
+	h.submit("核对所选")
+	h.back(t)
+	if !narrowBundleView(h.sheet).HasText("已选 3") {
+		t.Fatal("return lost the selected packages")
 	}
 	h.submit("核对所选")
 	v = editorView(h.sheet)

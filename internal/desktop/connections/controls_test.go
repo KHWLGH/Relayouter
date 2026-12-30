@@ -174,6 +174,33 @@ func TestProviderPauses(t *testing.T) {
 	}
 }
 
+func TestProviderStaleEndpointActions(t *testing.T) {
+	read := modelFixture(t, "http://127.0.0.1:1", []string{"demo"}, nil)
+	info := read()
+	live, err := provider.Find(info.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit := newProviderAccess(live, nil, false)
+	edit.limited, edit.clients[0].allowed = true, true
+	live.Chat += "/replaced"
+	if err := provider.Save(*live); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readProviderKeys(info); !errors.Is(err, core.ErrChanged) {
+		t.Errorf("old provider row still opens the new endpoint's permissions: %v", err)
+	}
+	if _, err := edit.save(t.Context()); !errors.Is(err, core.ErrChanged) {
+		t.Errorf("old agent permissions applied to the new endpoint: %v", err)
+	}
+	if err := info.setEnabled(false, time.Hour); !errors.Is(err, core.ErrChanged) {
+		t.Errorf("old switch paused the new endpoint: %v", err)
+	}
+	if current := read(); current.off || current.allowedAgents != 0 {
+		t.Fatal("stale edits changed the live provider")
+	}
+}
+
 func TestGatewayControls(t *testing.T) {
 	testenv.IsolateMagpie(t)
 	secret, err := access.Update("add-key", access.Change{Name: "Test workspace"})

@@ -127,7 +127,7 @@ func snapshotBatchSkill(saved *library.Library, s *library.Skill) skillBatchTarg
 		}
 	}
 	for _, p := range saved.Projects {
-		if use := projectAssignment(p, "技能", s.Name); use.assigned() {
+		if use := projectAssignment(p, "技能", s.Name); use.configured() {
 			target.projects = append(target.projects, use)
 		}
 	}

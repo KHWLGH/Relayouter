@@ -16,8 +16,9 @@ func TestCommandSearchTargets(t *testing.T) {
 		{"openAI 代理", "代理与兼容"}, {"openai primary", "Primary"}, {"Claude 上下文", "上下文与压缩"},
 		{"OpenAI favicon", "供应商图标"}, {"OpenAI 请求体", "额外请求体"}, {"Codex 推理强度", "推理强度"},
 		{"Codex RTK", "RTK"}, {"Claude Context Mode", "Context Mode"}, {"OpenAI 网关密钥授权", "网关密钥授权"}, {"MCP 复制", "生成项目配置"}, {"MCP run_code", "Hub 工具与说明"},
-		{"导入子智能体", "导入子 Agent"}, {"安装技能", "安装技能"},
+		{"导入子智能体", "导入子 Agent"}, {"新建子智能体", "新建子 Agent"}, {"安装技能", "安装技能"},
 		{"技能 自动更新", "技能管理"}, {"MCP Hub", "MCP 管理"}, {"Notebook 工具", "Notebook"}, {"资源 还原", "资源回收站"},
+		{"代码审查 依赖", "技能依赖 · 代码审查"}, {"OpenAI gpt-5.4-mini 模型代理", "模型代理 · gpt-5.4-mini"},
 		{"技能 codex 审查", "代码审查"}, {"Claude 插件 团队", "团队开发工具"}, {"作品 趋势", "用量趋势对照"},
 		{"Relayouter 首次", "用量页首次打开优化"}, {"#5501", "查看请求路由 #5501"},
 	} {
@@ -28,6 +29,26 @@ func TestCommandSearchTargets(t *testing.T) {
 		if len(results) == 0 || results[0].title != sample.title {
 			t.Errorf("%q expected %q, got %v", sample.query, sample.title, results)
 		}
+	}
+}
+
+func TestCommandSkillDependenciesKeepScope(t *testing.T) {
+	widgets.LoadDesign()
+	d := fixture()
+	d.Visit("Library", "技能")
+	d.SetAgentFilter("Codex")
+	project := t.TempDir()
+	d.SetResourceFilters(project, "assigned")
+	d.openCommands()
+	d.find = "代码审查 补全"
+	results := d.matchingCommands()
+	if len(results) == 0 {
+		t.Fatal("missing dependency action")
+	}
+	results[0].run()
+	dir, status := d.ResourceFilters()
+	if d.Dialog == nil || d.Dialog.Title != "技能依赖" || d.AgentFilter != "Codex" || dir != project || status != "assigned" {
+		t.Fatal("lost dependency scope", d.here())
 	}
 }
 

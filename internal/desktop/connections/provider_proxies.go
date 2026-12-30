@@ -23,6 +23,7 @@ type proxyRow struct {
 	id, name, protocol, uses string
 	hasUser, hasPass, hasKey bool
 	members                  []string
+	models                   []string
 	mode                     string
 	digest                   [sha256.Size]byte
 }
@@ -52,7 +53,7 @@ func proxyProtocol(address string) string {
 	return "代理"
 }
 
-func proxyReferences(s *settings.Settings, id string, uses []provider.ProxyUse) string {
+func proxyReferences(s *settings.Settings, id string, uses []provider.ProxyUse) (string, []string) {
 	ref := settings.ProxyRef(id)
 	var labels []string
 	for _, item := range []struct{ value, label string }{
@@ -62,7 +63,7 @@ func proxyReferences(s *settings.Settings, id string, uses []provider.ProxyUse) 
 			labels = append(labels, item.label)
 		}
 	}
-	var providers, accounts, models, groups int
+	var providers, accounts, groups int
 	for _, use := range uses {
 		switch {
 		case use.Account != "":
@@ -73,11 +74,13 @@ func proxyReferences(s *settings.Settings, id string, uses []provider.ProxyUse) 
 	}
 	// Model overrides may outlive their provider. Count from the settings
 	// snapshot, including entries that ProxyUses cannot associate with one.
-	for _, choice := range s.ModelProxies {
+	var models []string
+	for model, choice := range s.ModelProxies {
 		if strings.TrimSpace(choice) == ref {
-			models++
+			models = append(models, model)
 		}
 	}
+	slices.Sort(models)
 	for _, group := range s.Proxies {
 		if slices.Contains(group.Members, id) {
 			groups++
@@ -87,13 +90,13 @@ func proxyReferences(s *settings.Settings, id string, uses []provider.ProxyUse) 
 		n     int
 		label string
 	}{
-		{providers, "供应商"}, {accounts, "账号或密钥"}, {models, "模型"}, {groups, "代理组"},
+		{providers, "供应商"}, {accounts, "账号或密钥"}, {len(models), "模型"}, {groups, "代理组"},
 	} {
 		if item.n > 0 {
 			labels = append(labels, fmt.Sprintf("%s %d", item.label, item.n))
 		}
 	}
-	return strings.Join(labels, " · ")
+	return strings.Join(labels, " · "), models
 }
 
 var errProxyReferences = errors.New("无法读取供应商配置，请检查文件后重试")
@@ -114,8 +117,8 @@ func readProxyRows(ctx context.Context) ([]proxyRow, error) {
 		row := proxyRow{
 			id: p.ID, name: proxyDisplayName(p),
 			digest: savedProxyDigest(p, s.Proxies),
-			uses:   proxyReferences(s, p.ID, provider.ProxyUses(p.ID)),
 		}
+		row.uses, row.models = proxyReferences(s, p.ID, provider.ProxyUses(p.ID))
 		if p.IsGroup() {
 			row.members, row.mode = slices.Clone(p.Members), p.Mode
 		} else {
@@ -244,7 +247,7 @@ func (v proxyDraft) apply(s *settings.Settings, rows []proxyRow, remove bool, us
 		p.ID = settings.NewProxyID()
 	}
 	if remove {
-		if refs := proxyReferences(s, id, uses); refs != "" {
+		if refs, _ := proxyReferences(s, id, uses); refs != "" {
 			return fmt.Errorf("请先解除引用（%s）", refs)
 		}
 		s.Proxies = slices.Delete(s.Proxies, i, i+1)
@@ -277,6 +280,39 @@ func (v proxyDraft) apply(s *settings.Settings, rows []proxyRow, remove bool, us
 		s.Proxies[i] = p
 	}
 	return nil
+}
+
+// A removed provider has no model editor. Clear only the reviewed
+// references, rechecking them under the same lock as the settings write.
+func (row proxyRow) clearModelProxies(ctx context.Context, selected []bool) error {
+	if len(selected) != len(row.models) || !slices.Contains(selected, true) {
+		return errors.New("请先选择要解除引用的模型")
+	}
+	keySettingsMu.Lock()
+	defer keySettingsMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	ref := settings.ProxyRef(row.id)
+	err := settings.Edit(func(s *settings.Settings) error {
+		if digest, ok := proxyDigestIn(ref, s.Proxies); !ok || digest != row.digest {
+			return core.ErrChanged
+		}
+		for i, model := range row.models {
+			if !selected[i] {
+				continue
+			}
+			if strings.TrimSpace(s.ModelProxies[model]) != ref {
+				return core.ErrChanged
+			}
+			delete(s.ModelProxies, model)
+		}
+		return ctx.Err()
+	})
+	if err != nil && !errors.Is(err, core.ErrChanged) && !errors.Is(err, ctx.Err()) {
+		return errors.New("无法解除模型代理引用，请检查本机设置和文件权限")
+	}
+	return err
 }
 
 func (v proxyDraft) save(ctx context.Context, rows []proxyRow, remove bool) error {

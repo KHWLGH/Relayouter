@@ -22,6 +22,10 @@ func modelScopeSummary(k Caller) string {
 	switch {
 	case slices.Equal(k.Models, []string{access.NoModels}):
 		return "禁止调用模型"
+	case len(k.heldModels) != 0:
+		// Account grants also appear in the provider picker. Leave the
+		// editable rules explicit so removing an account revokes its grants.
+		return strings.Join(k.heldModels, "、")
 	case len(k.Models) != 0:
 		return strings.Join(k.Models, "、")
 	case slices.ContainsFunc(k.Accounts, func(v string) bool { return !accountExcluded(v) }):
@@ -351,9 +355,7 @@ func (e *keyScope) view(c *ui.Context) {
 			widgets.Label(c, fmt.Sprintf("已选 %d 项", len(e.values)), 13, widgets.Body)
 		}
 	})
-	if e.key.Group != "" {
-		widgets.Label(c, "将同步到密钥组   /   "+e.key.Group, 13, widgets.Body).MarginBottom(8)
-	}
+	e.key.sharedNote(c)
 	_, height := c.Size()
 	switch e.mode {
 	case "off":

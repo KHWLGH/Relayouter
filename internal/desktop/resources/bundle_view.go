@@ -80,8 +80,21 @@ func (d *Library) resourceSearch(c *ui.Context, lib *ResourceLibrary, kind, hint
 			d.FocusResource = false
 			search.Focus()
 		}
+		if d.ResourceQuery != "" {
+			widgets.Quick(c, "close", "清空资源搜索", func() { d.ResourceQuery = "" })
+		}
 		if kind != "项目" {
-			widgets.ChoiceBar(c, "资源分配", d.resourceFilter, resourceFilters, false, func(value string) { d.resourceFilter = value })
+			filters := []widgets.NamedValue{{Name: "全部"}, {Value: "assigned", Name: "已分配"}, {Value: "free", Name: "未分配"}}
+			if supportsExceptions(kind) && (len(lib.projects) > 0 || d.resourceFilter == "off") {
+				filters[1].Name, filters[2].Name = "已配置", "未配置"
+				filters = append(filters, widgets.NamedValue{Value: "off", Name: "项目内禁用"})
+			}
+			choose := func(value string) { d.resourceFilter = value }
+			if d.DetailWidth() < 420 {
+				widgets.SelectValue(c, "资源分配", d.resourceFilter, filters, choose).Width(112)
+			} else {
+				widgets.ChoiceBar(c, "资源分配", d.resourceFilter, filters, false, choose)
+			}
 		}
 	})
 	d.scopeBar(c, lib, kind)
@@ -139,7 +152,7 @@ func (d *Library) bundleView(c *ui.Context, lib *ResourceLibrary, kind string) {
 		}
 		return
 	}
-	list := c.Key(kind).Key(d.resourceFilter).Key(d.ResourceQuery).Key(d.AgentFilter).Key(d.projectFilter)
+	list := c.Key(d.listKey(kind))
 	widgets.List(list, nil, len(native)+len(empty)+len(managed), func(i int) {
 		row := list.Key(i)
 		ui.Column(row).FillWidth().Children(func() {

@@ -2,11 +2,25 @@ package widgets
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/yetone/magpie/internal/sessions"
 )
+
+func ContextWindow(n int) string {
+	switch {
+	case n <= 0:
+		return ""
+	case n%1000000 == 0:
+		return strconv.Itoa(n/1000000) + "M"
+	case n%1000 == 0:
+		return strconv.Itoa(n/1000) + "K"
+	default:
+		return strconv.Itoa(n)
+	}
+}
 
 func ContextAgentName(id string) string {
 	name, wsl, _ := strings.Cut(id, "@wsl:")

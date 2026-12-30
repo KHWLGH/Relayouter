@@ -76,7 +76,7 @@ func TestResourceMarketOffline(t *testing.T) {
 		if item.have != "" || len(item.server.Inputs) != 0 || item.server.Transport == "stdio" {
 			continue
 		}
-		d.reviewMarket(lib, item, nil)
+		d.reviewMarket(lib, item, nil, "", d.Tell)
 		h.submit("确认安装")
 		saved, err := storedLibrary()
 		if err != nil || len(saved.MCP) != 1 || len(saved.MCP[0].Agents) != 0 {

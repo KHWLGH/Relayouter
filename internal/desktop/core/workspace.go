@@ -241,6 +241,7 @@ type Sheet struct {
 	Title, Submit, Issue string
 	Body                 func(*ui.Context)
 	FullBody             func(*ui.Context)
+	Progress             func(*ui.Context)
 	Apply                func(context.Context) (string, error)
 	SubmitLocal          func()
 	Success              func(string)
@@ -248,6 +249,9 @@ type Sheet struct {
 	Dismiss              func()
 	Opened               func()
 	Transient            bool
+	// Next builds a confirmation or selection after a read-only Apply.
+	// The opener stays on the stack with its draft and scroll position.
+	Next func() *Sheet
 	// Back keeps the opener alive until this step is cancelled or committed.
 	Back bool
 	// Resume returns to a still-valid parent after a successful submission.

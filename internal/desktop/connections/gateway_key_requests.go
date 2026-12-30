@@ -35,8 +35,8 @@ var gatewayRoutes = func() []widgets.NamedValue {
 }()
 
 func (k Caller) sharedNote(c *ui.Context) {
-	if k.Group != "" && k.canManage() {
-		widgets.KeyValue(c, "同步到密钥组", k.Group)
+	if group := k.sharedGroup(); group != "" {
+		widgets.KeyValue(c, "同步到密钥组", group)
 	}
 }
 

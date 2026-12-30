@@ -31,12 +31,48 @@ type GatewayView struct {
 	Counted      bool
 	Keys         []widgets.Item
 	Callers      map[string]Caller
+	nextExpiry   time.Time
 }
 
 type Caller struct {
 	access.Key
-	Spend budget.Spending
-	Used  []budget.Status
+	Spend         budget.Spending
+	Used          []budget.Status
+	issuerIssue   string
+	storeModified int64
+	heldModels    []string
+}
+
+func (k Caller) expired() bool {
+	return !k.Expires.IsZero() && !access.Now().Before(k.Expires)
+}
+
+func (k Caller) status() string {
+	if k.expired() {
+		return "已过期"
+	}
+	if !k.Off && k.issuerIssue != "" {
+		return k.issuerIssue
+	}
+	return widgets.EnabledText(!k.Off)
+}
+
+func (k Caller) checkIssuer(callers map[string]Caller) string {
+	if k.Issuer == "" || k.Off || k.expired() {
+		return ""
+	}
+	parent, ok := callers[k.Issuer]
+	switch {
+	case !ok:
+		return "签发密钥已删除"
+	case parent.Off:
+		return "签发密钥停用中"
+	case !access.On(k.ID):
+		// Only the access store can verify an issuer rotation and the
+		// intersection of both scopes. List deliberately omits secrets.
+		return "签发授权失效"
+	}
+	return ""
 }
 
 func (k Caller) menuItem() widgets.Item {
@@ -55,10 +91,10 @@ func (k Caller) menuItem() widgets.Item {
 	item := widgets.Item{ID: k.ID, Name: k.Name, Note: kind}
 	// At minimum width the list is 152 px. Keep the disabled state and
 	// type ahead of either user-supplied label, both of which may elide.
-	if k.Off {
-		item.Name = widgets.EnabledText(false) + " · " + k.Name
+	if k.Off || k.expired() || k.issuerIssue != "" {
+		item.Name = k.status() + " · " + k.Name
 	}
-	if extra := widgets.Fallback(k.Group, k.Masked); extra != "" {
+	if extra := widgets.Fallback(k.sharedGroup(), k.Masked); extra != "" {
 		item.Note += " · " + extra
 	}
 	return item
@@ -71,7 +107,7 @@ func (g *GatewayView) filterKeys(query string) []widgets.Item {
 	var filtered []widgets.Item
 	for _, item := range g.Keys {
 		k := g.Callers[item.ID]
-		if widgets.Matches(query, item.ID, item.Name, item.Note, k.Masked, widgets.EnabledText(!k.Off), widgets.Fallback(k.Group, "不分组")) {
+		if widgets.Matches(query, item.ID, item.Name, item.Note, k.Masked, k.status(), widgets.Fallback(k.sharedGroup(), "不分组")) {
 			filtered = append(filtered, item)
 		}
 	}
@@ -113,6 +149,7 @@ func ReadGateway(ctx context.Context) (*GatewayView, error) {
 			}
 		}
 	}
+	modified := keyStoreModified()
 	keys, err := access.List()
 	if err != nil {
 		return nil, err
@@ -121,9 +158,27 @@ func ReadGateway(ctx context.Context) (*GatewayView, error) {
 		return nil, ctx.Err()
 	}
 	if len(keys) > 0 {
+		if modified != keyStoreModified() {
+			return nil, core.ErrChanged
+		}
 		all, spent := budget.AllWithSpend(keys, time.Now())
+		now := access.Now()
 		for i, k := range keys {
-			caller := Caller{k, spent[i], all[i]}
+			caller := Caller{Key: k, Spend: spent[i], Used: all[i], storeModified: modified}
+			if len(k.Models) > 0 && len(k.Accounts) > 0 {
+				caller.heldModels = access.HeldModels(k.Models, access.ExpandGroups(k.Accounts))
+			}
+			info.Callers[k.ID] = caller
+			if k.Expires.After(now) && (info.nextExpiry.IsZero() || k.Expires.Before(info.nextExpiry)) {
+				info.nextExpiry = k.Expires
+			}
+		}
+		for _, k := range keys {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			caller := info.Callers[k.ID]
+			caller.issuerIssue = caller.checkIssuer(info.Callers)
 			info.Keys = append(info.Keys, caller.menuItem())
 			info.Callers[k.ID] = caller
 		}
@@ -137,6 +192,13 @@ func (d *Manager) OpenGatewayKey(id string) {
 }
 
 func (d *Manager) GatewayPage(c *ui.Context, g *GatewayView) {
+	if !g.nextExpiry.IsZero() {
+		if left := g.nextExpiry.Sub(access.Now()); left > 0 {
+			c.After(left)
+		} else if !d.Gate.Busy && !d.Saving && d.Gate.Issue == "" {
+			d.Host.FetchSection(true)
+		}
+	}
 	if d.Sub == "网关密钥" {
 		if len(g.Keys) == 0 {
 			widgets.Empty(c, "暂无网关密钥")
@@ -197,7 +259,7 @@ func (d *Manager) GatewayPage(c *ui.Context, g *GatewayView) {
 			widgets.Row(c.Key(e.ID), 49).Gap(8).PaddingX(5).Children(func() {
 				widgets.Flex(widgets.Action(c, "密钥 "+e.ID, func() { d.OpenGatewayKey(e.ID) })).Height(47).PaddingX(9).Gap(6).Children(func() {
 					widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
-						widgets.Tip(c, widgets.Label(c, k.Name, 15, widgets.Ink).FontWeight(600), k.Name)
+						widgets.Tip(c, widgets.Label(c, e.Name, 15, widgets.Ink).FontWeight(600), e.Name)
 						widgets.Label(c, k.Masked, 13, widgets.Body).Font(widgets.Tokens.Font.Mo)
 					})
 					widgets.Icon(c, "next", 16, widgets.Body)

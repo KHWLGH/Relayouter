@@ -25,6 +25,7 @@ type ResourceLibrary struct {
 	Categories  map[string][]Resource
 	Agents      []widgets.Item
 	Targets     map[string][]widgets.Item
+	shared      map[string]map[string][]string
 	projects    []*library.Project
 	bundles     map[string]bundleDetails
 	scopeAgents []widgets.NamedValue
@@ -47,6 +48,7 @@ type Resource struct {
 	group      string
 	mark       ui.ImageSource
 	toolTerms  string
+	model      string
 	projects   []projectUse
 	written    int
 	subRules   int
@@ -136,32 +138,8 @@ func ReadLibrary(ctx context.Context) (*ResourceLibrary, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &ResourceLibrary{dir: settings.Dir(), revision: sha256.Sum256(data), icons: map[string]string{}, Categories: map[string][]Resource{}, Targets: map[string][]widgets.Item{}}
-	hidden := settings.Ref().AgentsHidden
-	for _, t := range library.Targets() {
-		if t.Gone || t.Agent == nil {
-			continue
-		}
-		agent := widgets.Item{ID: t.Agent.ID, Name: t.Agent.Name}
-		out.Agents = append(out.Agents, agent)
-		out.icons[agent.ID] = t.Agent.Icon
-		view := library.AgentView{ID: agent.ID, Covers: t.Covers, SharedBy: t.SharedBy}
-		if view.HiddenIn(hidden) || t.Unreached != nil {
-			continue
-		}
-		if t.Skills != "" {
-			out.Targets["技能"] = append(out.Targets["技能"], agent)
-		}
-		if t.MCP != nil {
-			out.Targets["MCP 服务"] = append(out.Targets["MCP 服务"], agent)
-		}
-		if t.Instructions != "" && slices.Contains(saved.Instructions.Agents, agent.ID) {
-			out.Targets["指令集"] = append(out.Targets["指令集"], agent)
-		}
-		if library.GivesEnv(t.Agent) {
-			out.Targets["环境变量"] = append(out.Targets["环境变量"], agent)
-		}
-	}
+	out := &ResourceLibrary{dir: settings.Dir(), revision: sha256.Sum256(data), Categories: map[string][]Resource{}}
+	out.readTargets(saved)
 	out.projects = saved.Projects
 	out.hub = saved.MCPHub
 	add := func(kind string, row Resource) {
@@ -183,7 +161,7 @@ func ReadLibrary(ctx context.Context) (*ResourceLibrary, error) {
 						}
 					}
 				}
-				if use.assigned() {
+				if use.configured() {
 					row.projects = append(row.projects, use)
 				}
 			}
@@ -236,7 +214,8 @@ func ReadLibrary(ctx context.Context) (*ResourceLibrary, error) {
 		add("Hooks", Resource{Name: v.Name, Note: v.Event, Agents: v.Agents, bundle: v.Bundle})
 	}
 	for _, v := range saved.Subagents {
-		add("子 Agent", Resource{Name: v.Name, Note: v.Description, Agents: v.Agents, external: v.File != "", bundle: v.Bundle})
+		model := subagentModelID(*v)
+		add("子 Agent", Resource{Name: v.Name, Note: v.Description, model: model, Agents: v.Agents, external: v.File != "", bundle: v.Bundle})
 	}
 	for _, v := range saved.Env {
 		add("环境变量", Resource{Name: v.Name, Note: "已隐藏变量值", Agents: v.Agents})
@@ -308,6 +287,8 @@ func (d *Library) OpenResourceKind(kind string) {
 	}
 }
 
+func (d *Library) NewSubagent() { d.editResource("子 Agent", "") }
+
 func (d *Library) OpenSharedInstructions() { d.editInstructions("") }
 
 func (d *Library) OpenLibraryManager(lib *ResourceLibrary, kind string) {
@@ -366,7 +347,11 @@ func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 				} else {
 					widgets.IconButton(c, "plus", "新建技能", false, func() { d.newSkill(lib) })
 				}
-				widgets.IconButton(c, "export", "安装技能", true, func() { d.OpenResourceImport(lib, kind) })
+				install := "安装技能"
+				if d.projectFilter != "" {
+					install = "项目安装"
+				}
+				widgets.IconButton(c, "export", install, true, func() { d.OpenResourceImport(lib, kind) })
 			case "MCP 服务":
 				widgets.Button(c, "管理", false, func() { d.OpenLibraryManager(lib, kind) }).Label("MCP 管理")
 				widgets.Button(c, "MCP 市场", false, func() { d.OpenResourceMarket(lib, "MCP 服务") })
@@ -383,15 +368,19 @@ func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 						return libraryResult(library.AddProject(v))
 					})
 				})
-			case "规则", "命令", "环境变量", "Hooks", "子 Agent":
-				if kind == "子 Agent" {
-					widgets.IconButton(c, "folder", "导入", false, func() { d.OpenResourceImport(lib, kind) }).Label("导入子 Agent")
-				}
+			case "子 Agent":
+				widgets.IconButton(c, "folder", "导入", false, func() { d.OpenResourceImport(lib, kind) }).Label("导入子 Agent")
+				widgets.IconButton(c, "plus", "新建子 Agent", true, d.NewSubagent)
+			case "规则", "命令", "环境变量", "Hooks":
 				widgets.IconButton(c, "plus", "新建"+kind, true, func() { d.editResource(kind, "") })
 			}
 		})
 		widgets.Rule(c)
-		d.resourceSearch(c, lib, kind, "搜索"+kind+"或 Agent")
+		hint := "搜索" + kind + "或 Agent"
+		if kind == "子 Agent" {
+			hint = "搜索子 Agent、模型或说明"
+		}
+		d.resourceSearch(c, lib, kind, hint)
 		if len(shown) == 0 {
 			if d.filteredView() {
 				widgets.Empty(c, "暂无匹配的"+kind)
@@ -420,13 +409,11 @@ func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 				quick = quickTargets(targets, room)
 			}
 		}
-		widgets.List(c.Key(kind).Key(d.resourceFilter).Key(d.ResourceQuery).Key(d.AgentFilter).Key(d.projectFilter), nil, len(shown), func(i int) {
+		widgets.List(c.Key(d.listKey(kind)), nil, len(shown), func(i int) {
 			d.resourceRow(c, lib, kind, shown[i], quick)
 		})
 	})
 }
-
-var resourceFilters = []widgets.NamedValue{{Name: "全部"}, {Value: "assigned", Name: "已分配"}, {Value: "free", Name: "未分配"}}
 
 // SearchTerms indexes names of resources and their controls. Never index connection values.
 func (lib *ResourceLibrary) SearchTerms(r Resource) string {
@@ -434,7 +421,7 @@ func (lib *ResourceLibrary) SearchTerms(r Resource) string {
 		info := lib.bundles[r.Name]
 		return info.description + " " + info.components
 	}
-	return r.group + " " + r.bundle + " " + r.toolTerms
+	return strings.Join([]string{r.group, r.bundle, r.toolTerms, r.model}, " ")
 }
 
 func (lib *ResourceLibrary) matches(r Resource, query string) bool {
@@ -444,7 +431,7 @@ func (lib *ResourceLibrary) matches(r Resource, query string) bool {
 			return true
 		}
 	}
-	if widgets.Matches(query, r.Name, r.Note, r.bundle, r.group) {
+	if widgets.Matches(query, r.Name, r.Note, r.bundle, r.group, r.model, r.toolTerms) {
 		return true
 	}
 	for _, p := range r.projects {
@@ -504,6 +491,9 @@ func (d *Library) resourceRow(c *ui.Context, lib *ResourceLibrary, kind string, 
 			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 				widgets.Tip(c, widgets.Label(c, r.Name, 15, widgets.Ink).FontWeight(600), r.Name)
 				note := d.rowNote(kind, r, quick)
+				if kind == "子 Agent" {
+					note = widgets.Fallback(r.model, "由 Agent 选择") + " · " + note
+				}
 				if r.group != "" {
 					note = r.group + " · " + note
 				}
@@ -514,7 +504,7 @@ func (d *Library) resourceRow(c *ui.Context, lib *ResourceLibrary, kind string, 
 			})
 		})
 		for _, target := range quick {
-			d.quickAssignment(c, kind, r, target, lib.icons[target.ID])
+			d.quickAssignment(c, kind, r, target, lib.icons[target.ID], lib.shared[kind][target.ID])
 		}
 		if kind == "MCP 服务" {
 			widgets.Quick(c, "test", "检查 "+r.Name, func() { d.checkServer(lib, r.Name) })
@@ -578,4 +568,45 @@ func (d *Library) SyncLibrary() {
 		report = newSyncReport(res)
 		return "", nil
 	}, Success: func(string) { d.showSyncReport(report) }})
+}
+
+func (out *ResourceLibrary) readTargets(saved *library.Library) {
+	out.shared = map[string]map[string][]string{"技能": {}, "MCP 服务": {}}
+	out.icons = map[string]string{}
+	out.Targets = map[string][]widgets.Item{}
+	hidden := settings.Ref().AgentsHidden
+	for _, t := range library.Targets() {
+		if t.Gone || t.Agent == nil {
+			continue
+		}
+		agent := widgets.Item{ID: t.Agent.ID, Name: t.Agent.Name}
+		out.Agents = append(out.Agents, agent)
+		out.icons[agent.ID] = t.Agent.Icon
+		if len(t.SameSkills) > 0 {
+			out.shared["技能"][agent.ID] = t.SameSkills
+		}
+		if len(t.SameMCP) > 0 {
+			out.shared["MCP 服务"][agent.ID] = t.SameMCP
+		}
+		view := library.AgentView{ID: agent.ID, Covers: t.Covers, SharedBy: t.SharedBy}
+		if view.HiddenIn(hidden) || t.Unreached != nil {
+			continue
+		}
+		base, _, _ := strings.Cut(agent.ID, "@")
+		if slices.Contains(library.SubagentAgents, base) {
+			out.Targets["子 Agent"] = append(out.Targets["子 Agent"], agent)
+		}
+		if t.Skills != "" {
+			out.Targets["技能"] = append(out.Targets["技能"], agent)
+		}
+		if t.MCP != nil {
+			out.Targets["MCP 服务"] = append(out.Targets["MCP 服务"], agent)
+		}
+		if t.Instructions != "" && slices.Contains(saved.Instructions.Agents, agent.ID) {
+			out.Targets["指令集"] = append(out.Targets["指令集"], agent)
+		}
+		if library.GivesEnv(t.Agent) {
+			out.Targets["环境变量"] = append(out.Targets["环境变量"], agent)
+		}
+	}
 }

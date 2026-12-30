@@ -1,7 +1,9 @@
 package resources
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -20,7 +22,15 @@ import (
 )
 
 func (d *Library) OpenResourceImport(lib *ResourceLibrary, kind string) {
-	d.importSource(lib, kind, "", d.Tell)
+	project := ""
+	if kind == "技能" {
+		project = d.projectFilter
+		if project != "" && !slices.ContainsFunc(lib.projects, func(p *library.Project) bool { return p.Dir == project }) {
+			d.Tell("项目已移除，请刷新并重新选择项目")
+			return
+		}
+	}
+	d.importSource(lib, kind, project, d.Tell)
 }
 
 func (d *Library) importSource(lib *ResourceLibrary, kind, project string, done func(string)) {
@@ -48,8 +58,9 @@ func (d *Library) importSource(lib *ResourceLibrary, kind, project string, done 
 	form.Body = func(c *ui.Context) {
 		if project != "" {
 			widgets.Paragraph(c, project)
-		} else if kind == "技能" {
-			widgets.LinkRow(c, "技能市场", "搜索并安装 skills.sh 和推荐技能", func() { d.OpenResourceMarket(lib, kind) })
+		}
+		if kind == "技能" {
+			widgets.LinkRow(c, "技能市场", "搜索并安装 skills.sh 和推荐技能", func() { d.openMarket(lib, kind, project, done) })
 		}
 		widgets.Input(c, kind+"来源", "GitHub、Git 仓库地址或本机路径", &input).Label("输入资源来源")
 		widgets.Row(c, 54).Gap(8).Children(func() {
@@ -61,7 +72,7 @@ func (d *Library) importSource(lib *ResourceLibrary, kind, project string, done 
 		if kind == "子 Agent" {
 			widgets.Paragraph(c, "从 Markdown 文件读取名称、说明和提示词。再次导入时会保留你在资源库中编辑过的版本。")
 		} else {
-			widgets.Paragraph(c, "读取包含 SKILL.md 的目录，下一步选择要安装的技能。本机技能通过链接使用，编辑时会修改来源文件。")
+			widgets.Paragraph(c, "读取含 SKILL.md 的目录，再选择技能。通过链接安装的本机技能会同步修改来源文件。")
 		}
 	}
 	form.SubmitLocal = func() {
@@ -75,7 +86,11 @@ func (d *Library) importSource(lib *ResourceLibrary, kind, project string, done 
 			return
 		}
 		form.Issue = ""
-		d.Host.Prepare("读取来源", func(ctx context.Context) (*core.Sheet, error) {
+		prepare := d.Host.Prepare
+		if kind == "技能" && !filepath.IsAbs(source) {
+			prepare = d.prepareSkillDownload
+		}
+		prepare("读取来源", func(ctx context.Context) (*core.Sheet, error) {
 			if err := bundleCurrent(ctx, lib); err != nil {
 				return nil, err
 			}
@@ -143,14 +158,47 @@ func (p *sourceImport) read(ctx context.Context) error {
 	}
 	p.local = probe.Kind == "folder"
 	p.source = probe.Source
+	var saved map[string]*library.Skill
+	if p.project != "" {
+		catalog, err := storedLibrary()
+		if err != nil {
+			return err
+		}
+		saved = make(map[string]*library.Skill, len(catalog.Skills))
+		for _, s := range catalog.Skills {
+			saved[s.Name] = s
+		}
+	}
 	for _, item := range probe.Candidates {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		name := widgets.Fallback(item.As, item.Name)
 		status := "新增"
 		switch {
 		case item.Have && p.project == "":
 			p.skipped = append(p.skipped, name+" · 资源库已有此名称")
 			continue
+		case p.project != "" && item.Links:
+			p.skipped = append(p.skipped, name+" · 关联该来源会替换资源库中的文件，请在全局安装中处理")
+			continue
 		case item.Have:
+			s := saved[name]
+			if s == nil {
+				return core.ErrChanged
+			}
+			if p.local && !p.sameFolderSkill(ctx, s, item.Path) {
+				p.skipped = append(p.skipped, name+" · 本机同名技能来自其他位置，请修改 SKILL.md 中的名称后再导入")
+				continue
+			}
+			if !p.local && (s.Source == nil || s.Source.Kind == "folder") {
+				p.skipped = append(p.skipped, name+" · 重新关联来源会影响全局，请在项目分配中选择已有技能")
+				continue
+			}
+			if s.OffHere {
+				p.skipped = append(p.skipped, name+" · 已在本机禁用，请先在技能管理中启用")
+				continue
+			}
 			status = "分配已有技能"
 		case item.Links:
 			status = "替换并关联来源"
@@ -166,16 +214,49 @@ func (p *sourceImport) read(ctx context.Context) error {
 	return ctx.Err()
 }
 
+func (p *sourceImport) localRoot() (string, error) {
+	if filepath.IsAbs(p.source) {
+		return p.source, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || !strings.HasPrefix(p.source, "~") {
+		return "", core.ErrChanged
+	}
+	return filepath.Join(home, p.source[1:]), nil
+}
+
+// A local probe also marks a different skill with an occupied name as Have.
+// Only a matching source or an identical untracked library copy is reusable.
+func (p *sourceImport) sameFolderSkill(ctx context.Context, s *library.Skill, path string) bool {
+	root, err := p.localRoot()
+	if err != nil || !simpleName(s.Name) {
+		return false
+	}
+	from := filepath.Join(root, filepath.FromSlash(path))
+	if s.Source != nil {
+		if s.Source.Kind != "folder" {
+			return false
+		}
+		a, err := os.Stat(s.Source.Dir)
+		if err != nil {
+			return false
+		}
+		b, err := os.Stat(from)
+		return err == nil && os.SameFile(a, b)
+	}
+	a, b := sha256.New(), sha256.New()
+	return hashSkillContents(ctx, a, library.SkillPath(s.Name)) == nil &&
+		hashSkillContents(ctx, b, from) == nil && bytes.Equal(a.Sum(nil), b.Sum(nil))
+}
+
 func (p *sourceImport) picker(d *Library, lib *ResourceLibrary, done func(string)) *core.Sheet {
-	targets := lib.agentsFor(p.kind)
 	existing := make(map[string]projectUse)
 	if p.project != "" {
-		targets = lib.projectTargets(p.kind)
 		for _, row := range lib.Categories[p.kind] {
 			existing[row.Name] = row.useIn(p.project)
 		}
 	}
-	options := assignments(targets, nil)
+	options := lib.resourceAssignments(p.kind, nil, p.project != "")
 	rows := make([]Resource, len(p.items))
 	selected := make([]bool, len(rows))
 	for i, item := range p.items {
@@ -260,6 +341,7 @@ func (p *sourceImport) preview(lib *ResourceLibrary, picked []sourceItem, ids []
 	preview.Body = func(c *ui.Context) {
 		if p.project != "" {
 			widgets.Paragraph(c, p.project)
+			widgets.Paragraph(c, "所选 Agent 将加入此项目中的已有分配。")
 		}
 		label := "分配给 Agent"
 		if p.kind == "子 Agent" {
@@ -284,6 +366,9 @@ func (p *sourceImport) preview(lib *ResourceLibrary, picked []sourceItem, ids []
 	preview.Apply = func(ctx context.Context) (string, error) {
 		return p.apply(ctx, lib, picked, ids, files)
 	}
+	if p.kind == "技能" && !p.local {
+		trackSkillDownload(preview)
+	}
 	return preview
 }
 
@@ -291,13 +376,9 @@ func (p *sourceImport) fingerprint(ctx context.Context, picked []sourceItem) ([3
 	if !p.local || p.kind != "技能" {
 		return [32]byte{}, nil
 	}
-	root := p.source
-	if !filepath.IsAbs(root) {
-		home, err := os.UserHomeDir()
-		if err != nil || !strings.HasPrefix(root, "~") {
-			return [32]byte{}, core.ErrChanged
-		}
-		root = filepath.Join(home, root[1:])
+	root, err := p.localRoot()
+	if err != nil {
+		return [32]byte{}, err
 	}
 	var paths []string
 	for _, item := range picked {
@@ -314,6 +395,18 @@ func (p *sourceImport) apply(ctx context.Context, lib *ResourceLibrary, picked [
 	}
 	if len(picked) == 0 {
 		return "", errors.New("请选择要导入的资源")
+	}
+	if p.project != "" {
+		if len(ids) == 0 {
+			return "", errors.New("请选择项目 Agent")
+		}
+		for _, row := range lib.Categories[p.kind] {
+			if slices.ContainsFunc(picked, func(i sourceItem) bool { return i.row.Name == row.Name }) {
+				if err := row.useIn(p.project).checkAgents(row.Name, ids); err != nil {
+					return "", err
+				}
+			}
+		}
 	}
 	if p.local {
 		// Local probes are read again by the installer. Recheck the exact

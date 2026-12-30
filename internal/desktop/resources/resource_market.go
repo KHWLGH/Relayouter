@@ -62,6 +62,27 @@ func (d *Library) OpenResourceMarket(lib *ResourceLibrary, kind string) {
 		d.installPi(lib)
 		return
 	}
+	var project string
+	if kind == "技能" {
+		project = d.projectFilter
+	}
+	d.openMarket(lib, kind, project, d.Tell)
+}
+
+func (d *Library) openMarket(lib *ResourceLibrary, kind, dir string, done func(string)) {
+	var project *library.Project
+	if dir != "" {
+		for _, p := range lib.projects {
+			if p.Dir == dir {
+				project = p
+				break
+			}
+		}
+		if project == nil {
+			d.Tell("项目已移除，请刷新并重新选择项目")
+			return
+		}
+	}
 	var query string
 	var results core.Dataset[[]marketEntry]
 	title := "技能市场"
@@ -79,6 +100,9 @@ func (d *Library) OpenResourceMarket(lib *ResourceLibrary, kind string) {
 		})
 	}
 	d.Host.PromptSheet(&core.Sheet{Back: true, Title: title, Width: 560, Dismiss: func() { core.DiscardData(&results) }, FullBody: func(c *ui.Context) {
+		if project != nil {
+			widgets.KeyValue(c, "安装到项目", dir)
+		}
 		widgets.Row(c, 50).Gap(8).Children(func() {
 			widgets.Flex(widgets.SearchField(c, title+"搜索", &query, "输入关键词，回车搜索")).OnSubmit(open)
 			widgets.Button(c, "搜索", true, open)
@@ -100,6 +124,8 @@ func (d *Library) OpenResourceMarket(lib *ResourceLibrary, kind string) {
 				}
 				nativeActionRow(c.Key(i), "", item.title, note, func() {
 					switch {
+					case item.have != "" && project != nil:
+						d.assignMarketSkill(lib, project, item.have, done)
 					case item.have != "" && item.skill != nil:
 						d.editSkill(item.have, "")
 					case item.have != "":
@@ -107,13 +133,23 @@ func (d *Library) OpenResourceMarket(lib *ResourceLibrary, kind string) {
 					case item.server != nil && len(item.server.Inputs) > 0:
 						d.marketInputs(lib, item)
 					default:
-						d.reviewMarket(lib, item, nil)
+						d.reviewMarket(lib, item, nil, dir, done)
 					}
 				})
 			})
 		}
 	}})
 	open()
+}
+
+func (d *Library) assignMarketSkill(lib *ResourceLibrary, project *library.Project, name string, done func(string)) {
+	for _, row := range lib.Categories["技能"] {
+		if row.Name == name {
+			d.assignProject(lib, project, "技能", row, done)
+			return
+		}
+	}
+	d.Tell("技能已变更，请刷新资源库后重试")
 }
 
 func (d *Library) marketInputs(lib *ResourceLibrary, item marketEntry) {
@@ -146,13 +182,17 @@ func (d *Library) marketInputs(lib *ResourceLibrary, item marketEntry) {
 			}
 			args[input.Key] = v
 		}
-		d.reviewMarket(lib, item, args)
+		d.reviewMarket(lib, item, args, "", d.Tell)
 	}
 	d.Host.PromptSheet(form)
 }
 
-func (d *Library) reviewMarket(lib *ResourceLibrary, item marketEntry, values map[string]string) {
-	d.Host.Prepare("安装预览", func(ctx context.Context) (*core.Sheet, error) {
+func (d *Library) reviewMarket(lib *ResourceLibrary, item marketEntry, values map[string]string, project string, done func(string)) {
+	prepare := d.Host.Prepare
+	if item.skill != nil {
+		prepare = d.prepareSkillDownload
+	}
+	prepare("安装预览", func(ctx context.Context) (*core.Sheet, error) {
 		if err := bundleCurrent(ctx, lib); err != nil {
 			return nil, err
 		}
@@ -171,9 +211,12 @@ func (d *Library) reviewMarket(lib *ResourceLibrary, item marketEntry, values ma
 		if err != nil || report == nil {
 			return nil, fmt.Errorf("无法检查%s，请重新搜索并检查来源", kind)
 		}
-		targets := assignments(lib.agentsFor(kind), nil)
-		return &core.Sheet{Back: true, Title: "安装" + kind, Submit: "确认安装", Body: func(c *ui.Context) {
+		targets := lib.resourceAssignments(kind, nil, project != "")
+		form := &core.Sheet{Back: true, Title: "安装" + kind, Submit: "确认安装", Body: func(c *ui.Context) {
 			widgets.KeyValue(c, item.title, item.note)
+			if project != "" {
+				widgets.Paragraph(c, project)
+			}
 			if description != "" {
 				widgets.Paragraph(c, bundleText(description))
 			}
@@ -183,7 +226,11 @@ func (d *Library) reviewMarket(lib *ResourceLibrary, item marketEntry, values ma
 			bundleFindings(c, report)
 			pickAgents(c, targets)
 			if len(chosenAgents(targets)) == 0 {
-				widgets.Paragraph(c, "仅添加到资源库")
+				if project != "" {
+					widgets.Paragraph(c, "请选择在此项目中使用技能的 Agent")
+				} else {
+					widgets.Paragraph(c, "仅添加到资源库")
+				}
 			}
 		}, Apply: func(ctx context.Context) (string, error) {
 			if err := bundleCurrent(ctx, lib); err != nil {
@@ -192,9 +239,12 @@ func (d *Library) reviewMarket(lib *ResourceLibrary, item marketEntry, values ma
 			// A nil list means every compatible Agent in both market APIs.
 			agents := chosenAgents(targets)
 			if s := item.skill; s != nil {
+				if project != "" && len(agents) == 0 {
+					return "", errors.New("请选择在此项目中使用技能的 Agent")
+				}
 				ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 				defer cancel()
-				result, err := library.InstallMarketSkillCtx(ctx, s.Source, s.SkillID, agents)
+				result, err := library.InstallMarketSkillSeen(ctx, s.Source, s.SkillID, project, agents, "")
 				var unseen *library.UnseenError
 				if errors.As(err, &unseen) {
 					return "", errors.New("下载内容的警告有变化，请重新打开安装预览")
@@ -206,6 +256,10 @@ func (d *Library) reviewMarket(lib *ResourceLibrary, item marketEntry, values ma
 				return "", errors.New("添加失败，请检查必填项、重复服务和市场来源")
 			}
 			return changeResult("已添加 MCP 服务", libraryResult(result, nil))
-		}, Success: d.Tell}, nil
+		}, Success: done}
+		if item.skill != nil {
+			trackSkillDownload(form)
+		}
+		return form, nil
 	})
 }

@@ -113,7 +113,7 @@ func bundleOptions(lib *ResourceLibrary, kind string, p *library.PluginProbe) []
 }
 
 func (d *Library) bundlePicker(lib *ResourceLibrary, title, kind string, options []bundleOption, read func() (*library.PluginProbe, error)) *core.Sheet {
-	sheet := &core.Sheet{Title: title, Submit: "核对所选", Transient: true}
+	sheet := &core.Sheet{Title: title, Submit: "核对所选", Back: true}
 	var query string
 	selected := make([]bool, len(options))
 	var visible []int
@@ -166,7 +166,7 @@ func (d *Library) bundlePicker(lib *ResourceLibrary, title, kind string, options
 					selected[i] = !selected[i]
 					sheet.Issue = ""
 				}).Disabled(opt.disabled)
-				widgets.Flex(column).Height(72).Justify(ui.Start).Children(func() {
+				widgets.Flex(column).Height(70).PaddingX(9).Justify(ui.Start).Children(func() {
 					widgets.Flex(ui.Column(rc)).Gap(4).Children(func() {
 						widgets.Tip(rc, widgets.Label(rc, opt.title, 14, widgets.Ink).FontWeight(600), opt.title)
 						if opt.meta != "" {
@@ -205,6 +205,6 @@ func (d *Library) bundlePicker(lib *ResourceLibrary, title, kind string, options
 		change, err = bundleInstall(lib, kind, p, names)
 		return "", err
 	}
-	sheet.Success = func(string) { d.reviewBundle(lib, change) }
+	sheet.Next = func() *core.Sheet { return d.bundleReview(lib, change) }
 	return sheet
 }

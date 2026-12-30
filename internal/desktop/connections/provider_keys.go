@@ -73,11 +73,12 @@ func providerGroupRefs(pid string) []access.GroupRef {
 }
 
 type providerKeyView struct {
-	keys      []access.ProviderKey
-	sets      map[string]string
-	providers []string
-	groups    []access.GroupRef
-	version   [32]byte
+	keys          []access.ProviderKey
+	sets          map[string]string
+	providers     []string
+	groups        []access.GroupRef
+	version       [32]byte
+	storeModified int64
 }
 
 func readProviderKeys(p ProviderInfo) (*providerKeyView, error) {
@@ -85,14 +86,15 @@ func readProviderKeys(p ProviderInfo) (*providerKeyView, error) {
 		return nil, err
 	}
 	defer provider.Hold()()
-	source, err := provider.Find(p.ID)
-	if err != nil || source.ID != p.ID || source.Host() != p.Host || source.Hidden || source.Forgot {
+	source, err := p.requestTarget()
+	if err != nil || p.Name != "" && source.Shown() != p.Name {
 		return nil, core.ErrChanged
 	}
 	v := &providerKeyView{groups: providerGroupRefs(p.ID), sets: map[string]string{}}
 	for _, item := range provider.All() {
 		v.providers = append(v.providers, item.ID)
 	}
+	v.storeModified = keyStoreModified()
 	v.keys, err = access.ProviderKeys(p.ID, v.groups)
 	if err != nil {
 		return nil, err
@@ -101,11 +103,14 @@ func readProviderKeys(p ProviderInfo) (*providerKeyView, error) {
 	if err != nil {
 		return nil, err
 	}
+	if v.storeModified != keyStoreModified() {
+		return nil, core.ErrChanged
+	}
 	h := sha256.New()
 	enc := json.NewEncoder(h)
 	for _, k := range keys {
-		v.sets[k.ID] = k.Group
-		if err := enc.Encode([]any{k.ID, k.Models, k.Accounts}); err != nil {
+		v.sets[k.ID] = (Caller{Key: k}).sharedGroup()
+		if err := enc.Encode([]any{k.ID, k.Masked, k.Models, k.Accounts}); err != nil {
 			return nil, err
 		}
 	}
@@ -211,6 +216,8 @@ func (d *Manager) providerKeySheet(p ProviderInfo, v *providerKeyView) *core.She
 				widgets.Paragraph(c, text)
 			}
 		}, Apply: func(ctx context.Context) (string, error) {
+			gatewayKeyMu.Lock()
+			defer gatewayKeyMu.Unlock()
 			fresh, err := readProviderKeys(p)
 			if err != nil {
 				return "", err

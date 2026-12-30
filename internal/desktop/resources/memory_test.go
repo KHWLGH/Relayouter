@@ -27,6 +27,10 @@ func (h *resourceDialog) Prepare(_ string, read func(context.Context) (*core.She
 	h.PromptSheet(s)
 }
 
+func (h *resourceDialog) PrepareWithProgress(title string, _ func(*ui.Context), read func(context.Context) (*core.Sheet, error)) {
+	h.Prepare(title, read)
+}
+
 func (h *resourceDialog) submit(verb string) {
 	h.t.Helper()
 	s := h.sheet
@@ -36,6 +40,10 @@ func (h *resourceDialog) submit(verb string) {
 	msg, err := s.Apply(h.t.Context())
 	if err != nil {
 		h.t.Fatal(err)
+	}
+	if s.Next != nil {
+		h.PromptSheet(s.Next())
+		return
 	}
 	if s.Resume && len(h.stack) > 0 {
 		h.back(h.t)

@@ -1,11 +1,15 @@
 package resources
 
 import (
+	"context"
+
+	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 )
 
 type Host interface {
 	core.DialogHost
+	PrepareWithProgress(title string, progress func(*ui.Context), read func(context.Context) (*core.Sheet, error))
 	Change(message string, apply func() error)
 	ChangeAfter(message string, apply func() error, after func())
 	Confirm(title, explanation, verb string, apply func() error)

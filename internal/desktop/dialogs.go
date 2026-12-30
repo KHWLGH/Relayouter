@@ -101,11 +101,18 @@ func (d *desktop) showSheet(s *core.Sheet) {
 // Read a single editor's choices only when it opens. Closing it revokes
 // ownership of the result, even if another editor is opened immediately.
 func (d *desktop) Prepare(title string, read func(context.Context) (*core.Sheet, error)) {
+	d.PrepareWithProgress(title, nil, read)
+}
+
+func (d *desktop) PrepareWithProgress(title string, progress func(*ui.Context), read func(context.Context) (*core.Sheet, error)) {
 	// A prepared child may return to an ordinary form or a browser
 	// explicitly participating in navigation. Watchers are dismissed.
 	s := d.Dialog
 	back := s != nil && s != d.loadingSheet && s.Opened == nil && (s.Back || s.FullBody == nil && s.Dismiss == nil)
-	pending := &core.Sheet{Back: back, Title: title, Body: func(c *ui.Context) { widgets.Empty(c, "正在读取…") }}
+	if progress == nil {
+		progress = func(c *ui.Context) { widgets.Empty(c, "正在读取…") }
+	}
+	pending := &core.Sheet{Back: back, Title: title, Body: progress, Progress: progress}
 	d.PromptSheet(pending)
 	d.readSheet(pending, read)
 }
@@ -142,7 +149,7 @@ func (d *desktop) readSheet(pending *core.Sheet, read func(context.Context) (*co
 				pending.Body = func(c *ui.Context) {
 					widgets.Paragraph(c, message)
 					widgets.Button(c, "重新加载", false, func() {
-						pending.Body = func(c *ui.Context) { widgets.Empty(c, "正在读取…") }
+						pending.Body = pending.Progress
 						d.readSheet(pending, read)
 					}).MarginTop(12)
 				}
@@ -187,6 +194,10 @@ func (d *desktop) submitSheet(s *core.Sheet) {
 			}
 			if err != nil {
 				s.Issue = core.ErrorText(err)
+				return
+			}
+			if s.Next != nil {
+				d.PromptSheet(s.Next())
 				return
 			}
 			if s.Resume {
@@ -234,14 +245,18 @@ func (d *desktop) renderDialog(c *ui.Context, h float32) {
 			s.FullBody(c)
 			return
 		}
-		widgets.Scroll(c.Key("form")).TrackScroll(&s.Scroll).Children(func() {
-			ui.Column(c).FillWidth().PaddingTop(20).PaddingBottom(28).Shrink(0).Children(func() {
-				if s.Working {
-					widgets.Empty(c, "正在处理…")
-					return
-				}
-				s.Body(c)
-			})
+		body := s.Body
+		area := widgets.Scroll(c.Key(s.Working))
+		if s.Working {
+			body = s.Progress
+			if body == nil {
+				body = func(c *ui.Context) { widgets.Empty(c, "正在处理…") }
+			}
+		} else {
+			area.TrackScroll(&s.Scroll)
+		}
+		area.Children(func() {
+			ui.Column(c).FillWidth().PaddingTop(20).PaddingBottom(28).Shrink(0).Children(func() { body(c) })
 		})
 		if s.Issue != "" {
 			widgets.Paragraph(c, s.Issue)

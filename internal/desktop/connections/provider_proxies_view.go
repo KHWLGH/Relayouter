@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
@@ -45,7 +47,7 @@ func (d *Manager) ManageProxies() {
 			if singles < 2 {
 				providerHint(c, "添加至少两个命名代理后即可创建故障切换组。")
 			}
-			providerHint(c, "在供应商的「上游代理」、密钥或账号代理中选择已保存的名称。")
+			providerHint(c, "可在供应商、账号、密钥或模型的代理设置中选择已保存的名称。")
 			for _, row := range rows {
 				d.proxyListRow(c.Key(row.id), rows, row)
 			}
@@ -74,6 +76,28 @@ func (d *Manager) proxyListRow(c *ui.Context, rows []proxyRow, row proxyRow) {
 	if row.uses != "" {
 		providerHint(c, "引用位置 · "+row.uses)
 	}
+	if len(row.models) != 0 {
+		widgets.Row(c.Key("models "+row.id), 42).Children(func() {
+			widgets.Button(c, "管理模型引用", false, func() { d.proxyModelReferences(row) }).Label("模型引用 " + row.label())
+		})
+	}
+}
+
+func (d *Manager) proxyModelReferences(row proxyRow) {
+	selected := make([]bool, len(row.models))
+	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "管理模型引用", Submit: "解除所选引用", Body: func(c *ui.Context) {
+		widgets.KeyValue(c, "代理", row.label())
+		widgets.Paragraph(c, "解除后，所选模型将恢复跟随账号、密钥或供应商的代理设置。这里也包括已从列表移除的模型。")
+		ui.List(c.Key(row.id), nil, len(row.models), func(i int) {
+			name := redact.Scrub(row.models[i])
+			if strings.Contains(name, "://") || strings.ContainsAny(name, "@?#") {
+				name = fmt.Sprintf("已隐藏名称的模型 %d", i+1)
+			}
+			widgets.Tip(c, ui.Checkbox(c.Key(i), &selected[i], name).Label("解除 "+name).FillWidth().Height(40), name)
+		}).FillWidth().PaddingRight(widgets.ScrollGutter).Height(float32(min(len(row.models), 6) * 40))
+	}, Apply: func(ctx context.Context) (string, error) {
+		return "", row.clearModelProxies(ctx, selected)
+	}, Success: func(string) { d.ManageProxies() }})
 }
 
 func (d *Manager) proxyForm(rows []proxyRow, v proxyDraft, remove bool) {

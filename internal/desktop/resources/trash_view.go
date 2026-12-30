@@ -89,7 +89,7 @@ func (d *Library) resourceTrashView(c *ui.Context, lib *ResourceLibrary) {
 				}
 				return
 			}
-			widgets.List(c.Key(trashKind).Key(d.resourceFilter).Key(d.ResourceQuery), nil, len(shown), func(i int) {
+			widgets.List(c.Key(d.listKey(trashKind)), nil, len(shown), func(i int) {
 				r := shown[i]
 				if d.resourceFilter == "" && (i == 0 || shown[i-1].kindLabel(shown[i-1].trash.Kind) != r.kindLabel(r.trash.Kind)) {
 					widgets.Row(c, 34).Children(func() { widgets.Label(c, r.kindLabel(r.trash.Kind), 13, widgets.Ink).FontWeight(650) })
