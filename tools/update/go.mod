@@ -1,7 +1,7 @@
 // MyGo shares its archive and delta implementation through internal/update.
 module github.com/egoist/mygo/relayouter-update
 
-go 1.27.3
+go 1.27.5
 
 require (
 	github.com/egoist/mygo v0.11.1

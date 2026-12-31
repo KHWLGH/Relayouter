@@ -1,7 +1,7 @@
 // Magpie exposes its ledger under internal/. Keep the adapter in its import tree.
 module github.com/yetone/magpie/relayouter
 
-go 1.27.3
+go 1.27.5
 
 require (
 	github.com/egoist/mygo v0.11.1
