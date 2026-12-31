@@ -17,6 +17,7 @@ The first release of Relayouter for Windows lets you connect agents to models, m
 ## Resources and privacy
 
 - Assign skills, instructions, and MCP servers from the library. Use Magpie plugin pages and panels, and manage their read permissions, external links, and automatic updates.
+- Review the source file before removing a discovered hook or MCP server. Relayouter checks for changes even when the file size and timestamp match, then backs up the original before writing.
 - Usage records stay local. This build removes product analytics, promotional requests, and built-in telemetry exporters. Configure request body visibility, archiving, and redaction separately.
 
 ## Data and updates

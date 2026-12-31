@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/edit"
@@ -28,6 +29,11 @@ func TestDiscoveryRemoveOriginal(t *testing.T) {
 			}
 			file := filepath.Join(root, test.filename)
 			if err := edit.WritePrivate(file, []byte(test.original)); err != nil {
+				t.Fatal(err)
+			}
+			// Exercise Magpie's settled-file cache even on a fast machine.
+			settled := time.Now().Add(-time.Hour)
+			if err := os.Chtimes(file, settled, settled); err != nil {
 				t.Fatal(err)
 			}
 			open := func() {
@@ -67,7 +73,9 @@ func TestDiscoveryRemoveOriginal(t *testing.T) {
 			h.submit("确认移除")
 			data, err := os.ReadFile(file)
 			if err != nil || strings.Contains(string(data), "private-fixture") || !strings.Contains(string(data), "keep-me") || !strings.Contains(string(data), "blue") {
-				t.Fatal("removed wrong entry", err)
+				t.Fatalf("removal failed: err=%v, original present=%t, neighbor present=%t, theme preserved=%t",
+					err, strings.Contains(string(data), "private-fixture"), strings.Contains(string(data), "keep-me"),
+					strings.Contains(string(data), "blue"))
 			}
 			backups, err := filepath.Glob(filepath.Join(library.BackupDir(), "*", "claude", test.filename))
 			if err != nil || len(backups) != 1 {

@@ -46,6 +46,7 @@ func (d *Library) discover(lib *ResourceLibrary, kind string, retry []discoveryI
 		} else if _, err := storedLibrary(); err != nil {
 			return "", errors.New("无法读取资源库，请检查资源库文件和访问权限")
 		}
+		refreshDiscoveryFiles()
 		view, err := library.Read(nil)
 		if err != nil {
 			return "", errors.New("扫描失败，请检查本机资源和目录权限")

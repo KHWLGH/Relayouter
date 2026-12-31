@@ -16,6 +16,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/tidwall/jsonc"
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
@@ -30,6 +31,14 @@ type discoveryRemoval struct {
 	agent, path, trust string
 	position, handlers int
 	version            [32]byte
+}
+
+// Magpie can reuse a settled file by size and mtime alone. A config editor
+// can preserve both. Only explicit scans and removal confirmations need a
+// fresh parse so that the edit is based on the bytes we fingerprinted.
+func refreshDiscoveryFiles() {
+	filememo.DropKind("bytes")
+	filememo.DropKind("plain json")
 }
 
 func discoveryRemovals(view *library.View, only string) map[string]discoveryRemoval {
@@ -201,6 +210,11 @@ func (d *Library) confirmDiscoveryRemoval(lib *ResourceLibrary, item discoveryIt
 		if err := bundleCurrent(ctx, lib); err != nil {
 			return "", err
 		}
+		filememo.Look(plan.path)
+		if plan.trust != "" {
+			filememo.Look(plan.trust)
+		}
+		refreshDiscoveryFiles()
 		read := library.ReadMCP
 		if item.kind == "hook" {
 			read = library.Glance
