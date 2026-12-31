@@ -1,10 +1,12 @@
 #requires -Version 7.4
-# Actions prepares the draft. A maintainer signs the exact same CI payloads locally.
+# Only the Sign stage receives the environment key. Local signing uses a key file.
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory, ParameterSetName='Draft')][string]$Artifacts,
-    [Parameter(Mandatory, ParameterSetName='Sign')][long]$RunId,
-    [Parameter(Mandatory, ParameterSetName='Sign')][string]$UpdateKeyFile
+    [Parameter(Mandatory, ParameterSetName='Actions')][string]$Artifacts,
+    [Parameter(ParameterSetName='Actions')]
+    [ValidateSet('Prepare','Sign','Verify','SignedDraft','Draft')][string]$Stage = 'Draft',
+    [Parameter(Mandatory, ParameterSetName='Local')][long]$RunId,
+    [Parameter(Mandatory, ParameterSetName='Local')][string]$UpdateKeyFile
 )
 
 $ErrorActionPreference = 'Stop'
@@ -12,31 +14,40 @@ $PSNativeCommandUseErrorActionPreference = $true
 $repo = 'KHWLGH/Relayouter'
 $version = & "$PSScriptRoot/version.ps1"
 $tag = "v$version"
-$sign = $PSCmdlet.ParameterSetName -eq 'Sign'
+$local = $PSCmdlet.ParameterSetName -eq 'Local'
+$staged = $Stage -in 'Prepare','Sign','Verify'
 $architectures = 'amd64', 'arm64'
 
 function Get-Digest($path) {
     (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
+function Get-Notes {
+    $sections = foreach ($language in 'zh-CN','en-US') {
+        $content = (Get-Content -LiteralPath "changelog/$version/$language.md" -Raw).ReplaceLineEndings("`n")
+        $header, $links, $body = $content -split '\r?\n\r?\n', 3
+        if (!$header.StartsWith("# $version - ") -or [string]::IsNullOrWhiteSpace($body)) { throw "Invalid $language notes" }
+        $body.Trim()
+    }
+    $sections -join "`n`n## English`n`n"
+}
+
 function Get-Draft {
     $releases = @(gh api "repos/$repo/releases" --paginate --jq ".[] | select(.tag_name == ""$tag"")" | ConvertFrom-Json)
     if ($releases.Count -eq 0) { return }
-    if ($releases.Count -ne 1 -or !$releases[0].draft -or $releases[0].target_commitish -ne $commit) {
+    $draft = $releases[0]
+    if ($releases.Count -ne 1 -or !$draft.draft -or $draft.target_commitish -cne $commit) {
         throw "$tag must be a single draft for $commit"
     }
-    return $releases[0]
+    if ($draft.prerelease -ne $version.Contains('-') -or ([string]$draft.body).ReplaceLineEndings("`n").Trim() -cne $notes) {
+        throw "Unexpected prerelease flag or bilingual notes for $tag"
+    }
+    return $draft
 }
 
 function New-Draft($files) {
-    $notes = foreach ($language in 'zh-CN','en-US') {
-        $content = Get-Content -LiteralPath "changelog/$version/$language.md" -Raw
-        $header, $links, $body = $content -split '\r?\n\r?\n', 3
-        if (!$header.StartsWith("# $version - ") -or !$body) { throw "Invalid $language notes" }
-        $body.Trim()
-    }
     $notesPath = "$work/notes.md"
-    [IO.File]::WriteAllText($notesPath, ($notes -join "`n`n## English`n`n"))
+    [IO.File]::WriteAllText($notesPath, $notes)
     $options = @('--draft', '--target', $commit, '--title', "Relayouter $version", '--notes-file', $notesPath)
     if ($version.Contains('-')) { $options += '--prerelease' }
     $paths = @($files.Values)
@@ -46,7 +57,7 @@ function New-Draft($files) {
 function Test-DraftAssets($draft, $files, [switch]$AllowMissing) {
     if (!$draft) { throw "Missing draft for $tag" }
     foreach ($asset in $draft.assets) {
-        if (!$files.Contains($asset.name) -or $asset.state -ne 'uploaded' -or
+        if ($asset.name -cnotin $files.Keys -or $asset.state -ne 'uploaded' -or
             $asset.digest -cne "sha256:$(Get-Digest $files[$asset.name])") {
             throw "Unexpected or mismatched draft asset $($asset.name)"
         }
@@ -65,43 +76,104 @@ function Confirm-Draft($files) {
     Test-DraftAssets $current $files
 }
 
-function Add-VerifiedUpdates {
-    $history = [IO.Directory]::CreateDirectory("$root/dist/updates").FullName
-    $destination = "$history/$version"
-    $new = !(Test-Path -LiteralPath $destination)
-    if ($new) { $signed = (New-Item -ItemType Directory -Path "$work/signed").FullName }
+function Restore-History($history) {
+    [void][IO.Directory]::CreateDirectory($history)
+    $published = gh api "repos/$repo/releases?per_page=100" --paginate --jq '.[] | select(.draft == false and .published_at != null)' | ConvertFrom-Json
+    $earlier = foreach ($release in $published) {
+        if ($release.tag_name -cnotmatch '^v(.+)$') { continue }
+        $prior = $Matches[1] -as [semver]
+        if ($prior -and "v$prior" -ceq $release.tag_name -and $prior -lt [semver]$version) { $release }
+    }
+    foreach ($arch in $architectures) {
+        $manifest = "update-windows-$arch.json"
+        $bases = $earlier | Where-Object { $manifest -cin $_.assets.name } |
+            Sort-Object { [semver]$_.tag_name.Substring(1) } -Descending -Top 3
+        foreach ($release in $bases) {
+            $from = $release.tag_name.Substring(1)
+            $dir = [IO.Directory]::CreateDirectory("$history/$from").FullName
+            $archive = "Relayouter-$from-windows-$arch.tar.gz"
+            # Fetch only this release's asset IDs. The updater verifies each base before making a delta.
+            foreach ($name in $manifest, $archive) {
+                $asset = @($release.assets | Where-Object { $_.name -ceq $name -and $_.state -eq 'uploaded' })
+                if ($asset.Count -ne 1) { throw "Missing or ambiguous $name for v$from" }
+                gh api "repos/$repo/releases/assets/$($asset[0].id)" -H 'Accept: application/octet-stream' > "$dir/$name"
+            }
+            $metadata = Get-Content -Raw -LiteralPath "$dir/$manifest" | ConvertFrom-Json
+            if ($metadata.url -cne "https://github.com/$repo/releases/download/v$from/$archive") {
+                throw "Unexpected archive URL for v$from ($arch)"
+            }
+        }
+    }
+}
+
+function Initialize-Updates {
+    go -C tools/update build -mod=readonly -o "$work/update.exe" .
     foreach ($arch in $architectures) {
         $zip = $files["Relayouter-$version-windows-$arch-portable.zip"]
         $payload = "$work/$arch"
         [IO.Compression.ZipFile]::ExtractToDirectory($zip, $payload)
         $exe = "$payload/Relayouter.exe"
         if ((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -cne $version) { throw "Unexpected $arch version" }
-        $common = @("-version=$version", "-arch=$arch", "-repository=$repo", "-public-key-file=$root/tools/update/mygo-update.pub")
-        $source = $history
-        if ($new) {
-            $source = "$work/updates-$arch"
-            $options = @("-history=$history", "-key-file=$key", "-out=$source", "-exe=$exe", "-guide=$payload/Relayouter-Guide")
-            go -C tools/update run -mod=readonly . @common @options
-        }
-        $verified = go -C tools/update run -mod=readonly . @common "-history=$source" "-verify=$payload"
+    }
+}
+
+function New-Updates($history) {
+    $options = @("-history=$history")
+    if ($local) { $options += "-key-file=$key" }
+    foreach ($arch in $architectures) {
+        $payload = "$work/$arch"
+        & "$work/update.exe" @common @options "-arch=$arch" "-out=$work/updates-$arch" `
+            "-exe=$payload/Relayouter.exe" "-guide=$payload/Relayouter-Guide"
+    }
+}
+
+function Add-VerifiedUpdates($updates, [switch]$Collect) {
+    $destination = "$updates/$version"
+    if ($Collect) { $signed = (New-Item -ItemType Directory -Path "$work/signed").FullName }
+    foreach ($arch in $architectures) {
+        $source = $Collect ? "$work/updates-$arch" : $updates
+        $verified = @(& "$work/update.exe" @common "-arch=$arch" "-history=$source" "-verify=$work/$arch")
         if ($verified.Count -lt 2) { throw "Incomplete signed update for $arch" }
         foreach ($name in $verified) {
-            if ($new) { Move-Item -LiteralPath "$source/$version/$name" -Destination $signed }
+            if ($Collect) { Move-Item -LiteralPath "$source/$version/$name" -Destination $signed }
             $files[$name] = "$destination/$name"
         }
     }
-    if ($new) { [IO.Directory]::Move($signed, $destination) }
+    if ($Collect) { [IO.Directory]::Move($signed, $destination) }
 }
 
 $work = $null
-if ($sign) { $key = (Get-Item -LiteralPath $UpdateKeyFile).FullName }
+if ($local) { $key = (Get-Item -LiteralPath $UpdateKeyFile).FullName }
 else { $Artifacts = (Get-Item -LiteralPath $Artifacts).FullName }
 Push-Location -LiteralPath "$PSScriptRoot/../.."
 try {
     $root = (Get-Location).Path
+    $common = @("-version=$version", "-repository=$repo", "-public-key-file=$root/tools/update/mygo-update.pub")
+    $files = [ordered]@{}
+    if ($Stage -ne 'Draft' -and (!$IsWindows -or $env:GITHUB_REPOSITORY -cne $repo -or
+        $env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or $env:GITHUB_REF -cne 'refs/heads/main')) {
+        throw 'Expected a manual Windows release from main'
+    }
+    if ($staged) {
+        $work = "$Artifacts/signing"
+        if ($Stage -eq 'Sign') {
+            if (!$env:MYGO_UPDATER_PRIVATE_KEY) { throw 'Missing release signing key' }
+            New-Updates "$work/history"
+            return
+        }
+        if ($Stage -eq 'Verify') {
+            $updates = (New-Item -ItemType Directory -Path "$Artifacts/signed-updates").FullName
+            Add-VerifiedUpdates $updates -Collect
+            Copy-Item -LiteralPath "$work/SHA256SUMS" -Destination $updates
+            Write-Host "Verified $($files.Count) signed update assets for $tag"
+            return
+        }
+        [void](New-Item -ItemType Directory -Path $work)
+    } else {
+        $work = (New-Item -Path "dist/release-$([guid]::NewGuid())" -ItemType Directory).FullName
+    }
     $commit = git rev-parse HEAD
-    $work = (New-Item -Path "dist/release-$([guid]::NewGuid())" -ItemType Directory).FullName
-    if ($sign) {
+    if ($local) {
         if (!$IsWindows -or (git status --porcelain)) { throw 'Sign from a clean Windows checkout' }
         $run = gh api "repos/$repo/actions/runs/$RunId" | ConvertFrom-Json
         if ($run.path -ne '.github/workflows/release.yml' -or $run.conclusion -ne 'success' -or
@@ -116,7 +188,7 @@ try {
         throw "Expected main or $tag at $commit in $repo"
     }
 
-    $files = [ordered]@{}
+    $notes = Get-Notes
     $lines = foreach ($arch in $architectures) {
         $folder = "$Artifacts/windows-$arch"
         if (@(Get-ChildItem -LiteralPath $folder -Force).Count -ne 4) { throw "Unexpected files in $folder" }
@@ -131,15 +203,30 @@ try {
     }
     $files['SHA256SUMS'] = "$work/SHA256SUMS"
     [IO.File]::WriteAllText($files['SHA256SUMS'], ($lines -join "`n") + "`n")
+    if ($Stage -eq 'Prepare') {
+        Initialize-Updates
+        Restore-History "$work/history"
+        return
+    }
+    if ($Stage -eq 'SignedDraft') {
+        $updates = "$Artifacts/signed-updates"
+        if ((Get-Digest "$updates/SHA256SUMS") -cne (Get-Digest $files['SHA256SUMS'])) { throw 'Different CI packages' }
+        Initialize-Updates
+        Add-VerifiedUpdates $updates
+    }
     $draft = Get-Draft
-    if ($sign) {
+    if ($local) {
         $packages = $draft.assets | Where-Object { $files.Contains($_.name) }
         Test-DraftAssets @{assets=@($packages)} $files
-        Add-VerifiedUpdates
+        Initialize-Updates
+        $updates = [IO.Directory]::CreateDirectory("$root/dist/updates").FullName
+        $new = !(Test-Path -LiteralPath "$updates/$version")
+        if ($new) { New-Updates $updates }
+        Add-VerifiedUpdates $updates -Collect:$new
         $draft = Get-Draft
     }
 
-    if (!$sign -and !$draft) {
+    if (!$local -and !$draft) {
         New-Draft $files
     } else {
         Test-DraftAssets $draft $files -AllowMissing
@@ -149,7 +236,7 @@ try {
     Confirm-Draft $files
     Write-Host "Verified $($files.Count) assets on draft $tag for $commit"
 } finally {
-    if ($work -and [IO.Path]::GetDirectoryName($work) -eq (Join-Path $root 'dist')) {
+    if (!$staged -and $work -and [IO.Path]::GetDirectoryName($work) -eq (Join-Path $root 'dist')) {
         Remove-Item -LiteralPath $work -Recurse -Force
     }
     Pop-Location

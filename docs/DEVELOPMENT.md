@@ -49,18 +49,30 @@
 
 [Windows CI](../.github/workflows/ci.yml) 在推送到 `main`、提交 PR 和手动触发时运行。x64 和 ARM64 分别在原生 Windows 运行器执行完整构建，检查安装、覆盖安装、卸载、用户额外文件保留以及便携目录移动。每个架构的安装器、便携 ZIP 与校验文件在 Actions 中保留 7 天。
 
-1. 确认 `main` 顶部的版本、日期和双语说明。打开 [Windows Release](https://github.com/KHWLGH/Relayouter/actions/workflows/release.yml)，选择 `main`，点击 **Run workflow**。推送与版本一致的 `v*` 标签也能触发。
-2. 发布工作流复用 Windows CI，验证两组文件名和 SHA-256，生成双语草稿，附上四份下载包及 `SHA256SUMS`。记下该次 **Windows Release** 运行地址末尾的数字。
-3. 在 Windows 上使用 PowerShell 7.4 或更高版本和已登录的 GitHub CLI。检出这次运行对应的提交，确认工作区干净，运行以下命令。
+确认版本、日期和双语说明后，在 [Windows Release](https://github.com/KHWLGH/Relayouter/actions/workflows/release.yml) 选择 **Run workflow → main**，通过 `mode` 指定操作。三个模式都复用本次运行的双架构 CI 产物。
+
+| `mode` | 操作 |
+| --- | --- |
+| `verify`（默认） | 实际签名、验签并比对两个便携包。跳过签名产物上传和草稿任务，可在同版本草稿仍指向旧提交时测试。 |
+| `draft` | 签名验证后，独立任务重新核对两组 SHA-256、签名、程序和手册，创建双语草稿或补传缺失附件。 |
+| `local` | 只准备双语草稿、四个下载包和 `SHA256SUMS`，供本机补签。推送与版本一致的 `v*` 标签也走此流程。 |
+
+自动签名仅限从 `main` 手动触发。GitHub 的 `release` 环境只允许 `main` 部署，审核人可选。将 MyGo 私钥文件中的 Base64 文本存为环境机密 `MYGO_UPDATER_PRIVATE_KEY`。Windows `sign` 任务对仓库只读，仅签名步骤读取私钥。只有 `draft` 任务具备仓库内容写权限。
+
+每个架构按语义版本倒序选取最近 3 个已发布的较早版本（含预览版），下载清单和全量归档，用仓库公钥验签后生成差分。首发只生成全量更新。历史归档缺失或验签失败时流程停止。
+
+上传中断时，在原运行选择 **Re-run failed jobs**，复用已验证的产物。仅允许补齐同一提交的草稿。旧提交的同名草稿、已发布版本、说明或附件不匹配都会使发布停止。核对 [Releases](https://github.com/KHWLGH/Relayouter/releases) 中的双语说明、架构、预发布标记和附件（首发签名后共 9 个），由维护者点击 **Publish release**。
+
+### 本机补签 Actions 草稿
+
+对 `local` 或标签运行，记下 **Windows Release** 运行地址末尾的编号。在 Windows 上用 PowerShell 7.4 或更高版本和已登录的 GitHub CLI，检出该次提交，确认工作区干净后运行以下命令。
 
 ```powershell
 $runId = Read-Host 'Windows Release 运行编号'
 .\tools\windows\release.ps1 -RunId $runId -UpdateKeyFile "$env:APPDATA\Relayouter\update-keys\mygo-update.key"
 ```
 
-[本地签名脚本](../tools/windows/release.ps1) 核对工作流、提交、草稿和下载摘要，直接使用 CI 便携 ZIP 中的程序和手册生成两组更新。上传前以公钥验签，解包并逐文件比对。私钥保存在本机。中断后可用同一命令补传缺失附件。发现同名文件内容不同或标签已发布时会停止。
-
-在 [Releases](https://github.com/KHWLGH/Relayouter/releases) 打开草稿。首发应有 9 个附件。核对说明、架构和预发布标记后，由维护者点击 **Publish release**。
+[本地签名脚本](../tools/windows/release.ps1) 核对工作流、提交、草稿和下载摘要，用 CI 便携 ZIP 和本机 `dist\updates` 历史生成两组更新。上传前以公钥验签，解包并逐文件比对。中断后用同一命令复用已签文件并补传缺失附件。
 
 ### 完全在本机构建
 
