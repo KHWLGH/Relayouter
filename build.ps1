@@ -4,6 +4,9 @@ param(
     [string]$Task = 'Release',
     [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\z')]
     [string]$Version = '0.1.0',
+    [ValidateSet('amd64', 'arm64', 'all')]
+    [string]$Arch,
+    [switch]$SkipInstaller,
     [string]$UpdateRepository,
     [string]$UpdateUrl,
     [string]$UpdatePublicKeyFile,
@@ -24,6 +27,19 @@ function Invoke-Go {
     & go @args
     if ($LASTEXITCODE -ne 0) {
         throw "go $args failed (exit $LASTEXITCODE)"
+    }
+}
+
+# Asset generators, the resource compiler and the signer run on the host.
+function Invoke-TargetGo {
+    $previousCGO = $env:CGO_ENABLED
+    try {
+        $env:GOARCH = $targetArch
+        if ($targetArch -ne $hostArch) { $env:CGO_ENABLED = '0' }
+        Invoke-Go @args
+    } finally {
+        $env:GOARCH = $hostArch
+        $env:CGO_ENABLED = $previousCGO
     }
 }
 
@@ -88,7 +104,7 @@ function New-PackedMagpie($work, $source) {
 function Write-Licenses {
     $format = '{{if and .Module (not .Module.Main)}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}|{{.Dir}}{{end}}'
     $virtual = Join-Path $work 'src'
-    $packages = Invoke-Go list @packedArgs -tags $buildTags -deps -f $format . |
+    $packages = Invoke-TargetGo list @packedArgs -tags $buildTags -deps -f $format . |
         Where-Object { $_ } | ForEach-Object { $_.Replace($virtual, $magpieDir) }
     $modules = $packages | Group-Object { $_.Split('|')[0] } | Sort-Object Name
     if (!$modules) { throw 'Missing dependency inventory' }
@@ -179,93 +195,148 @@ function Write-GuideScreenshots {
     } finally { $env:RELAYOUTER_PREVIEWS = $previous }
 }
 
-function Write-ReleasePackage {
+function Write-Guide($dir) {
+    # The updater owns this single directory. Never include a local profile,
+    # a portable marker, or files left over from a previous build.
+    [void][IO.Directory]::CreateDirectory($dir)
+    foreach ($file in 'LICENSE', 'LICENSE-Magpie', 'LICENSE-MyGo', 'assets/inter-OFL.txt', 'assets/dmmono-OFL.txt', 'CHANGELOG.md') {
+        Copy-Item -LiteralPath "$PSScriptRoot/$file" -Destination $dir
+    }
+    Copy-Item -LiteralPath "$goRoot/LICENSE" -Destination "$dir/LICENSE-Go"
+    Copy-Item -LiteralPath "$work/THIRD-PARTY.txt" -Destination $dir
+
+    $files = @('assets/relayouter.png') + @(Get-GuideScreenshots | ForEach-Object { "docs/screenshots/$_" })
+    $index = [IO.File]::ReadAllText("$PSScriptRoot/CHANGELOG.md")
+    foreach ($link in [regex]::Matches($index, '\((changelog/[0-9][0-9a-zA-Z.-]*/(zh-CN|en-US)\.md)\)')) {
+        $files += $link.Groups[1].Value
+    }
+    foreach ($file in $files) {
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName("$dir/$file"))
+        Copy-Item -LiteralPath "$PSScriptRoot/$file" -Destination "$dir/$file"
+    }
+    foreach ($file in $guides) {
+        $text = [IO.File]::ReadAllText("$PSScriptRoot/$file")
+        $text = $text -replace '(?s)<!-- github-only -->.*?<!-- /github-only -->', ''
+        [IO.File]::WriteAllText("$dir/$file", $text)
+    }
+}
+
+function Write-ReleasePackage($payload) {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $exe = Join-Path $PSScriptRoot 'dist/Relayouter.exe'
+    $base = "$release/Relayouter-$Version-windows-$targetArch"
+    $guide = "$payload/Relayouter-Guide"
+    Write-Guide $guide
+    [IO.File]::WriteAllText("$payload/.mygo-files", "Relayouter-Guide`nRelayouter.exe`n")
+
+    if (!$SkipInstaller) {
+        $numericVersion = ($Version -split '-', 2)[0] + '.0'
+        & $compiler /V2 /INPUTCHARSET UTF8 "/DVERSION=$Version" "/DNUMERIC_VERSION=$numericVersion" "/DARCH=$targetArch" `
+            "/DPAYLOAD=$payload" "/DOUTPUT=$base-setup.exe" "$PSScriptRoot/tools/windows/installer.nsi"
+        if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath "$base-setup.exe")) {
+            throw "NSIS failed for windows-$targetArch"
+        }
+    }
+    [IO.File]::WriteAllText("$payload/portable.txt", "Relayouter stores this copy's profiles and preferences in data/.`n")
+    [IO.Compression.ZipFile]::CreateFromDirectory($payload, "$base-portable.zip")
+    if ($sign) {
+        Invoke-Go -C tools/update run -mod=readonly . @updateArgs "-exe=$payload/Relayouter.exe" "-guide=$guide"
+        Get-ChildItem -LiteralPath "$updateStage/$Version" -File | Move-Item -Destination $signed
+    }
+}
+
+function Publish-Release {
+    $checksums = foreach ($file in Get-ChildItem -LiteralPath $release -File | Sort-Object Name) {
+        $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        $line = "$hash  $($file.Name)"
+        [IO.File]::WriteAllText("$($file.FullName).sha256", $line + [Environment]::NewLine)
+        $line
+    }
+    [IO.File]::WriteAllLines("$release/SHA256SUMS", [string[]]$checksums)
+    # All requested architectures have succeeded. Publish the manifest set
+    # as a single directory and never merge it with an older signed release.
+    foreach ($file in Get-ChildItem -LiteralPath $release -File) {
+        Move-Item -LiteralPath $file.FullName -Destination "$PSScriptRoot/dist/$($file.Name)" -Force
+    }
+    if ($sign) {
+        [void][IO.Directory]::CreateDirectory("$PSScriptRoot/dist/updates")
+        [IO.Directory]::Move($signed, $signedDest)
+    }
+    $checksums | Write-Host
+}
+
+function Build-Executable($payload) {
+    $resource = Join-Path $PSScriptRoot 'relayouter_windows.syso'
+    $exe = Join-Path $payload 'Relayouter.exe'
+    Invoke-Go run ./internal/winres $Version $resource $targetArch
+    try {
+        $flags = "-s -w -H=windowsgui -X github.com/egoist/mygo.production=1 -X github.com/yetone/magpie/relayouter/internal/desktop/preferences.clientVersion=$Version"
+        $flags += " -X github.com/yetone/magpie/internal/gateway.RelayouterVersion=$Version $updateFlags"
+        Invoke-TargetGo build @packedArgs -trimpath -tags $buildTags -ldflags $flags -o $exe .
+    } finally {
+        Remove-Item -LiteralPath $resource
+    }
+    Invoke-Go run -mod=readonly ./internal/enginebuild check $exe $targetArch
     $info = (Get-Item -LiteralPath $exe).VersionInfo
     if ($info.ProductName -ne 'Relayouter' -or $info.ProductVersion -ne $Version) {
         throw 'Unexpected executable metadata'
     }
-    $arch = Invoke-Go env GOARCH
 
-    # Only explicitly named inputs may enter a release, even in a reused dist.
-    $zip = Join-Path $PSScriptRoot "dist/Relayouter-$Version-windows-$arch.zip"
-    $temp = "$zip.$PID.tmp"
-    $archive = [IO.Compression.ZipFile]::Open($temp, 'Create')
-    try {
-        try {
-            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $exe, 'Relayouter.exe')
-            foreach ($file in 'LICENSE', 'LICENSE-Magpie', 'LICENSE-MyGo', 'assets/inter-OFL.txt', 'assets/dmmono-OFL.txt', 'CHANGELOG.md', 'assets/relayouter.png') {
-                $source = Join-Path $PSScriptRoot $file
-                $entry = if ($file.EndsWith('-OFL.txt')) { [IO.Path]::GetFileName($file) } else { $file }
-                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $source, $entry)
-            }
-            foreach ($path in $guides) {
-                $text = [IO.File]::ReadAllText("$PSScriptRoot/$path")
-                # Keep remote badge images and source tree links out of the offline copy.
-                $text = $text -replace '(?s)<!-- github-only -->.*?<!-- /github-only -->', ''
-                $writer = [IO.StreamWriter]::new($archive.CreateEntry($path).Open())
-                try { $writer.Write($text) } finally { $writer.Dispose() }
-            }
-            $index = [IO.File]::ReadAllText("$PSScriptRoot/CHANGELOG.md")
-            foreach ($link in [regex]::Matches($index, '\((changelog/[0-9][0-9a-zA-Z.-]*/(zh-CN|en-US)\.md)\)')) {
-                $entry = $link.Groups[1].Value
-                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, "$PSScriptRoot/$entry", $entry)
-            }
-            foreach ($name in Get-GuideScreenshots) {
-                $entry = "docs/screenshots/$name"
-                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, "$PSScriptRoot/$entry", $entry)
-            }
-            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, (Join-Path $goRoot 'LICENSE'), 'LICENSE-Go')
-            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, "$work/THIRD-PARTY.txt", 'THIRD-PARTY.txt')
-        } finally {
-            $archive.Dispose()
-        }
-        $hash = (Get-FileHash -LiteralPath $temp -Algorithm SHA256).Hash.ToLowerInvariant()
-        Move-Item -LiteralPath $temp -Destination $zip -Force
-        [IO.File]::WriteAllText("$zip.sha256", "$hash  $([IO.Path]::GetFileName($zip))" + [Environment]::NewLine)
-        Write-Host "Packaged $zip ($hash)"
-    } finally {
-        if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp }
+    # The native smoke tests and existing local launchers use dist/Relayouter.exe.
+    $dir = "$PSScriptRoot/dist"
+    if ($targetArch -ne $hostArch) {
+        $dir += "/windows-$targetArch"
+        [void][IO.Directory]::CreateDirectory($dir)
     }
+    Copy-Item -LiteralPath $exe -Destination "$dir/Relayouter.exe" -Force
 }
 
-# Resolve caller-relative paths before changing directories. The signing key
-# itself stays in its file or MYGO_UPDATER_PRIVATE_KEY, outside the command line.
-$updateArgs = @()
-$official = 'KHWLGH/Relayouter'
+function Test-Packaged {
+    Invoke-Go test @packedArgs -trimpath -tags "$buildTags,smoke" -ldflags "-X github.com/egoist/mygo.production=1 $updateFlags" -count=1 -run '^TestPackaged(Metadata|Feed)$' ./internal/appupdate -args "-release-version=$Version"
+    $packedTests = '^Test(Engine.*|Plugin.*|ProviderIconCatalog|ProviderPresetPicker|ResourceMarketOffline|AgentBundleOfficialMarket)$'
+    Invoke-Go test @packedArgs -trimpath -tags $buildTags -count=1 -run $packedTests ./internal/backend ./internal/magpieapi ./internal/desktop ./internal/desktop/connections ./internal/desktop/preferences ./internal/desktop/resources
+    Invoke-Go test @packedArgs -trimpath -tags "$buildTags,smoke" -count=1 ./internal/indexworker ./internal/backend
+    Invoke-Go test @packedArgs -trimpath -tags "$buildTags,smoke" -count=1 -run '^TestLiveGatewayPort$' ./internal/desktop/connections
+}
+
+# Resolve caller-relative paths before changing directories.
 $package = $Task -in 'Package', 'Release'
+$compile = $package -or $Task -in 'Build', 'Smoke', 'NativeTray'
 $sign = $package -and ($UpdateKeyFile -or $env:MYGO_UPDATER_PRIVATE_KEY)
-if ($Task -in 'Build', 'Smoke', 'NativeTray', 'Package', 'Release') {
-    $os, $arch = Invoke-Go env GOOS GOARCH
-    if ("$os-$arch" -eq 'windows-amd64') {
-        if (!$UpdateRepository -and !$UpdateUrl) { $UpdateRepository = $official }
-        if ($UpdateRepository -eq $official -and !$UpdatePublicKeyFile) {
-            $UpdatePublicKeyFile = "$PSScriptRoot/tools/update/mygo-update.pub"
-        }
-    } elseif ($UpdateRepository -or $UpdateUrl -or $UpdatePublicKeyFile -or $UpdateKeyFile -or $UpdateHistory) {
-        throw 'Signed updates target windows-amd64'
-    }
+$hostOS, $hostArch = Invoke-Go env GOHOSTOS GOHOSTARCH
+if ($hostOS -ne 'windows' -or $hostArch -notin 'amd64', 'arm64') {
+    throw 'Run build.ps1 on Windows x64 or ARM64'
 }
-if ($UpdateRepository -or $UpdateUrl) {
-    $updateArgs = @("-version=$Version", "-repository=$UpdateRepository", "-url=$UpdateUrl")
-    if ($UpdatePublicKeyFile) { $updateArgs += "-public-key-file=$((Get-Item -LiteralPath $UpdatePublicKeyFile).FullName)" }
-    if ($UpdateKeyFile) { $updateArgs += "-key-file=$((Get-Item -LiteralPath $UpdateKeyFile).FullName)" }
+if (!$Arch) { $Arch = if ($package) { 'all' } else { $hostArch } }
+$Arch = $Arch.ToLowerInvariant()
+if (!$package -and $Task -ne 'Build' -and $Arch -ne $hostArch) {
+    throw "$Task requires the host architecture ($hostArch)"
+}
+$targets = if ($Arch -eq 'all') { 'amd64', 'arm64' } else { $Arch }
+
+$commonUpdateArgs = @()
+if ($compile) {
+    $official = 'KHWLGH/Relayouter'
+    if (!$UpdateRepository -and !$UpdateUrl) { $UpdateRepository = $official }
+    if ($UpdateRepository -eq $official -and !$UpdatePublicKeyFile) {
+        $UpdatePublicKeyFile = "$PSScriptRoot/tools/update/mygo-update.pub"
+    }
+    $commonUpdateArgs = @("-version=$Version", "-repository=$UpdateRepository", "-url=$UpdateUrl")
+    if ($UpdatePublicKeyFile) { $commonUpdateArgs += "-public-key-file=$((Get-Item -LiteralPath $UpdatePublicKeyFile).FullName)" }
+    if ($UpdateKeyFile) { $commonUpdateArgs += "-key-file=$((Get-Item -LiteralPath $UpdateKeyFile).FullName)" }
     if ($sign) {
-        if ($UpdateHistory) { $updateArgs += "-history=$((Get-Item -LiteralPath $UpdateHistory).FullName)" }
-        elseif (Test-Path -LiteralPath "$PSScriptRoot/dist/updates" -PathType Container) { $updateArgs += "-history=$PSScriptRoot/dist/updates" }
-        $updateArgs += "-out=$PSScriptRoot/dist/updates"
+        $signedDest = "$PSScriptRoot/dist/updates/$Version"
+        if (Test-Path -LiteralPath $signedDest) { throw "Signed release already exists: $signedDest" }
+        if ($UpdateHistory) { $commonUpdateArgs += "-history=$((Get-Item -LiteralPath $UpdateHistory).FullName)" }
+        elseif (Test-Path -LiteralPath "$PSScriptRoot/dist/updates" -PathType Container) { $commonUpdateArgs += "-history=$PSScriptRoot/dist/updates" }
     }
 }
 
 $stage = $null
-$updateFlags = ''
+$previousOS, $previousArch = $env:GOOS, $env:GOARCH
 Push-Location -LiteralPath $PSScriptRoot
 try {
-    if ($updateArgs.Count) {
-        $updateFlags = Invoke-Go -C tools/update run -mod=readonly . @updateArgs -ldflags
-    }
-
+    $env:GOOS, $env:GOARCH = $hostOS, $hostArch
+    $targetArch = $hostArch
     $magpieDir = Invoke-Go list -mod=readonly -tags nogui -f '{{.Module.Dir}}' github.com/yetone/magpie/internal/gui
     # Keep the relative replacement path in Go build metadata reproducible.
     $stage = New-Item -ItemType Directory -Path 'dist/.magpie'
@@ -273,7 +344,16 @@ try {
     New-PackedMagpie $work $magpieDir
     $packedArgs = @('-mod=readonly', "-modfile=$work/go.mod", "-overlay=$work/overlay.json")
     $goRoot = Invoke-Go env GOROOT
-    Write-Licenses
+    if ($package) {
+        $release = (New-Item -ItemType Directory -Path "$work/release").FullName
+        if ($sign) { $signed = (New-Item -ItemType Directory -Path "$work/signed").FullName }
+        if (!$SkipInstaller) {
+            $compiler = (Get-Command makensis.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+            if (!$compiler) { $compiler = Invoke-Go -C tools/update run -mod=readonly ./cmd/nsis }
+        }
+    }
+
+    if ($Task -ne 'Package' -and $Task -ne 'Build') { Write-Licenses }
     if ($Task -eq 'Licenses') {
         Copy-Item -LiteralPath "$work/licenses.gz" -Destination 'assets/licenses.gz' -Force
     }
@@ -311,41 +391,31 @@ try {
         Invoke-Go test @packedArgs -trimpath -tags "$buildTags,smoke" -count=1 -v -run '^TestBackgroundUI$' ./internal/backend
     }
 
-    if ($Task -in 'Build', 'Smoke', 'NativeTray', 'Package', 'Release') {
-        $resource = Join-Path $PSScriptRoot 'relayouter_windows.syso'
-        Invoke-Go run ./internal/winres $Version $resource
-        try {
-            $flags = "-s -w -H=windowsgui -X github.com/egoist/mygo.production=1 -X github.com/yetone/magpie/relayouter/internal/desktop/preferences.clientVersion=$Version"
-            $flags += " -X github.com/yetone/magpie/internal/gateway.RelayouterVersion=$Version"
-            if ($updateFlags) { $flags += " $updateFlags" }
-            Invoke-Go build @packedArgs -trimpath -tags $buildTags -ldflags $flags -o "$work/Relayouter.exe" .
-            Invoke-Go run -mod=readonly ./internal/enginebuild check "$work/Relayouter.exe"
-            Move-Item -LiteralPath "$work/Relayouter.exe" -Destination 'dist/Relayouter.exe' -Force
-        } finally {
-            Remove-Item -LiteralPath $resource
+    if ($compile) {
+        foreach ($targetArch in $targets) {
+            $payload = (New-Item -ItemType Directory -Path "$work/windows-$targetArch").FullName
+            $updateArgs = $commonUpdateArgs + @("-arch=$targetArch")
+            if ($sign) {
+                $updateStage = "$work/updates-$targetArch"
+                $updateArgs += "-out=$updateStage"
+            }
+            $updateFlags = Invoke-Go -C tools/update run -mod=readonly . @updateArgs -ldflags
+            Write-Licenses
+            Build-Executable $payload
+            if ($targetArch -eq $hostArch -and $Task -in 'Smoke', 'Release') {
+                Test-Packaged
+            }
+            if ($package) { Write-ReleasePackage $payload }
         }
     }
-
-    if ($Task -in 'Smoke', 'Release') {
-        Invoke-Go test @packedArgs -trimpath -tags "$buildTags,smoke" -ldflags "-X github.com/egoist/mygo.production=1 $updateFlags" -count=1 -run '^TestPackaged(Metadata|Feed)$' ./internal/appupdate -args "-release-version=$Version"
-        $packedTests = '^Test(Engine.*|Plugin.*|ProviderIconCatalog|ProviderPresetPicker|ResourceMarketOffline|AgentBundleOfficialMarket)$'
-        Invoke-Go test @packedArgs -trimpath -tags $buildTags -count=1 -run $packedTests ./internal/backend ./internal/magpieapi ./internal/desktop ./internal/desktop/connections ./internal/desktop/preferences ./internal/desktop/resources
-        Invoke-Go test @packedArgs -trimpath -tags "$buildTags,smoke" -count=1 ./internal/indexworker ./internal/backend
-        Invoke-Go test @packedArgs -trimpath -tags "$buildTags,smoke" -count=1 -run '^TestLiveGatewayPort$' ./internal/desktop/connections
-    }
-
-    if ($package) {
-        Write-ReleasePackage
-        if ($sign -and $updateFlags) {
-            Invoke-Go -C tools/update run -mod=readonly . @updateArgs "-exe=$PSScriptRoot/dist/Relayouter.exe"
-        }
-    }
+    if ($package) { Publish-Release }
 
     if ($Task -eq 'NativeTray') {
         Invoke-Go test @packedArgs -trimpath -tags "$buildTags,smoke" -count=1 -run '^TestPackagedDesktop$' ./internal/backend -args -native-tray
     }
 } finally {
     Pop-Location
+    $env:GOOS, $env:GOARCH = $previousOS, $previousArch
     if ($stage -and $stage.FullName -eq (Join-Path $PSScriptRoot 'dist/.magpie')) {
         Remove-Item -LiteralPath $stage.FullName -Recurse -Force
     }

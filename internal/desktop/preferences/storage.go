@@ -50,9 +50,9 @@ func (d *Editor) storageSheet(s datadir.State) *core.Sheet {
 		widgets.SheetLink(c, "从 Magpie 导入", "预览本机数据", func() { d.previewStorage(s, s.Dir(datadir.Shared)) })
 		widgets.SheetLink(c, "选择其他目录", "从旧安装或便携版导入", func() { d.previewStorage(s, "") })
 		widgets.SheetLink(c, "新建空白目录", "使用默认配置", func() { d.switchStorage(s, "") })
-		if s.Active != datadir.Shared || len(s.Profiles) > 0 {
+		if len(s.Profiles) > 0 && (!datadir.Portable() || len(s.Profiles) > 1) {
 			widgets.SectionLabel(c, "切换数据目录")
-			if s.Active != datadir.Shared {
+			if !datadir.Portable() && s.Active != datadir.Shared {
 				widgets.SheetLink(c, "共用 Magpie 目录", "直接读写", func() { d.switchStorage(s, datadir.Shared) })
 			}
 			for _, profile := range s.Profiles {
@@ -62,7 +62,11 @@ func (d *Editor) storageSheet(s datadir.State) *core.Sheet {
 				widgets.SheetLink(c.Key(profile.ID), profile.Name, "切换", func() { d.switchStorage(s, profile.ID) }).Label(profile.ID)
 			}
 		}
-		backupNote(c, "独立目录分别保存供应商、资源库、插件和账本。窗口偏好和 Agent 自己的配置文件仍在本机共用。").MarginTop(10)
+		note := "独立目录分别保存供应商、资源库、插件和账本。窗口偏好和 Agent 自己的配置文件仍在本机共用。"
+		if datadir.Portable() {
+			note = "便携版的档案和窗口偏好保存在程序旁的 data 文件夹中。导入安装版时，请选择安装版在此页显示的当前目录。Agent 仍使用本机配置。"
+		}
+		backupNote(c, note).MarginTop(10)
 	}}
 }
 
@@ -164,7 +168,7 @@ func (d *Editor) importConfirmation(s datadir.State, p *datadir.Preview) *core.S
 			widgets.Paragraph(c, s.ProfilesDir()+" 下的新目录")
 			widgets.Heading(c, importTotal(p))
 			widgets.Paragraph(c, strings.Join(labels, "\n"))
-			widgets.Paragraph(c, "导入只复制当前数据，重启后切换。第三方插件需手动启用，快照保存到新目录。原目录和已有独立目录都可随时切回。")
+			widgets.Paragraph(c, "导入只复制当前数据，重启后切换。第三方插件需手动启用，快照保存到新目录。可随时切回当前目录。")
 		},
 		Progress: func(c *ui.Context) { widgets.Empty(c, "正在复制并核对文件…") },
 		Apply:    func(ctx context.Context) (string, error) { return "", s.Import(ctx, p) },

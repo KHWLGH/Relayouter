@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
@@ -20,14 +21,14 @@ import (
 )
 
 const (
-	target     = "windows-amd64"
-	executable = "Relayouter.exe"
+	defaultArch = "amd64"
+	executable  = "Relayouter.exe"
+	guideName   = "Relayouter-Guide"
 )
-
-var manifestName = update.ManifestName(target)
 
 type config struct {
 	version, repository, baseURL string
+	arch, guide                  string
 	publicKeyFile, keyFile       string
 	history, out, changelog      string
 }
@@ -36,6 +37,8 @@ func main() {
 	log.SetFlags(0)
 	var c config
 	flag.StringVar(&c.version, "version", "", "release version without the v prefix")
+	flag.StringVar(&c.arch, "arch", defaultArch, "Windows architecture (amd64 or arm64)")
+	flag.StringVar(&c.guide, "guide", "", "optional offline guide directory to package as Relayouter-Guide")
 	flag.StringVar(&c.repository, "repository", "", "GitHub owner/repo, tags v<version>")
 	flag.StringVar(&c.baseURL, "url", "", "update directory on HTTPS or loopback HTTP")
 	flag.StringVar(&c.publicKeyFile, "public-key-file", "", "optional mygo-update.pub to pin the verification key")
@@ -46,7 +49,7 @@ func main() {
 	flags := flag.Bool("ldflags", false, "print linker flags only (with -out, also preflight signing)")
 	exe := flag.String("exe", "", "file to package as Relayouter.exe")
 	flag.Parse()
-	if flag.NArg() != 0 || *flags == (*exe != "") || (!*flags && c.out == "") {
+	if flag.NArg() != 0 || c.arch == "" || *flags == (*exe != "") || (!*flags && c.out == "") {
 		flag.Usage()
 		os.Exit(2)
 	}
@@ -70,7 +73,7 @@ func (c config) run(exe string) error {
 	if c.out != "" && key == nil {
 		return errors.New("signing requires -key-file or MYGO_UPDATER_PRIVATE_KEY")
 	}
-	versions, err := earlierVersions(c.history, c.version)
+	bases, err := c.earlierVersions()
 	if err != nil {
 		return err
 	}
@@ -86,7 +89,7 @@ func (c config) run(exe string) error {
 		fmt.Println(linkerFlags(feed, c.repository, pub))
 		return nil
 	}
-	return c.writeRelease(exe, dest, base, key, versions)
+	return c.writeRelease(exe, dest, base, key, bases)
 }
 
 func validVersion(s string) bool {
@@ -95,7 +98,18 @@ func validVersion(s string) bool {
 
 var repositoryName = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9-]*/[a-zA-Z0-9_.-]+$")
 
+func (c config) target() string {
+	return "windows-" + cmp.Or(c.arch, defaultArch)
+}
+
+func (c config) manifestName() string {
+	return update.ManifestName(c.target())
+}
+
 func (c config) urls() (feed, base string, err error) {
+	if _, ok := peMachines[c.target()]; !ok {
+		return "", "", fmt.Errorf("unsupported -arch %q: expected amd64 or arm64", c.arch)
+	}
 	if (c.repository == "") == (c.baseURL == "") {
 		return "", "", errors.New("specify exactly one of -repository and -url")
 	}
@@ -106,7 +120,7 @@ func (c config) urls() (feed, base string, err error) {
 		// MyGo's ResolvePrereleaseFeed recognizes this feed and resolves v* tags.
 		// The signed payloads themselves always belong to this exact release.
 		releases := "https://github.com/" + c.repository + "/releases/"
-		return releases + "latest/download/" + manifestName, releases + "download/v" + c.version + "/", nil
+		return releases + "latest/download/" + c.manifestName(), releases + "download/v" + c.version + "/", nil
 	}
 	u, err := url.Parse(c.baseURL)
 	if err != nil || u.Hostname() == "" || u.User != nil || strings.ContainsAny(c.baseURL, "?#") {
@@ -118,7 +132,7 @@ func (c config) urls() (feed, base string, err error) {
 		return "", "", errors.New("updates require HTTPS or loopback HTTP")
 	}
 	base = strings.TrimRight(u.String(), "/") + "/"
-	return base + manifestName, base, nil
+	return base + c.manifestName(), base, nil
 }
 
 func (c config) keys() (ed25519.PublicKey, ed25519.PrivateKey, error) {

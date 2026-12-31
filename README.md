@@ -4,7 +4,7 @@
   <p>Windows 本地 AI 网关，支持托盘切换模型和跨应用用量统计</p>
   <!-- github-only -->
   <p>
-    <a href="docs/USAGE.md#安装与启动"><img src="https://img.shields.io/badge/Windows-x64-2563EB?style=flat-square&amp;labelColor=1E293B" alt="Windows x64 安装说明" /></a>
+    <a href="docs/USAGE.md#安装与启动"><img src="https://img.shields.io/badge/Windows-x64%20%7C%20ARM64-2563EB?style=flat-square&amp;labelColor=1E293B" alt="Windows x64 和 ARM64 安装说明" /></a>
     <a href="https://github.com/egoist/mygo"><img src="https://img.shields.io/badge/MyGo-Native-0284C7?style=flat-square&amp;labelColor=1E293B" alt="MyGo 原生界面" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-475569?style=flat-square&amp;labelColor=1E293B" alt="MIT 许可" /></a>
     <br />
@@ -33,7 +33,7 @@
 
 ## 快速开始
 
-1. 解压 [Windows x64 发行包](https://github.com/KHWLGH/Relayouter/releases)，运行 `Relayouter.exe`。已有 Magpie 配置可[共用目录或导入副本](docs/MAINTENANCE.md#从-magpie-迁移)。
+1. 下载 [Windows 安装包或便携版](https://github.com/KHWLGH/Relayouter/releases)。Intel 和 AMD 电脑选 `amd64`，Windows on ARM 选 `arm64`。[安装与启动](docs/USAGE.md#安装与启动) · [迁移 Magpie 配置](docs/MAINTENANCE.md#从-magpie-迁移)
 2. 在「用量 → 概览」添加供应商或登录订阅，到「供应商 → 可用模型」勾选模型。
 3. 在「Agents」中[给客户端选模型](docs/USAGE.md#接入客户端)，或给其他应用[填写网关地址和密钥](docs/GATEWAY.md)。新开会话发一条消息，在「用量 → 请求」查看结果。
 

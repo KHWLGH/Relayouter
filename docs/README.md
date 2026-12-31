@@ -27,7 +27,7 @@
 
 ---
 
-手册随 Windows ZIP 一起分发。截图由 MyGo 使用示例数据渲染，地址、模型和额度以你的界面为准。
+安装版和便携版均附带离线手册，入口在程序旁的 `Relayouter-Guide/README.md`。截图由 MyGo 使用示例数据渲染，地址、模型和额度以你的界面为准。
 
 <!-- github-only -->
 [开发、测试与发布](DEVELOPMENT.md) · [维护截图和更新日志](DEVELOPMENT.md#维护版本历史与图文指南)

@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"debug/pe"
 	"go/ast"
 	"go/format"
 	"go/parser"
@@ -17,12 +18,12 @@ import (
 )
 
 func main() {
-	if len(os.Args) != 3 {
-		log.Fatal("usage: enginebuild <magpie-dir> <output-dir> | check <exe>")
-	}
-	if os.Args[1] == "check" {
-		checkBinary(os.Args[2])
+	if len(os.Args) == 4 && os.Args[1] == "check" {
+		checkBinary(os.Args[2], os.Args[3])
 		return
+	}
+	if len(os.Args) != 3 {
+		log.Fatal("usage: enginebuild <magpie-dir> <output-dir> | check <exe> <arch>")
 	}
 	for name, adapt := range changes {
 		source := filepath.Join(os.Args[1], "internal", name)
@@ -45,10 +46,18 @@ func main() {
 	}
 }
 
-func checkBinary(path string) {
+func checkBinary(path, arch string) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		log.Fatal(err)
+	}
+	binary, err := pe.NewFile(bytes.NewReader(data))
+	if err != nil {
+		log.Fatal(err)
+	}
+	want := map[string]uint16{"amd64": pe.IMAGE_FILE_MACHINE_AMD64, "arm64": pe.IMAGE_FILE_MACHINE_ARM64}
+	if want[arch] == 0 || binary.Machine != want[arch] {
+		log.Fatalf("expected windows/%s, got PE machine %#x", arch, binary.Machine)
 	}
 	for _, blocked := range []string{
 		"posthog.com", "stats-sent", "install-id", "MAGPIE_STATS_HOST", "usemagpie.ai/api/partners", "/api/plugins/report",

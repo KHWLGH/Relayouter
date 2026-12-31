@@ -1,4 +1,4 @@
-// Package clientprefs stores Relayouter's machine-local display choices.
+// Package clientprefs stores display choices shared by this copy's profiles.
 package clientprefs
 
 import (
@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/magpie/internal/fonts"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/steady"
+	"github.com/yetone/magpie/relayouter/internal/datadir"
 )
 
 // Keep the file limited to the choices the desktop actually uses. In
@@ -64,11 +65,11 @@ func (p *Display) validate() error {
 }
 
 func path() (string, error) {
-	dir, err := os.UserConfigDir()
+	dir, err := datadir.ConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "Relayouter", "display.json"), nil
+	return filepath.Join(dir, "display.json"), nil
 }
 
 // Load is read-only. Callers checking an existing installation can

@@ -2,12 +2,14 @@ package appupdate
 
 import (
 	"crypto/sha256"
+	"debug/pe"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/tc-hib/winres"
@@ -20,12 +22,17 @@ type Previous struct {
 	dir      string
 	From, To string
 	Digest   [sha256.Size]byte
+	Guide    bool
+	FileList bool
 }
 
 func (p Previous) program() string { return filepath.Join(p.dir, "Relayouter.exe") }
 
 func (p Previous) remove() {
-	for _, name := range []string{"started", "release.json", "Relayouter.exe"} {
+	if p.Guide {
+		os.RemoveAll(filepath.Join(p.dir, guideDir))
+	}
+	for _, name := range []string{"started", "release.json", "Relayouter.exe", ".mygo-files"} {
 		os.Remove(filepath.Join(p.dir, name))
 	}
 	os.Remove(p.dir)
@@ -37,6 +44,10 @@ func matchesVersion(path, want string) bool {
 		return false
 	}
 	defer f.Close()
+	image, err := pe.NewFile(f)
+	if err != nil || image.Machine != nativeMachine() {
+		return false
+	}
 	resources, err := winres.LoadFromEXESingleType(f, winres.RT_VERSION)
 	if err != nil {
 		return false
@@ -47,6 +58,13 @@ func matchesVersion(path, want string) bool {
 	}
 	values := info.Table()[version.LangNeutral]
 	return values != nil && (*values)[version.ProductName] == "Relayouter" && (*values)[version.ProductVersion] == want
+}
+
+func nativeMachine() uint16 {
+	if runtime.GOARCH == "arm64" {
+		return pe.IMAGE_FILE_MACHINE_ARM64
+	}
+	return pe.IMAGE_FILE_MACHINE_AMD64
 }
 
 func keepPrevious(exe, from, to string) (*Previous, error) {
@@ -78,6 +96,23 @@ func keepPrevious(exe, from, to string) (*Previous, error) {
 		return nil, err
 	}
 	copy(p.Digest[:], sum.Sum(nil))
+	if list, err := os.ReadFile(filepath.Join(dir, ".mygo-files")); err == nil {
+		if err := os.WriteFile(filepath.Join(stage, ".mygo-files"), list, 0600); err != nil {
+			return nil, err
+		}
+		p.FileList = true
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	guide := filepath.Join(dir, guideDir)
+	if info, err := os.Lstat(guide); err == nil && info.IsDir() {
+		if err := os.CopyFS(filepath.Join(stage, guideDir), os.DirFS(guide)); err != nil {
+			return nil, err
+		}
+		p.Guide = true
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, errors.New("无法保存旧版手册")
+	}
 	data, err := json.Marshal(p)
 	if err == nil {
 		err = os.WriteFile(filepath.Join(p.dir, "release.json"), data, 0600)
@@ -103,18 +138,51 @@ func (p Previous) restore(exe string) error {
 	if err != nil || p.Digest != [sha256.Size]byte(sum.Sum(nil)) || !matchesVersion(p.program(), p.From) {
 		return errors.New("旧版程序校验失败")
 	}
-	// A running Windows executable can be renamed but not overwritten.
-	aside := filepath.Join(filepath.Dir(exe), fmt.Sprintf(".Relayouter.failed.old-%d", os.Getpid()))
-	if _, err := os.Lstat(aside); !errors.Is(err, os.ErrNotExist) {
-		return errors.New("无法暂存失败的版本")
-	}
-	if err := os.Rename(exe, aside); err != nil {
+	// Restore the guide and MyGo ownership list before the program. Undo
+	// earlier renames if Windows still has any of the entries locked.
+	dir := filepath.Dir(exe)
+	if err := checkDirectory(dir); err != nil {
 		return err
 	}
-	if err := os.Rename(p.program(), exe); err != nil {
-		return errors.Join(err, os.Rename(aside, exe))
+	var moved [][2]string
+	var discard []string
+	rename := func(from, to string) error {
+		if err := os.Rename(from, to); err != nil {
+			return err
+		}
+		moved = append(moved, [2]string{from, to})
+		return nil
 	}
-	os.Remove(aside)
+	undo := func(err error) error {
+		for i := len(moved) - 1; i >= 0; i-- {
+			err = errors.Join(err, os.Rename(moved[i][1], moved[i][0]))
+		}
+		return err
+	}
+	for _, entry := range []struct {
+		name  string
+		saved bool
+	}{{guideDir, p.Guide}, {".mygo-files", p.FileList}, {filepath.Base(exe), true}} {
+		path := filepath.Join(dir, entry.name)
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			aside := filepath.Join(dir, fmt.Sprintf(".%s.failed.old-%d", entry.name, os.Getpid()))
+			if _, err := os.Lstat(aside); !errors.Is(err, os.ErrNotExist) {
+				return undo(errors.New("无法暂存失败的版本"))
+			}
+			if err := rename(path, aside); err != nil {
+				return undo(err)
+			}
+			discard = append(discard, aside)
+		}
+		if entry.saved {
+			if err := rename(filepath.Join(p.dir, entry.name), path); err != nil {
+				return undo(err)
+			}
+		}
+	}
+	for _, path := range discard {
+		os.RemoveAll(path)
+	}
 	// The restored version consumes the marker, then ignores this release.
 	return nil
 }
@@ -166,6 +234,7 @@ func startup(exe, current string) (*Previous, bool, string, error) {
 
 func (p *Previous) Confirm() {
 	if p != nil {
+		refreshInstalledVersion(filepath.Dir(p.dir), p.To)
 		p.remove()
 	}
 }

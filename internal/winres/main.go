@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"log"
 	"os"
-	"runtime"
 	"strings"
 
 	"github.com/tc-hib/winres"
@@ -14,8 +13,8 @@ import (
 )
 
 func main() {
-	if len(os.Args) != 3 {
-		log.Fatal("usage: winres version output.syso")
+	if len(os.Args) != 4 {
+		log.Fatal("usage: winres version output.syso arch")
 	}
 	label, path := os.Args[1], os.Args[2]
 	icon, err := winres.LoadICO(bytes.NewReader(assets.WindowsIcon))
@@ -36,7 +35,7 @@ func main() {
 	info.Set(version.LangNeutral, version.OriginalFilename, "Relayouter.exe")
 	resources.SetVersionInfo(info)
 	var object bytes.Buffer
-	if err := resources.WriteObject(&object, winres.Arch(runtime.GOARCH)); err != nil {
+	if err := resources.WriteObject(&object, winres.Arch(os.Args[3])); err != nil {
 		log.Fatal(err)
 	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)

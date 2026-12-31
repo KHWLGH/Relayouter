@@ -1,4 +1,4 @@
-// Package appupdate adapts MyGo's signed updater to Relayouter's portable Windows build.
+// Package appupdate adapts MyGo's signed updater to Relayouter's Windows builds.
 package appupdate
 
 import (
@@ -127,11 +127,22 @@ func Install(ctx context.Context, up *mygo.Update, progress func(int64, int64)) 
 	return prev.program(), nil
 }
 
-// MyGo prunes entries listed by the previous release. In a shared portable
-// directory another MyGo app may own the list, so only accept our own.
+const guideDir = "Relayouter-Guide"
+
+// MyGo prunes entries listed by the previous release. Only accept our
+// managed files, including older releases that shipped just the executable.
 func checkDirectory(dir string) error {
 	data, err := os.ReadFile(filepath.Join(dir, ".mygo-files"))
-	if errors.Is(err, os.ErrNotExist) || err == nil && strings.TrimSpace(string(data)) == "Relayouter.exe" {
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	list := strings.TrimRight(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
+	guide, statErr := os.Lstat(filepath.Join(dir, guideDir))
+	missing := errors.Is(statErr, os.ErrNotExist)
+	switch {
+	case list == guideDir+"\nRelayouter.exe" && (missing || statErr == nil && guide.IsDir()):
+		return nil
+	case missing && (errors.Is(err, os.ErrNotExist) || list == "Relayouter.exe"):
 		return nil
 	}
 	return errors.New("更新记录与本程序不匹配，请将 Relayouter 放入独立目录后重试")

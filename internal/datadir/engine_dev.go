@@ -4,10 +4,10 @@ package datadir
 
 import "github.com/yetone/magpie/internal/appdir"
 
-// Plain go test uses the untouched upstream module. Refuse to silently
-// substitute the installed configuration for a selected private directory.
+// The untouched upstream module supports portable profiles through
+// UseExecutable. Installed private profiles need the packed engine.
 func installedDir() string { return appdir.Config() }
-func Independent() bool    { return false }
+func Independent() bool    { return Portable() }
 
 const supportsProfiles = false
 

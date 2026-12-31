@@ -12,13 +12,26 @@ func TestPortableDirectory(t *testing.T) {
 	if err := checkDirectory(dir); err != nil {
 		t.Fatal(err)
 	}
-	for text, ok := range map[string]bool{"Relayouter.exe\n": true, "other.exe\n": false, "Relayouter.exe\nREADME.md\n": false} {
+	for text, ok := range map[string]bool{
+		"Relayouter.exe\n":                                 true,
+		"Relayouter-Guide\nRelayouter.exe\n":               true,
+		"other.exe\n":                                      false,
+		"Relayouter.exe\nREADME.md\n":                      false,
+		"Relayouter-Guide\nRelayouter.exe\ndata\n":         false,
+		"Relayouter-Guide\nRelayouter.exe\nportable.txt\n": false,
+	} {
 		if err := os.WriteFile(filepath.Join(dir, ".mygo-files"), []byte(text), 0600); err != nil {
 			t.Fatal(err)
 		}
 		if (checkDirectory(dir) == nil) != ok {
 			t.Fatal(text)
 		}
+	}
+	if err := os.Remove(filepath.Join(dir, ".mygo-files")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, guideDir), 0700); err != nil || checkDirectory(dir) == nil {
+		t.Fatal("unexpected claim on an unmanaged directory", err)
 	}
 }
 

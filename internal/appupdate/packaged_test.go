@@ -29,8 +29,8 @@ func (f feedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 // Exercise the production MyGo linker flags, including GitHub's preview
 // tag resolution, without contacting the release server.
 func TestPackagedFeed(t *testing.T) {
-	if *releaseVersion == "" || runtime.GOARCH != "amd64" {
-		t.Skip("run build.ps1 -Task Smoke on Windows amd64")
+	if *releaseVersion == "" {
+		t.Skip("run build.ps1 -Task Smoke on Windows")
 	}
 	testenv.IsolateAccounts(t)
 	if err := settings.Save(settings.Defaults()); err != nil {
@@ -46,7 +46,8 @@ func TestPackagedFeed(t *testing.T) {
 	if Feed == "" || !mygo.Updater.Enabled() {
 		t.Fatal("packaged updater disabled")
 	}
-	if Repository != "" && Feed != ProjectURL()+"/releases/latest/download/update-windows-amd64.json" {
+	manifest := "/update-windows-" + runtime.GOARCH + ".json"
+	if Repository != "" && Feed != ProjectURL()+"/releases/latest/download"+manifest {
 		t.Fatal("unexpected GitHub feed", Feed)
 	}
 	for _, tc := range []struct {
@@ -62,7 +63,7 @@ func TestPackagedFeed(t *testing.T) {
 	} {
 		manifestURL := Feed
 		if tc.preview && Repository != "" {
-			manifestURL = ProjectURL() + "/releases/download/v" + tc.version + "/update-windows-amd64.json"
+			manifestURL = ProjectURL() + "/releases/download/v" + tc.version + manifest
 		}
 		transport := feedTransport(func(req *http.Request) (*http.Response, error) {
 			var body string
@@ -97,7 +98,8 @@ func TestPackagedMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	exe := filepath.Join(t.TempDir(), "Relayouter.exe")
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "Relayouter.exe")
 	if err := os.WriteFile(exe, original, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +107,23 @@ func TestPackagedMetadata(t *testing.T) {
 		t.Fatal("version mismatch", version)
 	}
 	failed := version + "-failed"
+	guide := filepath.Join(dir, guideDir, "README.md")
+	if err := os.Mkdir(filepath.Dir(guide), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, contents := range map[string]string{
+		".mygo-files":                        guideDir + "\nRelayouter.exe\n",
+		"portable.txt":                       "",
+		filepath.Join(guideDir, "README.md"): version,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(contents), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := keepPrevious(exe, version, failed); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(guide, []byte(failed), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(exe, []byte("failed release"), 0700); err != nil {
@@ -119,5 +137,11 @@ func TestPackagedMetadata(t *testing.T) {
 	}
 	if _, again, skipped, err := startup(exe, version); err != nil || again || skipped != failed {
 		t.Fatal("restored launch", err)
+	}
+	if data, err := os.ReadFile(guide); err != nil || string(data) != version {
+		t.Fatal("guide was not rolled back", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "portable.txt")); err != nil || checkDirectory(dir) != nil {
+		t.Fatal("lost portable marker or updater file list", err)
 	}
 }

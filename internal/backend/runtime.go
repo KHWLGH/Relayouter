@@ -4,11 +4,12 @@ package backend
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 	"sync/atomic"
 
+	"github.com/egoist/mygo"
 	"github.com/yetone/magpie/internal/agent"
-	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/claudetui"
 	"github.com/yetone/magpie/internal/cli"
@@ -42,9 +43,14 @@ import (
 )
 
 // ConfigureProcess runs before resolving any profile, including subprocesses.
-// Ignore unrelated data folders beside the executable.
 func ConfigureProcess() {
-	appdir.UseExecutable("")
+	exe, _ := os.Executable()
+	if root := datadir.UseExecutable(exe); root != "" {
+		// MyGo opens crash.log as soon as App.Run starts, before WhenReady.
+		mygo.App.SetPath(mygo.PathUserData, root)
+		mygo.App.SetPath(mygo.PathLogs, root)
+		mygo.App.SetPath(mygo.PathCache, filepath.Join(root, "cache"))
+	}
 	os.Setenv("MAGPIE_NO_STATS", "1")
 	os.Setenv("MAGPIE_PARTNERS", "off")
 	os.Setenv("MAGPIE_OTEL_ENABLED", "false")

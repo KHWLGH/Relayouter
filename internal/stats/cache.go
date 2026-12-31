@@ -23,9 +23,15 @@ type Cache struct {
 	dir, originalCatalog string
 }
 
-// Open runs once before queries. Keep Magpie's derived indexes in Relayouter's
-// cache, while resolving the installed ledger and agent homes as Magpie does.
+// Open runs once before queries. A portable profile already has its own
+// engine cache, including its session permission history and price catalog.
 func Open() (Cache, error) {
+	if appdir.Portable() != "" {
+		sessions.SettleReads()
+		// The profile already separates ledgers. Keep the index for the same
+		// Agent homes when the portable folder moves.
+		return Cache{dir: filepath.Join(appdir.Cache(), indexKey())}, nil
+	}
 	root, err := os.UserCacheDir()
 	if err != nil {
 		return Cache{}, err
@@ -33,14 +39,18 @@ func Open() (Cache, error) {
 	// Magpie may persist the initial session permissions on first access.
 	// Resolve them against its original cache before fingerprinting the ledger.
 	sessions.SettleReads()
-	identity := strings.Join([]string{appdir.Config(), appdir.CodexHome(), appdir.ClaudeDir()}, "\x00")
-	key := sha256.Sum256([]byte(identity))
-	dir := filepath.Join(root, "Relayouter", fmt.Sprintf("%x", key[:10]))
+	dir := filepath.Join(root, "Relayouter", indexKey(appdir.Config()))
 	c := Cache{dir: dir, originalCatalog: catalog.CachePath()}
 	if err := os.Setenv("XDG_CACHE_HOME", dir); err != nil {
 		return Cache{}, err
 	}
 	return c, nil
+}
+
+func indexKey(paths ...string) string {
+	paths = append(paths, appdir.CodexHome(), appdir.ClaudeDir())
+	key := sha256.Sum256([]byte(strings.Join(paths, "\x00")))
+	return fmt.Sprintf("%x", key[:10])
 }
 
 // Import a valid installed catalog only on first use. A subsequent local
@@ -51,6 +61,10 @@ func (c Cache) UpdatePrices() error {
 		return nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
+	}
+	if c.originalCatalog == "" {
+		catalog.Seed()
+		return nil
 	}
 	data, err := os.ReadFile(c.originalCatalog)
 	if err != nil || !json.Valid(data) {

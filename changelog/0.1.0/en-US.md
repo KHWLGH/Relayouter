@@ -21,11 +21,11 @@ The first release of Relayouter for Windows lets you connect agents to models, m
 
 ## Data and updates
 
-- New installations use a separate data directory by default. Existing Magpie users can share their directory or import selected data into a copy and switch after restarting.
+- Choose a Windows x64 or ARM64 installer or portable ZIP. Installed copies can share Magpie’s directory. Portable copies keep settings and profiles in `data` beside the app. Both can import selected Magpie data.
 - Create local snapshots and encrypted backups. Sync and restore through WebDAV, S3-compatible storage, private GitHub repositories, or Azure Blob Storage.
-- Windows x64 builds check GitHub Releases by default. Choose stable or preview releases. Automatic installation is off by default. The updater takes a snapshot, prefers delta downloads, and verifies signatures.
+- Check GitHub Releases for updates matching the app architecture by default. Choose stable or preview releases. Automatic installation is off by default. The updater takes a snapshot, prefers delta downloads, and verifies signatures.
 - Open the project with the Star on GitHub button beside the app name. Read release notes in Chinese or English and search, read, or copy full license texts in the app.
-- The ZIP includes Chinese and English landing pages and illustrated guides to connecting Codex, tracing rate limits and fallbacks, assigning skills, and migrating data.
+- The offline manual updates with the app. It covers connecting Codex, tracing rate limits and fallbacks, assigning skills, and migrating data.
 
 ## Desktop and compatibility
 

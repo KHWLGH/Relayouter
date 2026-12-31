@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/relayouter/internal/backend"
+	"github.com/yetone/magpie/relayouter/internal/datadir"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/history"
 	"github.com/yetone/magpie/relayouter/internal/desktop/inspector"
@@ -20,12 +21,12 @@ import (
 
 func (d *desktop) loadPreferences() {
 	d.Options.Lines = true
-	dir, err := os.UserConfigDir()
+	dir, err := datadir.ConfigDir()
 	if err != nil {
 		d.unreadablePreferences()
 		return
 	}
-	d.prefFile = filepath.Join(dir, "Relayouter", "window.json")
+	d.prefFile = filepath.Join(dir, "window.json")
 	data, err := os.ReadFile(d.prefFile)
 	if errors.Is(err, os.ErrNotExist) {
 		d.migrateGateway()

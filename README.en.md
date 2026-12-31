@@ -4,7 +4,7 @@
   <p>Local AI gateway for Windows with tray controls and usage tracking</p>
   <!-- github-only -->
   <p>
-    <a href="docs/USAGE.md#安装与启动"><img src="https://img.shields.io/badge/Windows-x64-2563EB?style=flat-square&amp;labelColor=1E293B" alt="Windows x64 installation" /></a>
+    <a href="docs/USAGE.md#安装与启动"><img src="https://img.shields.io/badge/Windows-x64%20%7C%20ARM64-2563EB?style=flat-square&amp;labelColor=1E293B" alt="Windows x64 and ARM64 installation" /></a>
     <a href="https://github.com/egoist/mygo"><img src="https://img.shields.io/badge/MyGo-Native-0284C7?style=flat-square&amp;labelColor=1E293B" alt="MyGo native UI" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-475569?style=flat-square&amp;labelColor=1E293B" alt="MIT License" /></a>
     <br />
@@ -35,7 +35,7 @@
 
 The desktop interface and illustrated guides are in Simplified Chinese.
 
-1. Download and extract the [Windows x64 ZIP](https://github.com/KHWLGH/Relayouter/releases) and run `Relayouter.exe`. If you already use Magpie, you can [share its data directory or import a copy](docs/MAINTENANCE.md#从-magpie-迁移).
+1. Download the [Windows installer or portable ZIP](https://github.com/KHWLGH/Relayouter/releases). Choose `amd64` for Intel or AMD and `arm64` for Windows on ARM. Run the installer or extract the ZIP and open `Relayouter.exe`. [Migrate from Magpie](docs/MAINTENANCE.md#从-magpie-迁移).
 2. Under **用量 → 概览**, add a provider (**添加供应商**) or sign in (**登录订阅**). Enable a model under **供应商 → 可用模型**.
 3. [Select a gateway model](docs/USAGE.md#接入客户端) under **Agents → 快捷切换**, or [enter the gateway URL and key](docs/GATEWAY.md) in another app. Send a message in a new session and check **用量 → 请求** for the result.
 

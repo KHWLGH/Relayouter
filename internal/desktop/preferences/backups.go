@@ -75,7 +75,9 @@ func (p *backupPage) rows(c *ui.Context) {
 	})
 	settingHeading(c, "本机数据")
 	mode := "共用 Magpie 目录"
-	if datadir.Independent() {
+	if datadir.Portable() {
+		mode = "便携目录"
+	} else if datadir.Independent() {
 		mode = "独立目录"
 	}
 	settingLink(c, "数据目录与迁移", mode, p.OpenStorage)

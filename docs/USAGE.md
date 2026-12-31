@@ -8,13 +8,20 @@
 
 ## 安装与启动
 
-在 [Releases](https://github.com/KHWLGH/Relayouter/releases) 下载文件名以 `windows-amd64.zip` 结尾的 Windows x64 发行包。解压到可写目录，双击 `Relayouter.exe`。
+在 [Releases](https://github.com/KHWLGH/Relayouter/releases) 下载适合这台电脑的版本。打开 Windows「设置 → 系统 → 系统信息」，在「系统类型」里查看处理器架构。x64 选 `amd64`，ARM64 选 `arm64`。
+
+| 下载文件 | 启动方式 | 数据位置 |
+| --- | --- | --- |
+| `*-setup.exe` 安装版 | 双击安装，随后从开始菜单打开 | 当前 Windows 用户的[应用数据目录](REFERENCE.md#本机文件) |
+| `*-portable.zip` 便携版 | 完整解压到可写目录，双击 `Relayouter.exe` | 程序旁的 `data` 文件夹 |
+
+便携版靠 `portable.txt` 识别数据位置。移动程序时先退出，再移动整个文件夹。两种版本都可从 `Relayouter-Guide/README.md` 离线阅读图文手册。
 
 <!-- github-only -->
 如果所需版本还没有发行包，可以[从源码构建](DEVELOPMENT.md#本地开发)。在项目根目录运行 `.\build.ps1 -Task Build`，然后打开 `dist\Relayouter.exe`。
 <!-- /github-only -->
 
-已有 Magpie 配置时，先到「设置 → 备份与恢复」[确认数据目录](MAINTENANCE.md#从-magpie-迁移)。如果供应商和模型已经可用，直接[接入客户端](#接入客户端)。
+已有 Magpie 配置时，安装版可沿用原目录，便携版可[导入副本](MAINTENANCE.md#从-magpie-迁移)。如果供应商和模型已经可用，直接[接入客户端](#接入客户端)。
 
 ## 添加模型
 

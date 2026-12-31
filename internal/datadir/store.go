@@ -14,6 +14,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/filelock"
 	"github.com/yetone/magpie/internal/steady"
 )
@@ -32,11 +33,12 @@ type State struct {
 	root     string
 }
 
-func (s State) path() string        { return filepath.Join(s.root, "storage.json") }
-func (s State) ProfilesDir() string { return filepath.Join(s.root, "profiles") }
+func (s State) path() string                { return filepath.Join(s.root, "storage.json") }
+func (s State) ProfilesDir() string         { return filepath.Join(s.root, "profiles") }
+func (s State) profileDir(id string) string { return filepath.Join(s.ProfilesDir(), id) }
 
 func (s State) Name(id string) string {
-	if id == Shared {
+	if id == Shared && !Portable() {
 		return "共用 Magpie 目录"
 	}
 	for _, p := range s.Profiles {
@@ -49,9 +51,16 @@ func (s State) Name(id string) string {
 
 func (s State) Dir(id string) string {
 	if id == Shared {
+		if Portable() {
+			return magpieSource
+		}
 		return installedDir()
 	}
-	return filepath.Join(s.ProfilesDir(), id)
+	dir := s.profileDir(id)
+	if Portable() {
+		return filepath.Join(dir, appdir.DataName)
+	}
+	return dir
 }
 
 func (s State) valid() bool {
@@ -69,14 +78,16 @@ func (s State) valid() bool {
 }
 
 func Read() (State, error) {
-	dir, err := os.UserConfigDir()
+	dir, err := ConfigDir()
 	if err != nil {
 		return State{}, err
 	}
-	s := State{root: filepath.Join(dir, "Relayouter")}
+	s := State{root: dir}
 	b, err := steady.ReadFile(s.path())
 	if errors.Is(err, os.ErrNotExist) {
-		s.Active = Shared
+		if !Portable() {
+			s.Active = Shared
+		}
 		return s, nil
 	}
 	if err != nil {
@@ -95,7 +106,11 @@ func (s State) check(id string) error {
 	if id == Shared {
 		return nil
 	}
-	for _, dir := range []string{s.ProfilesDir(), s.Dir(id)} {
+	dirs := []string{s.ProfilesDir(), s.profileDir(id)}
+	if Portable() {
+		dirs = append(dirs, s.Dir(id))
+	}
+	for _, dir := range dirs {
 		if info, err := os.Lstat(dir); err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 			return fmt.Errorf("请恢复独立数据目录后重试，无法打开 %s", dir)
 		}
@@ -135,7 +150,7 @@ func Start(desktop bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !supportsProfiles && (s.Active != Shared || s.Pending != "") {
+	if !Portable() && !supportsProfiles && (s.Active != Shared || s.Pending != "") {
 		return "", errors.New("请使用 build.ps1 构建 Relayouter 以加载独立数据目录")
 	}
 	notice := ""
@@ -152,11 +167,11 @@ func Start(desktop bool) (string, error) {
 			return "", err
 		}
 		s = next
-	} else if supportsProfiles && len(s.Profiles) == 0 && fresh(s) {
+	} else if len(s.Profiles) == 0 && fresh(s) {
 		// A helper and the desktop can race on the first launch.
 		if err := s.create(context.Background(), "初始独立目录", true, nil); err != nil {
 			existing, readErr := Read()
-			if readErr != nil || existing.Active == Shared {
+			if readErr != nil || existing.Active == "" || existing.Active == Shared {
 				return "", err
 			}
 			s = existing
@@ -167,6 +182,9 @@ func Start(desktop bool) (string, error) {
 	if err := s.check(s.Active); err != nil {
 		return "", err
 	}
+	if Portable() {
+		return notice, selectPortable(s.Dir(s.Active))
+	}
 	dir := ""
 	if s.Active != Shared {
 		dir = s.Dir(s.Active)
@@ -176,7 +194,10 @@ func Start(desktop bool) (string, error) {
 }
 
 func fresh(s State) bool {
-	if os.Getenv("XDG_CONFIG_HOME") != "" {
+	if Portable() {
+		return true
+	}
+	if !supportsProfiles || os.Getenv("XDG_CONFIG_HOME") != "" {
 		return false
 	}
 	for _, p := range []string{s.path(), installedDir(), filepath.Join(s.root, "window.json"), filepath.Join(s.root, "display.json")} {
@@ -220,17 +241,23 @@ func (s State) create(ctx context.Context, name string, initial bool, fill func(
 		return err
 	}
 	p := Profile{ID: hex.EncodeToString(key[:]), Name: name}
-	dir := s.Dir(p.ID)
-	if err := os.Mkdir(dir, 0700); err != nil {
+	profile := s.profileDir(p.ID)
+	if err := os.Mkdir(profile, 0700); err != nil {
 		return err
 	}
 	// Only storage.json publishes this new, unique directory.
 	committed := false
 	defer func() {
 		if !committed {
-			_ = os.RemoveAll(dir)
+			_ = os.RemoveAll(profile)
 		}
 	}()
+	dir := s.Dir(p.ID)
+	if Portable() {
+		if err := os.Mkdir(dir, 0700); err != nil {
+			return err
+		}
+	}
 	if fill != nil {
 		if err := fill(dir); err != nil {
 			return err

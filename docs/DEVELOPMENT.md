@@ -4,20 +4,26 @@
 
 ## 本地开发
 
-在 Windows PowerShell 或 PowerShell 7 中运行。目标平台是 Windows amd64。Go 最低版本、MyGo 和 Magpie 的版本见 [go.mod](../go.mod)。在项目根目录运行 `go version` 和 `go list -m github.com/egoist/mygo github.com/yetone/magpie` 可核对本机构建环境。
+在 Windows x64 或 ARM64 上使用 PowerShell 7。Go 最低版本、MyGo 和 Magpie 的版本见 [go.mod](../go.mod)。在项目根目录运行 `go version` 和 `go list -m github.com/egoist/mygo github.com/yetone/magpie` 可核对本机构建环境。
 
 | 命令 | 用途 |
 | --- | --- |
-| `.\build.ps1` | 完整检查、构建 `dist\Relayouter.exe`，后台验证通过后输出带版本的 ZIP 和 SHA-256 校验文件 |
+| `.\build.ps1` | 完整检查、构建双架构安装器和便携 ZIP，运行本机架构的后台验证，生成校验文件 |
 | `.\build.ps1 -Task Check` | 检查格式、依赖、静态分析并运行测试 |
 | `.\build.ps1 -Task Build` | 直接构建，适合本地迭代 |
-| `.\build.ps1 -Task Package` | 重新构建 EXE、分发包与校验文件，适合单独检查分发内容 |
+| `.\build.ps1 -Task Package` | 构建两个架构的安装器、便携 ZIP 和校验文件 |
+| `.\build.ps1 -Task Package -Arch arm64` | 仅构建 ARM64 的两种发行包 |
+| `.\build.ps1 -Task Package -Arch amd64 -SkipInstaller` | 仅生成 x64 便携 ZIP 及校验文件 |
 | `.\build.ps1 -Task Screenshots` | 使用 MyGo 渲染双语首页和图文指南引用的截图 |
 | `.\build.ps1 -Task Licenses` | 升级依赖或修改许可后，刷新直接运行 Go 和界面测试使用的 [许可快照](../assets/licenses.gz) |
 | `.\build.ps1 -Task Background` | 在内存中验证托盘、雨滴和快捷键，再通过 MyGo 自动化插件在隐藏的主窗口和托盘面板中切换模型 |
 | `.\build.ps1 -Task Smoke` | 后台验证界面、独立启动、端口恢复与迁移、限流转交、预算拦截、路由与用量记录、索引更新和错误恢复 |
 | `.\build.ps1 -Task NativeTray` | 前台专项测试，会显示真实窗口、托盘面板和 Windows 右键菜单 |
 | `go run -tags nogui .` | 在控制台启动原生客户端 |
+
+`Build` 默认构建本机架构。`Build`、`Package`、`Release` 均可用 `-Arch amd64`、`-Arch arm64` 或 `-Arch all`。本机程序在 `dist\Relayouter.exe`，交叉编译的程序在 `dist\windows-<架构>\Relayouter.exe`。交叉构建会验证 PE 架构、产品版本和内核裁剪结果。请在对应架构的 Windows 机器上运行 `.\build.ps1 -Task Smoke` 验证启动、更新和恢复。
+
+安装器优先使用 PATH 中的 `makensis.exe`，否则由 MyGo 复用缓存或下载并校验其锁定的 NSIS 版本。[安装脚本](../tools/windows/installer.nsi) 以当前用户权限运行，默认安装到 `%LOCALAPPDATA%\Programs\Relayouter`。安装和卸载都支持 `/S` 静默模式。便携 ZIP 包含 `portable.txt`，首次启动后会在同级建立 `data`。
 
 `nogui` 控制 Magpie 的原版 GUI。运行 `go test -trimpath -tags nogui ./...` 可以覆盖所有包，单独运行界面集成测试可指定 `./internal/desktop`。构建脚本还为 EXE 嵌入产品版本和图标，使用 MyGo 的生产标志关闭界面检查器和动态库自动下载。分发包内含使用说明、Go 和字体许可，以及按实际构建依赖收集的模块根目录和已引用包目录中的许可与声明。
 
@@ -29,15 +35,15 @@
 
 在 [CHANGELOG.md](../CHANGELOG.md) 顶部增加版本索引，每个版本在 `changelog/<版本号>/` 维护 `zh-CN.md` 和 `en-US.md`。沿用 [0.1.0 中文](../changelog/0.1.0/zh-CN.md) 和 [English](../changelog/0.1.0/en-US.md) 的格式。第一段为版本号和日期，第二段为语言链接，后面用普通段落、二级标题和单行列表项写正文。客户端按语义版本倒序读取，签名更新清单取对应版本的双语正文。运行 `go test ./changelog` 检查索引、日期和双语文件。
 
-在 [build.ps1](../build.ps1) 的 `$guides` 中登记随 ZIP 发布的文档。首页使用 `docs/screenshots/`，指南使用 `screenshots/`。脚本识别 Markdown 图片和 HTML 的 `src`、`srcset`，从 `TestPreview`、`TestAboutDocuments`、`TestSettingsUpdates`、`TestBackupCompactRows` 和 `TestPluginLayout` 的原生预览中按文件名取图。仅在线展示的徽章和源码链接放在 `<!-- github-only -->` 与 `<!-- /github-only -->` 之间。
+在 [build.ps1](../build.ps1) 的 `$guides` 中登记随程序发布的文档。首页使用 `docs/screenshots/`，指南使用 `screenshots/`。脚本识别 Markdown 图片和 HTML 的 `src`、`srcset`，从 `TestPreview`、`TestAboutDocuments`、`TestSettingsUpdates`、`TestBackupCompactRows` 和 `TestPluginLayout` 的原生预览中按文件名取图。仅在线展示的徽章和源码链接放在 `<!-- github-only -->` 与 `<!-- /github-only -->` 之间。
 
 示例模型集中在 [preview_test.go](../internal/desktop/preview_test.go) 的 `previewProviders`。每组首项用于概览、路由与 Agent 预览。更换示例前核对厂商的模型 ID 和上下文窗口，正文中的接入步骤用实际返回的模型列表。运行 `.\build.ps1 -Task Screenshots`，对照正文检查浅色、深色和窄窗口截图。设置 `RELAYOUTER_PREVIEWS` 后运行 `.\build.ps1 -Task Background`，可查看隐藏窗口和 F12 检查器的截图。
 
-构建脚本按发行依赖重新生成许可，压缩后通过 Go overlay 嵌入 EXE。同一批模块声明写入 ZIP 的 `THIRD-PARTY.txt`。ZIP 同时包含项目许可、日志索引、双语正文、指南及其引用的截图。
+构建脚本按发行依赖重新生成许可，压缩后通过 Go overlay 嵌入 EXE。同一批模块声明写入 `Relayouter-Guide/THIRD-PARTY.txt`。手册目录还包含项目许可、日志索引、双语正文、指南及其引用的截图。安装器、便携 ZIP 和更新包使用同一份手册。
 
 ## 生成签名更新包
 
-Windows amd64 构建默认使用 `KHWLGH/Relayouter` 和[仓库内的公钥](../tools/update/mygo-update.pub)。`Build` 和普通 `Package` 已能检查更新。制作发布用的更新包时，向 `Release` 或 `Package` 传入配对的私钥。签名针对更新归档和差分包，ZIP 单独提供 SHA-256 校验文件。
+两个架构均默认使用 `KHWLGH/Relayouter` 和[仓库内的公钥](../tools/update/mygo-update.pub)。`Build` 和普通 `Package` 已能检查更新。制作发布用的更新包时，向 `Release` 或 `Package` 传入配对的私钥。签名针对更新归档和差分包，安装器和便携 ZIP 另附 SHA-256 校验文件。
 
 ```powershell
 .\build.ps1 -Task Release -Version 0.1.0 -UpdateKeyFile "$env:APPDATA\Relayouter\update-keys\mygo-update.key"
@@ -51,18 +57,22 @@ Windows amd64 构建默认使用 `KHWLGH/Relayouter` 和[仓库内的公钥](../
 
 | 文件 | 用途 |
 | --- | --- |
-| `dist\Relayouter-0.1.0-windows-amd64.zip` 和同名 `.zip.sha256` | 用户首次安装与手动升级 |
-| `dist\updates\0.1.0\Relayouter-0.1.0-windows-amd64.tar.gz` | 仅含 `Relayouter.exe` 的全量更新 |
-| `dist\updates\0.1.0\update-windows-amd64.json` | 版本号、双语说明、下载地址和签名 |
+| `dist\Relayouter-0.1.0-windows-<架构>-setup.exe` | 当前用户安装器 |
+| `dist\Relayouter-0.1.0-windows-<架构>-portable.zip` | 便携版 |
+| `dist\SHA256SUMS` | 本次打包的安装器及便携 ZIP 校验值 |
+| `dist\updates\0.1.0\Relayouter-0.1.0-windows-<架构>.tar.gz` | 程序和手册的签名全量更新 |
+| `dist\updates\0.1.0\update-windows-<架构>.json` | 版本号、双语说明、下载地址和签名 |
 
-第一版没有差分包。以后连同该版本目录中的所有 `.delta` 文件一起上传。核对清单指向同一标签的附件地址。稳定版发布时设为最新正式版，预览版勾选预发布。稳定通道读取 [latest/download 下的固定清单](https://github.com/KHWLGH/Relayouter/releases/latest/download/update-windows-amd64.json)，预览通道通过 GitHub API 选择最高的已发布版本。发布后用同版本客户端点「检查更新」，应显示「当前通道暂无新版本」。
+将 `<架构>` 分别替换为 `amd64` 和 `arm64`。同一版本的两个架构应通过一次 `-Arch all` 构建生成。两个目标均完成后，脚本才将签名归档与清单一起写入版本目录。安装器和 ZIP 内的 `.mygo-files` 只列出 `Relayouter.exe` 和 `Relayouter-Guide`。更新时程序和手册一同替换，便携标记和用户数据独立保存。
 
-`dist\updates\<版本号>` 包含更新清单 `update-windows-amd64.json`、只含 EXE 的签名全量归档和可用的增量包。默认从 `dist\updates` 查找最近三个较早的版本，包含预览版。可通过 `-UpdateHistory` 指向其他历史目录，每个版本子目录保留原清单和签名归档，或放入可信的旧版 `Relayouter.exe`。体积达到全量包大小的补丁会被丢弃。
+首次发布时核对每份清单指向同一标签、同一架构的附件。稳定通道读取 GitHub Releases 的 `latest/download/update-windows-<架构>.json`，预览通道通过 GitHub API 选择最高的已发布版本。发布后用同版本客户端点「检查更新」，应显示「当前通道暂无新版本」。
+
+后续版本同时上传生成的 `.delta` 文件。脚本默认从 `dist\updates` 查找同架构最近三个较早版本，包含预览版。可通过 `-UpdateHistory` 指向其他历史目录。每个版本子目录保留原清单和签名归档。仅有裸 `Relayouter.exe` 的历史版本按旧版 x64 读取。体积达到全量包大小的补丁会被丢弃。
 
 ### 自定义更新源
 
 - 使用 `-UpdateRepository owner/repo` 指定另一仓库，用 `-UpdatePublicKeyFile` 提供对应公钥。自定义更新源签名时只指定私钥可推导公钥。
-- 自建发布源时，用 `-UpdateUrl https://example.org/relayouter/` 替换 `-UpdateRepository`，先上传更新包，再上传清单。自建目录提供单份清单，稳定通道会忽略预览版清单。本机测试可使用 HTTP 回环地址。
+- 自建发布源时，用 `-UpdateUrl https://example.org/relayouter/` 替换 `-UpdateRepository`，先上传更新包，再上传清单。自建目录按架构各提供一份清单，稳定通道会忽略预览版清单。本机测试可使用 HTTP 回环地址。
 
 ## 代码入口
 
