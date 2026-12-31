@@ -32,7 +32,7 @@ The first release of Relayouter for Windows lets you connect agents to models, m
 
 ## Desktop and compatibility
 
-- Tray startup builds the usage index in the background and initializes the renderer when the main window first opens. This reduces tray memory use and brings the gateway online sooner.
+- Relayouter builds the usage index in the background at tray startup and initializes the renderer when the main window first opens. After 20 seconds back in the tray, it releases rendering resources and keeps the current page and filters.
 - Relayouter imports existing appearance, tray, gateway startup, update proxy, and scheduled backup preferences on first use, then saves them independently.
 - Model selectors and reasoning controls line up in the tray. Settings and quick search show only options that Relayouter supports.
 - Fixed detection and restoration of status lines and built-in MCP commands for Codex and Claude Code. Fewer dependencies and compressed assets reduce the Windows package size.

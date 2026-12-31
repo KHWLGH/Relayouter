@@ -115,6 +115,8 @@ function Write-Licenses {
     $notices = [Text.StringBuilder]::new()
     foreach ($module in $modules) {
         $name, $revision, $dir, $unused = $module.Group[0].Split('|')
+        # The local window adapter is part of Relayouter and covered by its MIT notice.
+        if ($dir -eq (Join-Path $PSScriptRoot 'internal/mygoview')) { continue }
         [void]$notices.AppendLine("==== $name $revision ====")
         $dirs = @($dir) + @($module.Group | ForEach-Object { $_.Split('|')[3] })
         $files = Get-ChildItem -LiteralPath ($dirs | Sort-Object -Unique) -File | Where-Object {
@@ -353,8 +355,10 @@ try {
             throw "Run gofmt -w on $unformatted"
         }
         Invoke-Go mod tidy -diff
-        Invoke-Go vet @packedArgs -trimpath -tags $buildTags ./...
-        Invoke-Go test @packedArgs -trimpath -tags $buildTags -count=1 ./...
+        # ./... stops at the nested module that connects to MyGo's surface.
+        $packages = @('./...', 'github.com/egoist/mygo/relayouter-view')
+        Invoke-Go vet @packedArgs -trimpath -tags $buildTags @packages
+        Invoke-Go test @packedArgs -trimpath -tags $buildTags -count=1 @packages
         Invoke-Go -C tools/update mod tidy -diff
         Invoke-Go -C tools/update vet -mod=readonly ./...
         Invoke-Go -C tools/update test -mod=readonly -count=1 ./...

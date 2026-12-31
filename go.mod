@@ -3,8 +3,11 @@ module github.com/yetone/magpie/relayouter
 
 go 1.27.5
 
+replace github.com/egoist/mygo/relayouter-view => ./internal/mygoview
+
 require (
 	github.com/egoist/mygo v0.11.1
+	github.com/egoist/mygo/relayouter-view v0.0.0
 	github.com/tc-hib/winres v0.3.1
 	github.com/tidwall/jsonc v0.3.3
 	github.com/yetone/magpie v0.1.8124

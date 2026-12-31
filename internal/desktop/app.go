@@ -5,10 +5,10 @@ import (
 	"errors"
 	"log"
 	"os"
-	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
+	mygoview "github.com/egoist/mygo/relayouter-view"
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/fx"
 	"github.com/yetone/magpie/internal/gateway"
@@ -216,38 +216,30 @@ func (d *desktop) start(chooser *mygo.Window, cancel context.CancelFunc) {
 	})
 }
 
-// MyGo renders the first frame even for Hidden windows. Keep the native
-// window for tray commands, message dispatch and shutdown, but attach the
-// view only when the window first shows. UI automation draws offscreen.
 func (d *desktop) newMainWindow(opts mygo.WindowOptions) *mygo.Window {
-	if !opts.Hidden || backgroundAutomation {
+	if backgroundAutomation {
+		// The inspector needs the main view even when drawing offscreen.
 		return mygo.NewWindow(opts)
 	}
-	d.awaitingView = true
-	content, attach := deferContent(opts.Content.AttachContent)
-	opts.Content = content
+	d.awaitingView = opts.Hidden
+	view := mygoview.New(opts.Content, opts.Hidden)
+	opts.Content = view
 	win := mygo.NewWindow(opts)
-	win.OnShow(sync.OnceFunc(func() {
+	win.OnHide(view.Hide)
+	win.OnClosed(view.CancelRelease)
+	win.OnShow(func() {
+		view.Show()
+		if !d.awaitingView {
+			return
+		}
 		d.awaitingView = false
-		attach()
 		if d.Index != nil || d.RefreshError != "" {
 			d.Read()
 			d.loadSection()
 		}
-	}))
+	})
 	return win
 }
-
-// Infer MyGo's private connection type from Content.AttachContent. Both
-// callbacks run on the main thread and the connection belongs to one window.
-type pendingView[T any] struct{ conn T }
-
-func deferContent[T any](attach func(T)) (*pendingView[T], func()) {
-	view := new(pendingView[T])
-	return view, func() { attach(view.conn) }
-}
-
-func (v *pendingView[T]) AttachContent(conn T) { v.conn = conn }
 
 func (d *desktop) RestartUpdated() {
 	if d.Saving || d.GatewayBusy || d.Dialog != nil {

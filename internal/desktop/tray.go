@@ -22,6 +22,11 @@ func (d *desktop) revealWindow() {
 		return
 	}
 	d.Win.Show()
+	// Windows can apply a launcher's SW_HIDE to the first ShowWindow
+	// call even when the user requested the window from the tray.
+	if !d.Win.IsVisible() {
+		d.Win.Show()
+	}
 	if d.Win.IsMinimized() {
 		d.Win.Restore()
 	}
