@@ -7,7 +7,7 @@ require (
 	github.com/egoist/mygo v0.11.1
 	github.com/tc-hib/winres v0.3.1
 	github.com/tidwall/jsonc v0.3.3
-	github.com/yetone/magpie v0.1.7906
+	github.com/yetone/magpie v0.1.8124
 	golang.org/x/crypto v0.62.0
 	golang.org/x/mod v0.43.0
 	golang.org/x/net v0.65.0
@@ -153,4 +153,14 @@ require (
 	modernc.org/libc v1.79.0 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
+)
+
+// Mirror the engine's local replacements at the same commit as the release.
+// Go ignores replace directives in dependencies and omits nested modules.
+replace (
+	git.sr.ht/~jackmordaunt/go-toast/v2 => github.com/yetone/magpie/third_party/go-toast/v2 v2.0.0-20261231111714-445d39fa0e3e
+	github.com/asaskevich/govalidator => github.com/yetone/magpie/third_party/govalidator v0.0.0-20261231111714-445d39fa0e3e
+	github.com/atotto/clipboard => github.com/yetone/magpie/third_party/clipboard v0.0.0-20261231111714-445d39fa0e3e
+	github.com/santhosh-tekuri/jsonschema/v6 => github.com/yetone/magpie/third_party/jsonschema/v6 v6.0.0-20261231111714-445d39fa0e3e
+	gopkg.in/yaml.v3 => github.com/yetone/magpie/third_party/yaml.v3 v0.0.0-20261231111714-445d39fa0e3e
 )

@@ -102,7 +102,7 @@ function New-PackedMagpie($work, $source) {
 }
 
 function Write-Licenses {
-    $format = '{{if and .Module (not .Module.Main)}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}|{{.Dir}}{{end}}'
+    $format = '{{if and .Module (not .Module.Main)}}{{.Module.Path}}|{{.Module.Version}}{{with .Module.Replace}}{{if .Version}} => {{.Path}} {{.Version}}{{end}}{{end}}|{{.Module.Dir}}|{{.Dir}}{{end}}'
     $virtual = Join-Path $work 'src'
     $packages = Invoke-TargetGo list @packedArgs -tags $buildTags -deps -f $format . |
         Where-Object { $_ } | ForEach-Object { $_.Replace($virtual, $magpieDir) }
