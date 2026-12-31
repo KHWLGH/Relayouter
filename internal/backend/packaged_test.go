@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -508,7 +509,7 @@ func checkForwarding(t *testing.T, root, addr string, owner int) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		switch request.Model {
-		case "budget":
+		case "budget-with-reads", "budget-without-reads":
 			budgetCalls.Add(1)
 		case "demo":
 			// The upstream is still answering, so the same trace the
@@ -541,13 +542,23 @@ func checkForwarding(t *testing.T, root, addr string, owner int) {
 		fmt.Fprintf(w, `{"id":"test","model":%q,"object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"relay-ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":7,"prompt_tokens_details":{"cached_tokens":3},"completion_tokens":2,"total_tokens":9}}`, request.Model)
 	}))
 	defer upstream.Close()
-	if err := provider.Save(provider.Provider{
-		ID: "localtest", Name: "Local", Chat: upstream.URL + "/v1", Key: "sample-key",
-		Keys: []provider.KeyAccount{{Name: "Standby", Key: "backup-key"}}, Routing: provider.Ordered,
-		Models: []string{"other", "demo", "failover", "budget"}, NoBalanceProbe: true,
-	}); err != nil {
-		t.Fatal(err)
+	// The test writes from a different process. Overlapping gateway requests
+	// can share a cached catalog. Publish the model and its budget in one
+	// write, then observe that revision without spending tokens on a retry.
+	configure := func(model string, budgets ...provider.SpendCap) {
+		t.Helper()
+		if err := provider.Save(provider.Provider{
+			ID: "localtest", Name: "Local", Chat: upstream.URL + "/v1", Key: "sample-key",
+			Keys: []provider.KeyAccount{{Name: "Standby", Key: "backup-key"}}, Routing: provider.Ordered,
+			Models: []string{"other", "demo", "failover", model}, NoBalanceProbe: true, Budgets: budgets,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		waitUntil(t, "gateway did not load localtest/"+model, func() bool {
+			return slices.Contains(listedModels(t, addr, gateway.TokenFor("codex"), "codex_cli_rs/0.160.0"), "localtest/"+model)
+		})
 	}
+	configure("budget")
 	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 10 * time.Second}
 	call := func(model string, status int) {
 		t.Helper()
@@ -572,25 +583,19 @@ func checkForwarding(t *testing.T, root, addr string, owner int) {
 	// Two paid calls consumed 12 ordinary tokens plus 6 cache reads.
 	// Changing the cache policy must take effect in the running gateway.
 	limit := provider.SpendCap{Period: provider.SpendDay, Tokens: 13, CacheReads: true}
-	if err := provider.SetTokenBudget("localtest", limit.Period, &limit); err != nil {
-		t.Fatal(err)
-	}
-	call("budget", http.StatusTooManyRequests)
+	configure("budget-with-reads", limit)
+	call("budget-with-reads", http.StatusTooManyRequests)
 	if budgetCalls.Load() != 0 {
 		t.Fatal("the gateway contacted the upstream after reaching a token budget")
 	}
 	limit.CacheReads = false
-	if err := provider.SetTokenBudget("localtest", limit.Period, &limit); err != nil {
-		t.Fatal(err)
-	}
-	call("budget", 200)
-	call("budget", http.StatusTooManyRequests)
+	configure("budget-without-reads", limit)
+	call("budget-without-reads", 200)
+	call("budget-without-reads", http.StatusTooManyRequests)
 	if budgetCalls.Load() != 1 {
 		t.Fatal("the edited budget should allow exactly one additional upstream request")
 	}
-	if err := provider.SetTokenBudget("localtest", limit.Period, nil); err != nil {
-		t.Fatal(err)
-	}
+	configure("budget")
 	checkClaudeTier(t, root, addr, client)
 }
 
