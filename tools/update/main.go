@@ -47,9 +47,20 @@ func main() {
 	flag.StringVar(&c.changelog, "changelog", "", "override the embedded bilingual notes with a file grouped by ## version headings")
 	flag.StringVar(&c.out, "out", "", "output root for a new <version> directory")
 	flags := flag.Bool("ldflags", false, "print linker flags only (with -out, also preflight signing)")
+	verify := flag.String("verify", "", "verify a signed release in -history against an extracted portable directory")
 	exe := flag.String("exe", "", "file to package as Relayouter.exe")
 	flag.Parse()
-	if flag.NArg() != 0 || c.arch == "" || *flags == (*exe != "") || (!*flags && c.out == "") {
+	if *verify != "" && !*flags && *exe == "" && c.out == "" && c.history != "" && flag.NArg() == 0 {
+		files, err := c.verifyRelease(*verify)
+		if err != nil {
+			log.Fatal(err)
+		}
+		for _, name := range files {
+			fmt.Println(name)
+		}
+		return
+	}
+	if flag.NArg() != 0 || c.arch == "" || *verify != "" || *flags == (*exe != "") || (!*flags && c.out == "") {
 		flag.Usage()
 		os.Exit(2)
 	}

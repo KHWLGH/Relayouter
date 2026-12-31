@@ -19,7 +19,7 @@
 | `.\build.ps1 -Task Background` | 在内存中验证托盘、雨滴和快捷键，再通过 MyGo 自动化插件在隐藏的主窗口和托盘面板中切换模型 |
 | `.\build.ps1 -Task Smoke` | 后台验证界面、独立启动、端口恢复与迁移、限流转交、预算拦截、路由与用量记录、索引更新和错误恢复 |
 | `.\build.ps1 -Task NativeTray` | 前台专项测试，会显示真实窗口、托盘面板和 Windows 右键菜单 |
-| `go run -tags nogui .` | 在控制台启动原生客户端 |
+| `go run -tags nogui .` | 用未适配的内核调试共用目录。首次创建独立目录和导入副本需用 `build.ps1` |
 
 `Build` 默认构建本机架构。`Build`、`Package`、`Release` 均可用 `-Arch amd64`、`-Arch arm64` 或 `-Arch all`。本机程序在 `dist\Relayouter.exe`，交叉编译的程序在 `dist\windows-<架构>\Relayouter.exe`。交叉构建会验证 PE 架构、产品版本和内核裁剪结果。请在对应架构的 Windows 机器上运行 `.\build.ps1 -Task Smoke` 验证启动、更新和恢复。
 
@@ -43,7 +43,28 @@
 
 ## 生成签名更新包
 
-两个架构均默认使用 `KHWLGH/Relayouter` 和[仓库内的公钥](../tools/update/mygo-update.pub)。`Build` 和普通 `Package` 已能检查更新。制作发布用的更新包时，向 `Release` 或 `Package` 传入配对的私钥。签名针对更新归档和差分包，安装器和便携 ZIP 另附 SHA-256 校验文件。
+构建版本默认取自 [CHANGELOG.md](../CHANGELOG.md) 的第一条记录。两个架构均默认使用 `KHWLGH/Relayouter` 和[仓库内的公钥](../tools/update/mygo-update.pub)。`Build` 和普通 `Package` 已能检查更新。
+
+### 通过 GitHub Actions 准备发布
+
+[Windows CI](../.github/workflows/ci.yml) 在推送到 `main`、提交 PR 和手动触发时运行。x64 和 ARM64 分别在原生 Windows 运行器执行完整构建，检查安装、覆盖安装、卸载、用户额外文件保留以及便携目录移动。每个架构的安装器、便携 ZIP 与校验文件在 Actions 中保留 7 天。
+
+1. 确认 `main` 顶部的版本、日期和双语说明。打开 [Windows Release](https://github.com/KHWLGH/Relayouter/actions/workflows/release.yml)，选择 `main`，点击 **Run workflow**。推送与版本一致的 `v*` 标签也能触发。
+2. 发布工作流复用 Windows CI，验证两组文件名和 SHA-256，生成双语草稿，附上四份下载包及 `SHA256SUMS`。记下该次 **Windows Release** 运行地址末尾的数字。
+3. 在 Windows 上使用 PowerShell 7.4 或更高版本和已登录的 GitHub CLI。检出这次运行对应的提交，确认工作区干净，运行以下命令。
+
+```powershell
+$runId = Read-Host 'Windows Release 运行编号'
+.\tools\windows\release.ps1 -RunId $runId -UpdateKeyFile "$env:APPDATA\Relayouter\update-keys\mygo-update.key"
+```
+
+[本地签名脚本](../tools/windows/release.ps1) 核对工作流、提交、草稿和下载摘要，直接使用 CI 便携 ZIP 中的程序和手册生成两组更新。上传前以公钥验签，解包并逐文件比对。私钥保存在本机。中断后可用同一命令补传缺失附件。发现同名文件内容不同或标签已发布时会停止。
+
+在 [Releases](https://github.com/KHWLGH/Relayouter/releases) 打开草稿。首发应有 9 个附件。核对说明、架构和预发布标记后，由维护者点击 **Publish release**。
+
+### 完全在本机构建
+
+手动制作整套发行文件时，使用一次双架构构建。更新签名覆盖全量归档和差分包，安装器和便携 ZIP 另附 SHA-256 校验文件。
 
 ```powershell
 .\build.ps1 -Task Release -Version 0.1.0 -UpdateKeyFile "$env:APPDATA\Relayouter\update-keys\mygo-update.key"
@@ -51,9 +72,11 @@
 
 私钥由 MyGo 生成，保存在仓库外，后续版本需要同一把私钥。请另行备份。自动构建也可通过 `MYGO_UPDATER_PRIVATE_KEY` 提供私钥文件内的 Base64 文本。构建脚本在测试前核对公私钥。签名输出目录已经存在时会停止，重做尚未发布的版本前请先把原目录移出 `dist\updates`。
 
-### 发布到 GitHub Releases
+如需 Windows Authenticode 签名，将 Windows SDK 的 `signtool.exe` 所在目录加入 PATH，并用 `-CodeSigningThumbprint` 指定当前用户个人证书库中带私钥的代码签名证书指纹。可用 `-TimestampUrl` 指定 RFC 3161 时间戳服务。脚本先签主程序，再生成并签安装器，按 Windows 默认验证策略检查签名和时间戳。上传这一批本机构建的全部文件，确保安装版、便携版及更新归档内的程序一致。
 
-在 [Releases](https://github.com/KHWLGH/Relayouter/releases) 为对应提交创建标签 `v0.1.0`，先保存草稿，上传下表文件。
+### 发布附件
+
+下表以本机构建的 `0.1.0` 为例。Actions 草稿使用相同的文件名。
 
 | 文件 | 用途 |
 | --- | --- |
@@ -63,7 +86,7 @@
 | `dist\updates\0.1.0\Relayouter-0.1.0-windows-<架构>.tar.gz` | 程序和手册的签名全量更新 |
 | `dist\updates\0.1.0\update-windows-<架构>.json` | 版本号、双语说明、下载地址和签名 |
 
-将 `<架构>` 分别替换为 `amd64` 和 `arm64`。同一版本的两个架构应通过一次 `-Arch all` 构建生成。两个目标均完成后，脚本才将签名归档与清单一起写入版本目录。安装器和 ZIP 内的 `.mygo-files` 只列出 `Relayouter.exe` 和 `Relayouter-Guide`。更新时程序和手册一同替换，便携标记和用户数据独立保存。
+将 `<架构>` 分别替换为 `amd64` 和 `arm64`。两个目标均完成后，脚本才将签名归档与清单一起写入版本目录。安装器和 ZIP 内的 `.mygo-files` 只列出 `Relayouter.exe` 和 `Relayouter-Guide`。更新时程序和手册一同替换，便携标记和用户数据独立保存。
 
 首次发布时核对每份清单指向同一标签、同一架构的附件。稳定通道读取 GitHub Releases 的 `latest/download/update-windows-<架构>.json`，预览通道通过 GitHub API 选择最高的已发布版本。发布后用同版本客户端点「检查更新」，应显示「当前通道暂无新版本」。
 

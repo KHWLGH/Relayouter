@@ -120,7 +120,7 @@ func testFeedsAndLinkerFlags(t *testing.T, arch, manifestName string) {
 }
 
 func TestARM64GuideAndMixedHistory(t *testing.T) {
-	_, secret := testKey(t)
+	pub, secret := testKey(t)
 	t.Setenv("MYGO_UPDATER_PRIVATE_KEY", secret)
 	history := t.TempDir()
 	const base = "https://example.org/updates/"
@@ -195,6 +195,18 @@ func TestARM64GuideAndMixedHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(unpacked)
+	verify := c
+	verify.history = c.out
+	verify.publicKeyFile = filepath.Join(t.TempDir(), "update.pub")
+	writeFile(t, verify.publicKeyFile, []byte(base64.StdEncoding.EncodeToString(pub)))
+	writeFile(t, filepath.Join(unpacked, "portable.txt"), nil)
+	if files, err := verify.verifyRelease(unpacked); err != nil || len(files) != 4 {
+		t.Fatalf("verify release and both deltas: %v %v", files, err)
+	}
+	writeFile(t, filepath.Join(unpacked, guideName, "LICENSE"), []byte("changed"))
+	if _, err := verify.verifyRelease(unpacked); err == nil {
+		t.Fatal("accepted a different portable guide")
+	}
 	for i, from := range []string{"1.0.1", "1.0.0"} {
 		archive := "Relayouter-" + from + "-windows-arm64.tar.gz"
 		delta := "Relayouter-" + from + "-to-1.0.4-windows-arm64.delta"

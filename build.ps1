@@ -3,10 +3,13 @@ param(
     [ValidateSet('Check', 'Build', 'Background', 'Smoke', 'NativeTray', 'Package', 'Release', 'Licenses', 'Screenshots')]
     [string]$Task = 'Release',
     [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\z')]
-    [string]$Version = '0.1.0',
+    [string]$Version,
     [ValidateSet('amd64', 'arm64', 'all')]
     [string]$Arch,
     [switch]$SkipInstaller,
+    [ValidatePattern('^[0-9a-fA-F]{40}$')]
+    [string]$CodeSigningThumbprint,
+    [string]$TimestampUrl = 'http://timestamp.digicert.com',
     [string]$UpdateRepository,
     [string]$UpdateUrl,
     [string]$UpdatePublicKeyFile,
@@ -15,6 +18,12 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if (!$Version) { $Version = & "$PSScriptRoot/tools/windows/version.ps1" }
+if ($CodeSigningThumbprint) {
+    $certificate = Get-Item -LiteralPath "Cert:\CurrentUser\My\$CodeSigningThumbprint" -ErrorAction SilentlyContinue
+    if (!$certificate.HasPrivateKey) { throw 'Missing code signing certificate with a private key in CurrentUser\My' }
+    $signTool = (Get-Command signtool.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+}
 $buildTags = 'nogui,mygo_noinspector,mygo_nodownload,grpcnotrace,packedassets'
 $guides = @(
     'README.md', 'README.en.md', 'docs/README.md', 'docs/USAGE.md',
@@ -221,6 +230,14 @@ function Write-Guide($dir) {
     }
 }
 
+function Set-WindowsSignature($path) {
+    if (!$CodeSigningThumbprint) { return }
+    & $signTool sign /sha1 $CodeSigningThumbprint /fd SHA256 /tr $TimestampUrl /td SHA256 $path
+    if ($LASTEXITCODE -ne 0) { throw "Code signing failed for $path" }
+    & $signTool verify /pa /tw $path
+    if ($LASTEXITCODE -ne 0) { throw "Invalid Windows signature on $path" }
+}
+
 function Write-ReleasePackage($payload) {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $base = "$release/Relayouter-$Version-windows-$targetArch"
@@ -235,6 +252,7 @@ function Write-ReleasePackage($payload) {
         if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath "$base-setup.exe")) {
             throw "NSIS failed for windows-$targetArch"
         }
+        Set-WindowsSignature "$base-setup.exe"
     }
     [IO.File]::WriteAllText("$payload/portable.txt", "Relayouter stores this copy's profiles and preferences in data/.`n")
     [IO.Compression.ZipFile]::CreateFromDirectory($payload, "$base-portable.zip")
@@ -276,6 +294,7 @@ function Build-Executable($payload) {
         Remove-Item -LiteralPath $resource
     }
     Invoke-Go run -mod=readonly ./internal/enginebuild check $exe $targetArch
+    Set-WindowsSignature $exe
     $info = (Get-Item -LiteralPath $exe).VersionInfo
     if ($info.ProductName -ne 'Relayouter' -or $info.ProductVersion -ne $Version) {
         throw 'Unexpected executable metadata'
