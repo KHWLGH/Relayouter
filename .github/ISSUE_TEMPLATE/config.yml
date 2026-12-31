@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 私下报告安全漏洞
+    url: https://github.com/KHWLGH/Relayouter/security/advisories/new
+    about: 涉及密钥泄露、未授权访问或插件越权时，请私下联系维护者，勿公开细节。
+  - name: 使用手册
+    url: https://github.com/KHWLGH/Relayouter/blob/main/docs/README.md
+    about: 查看安装、客户端接入、模型路由和请求排查步骤。

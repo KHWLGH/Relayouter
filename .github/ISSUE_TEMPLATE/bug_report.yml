@@ -1,0 +1,63 @@
+name: Bug 反馈 / Bug Report
+description: 反馈安装、托盘、网关请求、模型路由或用量统计等问题
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Issue 和附件会公开。** 疑似安全漏洞请[私下报告](https://github.com/KHWLGH/Relayouter/security/advisories/new)。
+        请隐去网关密钥、供应商 API Key、令牌、Cookie、账号和私有地址。请勿上传原始请求和响应正文、完整配置、数据库或备份。
+
+  - type: input
+    id: version
+    attributes:
+      label: Relayouter 版本
+      description: 在「设置 → 关于与更新」查看。无法启动时可填安装包文件名，源码构建请填提交号。
+    validations:
+      required: true
+
+  - type: input
+    id: windows
+    attributes:
+      label: Windows 版本与架构（x64 或 ARM64）
+      placeholder: 例如 Windows 11 24H2，x64
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install_type
+    attributes:
+      label: 安装方式
+      options:
+        - 安装版
+        - 便携版
+        - 自行编译
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤
+      description: 涉及网关请求时，请尽量注明客户端及版本、接口协议、供应商和模型。
+      placeholder: |
+        1. 在托盘中为 Codex 切换模型
+        2. 新开会话发送一条测试消息
+        3. 在「用量 → 请求」查看实际使用的模型
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: 预期与实际结果
+      description: 你期望看到什么？实际发生了什么？请求失败时请附上 HTTP 状态码和脱敏后的报错。
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 诊断摘要或截图（选填）
+      description: 在「设置 → 运行诊断」点「复制诊断摘要」，逐项脱敏后只贴相关片段。请先遮住截图中的敏感信息。

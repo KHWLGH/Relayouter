@@ -1,0 +1,33 @@
+name: 功能申请 / Feature Request
+description: 建议接入新的客户端或供应商，改进模型切换、路由或用量分析
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Issue 和附件会公开。** 疑似安全漏洞请[私下报告](https://github.com/KHWLGH/Relayouter/security/advisories/new)。
+        请用虚构数据举例，截图中请遮住密钥、令牌、账号、私有地址和对话内容。
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 使用场景与问题
+      description: 你想完成什么？当前在哪一步遇到不便？
+      placeholder: 例如，每周核对各客户端的费用时，我都要逐个切换筛选条件。
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的改进
+      description: 你希望怎样操作？举个例子说明期望的结果。
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: 现有做法或参考资料（选填）
+      description: 可补充临时解决办法、公开的接口文档或脱敏截图。
