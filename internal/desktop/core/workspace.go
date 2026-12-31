@@ -316,4 +316,8 @@ func Confirmation(title, explanation, verb string, apply func() error) *Sheet {
 	}, Apply: func(context.Context) (string, error) { return "", apply() }}
 }
 
+// ErrPickerCanceled returns the user to the same sheet and its draft after
+// a nested native file or directory dialog closes without a selection.
+var ErrPickerCanceled = errors.New("已取消选择")
+
 var ErrChanged = errors.New("配置已在其他窗口更新，请刷新后重试")

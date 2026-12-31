@@ -154,20 +154,58 @@ func SettingAction(c *ui.Context, key string, run func()) ui.Element {
 }
 
 func SwitchRow(c *ui.Context, title string, current, busy bool, change func(bool)) {
+	switchRow(c, Row(c, 38).MarginY(4).PaddingRight(SettingInset), SettingInset, title, current, busy, change)
+	Rule(c)
+}
+
+// The dialog reserves space outside the form for row highlights. Keep both
+// edges of the row's content aligned with fields and section headings.
+func sheetRow(c *ui.Context) ui.Element {
+	return ui.Row(c).AlignSelf(ui.Stretch).MarginX(-SettingInset).PaddingX(SettingInset).
+		Height(38).MarginY(4).Shrink(0).AlignItems(ui.Center).Radius(Tokens.Sizes.CornerRadius)
+}
+
+func SheetSwitch(c *ui.Context, title string, current, busy bool, change func(bool)) {
+	switchRow(c, sheetRow(c), 0, title, current, busy, change)
+}
+
+func SheetAction(c *ui.Context, key string, open, body func()) ui.Element {
+	var button ui.Element
+	row := sheetRow(c)
+	row.Children(func() {
+		button = ui.ButtonBase(c.Key(key)).Label(key).Cursor(ui.CursorPointer).OnClick(open).Fill().Gap(10)
+		if button.Hovered() {
+			row.Background(Shade)
+		}
+		button.Children(body)
+	})
+	return button
+}
+
+func SheetLink(c *ui.Context, title, note string, open func()) ui.Element {
+	button := SheetAction(c, title, open, func() {
+		Tip(c, Label(c, title, 14, Ink).MaxWidthPercent(55), title)
+		Tip(c, Flex(Label(c, note, 14, Body)).TextAlign(ui.End), note)
+		Icon(c, "next", 16, Body)
+	})
+	Rule(c)
+	return button
+}
+
+func switchRow(c *ui.Context, row ui.Element, inset float32, title string, current, busy bool, change func(bool)) {
 	toggle := func() { change(!current) }
-	row := Row(c, 38).MarginY(4).PaddingRight(SettingInset).Radius(Tokens.Sizes.CornerRadius)
+	row.Radius(Tokens.Sizes.CornerRadius)
 	if !busy && row.Hovered() {
 		row.Background(Shade)
 	}
 	row.Children(func() {
 		label := ui.ButtonBase(c.Key(title)).Label(title).OnClick(toggle).Cursor(ui.CursorPointer).Disabled(busy)
-		Flex(label).FillHeight().PaddingX(SettingInset).Justify(ui.Start).Children(func() {
+		Flex(label).FillHeight().PaddingLeft(inset).PaddingRight(SettingInset).Justify(ui.Start).Children(func() {
 			Flex(Label(c, title, 14, Ink))
 		})
 		on := current
 		Switch(c.Key("开关 "+title), &on).Label("开关 " + title).Disabled(busy).OnChange(toggle)
 	})
-	Rule(c)
 }
 
 func Matches(query string, values ...string) bool {

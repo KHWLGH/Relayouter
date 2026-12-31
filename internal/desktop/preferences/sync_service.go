@@ -105,7 +105,7 @@ func (f syncForm) destination(cfg *davsync.Config) error {
 		if cfg.URL == "" || cfg.Kind() != f.kind || address != "" {
 			return core.ErrChanged
 		}
-	} else {
+	} else if f.kind != "Azure" {
 		cfg.URL = address
 	}
 	switch f.kind {
@@ -144,23 +144,29 @@ func (f syncForm) destination(cfg *davsync.Config) error {
 }
 
 func (f syncForm) azureDestination(cfg *davsync.Config) error {
-	if f.keepAddress {
-		return nil
-	}
 	address := strings.TrimSpace(f.address)
 	// Only accept a SAS link for the container it names. The masked field
 	// can supply the whole link, including the address on a new setup.
 	secret := strings.TrimSpace(f.password)
 	if strings.Contains(secret, "://") {
 		raw, _, signed := strings.Cut(secret, "?")
-		if !signed || address != "" && raw != address {
+		if !signed || f.keepAddress || address != "" && raw != address {
 			return errors.New("请检查 SAS 链接是否完整且与容器地址一致")
 		}
 		address = raw
 	}
+	// A saved custom Blob endpoint need not be a portal or emulator URL.
+	// Keep its exact storage address when editing other settings.
+	if f.keepAddress || cfg.Azure() && address == cfg.AzureContainerURL() {
+		return nil
+	}
 	target, endpoint, _, err := davsync.ParseAzureContainer(address)
 	if err != nil || !safeSyncURL(address, "http", "https") || !safeSyncURL(target, "azure") {
 		return errors.New("请填写 Azure 容器地址，将 SAS 链接粘贴到下方密钥栏")
+	}
+	// ParseAzureContainer recognizes the default service by hostname alone.
+	if u, _ := url.Parse(address); endpoint == "" && u.Port() != "" {
+		endpoint = u.Scheme + "://" + u.Host
 	}
 	cfg.URL, cfg.Endpoint = target, endpoint
 	return nil
@@ -195,8 +201,13 @@ func (f syncForm) config(s syncStatus, temporary bool) (davsync.Config, error) {
 			}
 		}
 	}
-	if cfg.Password == "" && (f.kind != "WebDAV" || cfg.User != "" || saved.Password != "") {
-		return davsync.Config{}, errors.New("请填写当前目标的服务密码、访问令牌或密钥")
+	if cfg.Password == "" {
+		// Configure treats removing a username as switching to anonymous
+		// access. A password-only login could instead inherit the old token.
+		anonymous := cfg.User == "" && (saved.User != "" || saved.Password == "")
+		if f.kind != "WebDAV" || !anonymous && !same {
+			return davsync.Config{}, errors.New("请填写当前目标的服务密码、访问令牌或密钥")
+		}
 	}
 	if !temporary && f.passphrase != f.repeat {
 		return davsync.Config{}, errors.New("两次输入的同步口令不一致")
@@ -217,7 +228,7 @@ func (f syncForm) config(s syncStatus, temporary bool) (davsync.Config, error) {
 			return davsync.Config{}, errors.New("请检查同步地址、端点和高级设置")
 		}
 	}
-	if f.signIns && !saved.SignIns && settings.AccountDiscoveryOff() {
+	if f.signIns && (!same || !saved.SignIns) && settings.AccountDiscoveryOff() {
 		return davsync.Config{}, errors.New("同步登录状态前，请在隐私与安全中开启「发现订阅账号」")
 	}
 	cfg.Providers, cfg.Settings, cfg.Profiles = &f.providers, &f.preferences, &f.profiles

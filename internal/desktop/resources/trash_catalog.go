@@ -51,24 +51,27 @@ func selectedParts(l *library.Library, kind string, r Resource) []trashPart {
 	if kind != "插件" {
 		return parts
 	}
-	add := func(kind, name, bundle string) {
+	visitComponents(l, func(kind, name, bundle string) {
 		if bundle == key {
 			parts = append(parts, trashPart{Kind: kind, Key: name})
 		}
-	}
+	})
+	return parts
+}
+
+func visitComponents(l *library.Library, visit func(kind, name, bundle string)) {
 	for _, s := range l.Skills {
-		add("技能", s.Name, s.Bundle)
+		visit("技能", s.Name, s.Bundle)
 	}
 	for _, s := range l.MCP {
-		add("MCP 服务", s.Name, s.Bundle)
+		visit("MCP 服务", s.Name, s.Bundle)
 	}
 	for _, s := range l.Hooks {
-		add("Hooks", s.Name, s.Bundle)
+		visit("Hooks", s.Name, s.Bundle)
 	}
 	for _, s := range l.Subagents {
-		add("子 Agent", s.Name, s.Bundle)
+		visit("子 Agent", s.Name, s.Bundle)
 	}
-	return parts
 }
 
 // transfer removes or inserts one typed record. The surrounding change is
@@ -177,7 +180,19 @@ func (p *trashPart) change(l *library.Library, fields map[string]any, restore bo
 		return transfer(&l.Env, p, restore, func(s *library.EnvVar) string { return s.Name })
 	case "插件":
 		fields["plugins"] = &l.Plugins
-		return transfer(&l.Plugins, p, restore, func(s *library.Plugin) string { return s.Name })
+		if err := transfer(&l.Plugins, p, restore, func(s *library.Plugin) string { return s.Name }); err != nil || !restore {
+			return err
+		}
+		// Magpie switches components by name, including references to parts
+		// removed separately. Check those before inserting the bundled parts.
+		plugin := l.Plugins[min(p.Position, len(l.Plugins)-1)]
+		var conflict error
+		visitComponents(l, func(kind, name, _ string) {
+			if conflict == nil && pluginHas(plugin, kind, name) {
+				conflict = fmt.Errorf("插件「%s」引用的%s「%s」已存在，请先处理同名资源", p.Key, kind, name)
+			}
+		})
+		return conflict
 	}
 	return errors.New("此资源没有回收站操作")
 }

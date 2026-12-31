@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -25,8 +26,9 @@ import (
 type syncStatus struct {
 	target                       [32]byte
 	server, mode, last, interval string
+	lastSuccess                  time.Time
 	scope, extras, issues        []string
-	restoreScope                 []string
+	synced, restoreScope         []string
 	kind                         string
 	signIns, providers           bool
 	notice                       *davsync.Notice
@@ -37,6 +39,26 @@ type syncStatus struct {
 func syncTarget(cfg davsync.Config) [32]byte {
 	data, _ := json.Marshal(cfg)
 	return sha256.Sum256(data)
+}
+
+// davsync.Status returns Error and Notice even for another destination.
+// Match davsync's persisted stateKey when there is no target-specific
+// success or undo record to identify a first attempt.
+func syncStateMatches(cfg davsync.Config) bool {
+	var state struct{ Key string }
+	data, err := os.ReadFile(filepath.Join(settings.Dir(), "sync-state.json"))
+	if err != nil || json.Unmarshal(data, &state) != nil {
+		return false
+	}
+	fields := []string{cfg.URL}
+	if cfg.Endpoint != "" {
+		fields = append(fields, cfg.Endpoint)
+	}
+	if cfg.GitHub() {
+		fields = append(fields, cfg.Branch)
+	}
+	fields = append(fields, cfg.User, cfg.Passphrase)
+	return state.Key == fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(fields, "\x00"))))
 }
 
 func (s syncStatus) checkTarget() error {
@@ -56,9 +78,14 @@ func localSyncStatus() syncStatus {
 		return syncStatus{}
 	}
 	v := davsync.Status()
+	hasHistory := !v.Last.IsZero() || v.Undo || v.Applied != nil
+	if !hasHistory && (v.Error != "" || v.Notice != nil) && !syncStateMatches(cfg) {
+		v.Error, v.Notice = "", nil
+	}
 	s := syncStatus{
 		target: syncTarget(cfg), server: widgets.NameOf(syncServices, cfg.Kind()), mode: "双向同步", last: "暂无成功记录", interval: "手动",
-		applied: v.Applied, undo: v.Undo, kind: cfg.Kind(), signIns: v.SignIns, providers: v.Providers,
+		lastSuccess: v.Last, applied: v.Applied, undo: v.Undo, kind: cfg.Kind(),
+		synced: cfg.Synced(), signIns: v.SignIns, providers: v.Providers,
 	}
 	if s.kind == "WebDAV" {
 		if u, err := url.Parse(v.URL); err == nil && u.Host != "" {
@@ -77,15 +104,14 @@ func localSyncStatus() syncStatus {
 	if v.Auto > 0 {
 		s.interval = fmt.Sprintf("每 %d 分钟", v.Auto)
 	}
-	// The upstream view can still include the previous server's notice after a switch.
-	if v.Notice != nil && (!v.Last.IsZero() || v.Undo || v.Applied != nil) {
+	if v.Notice != nil {
 		n := *v.Notice
 		n.Saved = ""
 		s.notice = &n
 	}
 	// Restore handles the configuration parts and sign-ins. Memory and
 	// the other sync streams only travel during a sync.
-	for _, part := range cfg.Synced() {
+	for _, part := range s.synced {
 		if part != "memory" {
 			s.restoreScope = append(s.restoreScope, syncPartName(part))
 		}
@@ -175,19 +201,32 @@ func (s syncStatus) available() bool {
 	return s.kind != "Drive" || davsync.GDriveAvailable()
 }
 
+func (s syncStatus) noticeTitle() string {
+	if s.notice.Restored {
+		return "远端恢复记录"
+	}
+	return "同步替换记录"
+}
+
 func (p *backupPage) syncRows(c *ui.Context, s syncStatus) {
+	ui.Column(c.Key("远端同步")).FillWidth().Shrink(0).Disabled(p.Saving || p.status.Busy).Children(func() {
+		p.syncControls(c, s)
+	})
+}
+
+func (p *backupPage) syncControls(c *ui.Context, s syncStatus) {
 	widgets.Row(c, 52).PaddingX(widgets.SettingInset).Gap(8).Children(func() {
 		widgets.Heading(c, "远端同步")
 		if s.server == "" {
 			widgets.Flex(widgets.Label(c, "未配置", 13, widgets.Body))
-			widgets.Button(c, "临时预览", false, func() { p.configureSync(s, true) }).Disabled(p.Saving || p.status.Busy)
-			widgets.Button(c, "配置同步", false, func() { p.configureSync(s, false) }).Disabled(p.Saving || p.status.Busy)
+			widgets.Button(c, "临时预览", false, func() { p.configureSync(s, true) })
+			widgets.Button(c, "配置同步", false, func() { p.configureSync(s, false) })
 			return
 		}
 		kind := widgets.NameOf(syncServices, s.kind)
 		widgets.Tip(c, widgets.Flex(widgets.Label(c, kind+" "+s.mode, 13, widgets.Body)), s.server)
 		widgets.Button(c, "同步状态", false, func() { p.showSyncStatus(s) })
-		widgets.Button(c, "同步预览", true, func() { p.previewSync(s) }).Disabled(p.Saving || p.status.Busy || !s.available())
+		widgets.Button(c, "同步预览", true, func() { p.previewSync(s) }).Disabled(!s.available())
 	})
 	if s.server == "" {
 		widgets.Label(c, "支持 WebDAV、S3、GitHub 私有仓库和 Azure Blob", 13, widgets.Body).MarginLeft(widgets.SettingInset)
@@ -210,11 +249,7 @@ func (p *backupPage) syncRows(c *ui.Context, s syncStatus) {
 		settingStatus(c, "同步提示", s.issues[0])
 	}
 	if s.notice != nil {
-		title := "同步替换记录"
-		if s.notice.Restored {
-			title = "远端恢复记录"
-		}
-		settingLink(c, title, s.notice.At.Local().Format(time.DateTime), func() { p.syncNotice(s) })
+		settingLink(c, s.noticeTitle(), s.notice.At.Local().Format(time.DateTime), func() { p.syncNotice(s) })
 	}
 	if s.applied != nil {
 		settingLink(c, "撤销上次同步", syncPartNames(s.applied.Parts), func() { p.undoSync(s) })
@@ -236,7 +271,14 @@ func (p *backupPage) showSyncStatus(s syncStatus) {
 		for _, message := range s.issues {
 			widgets.Paragraph(c, message)
 		}
-		widgets.Button(c, "同步预览", true, func() { p.previewSync(s) }).Disabled(!s.available())
+		busy := p.Saving || p.status.Busy
+		widgets.Row(c, 46).Gap(8).Justify(ui.End).Children(func() {
+			widgets.Button(c, "刷新本机状态", false, func() {
+				p.Host.PromptSheet(nil)
+				p.refresh()
+			}).Disabled(busy)
+			widgets.Button(c, "同步预览", true, func() { p.previewSync(s) }).Disabled(busy || !s.available())
+		})
 	}})
 }
 
@@ -246,17 +288,27 @@ func (s syncStatus) describeSettings(c *ui.Context) {
 	}
 }
 
-func (s syncStatus) checkHistory() error {
+func (s syncStatus) checkHistory(ctx context.Context, undoParts []string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	latest := localSyncStatus()
-	if s.target != latest.target || s.undo != latest.undo || !reflect.DeepEqual(s.applied, latest.applied) || !reflect.DeepEqual(s.notice, latest.notice) {
+	if s.target != latest.target || !s.lastSuccess.Equal(latest.lastSuccess) || s.undo != latest.undo ||
+		!reflect.DeepEqual(s.applied, latest.applied) || !reflect.DeepEqual(s.notice, latest.notice) {
 		return core.ErrChanged
 	}
-	return nil
+	// Both undo operations skip disabled parts but consume the whole record.
+	for _, part := range undoParts {
+		if !slices.Contains(latest.synced, part) {
+			return fmt.Errorf("请先在同步设置中重新勾选「%s」，再撤销", syncPartName(part))
+		}
+	}
+	return ctx.Err()
 }
 
 func (p *backupPage) syncNotice(s syncStatus) {
 	n := s.notice
-	p.Host.PromptSheet(&core.Sheet{Title: "同步替换记录", Submit: "清除记录", Transient: true, Body: func(c *ui.Context) {
+	p.Host.PromptSheet(&core.Sheet{Title: s.noticeTitle(), Submit: "清除记录", Transient: true, Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "发生时间", n.At.Local().Format(time.DateTime))
 		if n.Restored {
 			widgets.Paragraph(c, "本机已从服务器恢复配置。")
@@ -273,11 +325,11 @@ func (p *backupPage) syncNotice(s syncStatus) {
 			widgets.Paragraph(c, "清除记录会同时移除「撤销远端恢复」入口。")
 		}
 		widgets.Button(c, "打开副本目录", false, func() { p.openFolder(filepath.Join(settings.Dir(), "sync")) })
-	}, Apply: func(context.Context) (string, error) {
-		if err := s.checkHistory(); err != nil {
+	}, Apply: func(ctx context.Context) (string, error) {
+		if err := s.checkHistory(ctx, nil); err != nil {
 			return "", err
 		}
-		return "", davsync.Dismiss()
+		return "", syncFailure(davsync.Dismiss())
 	}, Success: func(string) { p.refresh() }})
 }
 
@@ -292,8 +344,8 @@ func (p *backupPage) undoSync(s syncStatus) {
 			widgets.Paragraph(c, "同步后又在本机修改过　"+syncPartNames(changed))
 			widgets.Checked(c, "确认覆盖这些本机改动", &overwrite)
 		}
-	}, Apply: func(context.Context) (string, error) {
-		if err := s.checkHistory(); err != nil {
+	}, Apply: func(ctx context.Context) (string, error) {
+		if err := s.checkHistory(ctx, s.applied.Parts); err != nil {
 			return "", err
 		}
 		parts, err := davsync.UndoSync(false)
@@ -302,6 +354,9 @@ func (p *backupPage) undoSync(s syncStatus) {
 			if !overwrite || !slices.Equal(changed, since.Parts) {
 				changed, overwrite = since.Parts, false
 				return "", errors.New("本机有后续修改，请核对后再次确认")
+			}
+			if err := s.checkHistory(ctx, s.applied.Parts); err != nil {
+				return "", err
 			}
 			parts, err = davsync.UndoSync(true)
 		}
@@ -336,13 +391,10 @@ func (p *backupPage) restoreRemote(s syncStatus) {
 		if s.providers && !allowPlugins {
 			return "", errors.New("恢复供应商前请确认允许安装缺少的插件")
 		}
-		if err := ctx.Err(); err != nil {
-			return "", err
-		}
 		if !s.available() || len(s.restoreScope) == 0 {
 			return "", core.ErrChanged
 		}
-		if err := s.checkHistory(); err != nil {
+		if err := s.checkHistory(ctx, nil); err != nil {
 			return "", err
 		}
 		parts, err := davsync.Restore(ctx)
@@ -355,7 +407,15 @@ func (p *backupPage) restoreRemote(s syncStatus) {
 		}
 		report := "本机配置无需替换。"
 		if len(parts) > 0 {
-			report = "已从远端恢复" + syncPartNames(parts) + "。可在「远端同步」中撤销。"
+			report = "已从远端恢复" + syncPartNames(parts) + "。"
+			// Restore can succeed even if writing its undo record failed.
+			latest := localSyncStatus()
+			if latest.target == s.target && latest.undo && latest.notice != nil && latest.notice.Restored &&
+				!reflect.DeepEqual(latest.notice, s.notice) && slices.Equal(latest.notice.Here, parts) {
+				report += "可在「远端同步」中撤销。"
+			} else {
+				report += "未找到本次恢复的撤销记录，请检查本机同步目录中的副本。"
+			}
 		}
 		if s.signIns {
 			report += "登录状态请在本机核对。"
@@ -373,8 +433,12 @@ func (p *backupPage) undoRestore(s syncStatus) {
 		if s.signIns {
 			widgets.Paragraph(c, "撤销范围不含登录状态。")
 		}
-	}, Apply: func(context.Context) (string, error) {
-		if err := s.checkHistory(); err != nil {
+	}, Apply: func(ctx context.Context) (string, error) {
+		var restored []string
+		if s.notice != nil && s.notice.Restored {
+			restored = s.notice.Here
+		}
+		if err := s.checkHistory(ctx, restored); err != nil {
 			return "", err
 		}
 		parts, err := davsync.Undo()

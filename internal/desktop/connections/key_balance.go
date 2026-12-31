@@ -181,9 +181,9 @@ func (d *Manager) keyBalanceSheet(b *keyBalance) *core.Sheet {
 			}
 			switch v.tab {
 			case "校准金额":
-				widgets.Row(c, 39).Gap(8).Children(func() {
+				widgets.Row(c, 46).Gap(8).Children(func() {
 					widgets.Flex(widgets.Label(c, "余额币种", 14, widgets.Body))
-					widgets.ChoiceBar(c, "余额币种", v.currency, []widgets.NamedValue{{Value: "usd", Name: "美元"}, {Value: "cny", Name: "人民币"}}, false, func(currency string) { v.currency = currency })
+					widgets.SheetChoices(c, "余额币种", v.currency, []widgets.NamedValue{{Value: "usd", Name: "美元"}, {Value: "cny", Name: "人民币"}}, func(currency string) { v.currency = currency })
 				})
 				widgets.Input(c, "基础余额", "不含限时赠款", &v.amount).Label("输入基础余额").MarginBottom(8)
 				if !b.exists {
@@ -201,7 +201,7 @@ func (d *Manager) keyBalanceSheet(b *keyBalance) *core.Sheet {
 			}
 		}
 		if b.exists {
-			widgets.LinkRow(c, "移除手动余额", "同时移除重置周期与赠款", func() {
+			widgets.SheetLink(c, "移除手动余额", "同时移除重置周期与赠款", func() {
 				d.removeBalance(b, nil)
 			})
 		}
@@ -236,9 +236,9 @@ func (b *keyBalance) reading(c *ui.Context) {
 
 func (v *balanceEdit) schedule(c *ui.Context) {
 	options := []widgets.NamedValue{{Name: "不重置"}, {Value: provider.RefillDay, Name: "每天"}, {Value: provider.RefillWeek, Name: "每周"}, {Value: provider.RefillMonth, Name: "每月"}}
-	widgets.Row(c, 54).Gap(7).Children(func() {
+	widgets.Row(c, 46).Gap(7).Children(func() {
 		widgets.Flex(widgets.Label(c, "自动重置", 14, widgets.Body))
-		widgets.ChoiceBar(c, "自动重置", v.every, options, false, func(every string) { v.every = every })
+		widgets.SheetChoices(c, "自动重置", v.every, options, func(every string) { v.every = every })
 	})
 	switch v.every {
 	case provider.RefillMonth:
@@ -248,9 +248,9 @@ func (v *balanceEdit) schedule(c *ui.Context) {
 		for i, name := range []string{"一", "二", "三", "四", "五", "六", "日"} {
 			days = append(days, widgets.NamedValue{Value: strconv.Itoa(i + 1), Name: name})
 		}
-		widgets.Row(c, 49).Gap(7).Children(func() {
+		widgets.Row(c, 46).Gap(7).Children(func() {
 			widgets.Flex(widgets.Label(c, "每周重置日", 14, widgets.Body))
-			widgets.ChoiceBar(c, "每周重置日", v.weekday, days, false, func(day string) { v.weekday = day })
+			widgets.SheetChoices(c, "每周重置日", v.weekday, days, func(day string) { v.weekday = day })
 		})
 	}
 }

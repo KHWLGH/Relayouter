@@ -196,8 +196,11 @@ func (d *Browser) convertSession(s sessions.Session, to string, open bool) {
 			result, err := sessions.CarryOver(source, to)
 			if errors.Is(err, sessions.ErrCarryFolder) {
 				dirs, chooseErr := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: d.Win, Title: "选择续聊项目", Directory: true})
-				if chooseErr != nil || len(dirs) == 0 {
+				if chooseErr != nil {
 					return "", chooseErr
+				}
+				if len(dirs) == 0 {
+					return "", core.ErrPickerCanceled
 				}
 				if ctx.Err() != nil {
 					return "", ctx.Err()

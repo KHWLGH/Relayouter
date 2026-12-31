@@ -71,6 +71,9 @@ func (p *backupPage) syncPlanSheet(s syncStatus, plan davsync.Plan) *core.Sheet 
 	}
 	changed = changed || plan.Empty || plan.Memory != nil || plan.SignIns > 0 || len(plan.PluginsGone) > 0
 	temporary := s.server == ""
+	// Plan.SignIns counts local changes only. A new login here can still
+	// need uploading when every configuration part is already in sync.
+	uploadSignIns := s.signIns && !plan.Follow
 	form := &core.Sheet{Title: "同步预览", Body: func(c *ui.Context) {
 		if expired {
 			widgets.Button(c, "重新预览", true, func() { p.previewSync(s) })
@@ -98,6 +101,9 @@ func (p *backupPage) syncPlanSheet(s syncStatus, plan davsync.Plan) *core.Sheet 
 		if plan.SignIns > 0 {
 			widgets.KeyValue(c, "本机登录状态", fmt.Sprintf("变更 %d 项", plan.SignIns))
 		}
+		if uploadSignIns {
+			widgets.Paragraph(c, "执行同步时也会上传本机可同步的登录状态，预览仅统计写入本机的变更。")
+		}
 		if len(plan.SignInsStay) > 0 {
 			widgets.KeyValue(c, "留在其他设备的登录状态", fmt.Sprintf("%d 项", len(plan.SignInsStay)))
 		}
@@ -118,11 +124,14 @@ func (p *backupPage) syncPlanSheet(s syncStatus, plan davsync.Plan) *core.Sheet 
 			widgets.Checked(c, "确认按上列方向替换冲突项", &accept)
 		}
 	}}
-	if temporary || !changed && len(s.extras) == 0 || plan.Token == "" {
+	if temporary || plan.Token == "" || !changed && !uploadSignIns && len(s.extras) == 0 {
 		return form
 	}
 	form.Submit = "按预览同步"
 	form.Apply = func(ctx context.Context) (string, error) {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		if expired {
 			return "", syncFailure(davsync.ErrPlanChanged)
 		}

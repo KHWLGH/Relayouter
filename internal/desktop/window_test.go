@@ -69,6 +69,28 @@ func TestBannerMotion(t *testing.T) {
 	}
 }
 
+func TestCanceledPickerKeepsDraft(t *testing.T) {
+	d := newDesktop()
+	d.Ctx = t.Context()
+	parent := &core.Sheet{Title: "管理"}
+	d.PromptSheet(parent)
+	closed, saved := false, false
+	s := &core.Sheet{Title: "导出", Back: true, Working: true,
+		Dismiss: func() { closed = true }, Success: func(string) { saved = true }}
+	s.Scroll.Y = 132
+	d.PromptSheet(s)
+	d.Saving = true
+	d.finishSheet(s, "", core.ErrPickerCanceled)
+	if d.Dialog != s || len(d.parents) != 1 || d.Saving || s.Working || s.Issue != "" || s.Scroll.Y != 132 || closed || saved {
+		t.Fatal("canceling file selection changed the sheet, finished the action or dropped its state")
+	}
+	s.Transient = true
+	d.finishSheet(s, "file", nil)
+	if !closed || !saved || d.Dialog != nil {
+		t.Fatal("could not complete a later submission")
+	}
+}
+
 func TestNestedSheets(t *testing.T) {
 	widgets.LoadDesign()
 	d := newDesktop()

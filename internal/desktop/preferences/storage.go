@@ -25,17 +25,17 @@ func (d *Editor) OpenStorage() {
 
 func (d *Editor) storageSheet(s datadir.State) *core.Sheet {
 	return &core.Sheet{Title: "数据目录与迁移", Body: func(c *ui.Context) {
-		settingLink(c, "当前目录", s.Name(s.Active), func() { d.openFolder(s.Dir(s.Active)) })
-		widgets.Paragraph(c, s.Dir(s.Active))
+		widgets.SheetLink(c, "当前目录", s.Name(s.Active), func() { d.openFolder(s.Dir(s.Active)) })
+		backupNote(c, s.Dir(s.Active)).MarginTop(8)
 		if s.Pending != "" {
 			widgets.SectionLabel(c, "重启后使用"+s.Name(s.Pending))
 			widgets.Paragraph(c, s.Dir(s.Pending))
 			widgets.Paragraph(c, "重启前的修改仍写入当前目录。取消切换会保留已创建的目录。")
-			settingLink(c, "立即重启", "切换目录", func() {
+			widgets.SheetLink(c, "立即重启", "切换目录", func() {
 				d.Host.PromptSheet(nil)
 				d.Host.RestartUpdated()
 			})
-			settingLink(c, "取消切换", "继续使用当前目录", func() {
+			widgets.SheetLink(c, "取消切换", "继续使用当前目录", func() {
 				d.Host.PromptSheet(&core.Sheet{Title: "取消切换", Submit: "确认取消", Back: true, Transient: true,
 					Body: func(c *ui.Context) {
 						widgets.Paragraph(c, "继续使用"+s.Name(s.Active)+"，以后可再次选择其他目录。")
@@ -47,22 +47,22 @@ func (d *Editor) storageSheet(s datadir.State) *core.Sheet {
 			return
 		}
 		widgets.SectionLabel(c, "建立独立目录")
-		settingLink(c, "从 Magpie 导入", "预览本机数据", func() { d.previewStorage(s, s.Dir(datadir.Shared)) })
-		settingLink(c, "选择其他目录", "从旧安装或便携版导入", func() { d.previewStorage(s, "") })
-		settingLink(c, "新建空白目录", "使用默认配置", func() { d.switchStorage(s, "") })
+		widgets.SheetLink(c, "从 Magpie 导入", "预览本机数据", func() { d.previewStorage(s, s.Dir(datadir.Shared)) })
+		widgets.SheetLink(c, "选择其他目录", "从旧安装或便携版导入", func() { d.previewStorage(s, "") })
+		widgets.SheetLink(c, "新建空白目录", "使用默认配置", func() { d.switchStorage(s, "") })
 		if s.Active != datadir.Shared || len(s.Profiles) > 0 {
 			widgets.SectionLabel(c, "切换数据目录")
 			if s.Active != datadir.Shared {
-				settingLink(c, "共用 Magpie 目录", "直接读写", func() { d.switchStorage(s, datadir.Shared) })
+				widgets.SheetLink(c, "共用 Magpie 目录", "直接读写", func() { d.switchStorage(s, datadir.Shared) })
 			}
 			for _, profile := range s.Profiles {
 				if profile.ID == s.Active {
 					continue
 				}
-				settingDetail(c, profile.ID, profile.Name, "切换", func() { d.switchStorage(s, profile.ID) })
+				widgets.SheetLink(c.Key(profile.ID), profile.Name, "切换", func() { d.switchStorage(s, profile.ID) }).Label(profile.ID)
 			}
 		}
-		widgets.Paragraph(c, "独立目录分别保存供应商、资源库、插件和账本。窗口偏好和 Agent 自己的配置文件仍在本机共用。")
+		backupNote(c, "独立目录分别保存供应商、资源库、插件和账本。窗口偏好和 Agent 自己的配置文件仍在本机共用。").MarginTop(10)
 	}}
 }
 
@@ -134,7 +134,7 @@ func (d *Editor) importSelection(s datadir.State, p *datadir.Preview) *core.Shee
 				}
 				widgets.Rule(c)
 			}
-			settingStatus(c, "已选", importTotal(p))
+			widgets.KeyValue(c, "已选", importTotal(p))
 			if p.Skipped > 0 {
 				widgets.Paragraph(c, fmt.Sprintf("已排除 %d 个运行文件、缓存或未识别项目。", p.Skipped))
 			}

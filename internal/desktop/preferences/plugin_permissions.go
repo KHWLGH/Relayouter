@@ -232,13 +232,15 @@ func (i *pluginInfo) permissionControls(c *ui.Context, d *Editor, refresh func()
 		} else {
 			for _, name := range i.window.Reads {
 				title := "读取" + widgets.Fallback(pageReadLabels[name], name)
-				widgets.SwitchRow(c, title, !i.blocked(name), d.Saving || p.flagged, func(allow bool) {
+				widgets.SheetSwitch(c, title, !i.blocked(name), d.Saving || p.flagged, func(allow bool) {
 					i.changePageAccess(d, name, allow, changed)
 				})
+				widgets.Rule(c)
 			}
-			widgets.SwitchRow(c, "用浏览器打开外部链接", !i.blocked(magpieapi.PageOpenURL), d.Saving || p.flagged, func(allow bool) {
+			widgets.SheetSwitch(c, "用浏览器打开外部链接", !i.blocked(magpieapi.PageOpenURL), d.Saving || p.flagged, func(allow bool) {
 				i.changePageAccess(d, magpieapi.PageOpenURL, allow, changed)
 			})
+			widgets.Rule(c)
 		}
 		ui.Text(c, "仅控制本机页面和面板的读取接口与浏览器外链。插件仍可访问自身选项，宿主与本机服务可自行联网。").
 			FillWidth().Font(c.Theme().Font).FontSize(13).TextColor(widgets.Body).MarginY(8)
@@ -253,13 +255,14 @@ func (i *pluginInfo) permissionControls(c *ui.Context, d *Editor, refresh func()
 			changed()
 		})
 	}
-	widgets.SwitchRow(c, "自动更新插件", plugin.AutoUpdateWanted(e), d.Saving, func(on bool) {
+	widgets.SheetSwitch(c, "自动更新插件", plugin.AutoUpdateWanted(e), d.Saving, func(on bool) {
 		value := plugin.AutoUpdateOff
 		if on {
 			value = plugin.AutoUpdateOn
 		}
 		save(value)
 	})
+	widgets.Rule(c)
 	widgets.Row(c, 38).PaddingX(10).Children(func() {
 		widgets.Flex(widgets.Label(c, i.updateStatus(), 13, widgets.Body))
 		if e.AutoUpdate != "" {

@@ -70,9 +70,9 @@ func (d *Manager) spendSheet(title string, target spendLimits, period string, to
 			widgets.Tip(c, widgets.Label(c, site, 14, widgets.Ink).MaxWidth(255), site)
 		})
 		widgets.Rule(c)
-		widgets.Row(c, 51).Children(func() {
+		widgets.Row(c, 46).Children(func() {
 			widgets.Flex(widgets.Label(c, "统计周期", 14, widgets.Body))
-			widgets.ChoiceBar(c, "统计周期", v.period, periods, false, func(period string) {
+			widgets.SheetChoices(c, "统计周期", v.period, periods, func(period string) {
 				s.Issue = ""
 				if key {
 					v.period = period
@@ -86,9 +86,9 @@ func (d *Manager) spendSheet(title string, target spendLimits, period string, to
 			if v.currency == "tokens" {
 				mode = "Token"
 			}
-			widgets.Row(c, 40).Children(func() {
+			widgets.Row(c, 46).Children(func() {
 				widgets.Flex(widgets.Label(c, "预算类型", 14, widgets.Body))
-				widgets.ChoiceBar(c, "预算类型", mode, widgets.Values([]string{"金额", "Token"}), false, func(mode string) {
+				widgets.SheetChoices(c, "预算类型", mode, widgets.Values([]string{"金额", "Token"}), func(mode string) {
 					s.Issue = ""
 					v = target.draft(v.period, mode == "Token")
 				})
@@ -100,7 +100,8 @@ func (d *Manager) spendSheet(title string, target spendLimits, period string, to
 				widgets.Label(c, "Token 上限", 14, widgets.Body)
 				widgets.Flex(widgets.SearchField(c, "Token 上限", &v.amount, "例如 500K 或 1.5M")).Label("输入 Token 上限").Height(36).PaddingX(10)
 			})
-			widgets.SwitchRow(c, "计入缓存读取", v.cacheReads, false, func(on bool) { v.cacheReads = on })
+			widgets.SheetSwitch(c, "计入缓存读取", v.cacheReads, false, func(on bool) { v.cacheReads = on })
+			widgets.Rule(c)
 			widgets.Paragraph(c, "默认统计普通输入、输出和缓存写入。用完后跳过该供应商。")
 		} else {
 			v.moneyFields(c, key)
@@ -114,7 +115,7 @@ func (d *Manager) spendSheet(title string, target spendLimits, period string, to
 				remove = "移除消费上限"
 			}
 			widgets.Rule(c)
-			widgets.LinkRow(c, remove, limitLabel(*old), func() {
+			widgets.SheetLink(c, remove, limitLabel(*old), func() {
 				name := target.name
 				if key {
 					name += " " + target.masked
@@ -132,13 +133,14 @@ func (v *spendDraft) moneyFields(c *ui.Context, key bool) {
 	widgets.Row(c, 54).Gap(14).Children(func() {
 		widgets.Label(c, "金额上限", 14, widgets.Body)
 		widgets.Flex(widgets.SearchField(c, "金额上限", &v.amount, "例如 25.50")).Label("输入金额上限").Height(36).PaddingX(10)
-		widgets.ChoiceBar(c, "币种", v.currency, []widgets.NamedValue{{Value: "usd", Name: "美元"}, {Value: "cny", Name: "人民币"}}, false, func(unit string) { v.currency = unit })
+		widgets.ChoiceBar(c, "币种", v.currency, []widgets.NamedValue{{Value: "usd", Name: "美元"}, {Value: "cny", Name: "人民币"}}, false, func(unit string) { v.currency = unit }).PaddingX(0)
 	})
 	if v.currency == "cny" {
 		widgets.Paragraph(c, "网关按保存时的汇率换算为美元。")
 	}
 	if key && v.period == provider.SpendMonth {
-		widgets.SwitchRow(c, "自定义每月重置时间", v.custom, false, func(on bool) { v.custom = on })
+		widgets.SheetSwitch(c, "自定义每月重置时间", v.custom, false, func(on bool) { v.custom = on })
+		widgets.Rule(c)
 		if v.custom {
 			widgets.Row(c, 90).Gap(12).Children(func() {
 				widgets.Flex(ui.Column(c)).Children(func() { widgets.Input(c, "重置日", "1 – 31", &v.day) })

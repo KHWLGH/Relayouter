@@ -276,36 +276,38 @@ func (d *desktop) submitSheet(s *core.Sheet) {
 		if d.Ctx.Err() != nil {
 			return
 		}
-		d.Win.Update(func() {
-			s.Working = false
-			d.finishSave(err)
-			if d.Dialog != s {
-				return
-			}
-			if err != nil {
-				s.Issue = core.ErrorText(err)
-				return
-			}
-			if s.Next != nil {
-				d.PromptSheet(s.Next())
-				return
-			}
-			if s.Resume {
-				d.backSheet()
-			} else {
-				d.PromptSheet(nil)
-			}
-			if s.Success != nil {
-				s.Success(value)
-			} else {
-				d.Tell("已保存")
-			}
-			if !s.Transient {
-				d.InvalidateRelated()
-				d.FetchSection(true)
-			}
-		})
+		d.Win.Update(func() { d.finishSheet(s, value, err) })
 	}()
+}
+
+func (d *desktop) finishSheet(s *core.Sheet, value string, err error) {
+	s.Working = false
+	d.finishSave(err)
+	if d.Dialog != s || err == core.ErrPickerCanceled {
+		return
+	}
+	if err != nil {
+		s.Issue = core.ErrorText(err)
+		return
+	}
+	if s.Next != nil {
+		d.PromptSheet(s.Next())
+		return
+	}
+	if s.Resume {
+		d.backSheet()
+	} else {
+		d.PromptSheet(nil)
+	}
+	if s.Success != nil {
+		s.Success(value)
+	} else {
+		d.Tell("已保存")
+	}
+	if !s.Transient {
+		d.InvalidateRelated()
+		d.FetchSection(true)
+	}
 }
 
 func (d *desktop) renderDialog(c *ui.Context, h float32) {
@@ -337,7 +339,12 @@ func (d *desktop) renderDialog(c *ui.Context, h float32) {
 			return
 		}
 		body := s.Body
-		area := widgets.Scroll(c.Key(s.Working))
+		// Keep the form width fixed while leaving room for row highlights
+		// on both sides and a separate hit area for the scrollbar.
+		const right = widgets.SettingInset + widgets.ScrollGutter
+		area := widgets.Scroll(c.Key(s.Working)).
+			MarginLeft(-widgets.SettingInset).PaddingLeft(widgets.SettingInset).
+			MarginRight(-right).PaddingRight(right)
 		if s.Working {
 			body = s.Progress
 			if body == nil {

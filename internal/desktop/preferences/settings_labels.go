@@ -12,7 +12,7 @@ var SettingLabels = map[string]struct{ Category, Title string }{
 	"sessionTerminal":    {"通用", "会话续聊终端"},
 	"signInLinkOnly":     {"通用", "登录时仅显示链接"},
 	"name":               {"通用", "本机名称"},
-	"trayUsageEvery":     {"托盘", "缓存间隔（分）"},
+	"trayUsageEvery":     {"托盘", "用量缓存间隔"},
 	"trayNoNumber":       {"托盘", "用应用图标替代额度数字"},
 	"trayPace":           {"托盘", "显示用量进度偏差"},
 	"trayNoCost":         {"托盘", "隐藏预估费用"},

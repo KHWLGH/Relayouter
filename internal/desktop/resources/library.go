@@ -280,12 +280,17 @@ func (d *Library) reopen(lib *ResourceLibrary, title string, build func(context.
 }
 
 func (d *Library) OpenResourceKind(kind string) {
+	d.ResourceMenu.Search = ""
+	d.selectResourceKind(kind)
+}
+
+func (d *Library) selectResourceKind(kind string) {
 	d.selection = nil
 	d.ResourceMenu.Selected, d.Sub = kind, kind
 	if !supportsProjectFilter(kind) {
 		d.projectFilter = ""
 	}
-	d.ResourceMenu.Search, d.ResourceQuery, d.resourceFilter, d.memoryScope = "", "", "", ""
+	d.ResourceQuery, d.resourceFilter, d.memoryScope = "", "", ""
 	if kind == memoryKind && d.Shelf.Data != nil {
 		d.Shelf.Data.memories.Stale = true
 	}
@@ -313,6 +318,11 @@ func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 	d.changeNotice(c, lib)
 	d.ResourceMenu.CategoryIcons = true
 	d.Split(c, &d.ResourceMenu, "资源类型", d.menuCounts(lib), d.OpenResourceKind, func(kind string) {
+		// Split falls back to the first visible category after a search or
+		// removal. Switch scopes with it, keeping the category search intact.
+		if kind != widgets.Fallback(d.ResourceMenu.Selected, "技能") {
+			d.selectResourceKind(kind)
+		}
 		if kind == ompKind {
 			d.ompView(c, lib)
 			return
@@ -415,7 +425,7 @@ func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 
 // SearchTerms indexes names of resources and their controls. Never index connection values.
 func (lib *ResourceLibrary) SearchTerms(r Resource) string {
-	if r.bundleKind != "" {
+	if r.bundleKind != "" && r.trash == nil {
 		info := lib.bundles[r.Name]
 		return info.description + " " + info.components
 	}
@@ -423,7 +433,7 @@ func (lib *ResourceLibrary) SearchTerms(r Resource) string {
 }
 
 func (lib *ResourceLibrary) matches(r Resource, query string) bool {
-	if r.bundleKind != "" {
+	if r.bundleKind != "" && r.trash == nil {
 		info := lib.bundles[r.Name]
 		if widgets.Matches(query, info.description, info.components, r.bundleKind) {
 			return true
@@ -467,6 +477,13 @@ func (d *Library) OpenResourceDetails(lib *ResourceLibrary, kind string, r Resou
 	}
 }
 
+// A refresh can replace a definition without changing its display fields.
+// A press or open menu belongs to the snapshot that presented the row.
+type resourceRowKey struct {
+	catalog          *ResourceLibrary
+	kind, name, note string
+}
+
 func (d *Library) resourceRow(c *ui.Context, lib *ResourceLibrary, kind string, r Resource, quick []widgets.Item) {
 	if r.disabled {
 		quick = nil
@@ -476,7 +493,7 @@ func (d *Library) resourceRow(c *ui.Context, lib *ResourceLibrary, kind string, 
 	if kind == "MCP 服务" || kind == "项目" {
 		label = "打开 " + r.Name
 	}
-	c = c.Key(kind + "\x00" + r.Name + "\x00" + r.Note)
+	c = c.Key(resourceRowKey{lib, kind, r.Name, r.Note})
 	widgets.Row(c, 56).Gap(5).Children(func() {
 		if d.selection != nil {
 			d.selectionRow(c, kind, r)

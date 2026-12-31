@@ -546,6 +546,50 @@ func TestTrashExternalInstructions(t *testing.T) {
 	}
 }
 
+func TestTrashPluginReusedNames(t *testing.T) {
+	isolateResources(t)
+	const name = "review"
+	// A component removed separately still appears in the plugin's manifest.
+	writeCatalog(t, &library.Library{Plugins: []*library.Plugin{{Name: name, Hooks: []string{"retired"}}}})
+	lib := readCatalog(t)
+	if err := lib.remove("插件", onlyRow(t, lib, otherBundleKind)); err != nil {
+		t.Fatal(err)
+	}
+	current := &library.Library{
+		Plugins: []*library.Plugin{{Name: name, Description: "new description", Hooks: []string{"new-component"}}},
+		Hooks:   []*library.Hook{{Name: "retired", Event: "before-tool", Command: "fixture", Agents: []string{"offline"}}},
+	}
+	writeCatalog(t, current)
+	lib = readCatalog(t)
+	removed := onlyRow(t, lib, trashKind)
+	live := onlyRow(t, lib, otherBundleKind)
+	for _, term := range []string{"new description", "new-component"} {
+		if !lib.matches(live, term) || lib.matches(removed, term) || strings.Contains(lib.SearchTerms(removed), term) {
+			t.Error("trash search mixed a live plugin with the recycled one", term)
+		}
+	}
+	if !lib.matches(removed, otherBundleKind) {
+		t.Fatal("missing original category")
+	}
+	current.Plugins = nil
+	writeCatalog(t, current)
+	lib = readCatalog(t)
+	if err := lib.restore(removed, true); err == nil || !strings.Contains(err.Error(), "retired") {
+		t.Fatal("expected a conflict with the reused hook name", err)
+	}
+	lib = readCatalog(t)
+	if len(lib.Categories[otherBundleKind]) != 0 || onlyRow(t, lib, trashKind).trash.ID != removed.trash.ID ||
+		!slices.Equal(onlyRow(t, lib, "Hooks").Agents, []string{"offline"}) {
+		t.Fatal("failed restore changed the library or trash")
+	}
+	current.Hooks[0].Name = "independent"
+	writeCatalog(t, current)
+	lib = readCatalog(t)
+	if err := lib.restore(removed, true); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestTrashPluginAndRelatedResources(t *testing.T) {
 	isolateResources(t)
 	const bundle = "fixture"

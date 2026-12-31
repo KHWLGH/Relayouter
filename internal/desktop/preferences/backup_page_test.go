@@ -21,6 +21,7 @@ import (
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/backup"
 	"github.com/yetone/magpie/internal/library"
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
@@ -191,6 +192,36 @@ func TestBackupSettingsFirstLogin(t *testing.T) {
 	}
 	if _, err := backup.OpenData(file.SignIns, strings.TrimSpace(pass)); err == nil {
 		t.Fatal("login data opened with the wrong passphrase")
+	}
+}
+
+func TestBackupDisabledDiscovery(t *testing.T) {
+	p, host := backupTestPage(t)
+	t.Setenv("MAGPIE_NO_ACCOUNTS", "1")
+	p.exportBackup()
+	export := ui.NewTester(host.sheet.Body, 458, 820)
+	if !export.HasText("MAGPIE_NO_ACCOUNTS") {
+		t.Fatal("export did not explain the disabled sign-in option")
+	}
+	b := backup.Bundle{Version: 1, SignIns: &provider.SignIns{}}
+	open := p.backupImportSheet("test", b)
+	tt := ui.NewTester(open.Body, 458, 560)
+	if !tt.HasText("MAGPIE_NO_ACCOUNTS") {
+		t.Fatal("import did not explain the disabled sign-in option")
+	}
+	tt.Click("登录状态")
+	if _, err := open.Apply(t.Context()); err == nil || !strings.Contains(err.Error(), "至少选择") {
+		t.Fatal("allowed login restore with account discovery disabled", err)
+	}
+	t.Setenv("MAGPIE_NO_ACCOUNTS", "0")
+	open = p.backupImportSheet("test", b)
+	tt = ui.NewTester(open.Body, 458, 560)
+	if err := tt.Click("登录状态"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MAGPIE_NO_ACCOUNTS", "1")
+	if _, err := open.Apply(t.Context()); err == nil || !strings.Contains(err.Error(), "订阅账号发现") {
+		t.Fatal("account discovery was disabled after selection", err)
 	}
 }
 

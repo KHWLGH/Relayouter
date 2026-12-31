@@ -177,7 +177,8 @@ func (d *Library) bundleView(c *ui.Context, lib *ResourceLibrary, kind string) {
 				if i == 0 {
 					bundleHeading(row, "资源库托管")
 				}
-				d.bundleRow(row.Key(managed[i].Name), lib, kind, managed[i])
+				r := managed[i]
+				d.bundleRow(row.Key(resourceRowKey{lib, kind, r.Name, r.Note}), lib, kind, r)
 			case j < len(native):
 				r := native[j]
 				if j == 0 || r.group != native[j-1].group {

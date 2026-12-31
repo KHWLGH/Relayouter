@@ -96,39 +96,40 @@ func (d *Library) serverSheet(ctx context.Context, lib *ResourceLibrary, r Resou
 			widgets.Button(c, "检查连接", false, func() { d.checkServer(lib, s.Name) })
 		})
 		widgets.SectionLabel(c, "服务管理")
-		widgets.LinkRow(c, "工具与参数", toolNote, func() { d.serverTools(lib, s.Name, nil) })
+		widgets.SheetLink(c, "工具与参数", toolNote, func() { d.serverTools(lib, s.Name, nil) })
 		if s.Remote() && s.Plugin == "" && s.Bridge == "" {
 			note := fmt.Sprintf("%d 个附加账号", len(s.Accounts))
 			if s.Transport == "http" {
 				note = "OAuth  " + note
 			}
-			widgets.LinkRow(c, "登录与账号", note, func() { d.serverAccounts(lib, s.Name) })
+			widgets.SheetLink(c, "登录与账号", note, func() { d.serverAccounts(lib, s.Name) })
 		}
-		widgets.LinkRow(c, "连接设置", "备注、连接详情、超时与本机偏好", func() { d.editServer(s.Name) })
-		widgets.LinkRow(c, "分配与启停", impact(r), func() { d.manageResource(lib, "MCP 服务", r) })
+		widgets.SheetLink(c, "连接设置", "备注、连接详情、超时与本机偏好", func() { d.editServer(s.Name) })
+		widgets.SheetLink(c, "分配与启停", impact(r), func() { d.manageResource(lib, "MCP 服务", r) })
 		if s.Plugin == "" && s.Bridge == "" {
-			widgets.LinkRow(c, "本机扫描", "检查配置和本地程序", func() { d.scanResource(lib, "MCP 服务", s.Name) })
+			widgets.SheetLink(c, "本机扫描", "检查配置和本地程序", func() { d.scanResource(lib, "MCP 服务", s.Name) })
 		}
 		if !s.Remote() {
-			widgets.LinkRow(c, "重新连接", "刷新网关持有的连接", func() { d.reconnectServer(lib, s.Name) })
+			widgets.SheetLink(c, "重新连接", "刷新网关持有的连接", func() { d.reconnectServer(lib, s.Name) })
 		}
-		widgets.LinkRow(c, "服务图标", "从本机选择图片", func() { d.pickServerIcon(lib, r) })
+		widgets.SheetLink(c, "服务图标", "从本机选择图片", func() { d.pickServerIcon(lib, r) })
 		if s.OwnIcon != "" {
-			widgets.LinkRow(c, "恢复默认图标", "移除自定义图片", func() {
+			widgets.SheetLink(c, "恢复默认图标", "移除自定义图片", func() {
 				d.confirmMCP(lib, "恢复默认图标", s.Name+" 将使用默认图标。", d.reopenServer(lib, s.Name), func() (*library.Result, error) {
 					return library.SetServerIcon(s.Name, nil)
 				})
 			})
 		}
 		widgets.SectionLabel(c, "路由")
-		widgets.SwitchRow(c, "始终直连此服务", s.Hub == library.HubDirect, false, func(direct bool) {
+		widgets.SheetSwitch(c, "始终直连此服务", s.Hub == library.HubDirect, false, func(direct bool) {
 			text := "跟随全局 Hub 设置，允许支持的 Agent 共用服务。"
 			if direct {
 				text = "即使开启了 Hub，每个 Agent 也会保留自己的服务入口。"
 			}
 			d.confirmMCP(lib, s.Name, text, d.reopenServer(lib, s.Name), func() (*library.Result, error) { return library.ServerHub(s.Name, direct) })
 		})
-		widgets.LinkRow(c, "全局 MCP Hub", widgets.EnabledText(lib.hub), func() { d.hubSettings(lib) })
+		widgets.Rule(c)
+		widgets.SheetLink(c, "全局 MCP Hub", widgets.EnabledText(lib.hub), func() { d.hubSettings(lib) })
 	}}, nil
 }
 
@@ -173,7 +174,7 @@ func (d *Library) hubSheet(lib *ResourceLibrary) *core.Sheet {
 	done := d.reopen(lib, "MCP 管理", func(_ context.Context, fresh *ResourceLibrary) (*core.Sheet, error) { return d.hubSheet(fresh), nil })
 	return &core.Sheet{Back: true, Title: "MCP 管理", Body: func(c *ui.Context) {
 		widgets.Paragraph(c, "支持 Hub 的 Agent 通过本机网关共用一个 MCP 入口。需要独立会话或项目工作目录的服务，可在服务详情中设为直连。")
-		widgets.SwitchRow(c, "启用 MCP Hub", lib.hub, false, func(on bool) {
+		widgets.SheetSwitch(c, "启用 MCP Hub", lib.hub, false, func(on bool) {
 			title, note := "启用 MCP Hub", "将支持 Hub 的 Agent 切换到共享入口。使用时需要保持网关运行。"
 			if !on {
 				title, note = "关闭 MCP Hub", "恢复各服务的独立入口，并结束 Hub 已启动的服务。"
@@ -182,7 +183,8 @@ func (d *Library) hubSheet(lib *ResourceLibrary) *core.Sheet {
 				return library.SetMCPHub(on)
 			})
 		})
-		widgets.SwitchRow(c, "请求本机服务关闭遥测", noTrack, false, func(on bool) {
+		widgets.Rule(c)
+		widgets.SheetSwitch(c, "请求本机服务关闭遥测", noTrack, false, func(on bool) {
 			note := "向支持的命令行服务传递关闭遥测的环境变量，保留自定义设置。"
 			if !on {
 				note = "移除自动添加的遥测退出选项，服务将按自身设置运行。"
@@ -194,18 +196,19 @@ func (d *Library) hubSheet(lib *ResourceLibrary) *core.Sheet {
 				return library.SetMCPNoTrack(on)
 			})
 		})
-		widgets.LinkRow(c, "Hub 工具与说明", "工具列表、代码模式与本机标识", d.OpenHubOptions)
-		widgets.LinkRow(c, "接入 MCP Hub", "Cursor、VS Code", d.OpenHubClients)
+		widgets.Rule(c)
+		widgets.SheetLink(c, "Hub 工具与说明", "工具列表、代码模式与本机标识", d.OpenHubOptions)
+		widgets.SheetLink(c, "接入 MCP Hub", "Cursor、VS Code", d.OpenHubClients)
 		if len(lib.remote) > 0 {
 			widgets.SectionLabel(c, "远程 Agent")
 			for _, id := range lib.remote {
-				widgets.LinkRow(c, id, "查看分配与移除记录", func() { d.remoteClient(lib, id, done) })
+				widgets.SheetLink(c, id, "查看分配与移除记录", func() { d.remoteClient(lib, id, done) })
 			}
 		}
 		if len(lib.Categories["MCP 服务"]) > 0 {
 			widgets.SectionLabel(c, "批量操作")
-			widgets.LinkRow(c, "生成项目配置", "按 Agent 格式复制所选 MCP 服务", func() { d.OpenServerConfig(lib) })
-			widgets.LinkRow(c, "检查连接", "选择服务，查看连接状态与工具", func() { d.serverBatch(lib, "检查连接") })
+			widgets.SheetLink(c, "生成项目配置", "按 Agent 格式复制所选 MCP 服务", func() { d.OpenServerConfig(lib) })
+			widgets.SheetLink(c, "检查连接", "选择服务，查看连接状态与工具", func() { d.serverBatch(lib, "检查连接") })
 		}
 	}}
 }
@@ -216,8 +219,11 @@ func (d *Library) pickServerIcon(lib *ResourceLibrary, r Resource) {
 	}, Apply: func(ctx context.Context) (string, error) {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: d.Win, Title: "选择服务图标",
 			Filters: []mygo.FileFilter{{Name: "图片", Extensions: []string{"png", "jpg", "jpeg", "webp", "svg"}}}})
-		if err != nil || len(paths) == 0 {
+		if err != nil {
 			return "", err
+		}
+		if len(paths) == 0 {
+			return "", core.ErrPickerCanceled
 		}
 		return paths[0], ctx.Err()
 	}, Success: func(path string) {

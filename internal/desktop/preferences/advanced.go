@@ -249,7 +249,7 @@ func (d *Editor) inlineSetting(c *ui.Context, f Preference, width float32) {
 			tip = "按间隔向供应商查询额度，托盘与提醒共用读数"
 		}
 		widgets.Tip(c, widgets.Flex(widgets.Label(c, f.Title, 14, widgets.Ink)), tip)
-		if (f.Key == "quotaEvery" || f.Key == "claudeReads") && d.manualQuota() {
+		if (f.Key == "quotaEvery" || f.Key == "claudeReads") && d.settingString("quotaReads") == "asked" {
 			widgets.Label(c, "全局仅手动", 13, widgets.Body)
 			return
 		}
@@ -259,6 +259,17 @@ func (d *Editor) inlineSetting(c *ui.Context, f Preference, width float32) {
 		}
 		choose := func(value string) { d.chooseSetting(f, value) }
 		current := fmt.Sprint(f.Inline)
+		if f.Key == "totalCurrency" {
+			// Keep the stored value for stale-write checks and display the
+			// same effective currency as the usage totals.
+			cost := settings.Settings{Currency: d.settingString("currency"), TotalCurrency: current}
+			current = cost.TotalCostIn()
+			if cost.Currency != settings.CurrencyByProvider {
+				text := "跟随费用货币（" + widgets.NameOf(options, current) + "）"
+				widgets.Tip(c, widgets.Label(c, text, 13, widgets.Body), "将「费用货币」设为「跟随供应商」后可单独选择")
+				return
+			}
+		}
 		busy := d.Saving || d.Settings.Busy
 		labelWidth, _ := c.MeasureText(0, ui.Span{Text: f.Title, Size: 14, Font: c.Theme().Font})
 		available := width - 2*widgets.SettingInset - labelWidth - 10

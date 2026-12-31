@@ -43,33 +43,50 @@ func FitsChoices(c *ui.Context, values []NamedValue, available float32) bool {
 }
 
 func ChoiceBar(c *ui.Context, key, current string, values []NamedValue, busy bool, choose func(string)) ui.Element {
-	return choiceBar(c, key, current, values, busy, choose, 0)
+	return choiceBar(c, key, current, values, busy, choose, false)
+}
+
+func ChoiceTabs(c *ui.Context, key, current string, values []NamedValue, choose func(string)) ui.Element {
+	return choiceBar(c, key, current, values, false, choose, true).FillWidth()
+}
+
+// SheetChoices keeps adjacent controls in one column even when the labels
+// use different amounts of space. Long values retain their natural widths.
+func SheetChoices(c *ui.Context, key, current string, values []NamedValue, choose func(string)) ui.Element {
+	const width = 300
+	if !fitsSegments(c, values, width) {
+		return ChoiceBar(c, key, current, values, false, choose).PaddingX(0)
+	}
+	return choiceBar(c, key, current, values, false, choose, true).Width(width)
+}
+
+func fitsSegments(c *ui.Context, values []NamedValue, width float32) bool {
+	if len(values) < 2 {
+		return false
+	}
+	cell := (width - 2*float32(len(values)-1)) / float32(len(values))
+	for _, item := range values {
+		w, _ := c.MeasureText(0, ui.Span{Text: item.Name, Font: c.Theme().Font, Size: 13, Weight: 650})
+		if w+18 > cell {
+			return false
+		}
+	}
+	return true
 }
 
 // Align settings that share a control column, including the selected segment.
 func SettingChoice(c *ui.Context, key, current string, values []NamedValue, busy bool, width float32, choose func(string)) {
-	if width >= SettingControlWidth && len(values) >= 2 && len(values) <= 4 {
-		cell := (SettingControlWidth - 2*float32(len(values)-1)) / float32(len(values))
-		fits := true
-		for _, item := range values {
-			w, _ := c.MeasureText(0, ui.Span{Text: item.Name, Font: c.Theme().Font, Size: 13})
-			if w+18 > cell {
-				fits = false
-				break
-			}
-		}
-		if fits {
-			choiceBar(c, key, current, values, busy, choose, SettingControlWidth)
-			return
-		}
+	if width >= SettingControlWidth && len(values) <= 4 && fitsSegments(c, values, SettingControlWidth) {
+		choiceBar(c, key, current, values, busy, choose, true).Width(SettingControlWidth)
+		return
 	}
 	SelectValue(c, key, current, values, choose).Width(min(SettingControlWidth, max(112, width))).Disabled(busy)
 }
 
-func choiceBar(c *ui.Context, key, current string, values []NamedValue, busy bool, choose func(string), width float32) ui.Element {
+func choiceBar(c *ui.Context, key, current string, values []NamedValue, busy bool, choose func(string), equal bool) ui.Element {
 	row := ui.Row(c.Key(key)).Label(key).AlignItems(ui.Center).Gap(2)
-	if width > 0 {
-		row.Width(width).Height(30).Background(Soft).Radius(Tokens.Sizes.CornerRadius)
+	if equal {
+		row.Height(30).Background(Soft).Radius(Tokens.Sizes.CornerRadius)
 	} else {
 		row.Padding(3)
 	}
@@ -80,7 +97,7 @@ func choiceBar(c *ui.Context, key, current string, values []NamedValue, busy boo
 					choose(item.Value)
 				}
 			}).Disabled(busy)
-			if width > 0 {
+			if equal {
 				Flex(segment).Height(30)
 			}
 		}

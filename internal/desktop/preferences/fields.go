@@ -67,7 +67,7 @@ func settingsFields(s settings.Settings, display *clientprefs.Display) []Prefere
 	fields = append(fields,
 		Preference{Key: "quotaReads", Category: "用量与通知", Title: "额度读取", Inline: s.QuotaReads},
 		Preference{Key: "claudeReads", Category: "用量与通知", Title: "Claude 额度读取", Inline: s.ClaudeReads},
-		Preference{Key: "quotaEvery", Category: "用量与通知", Title: "后台查询间隔（分钟）", Inline: s.QuotaEvery},
+		Preference{Key: "quotaEvery", Category: "用量与通知", Title: "后台查询间隔", Inline: s.QuotaEvery, aliases: "额度 后台查询间隔（分钟）"},
 		Preference{Key: "agentTelemetryOff", Category: "隐私与安全", Title: "统一停用 Agent 厂商遥测", Inline: s.AgentTelemetryOff, aliases: "隐私 telemetry 数据收集"},
 		Preference{Key: "accountDiscovery", Category: "隐私与安全", Title: "发现订阅账号", Inline: !settings.AccountDiscoveryOffIn(&s),
 			aliases: "订阅账户发现 订阅账号发现 登录状态 备份登录状态 noAccountDiscovery MAGPIE_NO_ACCOUNTS"},
@@ -136,6 +136,20 @@ func settingsFields(s settings.Settings, display *clientprefs.Display) []Prefere
 	}
 	// Keep the appearance controls together above the background task description.
 	return append(fields, resourceSyncField)
+}
+
+// Read dependencies from the full snapshot, including when a search
+// shows only the dependent row.
+func (d *Editor) settingString(key string) string {
+	if d.Settings.Data != nil {
+		for _, field := range d.Settings.Data.Fields {
+			if field.Key == key {
+				value, _ := field.Inline.(string)
+				return value
+			}
+		}
+	}
+	return ""
 }
 
 func (d *Editor) SettingsSearch(c *ui.Context) {
@@ -272,15 +286,27 @@ func (d *Editor) SaveTray(key string, old, value any) {
 }
 
 func settingOptions(key string) []widgets.NamedValue {
+	// Use the canonical values returned by settings.Load. The CLI accepts
+	// aliases such as "off" and "model", but stores the defaults as "".
 	switch key {
+	case "codexWarmup", "claudeWarmup":
+		return []widgets.NamedValue{{Name: "关闭"}, {Value: "week", Name: "每周"}, {Value: "all", Name: "全部"}}
+	case "replyModel":
+		return []widgets.NamedValue{{Name: "请求名称"}, {Value: settings.ReplyMember, Name: "成员 ID"}, {Value: settings.ReplyVendor, Name: "上游原名"}}
+	case "searchFirst":
+		return []widgets.NamedValue{{Name: "供应商优先"}, {Value: settings.SearchFirstAPI, Name: "搜索 API 优先"}}
 	case "quotaReads":
 		return []widgets.NamedValue{{Name: "按需读取"}, {Value: "asked", Name: "仅手动"}}
 	case "claudeReads":
 		return []widgets.NamedValue{{Name: "跟随全局"}, {Value: "asked", Name: "仅手动"}}
-	case "quotaEvery":
+	case "quotaEvery", "trayUsageEvery":
+		intervals := settings.QuotaEveries
+		if key == "trayUsageEvery" {
+			intervals = settings.TrayEvery
+		}
 		var options []widgets.NamedValue
-		for _, n := range settings.QuotaEveries {
-			label := fmt.Sprint(n)
+		for _, n := range intervals {
+			label := fmt.Sprintf("%d 分钟", n)
 			if n == 0 {
 				label = "关闭"
 			}
@@ -289,6 +315,9 @@ func settingOptions(key string) []widgets.NamedValue {
 		return options
 	}
 	choices := settingsapi.Choices[key]
+	if key == "imageResolution" {
+		choices = settings.ImageResolutions
+	}
 	options := make([]widgets.NamedValue, 0, len(choices)+1)
 	if key == "trayCurrency" {
 		options = append(options, widgets.NamedValue{Name: "跟随总费用"})
@@ -306,8 +335,6 @@ func settingOptions(key string) []widgets.NamedValue {
 			label = fmt.Sprintf("%02s:00", value)
 		case "contrast":
 			label = map[string]string{"": "跟随系统", settings.ContrastMore: "高对比度", settings.ContrastNormal: "标准"}[value]
-		case "codexWarmup", "claudeWarmup":
-			label = map[string]string{"off": "关闭", "week": "每周", "all": "全部"}[value]
 		}
 		options = append(options, widgets.NamedValue{Value: value, Name: widgets.Fallback(label, value)})
 	}

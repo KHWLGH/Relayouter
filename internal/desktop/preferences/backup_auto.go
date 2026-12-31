@@ -158,6 +158,9 @@ func (p *Editor) openFolder(dir string) {
 func (p *backupPage) backupNow() {
 	p.Host.ChangeAfter("已创建本机快照", func() error {
 		if _, err := backup.AutoNow("Relayouter"); err != nil {
+			if cfg, loadErr := backup.LoadAuto(); loadErr == nil && cfg.SignIns && settings.AccountDiscoveryOff() {
+				return errors.New("订阅账号发现已关闭，请开启该功能或在备份设置中关闭登录状态备份")
+			}
 			return errors.New("备份失败，请检查本机配置和目录权限")
 		}
 		autoBackupFailed.Store(false)
@@ -165,11 +168,33 @@ func (p *backupPage) backupNow() {
 	}, p.refresh)
 }
 
+func backupNote(c *ui.Context, text string) ui.Element {
+	return ui.Text(c, text).FillWidth().Font(c.Theme().Font).FontSize(13).LineHeight(1.55).
+		TextColor(widgets.Body).MarginBottom(12).Selectable()
+}
+
+func loginBackupHint(c *ui.Context) {
+	if settings.AccountDiscoveryOffIn(&settings.Settings{}) {
+		backupNote(c, "MAGPIE_NO_ACCOUNTS 已关闭订阅账户发现，无法读取或恢复登录状态。")
+		return
+	}
+	backupNote(c, "如需读取或恢复登录状态，请在「设置 → 隐私与安全」开启「发现订阅账号」。")
+}
+
 func backupLibraryChecks(c *ui.Context, skills, mcp *bool) {
 	if skills == nil && mcp == nil {
 		return
 	}
-	widgets.Row(c, 40).PaddingX(22).Gap(24).Children(func() {
+	widgets.Row(c, 34).PaddingLeft(backupChildInset).Children(func() {
+		libraryOptions(c, skills, mcp)
+	})
+}
+
+// Match the text offset of the parent checkbox.
+const backupChildInset = 24
+
+func libraryOptions(c *ui.Context, skills, mcp *bool) {
+	ui.Row(c).AlignItems(ui.Center).Gap(24).Children(func() {
 		if skills != nil {
 			ui.Checkbox(c.Key("技能"), skills, "技能")
 		}
@@ -251,10 +276,11 @@ func (p *backupPage) editAutoBackup() {
 		return &core.Sheet{Title: "备份设置", Transient: true, Dirty: func() bool {
 			return form != old || clearLogin || pass != "" || repeat != ""
 		}, Body: func(c *ui.Context) {
-			widgets.SwitchRow(c, "自动备份", form.on, false, func(next bool) { form.on = next })
+			widgets.SheetSwitch(c, "自动备份", form.on, false, func(next bool) { form.on = next })
+			widgets.Rule(c)
 			backupChoices(c, "备份间隔", &form.hours, backup.DefaultHours, backup.AutoHours, backupInterval)
 			backupChoices(c, "每类保留", &form.keep, backup.DefaultKeep, keeps, func(n int) string { return strconv.Itoa(n) + " 份" })
-			widgets.Paragraph(c, "由运行网关的客户端定时检查，配置变化时创建快照。本机快照和恢复前副本分别保留。")
+			backupNote(c, "网关定期检查配置，有变化才备份。快照和恢复前副本分别保留。")
 			widgets.Rule(c)
 			dir := widgets.Fallback(form.dir, defaultDir)
 			widgets.Row(c, 46).Gap(8).Children(func() {
@@ -269,31 +295,31 @@ func (p *backupPage) editAutoBackup() {
 					}
 				})
 			})
-			widgets.Paragraph(c, dir)
+			backupNote(c, dir)
 			widgets.Rule(c)
-			widgets.Label(c, "随资源库备份", 14, widgets.Ink).MarginTop(12)
-			backupLibraryChecks(c, &form.skills, &form.mcp)
-			widgets.Paragraph(c, "未勾选的类别在恢复时沿用本机内容。快照不含密钥，迁移密钥请用「导出加密备份」。")
+			widgets.Row(c, 46).Children(func() {
+				widgets.Flex(widgets.Label(c, "随资源库备份", 14, widgets.Ink))
+				libraryOptions(c, &form.skills, &form.mcp)
+			})
+			backupNote(c, "恢复时，未选类别沿用本机内容。迁移密钥请使用「导出加密备份」。")
 			widgets.Rule(c)
-			if !clearLogin {
-				widgets.Checked(c, "备份登录状态", &form.signIns).Disabled(accountsOff && !old.signIns)
-				if accountsOff {
-					if settings.AccountDiscoveryOffIn(&settings.Settings{}) {
-						widgets.Paragraph(c, "MAGPIE_NO_ACCOUNTS 已关闭订阅账户发现，登录状态备份不可用。")
-					} else {
-						widgets.Paragraph(c, "备份登录状态需在「设置 → 隐私与安全」开启「发现订阅账号」。")
-					}
+			widgets.SheetSwitch(c, "备份登录状态", form.signIns && !clearLogin, clearLogin || accountsOff && !old.signIns, func(next bool) {
+				form.signIns = next
+				if !next {
+					pass, repeat = "", ""
 				}
-				if form.signIns {
-					widgets.Paragraph(c, "快照只加密可复制的登录状态。口令保存在本机配置中，用于自动备份和恢复。")
-					if !old.hasPassphrase {
-						widgets.Input(c, "快照口令", "输入登录状态的加密口令", &pass).Password()
-						widgets.Input(c, "确认快照口令", "再次输入口令", &repeat).Password()
-					}
+			})
+			if accountsOff {
+				loginBackupHint(c)
+			} else if form.signIns && !clearLogin {
+				backupNote(c, "仅备份可复制的登录状态。快照口令保存在本机，用于加密和恢复。").MarginBottom(0)
+				if !old.hasPassphrase {
+					widgets.Input(c, "快照口令", "输入登录状态的加密口令", &pass).Password()
+					widgets.Input(c, "确认快照口令", "再次输入口令", &repeat).Password()
 				}
 			}
 			if old.hasPassphrase {
-				widgets.Paragraph(c, "已保存快照口令。移除后，旧快照中的登录状态可能无法恢复。")
+				backupNote(c, "已保存快照口令。移除后，旧快照中的登录状态可能无法恢复。").MarginBottom(0)
 				widgets.Checked(c, "停用登录状态备份并移除旧口令", &clearLogin)
 			}
 		}, Dismiss: func() {
@@ -321,6 +347,6 @@ func backupChoices(c *ui.Context, title string, value *int, fallback int, choice
 	}
 	widgets.Row(c, 46).Children(func() {
 		widgets.Flex(widgets.Label(c, title, 14, widgets.Ink))
-		widgets.ChoiceBar(c, title, strconv.Itoa(selected), values, false, func(s string) { *value, _ = strconv.Atoi(s) })
+		widgets.SheetChoices(c, title, strconv.Itoa(selected), values, func(s string) { *value, _ = strconv.Atoi(s) })
 	})
 }

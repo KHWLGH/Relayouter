@@ -20,6 +20,85 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 )
 
+func TestSyncEditorKeepsDraftsSeparate(t *testing.T) {
+	p, host := backupTestPage(t)
+	p.configureSync(syncStatus{}, false)
+	form := host.sheet
+	tt := ui.NewTester(form.Body, 458, 1700)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(label, err)
+		}
+		tt.Frame()
+	}
+	click("同步服务 GitHub")
+	click("高级设置")
+	fillBackupField(t, tt, "私有仓库与目录", "test/isolated")
+	fillBackupField(t, tt, "访问令牌", "token-for-repo")
+	fillBackupField(t, tt, "同步口令", "repository-pass")
+	fillBackupField(t, tt, "确认同步口令", "repository-pass")
+	click("确认保存在本机")
+	form.Issue = "先前错误"
+	click("同步服务 WebDAV")
+	if form.Issue != "" || !form.Dirty() || tt.HasText("test/isolated") {
+		t.Fatal("service switch mixed drafts or cleared pending changes")
+	}
+	fillBackupField(t, tt, "WebDAV 地址", "https://example.invalid")
+	if _, err := form.Apply(t.Context()); err == nil {
+		t.Fatal("other service's confirmation or password was reused")
+	}
+	click("同步服务 GitHub")
+	if !tt.HasText("提交者姓名") {
+		t.Fatal("advanced fields collapsed")
+	}
+	if _, err := form.Apply(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	cfg, ok := davsync.Load()
+	if !ok || cfg.URL != "github://test/isolated" || cfg.Password != "token-for-repo" || cfg.Passphrase != "repository-pass" {
+		t.Fatal("active draft was lost")
+	}
+	host.PromptSheet(nil)
+}
+
+func TestSyncEditorDestinationChange(t *testing.T) {
+	p, host := backupTestPage(t)
+	t.Setenv("MAGPIE_NO_ACCOUNTS", "0")
+	cfg := davsync.Config{URL: "https://example.invalid/first", Passphrase: "initial", Keys: true, Usage: true, SessionTitles: true, SignIns: true, AutoEvery: davsync.Manual}
+	if err := davsync.Configure(cfg); err != nil {
+		t.Fatal(err)
+	}
+	p.configureSync(localSyncStatus(), false)
+	form := host.sheet
+	tt := ui.NewTester(form.Body, 458, 1700)
+	if err := tt.Click("确认保存在本机"); err != nil {
+		t.Fatal(err)
+	}
+	field, _ := tt.Find("WebDAV 地址")
+	tt.ClickAt(field.X+380, field.Y+field.H+24)
+	tt.Type("/other")
+	tt.Frame()
+	fillBackupField(t, tt, "同步口令", "replacement")
+	fillBackupField(t, tt, "确认同步口令", "replacement")
+	if !tt.HasText("同步目标已更改") {
+		t.Fatal("the form did not recognize a different destination")
+	}
+	if _, err := form.Apply(t.Context()); err == nil || !strings.Contains(err.Error(), "请先确认") {
+		t.Fatal("change of server retained consent", err)
+	}
+	if err := tt.Click("确认保存在本机"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := form.Apply(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	saved, ok := davsync.Load()
+	if !ok || saved.URL == cfg.URL || !saved.Usage || saved.Keys || saved.SignIns || saved.SessionTitles {
+		t.Fatal("sensitive selections crossed destinations or ordinary scopes were lost")
+	}
+}
+
 func TestSyncWebDAVSettingsAndRemoteRestore(t *testing.T) {
 	p, host := backupTestPage(t)
 	const user, password, pass = "test-user", "sample secret", "  separate fixture  "

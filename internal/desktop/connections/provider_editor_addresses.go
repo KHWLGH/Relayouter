@@ -158,7 +158,7 @@ func (v *providerEditor) mainAddress(c *ui.Context, form *core.Sheet) {
 	if len(v.fields) > 1 && v.preset == nil {
 		widgets.Row(c, 40).Gap(8).Children(func() {
 			widgets.Label(c, "主协议", 13, widgets.Body).Width(64)
-			widgets.ChoiceBar(c, "主协议", v.baseAPI, providerAPIs, false, v.chooseAPI)
+			widgets.ChoiceBar(c, "主协议", v.baseAPI, providerAPIs, false, v.chooseAPI).PaddingX(0)
 		})
 	}
 	if v.preset != nil && len(v.preset.Regions) > 0 {
@@ -216,7 +216,8 @@ func (v *providerEditor) moreAddresses(c *ui.Context, form *core.Sheet) {
 		v.alternateFields(c, form)
 	}
 	if !v.before.DecideOnly() {
-		widgets.SwitchRow(c, "停用模型列表拉取", v.listOff, false, func(off bool) { v.listOff = off })
+		widgets.SheetSwitch(c, "停用模型列表拉取", v.listOff, false, func(off bool) { v.listOff = off })
+		widgets.Rule(c)
 	}
 	if v.adding {
 		widgets.Area(c, "模型 ID   /   每行一个，留空使用默认列表", &v.modelIDs, 82)

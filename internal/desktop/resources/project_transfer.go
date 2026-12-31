@@ -24,13 +24,16 @@ var projectFiles = []mygo.FileFilter{{Name: "Magpie 项目配置", Extensions: [
 func (d *Library) projectTransfer(lib *ResourceLibrary, p *library.Project) {
 	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "项目配置迁移", Resume: true, Submit: "选择文件导入", Transient: true, Body: func(c *ui.Context) {
 		widgets.Paragraph(c, p.Dir)
-		widgets.LinkRow(c, "导出当前配置", "预览并另存为 JSON", func() { d.exportProject(lib, p) })
+		widgets.SheetLink(c, "导出当前配置", "预览并另存为 JSON", func() { d.exportProject(lib, p) })
 		widgets.SectionLabel(c, "从文件导入")
 		widgets.Paragraph(c, "选择 Magpie 项目 JSON 后可预览分配和随附定义。确认合并时会写入本项目及其同步范围内的工作树。")
 	}, Apply: func(ctx context.Context) (string, error) {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: d.Win, Title: "导入项目配置", Filters: projectFiles})
-		if err != nil || len(paths) == 0 {
+		if err != nil {
 			return "", err
+		}
+		if len(paths) == 0 {
+			return "", core.ErrPickerCanceled
 		}
 		return paths[0], ctx.Err()
 	}, Success: func(path string) {
@@ -125,8 +128,11 @@ func (d *Library) exportProject(lib *ResourceLibrary, p *library.Project) {
 			preview(c)
 		}, Apply: func(ctx context.Context) (string, error) {
 			path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: d.Win, Title: "导出项目配置", DefaultPath: filepath.Base(p.Dir) + ".magpie.json", Filters: projectFiles})
-			if err != nil || path == "" {
+			if err != nil {
 				return "", err
+			}
+			if path == "" {
+				return "", core.ErrPickerCanceled
 			}
 			if err := bundleCurrent(ctx, lib); err != nil {
 				return "", err

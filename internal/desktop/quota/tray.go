@@ -136,9 +136,10 @@ func (d *Dashboard) trayProviders() *core.Sheet {
 		}
 		for _, id := range ids {
 			hidden := d.TrayPrefs.Hidden
-			widgets.SwitchRow(c.Key(id), names[id], !slices.Contains(hidden, id), d.Saving, func(on bool) {
+			widgets.SheetSwitch(c.Key(id), names[id], !slices.Contains(hidden, id), d.Saving, func(on bool) {
 				d.Host.SaveTray("panelUsageHidden", hidden, traySelection(hidden, id, !on))
 			})
+			widgets.Rule(c)
 		}
 		if len(ids) > 0 {
 			widgets.SectionLabel(c, "跟随最近使用的账号")
@@ -148,9 +149,10 @@ func (d *Dashboard) trayProviders() *core.Sheet {
 			ref := id + "|*"
 			shown[ref] = true
 			on := slices.Contains(picks, ref)
-			widgets.SwitchRow(c.Key(ref), "跟随 "+names[id], on, d.Saving || !on && slices.Contains(d.TrayPrefs.Hidden, id), func(next bool) {
+			widgets.SheetSwitch(c.Key(ref), "跟随 "+names[id], on, d.Saving || !on && slices.Contains(d.TrayPrefs.Hidden, id), func(next bool) {
 				d.Host.SaveTray("trayUsages", picks, traySelection(picks, ref, next))
 			})
+			widgets.Rule(c)
 		}
 		for i, ref := range picks {
 			if shown[ref] {

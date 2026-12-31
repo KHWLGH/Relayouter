@@ -12,11 +12,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/settingsapi"
 	"github.com/yetone/magpie/relayouter/internal/clientprefs"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/testenv"
 )
 
@@ -37,6 +39,26 @@ func TestDiagnosticSummary(t *testing.T) {
 		if strings.Contains(summary, private) || !strings.Contains(summary, "用量索引 读取失败") ||
 			!strings.Contains(summary, "Relayouter "+clientVersion) || !strings.Contains(summary, "网关未运行") {
 			t.Fatal("diagnostic copy lost its status or leaked an error")
+		}
+	}
+}
+
+func TestModelSettingDefaults(t *testing.T) {
+	testenv.IsolateMagpie(t)
+	for _, key := range []string{"codexWarmup", "claudeWarmup", "replyModel", "imageResolution", "searchFirst"} {
+		options := settingOptions(key)
+		if len(options) < 2 || options[0].Value != "" || options[0].Name == "" {
+			t.Fatal(key, "missing default selection", options)
+		}
+		for _, option := range slices.Concat(options[1:], options[:1]) {
+			old, _ := settingsapi.Value(settings.Load(), key)
+			value := settingValue(Preference{Inline: old}, option.Value)
+			if err := saveSetting(key, old, value); err != nil {
+				t.Fatal(key, option, err)
+			}
+			if got, ok := settingsapi.Value(settings.Load(), key); !ok || got != option.Value {
+				t.Fatal(key, "selection changed on reload", option, got)
+			}
 		}
 	}
 }
@@ -112,6 +134,62 @@ func (h displayHost) ChangeDisplay(key, message string, apply func() error) {
 	h.t.Helper()
 	if err := apply(); err != nil {
 		h.t.Fatal(key, err)
+	}
+}
+
+func TestTotalCurrencyControl(t *testing.T) {
+	isolateDisplay(t)
+	widgets.LoadDesign()
+	d := &Editor{Host: displayHost{t: t}, Runtime: &core.Runtime{Ctx: t.Context()}}
+	d.Settings.Data = &Configuration{Fields: SettingsFields(settings.Load())}
+	field := func(key string) Preference {
+		t.Helper()
+		for _, f := range d.Settings.Data.Fields {
+			if f.Key == key {
+				return f
+			}
+		}
+		t.Fatal("missing setting", key)
+		return Preference{}
+	}
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(widgets.WindowTheme)
+		ui.Column(c).Fill().Children(func() { d.settingRow(c, field("totalCurrency"), 400) })
+	}, 400, 140)
+	setCurrency := func(value string) {
+		t.Helper()
+		d.chooseSetting(field("currency"), value)
+		s := settings.Load()
+		d.UpdateDisplayField(&s, "currency")
+		tt.Frame()
+	}
+	choose := func(label string) settings.Settings {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		s := settings.Load()
+		d.UpdateDisplayField(&s, "totalCurrency")
+		tt.Frame()
+		return s
+	}
+	if !tt.HasText("跟随费用货币（美元）") {
+		t.Fatal(tt.Texts())
+	}
+	setCurrency(settings.CurrencyByProvider)
+	if s := choose("总费用货币 美元"); s.TotalCurrency != "" {
+		t.Fatal("clicking the effective default wrote an override")
+	}
+	if s := choose("总费用货币 人民币"); s.TotalCostIn() != "cny" {
+		t.Fatal("could not override provider totals")
+	}
+	setCurrency("usd")
+	if _, ok := tt.Find("总费用货币 人民币"); ok || !tt.HasText("跟随费用货币（美元）") {
+		t.Fatal("inactive override was editable", tt.Texts())
+	}
+	setCurrency(settings.CurrencyByProvider)
+	if settings.Load().TotalCostIn() != "cny" {
+		t.Fatal("saved override lost when switching back")
 	}
 }
 

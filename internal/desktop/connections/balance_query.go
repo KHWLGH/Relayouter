@@ -118,9 +118,10 @@ func (d *Manager) balanceQuerySheet(ctx context.Context, before *provider.Provid
 		}
 		named := strings.TrimSpace(v.address) != ""
 		if !named && eligible {
-			widgets.SwitchRow(c, "自动识别中转站的余额接口", v.probe, false, func(on bool) { v.probe = on })
+			widgets.SheetSwitch(c, "自动识别中转站的余额接口", v.probe, false, func(on bool) { v.probe = on })
+			widgets.Rule(c)
 			if v.probe && found != "" && editableAddress(before, found) {
-				widgets.LinkRow(c, "使用已发现的接口", found, func() { v.address, v.field, v.method = found, field, "GET" })
+				widgets.SheetLink(c, "使用已发现的接口", found, func() { v.address, v.field, v.method = found, field, "GET" })
 			} else if v.probe && missing {
 				widgets.Paragraph(c, "上次未发现余额接口，点击测试可重新识别。")
 			}
@@ -130,7 +131,7 @@ func (d *Manager) balanceQuerySheet(ctx context.Context, before *provider.Provid
 		}
 		if named && v.usesBalanceToken(before) {
 			if path := balanceAccountPath(v.address); path != "" && target != "" {
-				widgets.LinkRow(c, "改用账号余额接口", path, func() {
+				widgets.SheetLink(c, "改用账号余额接口", path, func() {
 					v.address, v.field, v.method = target+path, "", "GET"
 					s.Issue = ""
 				})
@@ -154,7 +155,7 @@ func (d *Manager) balanceQuerySheet(ctx context.Context, before *provider.Provid
 		})
 		if manual && !named {
 			widgets.Rule(c)
-			widgets.LinkRow(c, "手动余额", "查看或校准首选密钥", func() {
+			widgets.SheetLink(c, "手动余额", "查看或校准首选密钥", func() {
 				info := ProviderInfo{ID: before.ID, Name: before.Shown(), Host: before.Host(), off: before.Off}
 				for _, k := range before.KeyList() {
 					if k.Active {
@@ -173,7 +174,7 @@ func (v *balanceDraft) endpointInputs(c *ui.Context) {
 	widgets.Row(c, 42).Gap(7).Children(func() {
 		widgets.Flex(widgets.Label(c, "余额接口", 14, widgets.Body))
 		if named {
-			widgets.ChoiceBar(c, "请求方式", v.method, widgets.Values([]string{"GET", "POST"}), false, func(method string) { v.method = method })
+			widgets.SheetChoices(c, "请求方式", v.method, widgets.Values([]string{"GET", "POST"}), func(method string) { v.method = method })
 		}
 	})
 	widgets.SearchField(c, "地址", &v.address, "留空使用默认查询").Label("输入余额接口").Height(36).PaddingX(9)

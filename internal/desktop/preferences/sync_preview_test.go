@@ -1,13 +1,16 @@
 package preferences
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -164,6 +167,60 @@ func TestSyncPlanDetails(t *testing.T) {
 	}
 }
 
+func TestSyncPreviewOutgoingSignIns(t *testing.T) {
+	p, host := backupTestPage(t)
+	const pass = "fixture-pass"
+	data, err := backup.Seal(backup.Bundle{Version: 1}, pass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file atomic.Value
+	file.Store(data)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			w.Write(file.Load().([]byte))
+		case http.MethodPut:
+			b, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Error(err)
+			}
+			file.Store(b)
+			w.WriteHeader(http.StatusCreated)
+		case http.MethodHead:
+			w.Header().Set("Content-Length", strconv.Itoa(len(file.Load().([]byte))))
+		default:
+			t.Error("unexpected request", r.Method)
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		}
+	}))
+	defer server.Close()
+	cfg := davsync.Config{URL: server.URL, Passphrase: pass, SignIns: true, AutoEvery: davsync.Manual,
+		Providers: new(false), Profiles: new(false), Settings: new(false), Library: new(false), Memory: new(false)}
+	if err := davsync.Configure(cfg); err != nil {
+		t.Fatal(err)
+	}
+	login := `[{"agent":"gemini","user":"fixture@example.invalid","auth":{"access_token":"fixture-token"}}]`
+	if err := os.WriteFile(filepath.Join(settings.Dir(), "logins.json"), []byte(login), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p.previewSync(localSyncStatus())
+	form := host.sheet
+	if form.Apply == nil || !bytes.Equal(file.Load().([]byte), data) {
+		t.Fatal("outgoing sign-ins need a read-only preview with an explicit sync action")
+	}
+	if _, err := form.Apply(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	b, err := backup.Open(file.Load().([]byte), pass)
+	if err != nil || b.SignIns == nil || len(b.SignIns.Logins) != 1 {
+		t.Fatal("local sign-in missing from uploaded backup", err)
+	}
+	if p.syncPlanSheet(localSyncStatus(), davsync.Plan{Follow: true, Token: "fixture"}).Apply != nil {
+		t.Fatal("a follow-only preview offered to upload sign-ins")
+	}
+}
+
 func TestSyncUndoChangedLocally(t *testing.T) {
 	p, host := backupTestPage(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -203,6 +260,18 @@ func TestSyncUndoChangedLocally(t *testing.T) {
 	s := localSyncStatus()
 	if s.applied == nil || s.notice == nil || s.notice.Saved != "" {
 		t.Fatal("local history missing or exposed its raw path")
+	}
+	withoutSettings := cfg
+	withoutSettings.Settings = new(false)
+	if err := davsync.Configure(withoutSettings); err != nil {
+		t.Fatal(err)
+	}
+	p.undoSync(localSyncStatus())
+	if _, err := host.sheet.Apply(t.Context()); err == nil || !strings.Contains(err.Error(), "偏好设置") || localSyncStatus().applied == nil {
+		t.Fatal("disabled part lost its undo record or asked to overwrite", err)
+	}
+	if err := davsync.Configure(cfg); err != nil {
+		t.Fatal(err)
 	}
 	p.undoSync(s)
 	form := host.sheet

@@ -202,7 +202,8 @@ func (d *Manager) editAgentModels(a AgentInfo) {
 }
 
 func (l *agentModelList) view(c *ui.Context) {
-	widgets.SwitchRow(c, "自动显示新增的网关模型", !l.only, false, func(on bool) { l.only = !on })
+	widgets.SheetSwitch(c, "自动显示新增的网关模型", !l.only, false, func(on bool) { l.only = !on })
+	widgets.Rule(c)
 	widgets.Row(c, 54).Gap(7).Children(func() {
 		search := widgets.Flex(widgets.SearchField(c, "搜索模型列表", &l.query, "搜索名称、ID、供应商或路由组")).Label("搜索模型列表")
 		search.OnChange(l.filter)

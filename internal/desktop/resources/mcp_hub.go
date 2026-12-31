@@ -22,9 +22,11 @@ func (d *Library) OpenHubOptions() {
 	note, all, code := before.RouterNote, before.RouterAllTools, !before.RouterNoCode
 	dir := settings.Dir()
 	d.Host.PromptSheet(&core.Sheet{Back: true, Resume: true, Title: "Hub 工具与说明", Body: func(c *ui.Context) {
-		widgets.SwitchRow(c, "始终列出全部工具", all, false, func(on bool) { all = on })
+		widgets.SheetSwitch(c, "始终列出全部工具", all, false, func(on bool) { all = on })
+		widgets.Rule(c)
 		widgets.Paragraph(c, "关闭后，工具较多时 Hub 会为缺少搜索能力的 Agent 提供按需查找和调用入口。")
-		widgets.SwitchRow(c, "允许代码模式", code, false, func(on bool) { code = on })
+		widgets.SheetSwitch(c, "允许代码模式", code, false, func(on bool) { code = on })
+		widgets.Rule(c)
 		widgets.Paragraph(c, "允许 Agent 通过 run_code 执行脚本，在脚本中组合调用 Hub 工具。")
 		widgets.Input(c, "本机标识", "留空时，远程客户端看到计算机名", &note)
 		widgets.Paragraph(c, fmt.Sprintf("显示在 Hub 说明及工具描述中，最多 %d 个字符。", settings.RouterNoteMost))

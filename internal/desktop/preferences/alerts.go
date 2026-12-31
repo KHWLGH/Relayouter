@@ -11,17 +11,6 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
 
-func (d *Editor) manualQuota() bool {
-	if d.Settings.Data != nil {
-		for _, field := range d.Settings.Data.Fields {
-			if field.Key == "quotaReads" {
-				return field.Inline == "asked"
-			}
-		}
-	}
-	return false
-}
-
 type alertLimit struct {
 	unit, hint string
 	maximum    int

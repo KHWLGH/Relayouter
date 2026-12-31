@@ -101,7 +101,8 @@ func (v *providerEditor) basicFields(c *ui.Context, form *core.Sheet) {
 
 func (v *providerEditor) maskingField(c *ui.Context) {
 	widgets.Rule(c)
-	widgets.SwitchRow(c, "不脱敏发送", v.unredacted, false, func(on bool) { v.unredacted = on })
+	widgets.SheetSwitch(c, "不脱敏发送", v.unredacted, false, func(on bool) { v.unredacted = on })
+	widgets.Rule(c)
 	providerHint(c, "仅影响发往此供应商的请求。关闭时沿用网关的默认请求脱敏规则。\n开启后，请求中的密钥、个人信息和自定义敏感词可能原样发出。")
 	if v.unredacted {
 		note := "本地中转可能将原文发往公网。"
@@ -263,7 +264,7 @@ func (v *providerEditor) params(c *ui.Context, title, keyHint, valueHint string,
 func providerChoice(c *ui.Context, title, value string, choices []widgets.NamedValue, choose func(string)) {
 	widgets.Row(c, 44).Gap(8).Children(func() {
 		widgets.Flex(widgets.Label(c, title, 14, widgets.Ink))
-		widgets.ChoiceBar(c, title, value, choices, false, choose)
+		widgets.SheetChoices(c, title, value, choices, choose)
 	})
 	widgets.Rule(c)
 }
@@ -316,7 +317,8 @@ func (v *providerEditor) networkFields(c *ui.Context, p *provider.Provider) {
 		}, func(s string) { o.socket = s })
 	}
 	toggle := func(name string, value *bool) {
-		widgets.SwitchRow(c, name, *value, false, func(on bool) { *value = on })
+		widgets.SheetSwitch(c, name, *value, false, func(on bool) { *value = on })
+		widgets.Rule(c)
 	}
 	if p.CarriesCompaction() || p.Account == nil && o.compact {
 		toggle("使用 Responses 原生上下文压缩", &o.compact)

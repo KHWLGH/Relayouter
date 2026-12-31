@@ -359,11 +359,12 @@ func (detail *pluginDetail) installedBody(c *ui.Context, d *Editor) {
 	}
 	if server := info.server; server.Name != "" {
 		widgets.SectionLabel(c, "MCP 服务")
-		widgets.LinkRow(c, server.Name, "查看工具与分配", func() {
+		widgets.SheetLink(c, server.Name, "查看工具与分配", func() {
 			d.Host.PromptSheet(nil)
 			d.Host.Navigate(core.Location{Section: "Library", Sub: "MCP 服务", Tab: "概览", Query: d.Base(), ResourceQuery: server.Name})
 		})
-		widgets.SwitchRow(c, "启用服务", server.On, false, func(on bool) { d.pluginToolAccess(*p, server, info.serverScope, on) })
+		widgets.SheetSwitch(c, "启用服务", server.On, false, func(on bool) { d.pluginToolAccess(*p, server, info.serverScope, on) })
+		widgets.Rule(c)
 		widgets.Paragraph(c, info.serverScope)
 	}
 	detail.actions(c, d, func() { d.editPluginOptions(*p) })

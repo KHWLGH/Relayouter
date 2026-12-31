@@ -54,9 +54,10 @@ func (d *Editor) editMaskCategories() {
 				if !ok {
 					on = defaultOn
 				}
-				widgets.SwitchRow(c.Key(id), label, on, false, func(selected bool) {
+				widgets.SheetSwitch(c.Key(id), label, on, false, func(selected bool) {
 					choices[id] = selected
 				})
+				widgets.Rule(c)
 			}
 			for _, category := range redact.Categories {
 				categorySwitch(category.ID, widgets.MaskKindName(category.ID), category.On)
@@ -144,7 +145,7 @@ func (d *Editor) editMaskActions() {
 				count++
 				widgets.Row(c.Key(kind), 44).Gap(6).Children(func() {
 					widgets.Tip(c, widgets.Flex(widgets.Label(c, title, 14, widgets.Ink)), kind)
-					widgets.ChoiceBar(c, kind, actions[kind], maskActionOptions, false, func(value string) {
+					widgets.SheetChoices(c, kind, actions[kind], maskActionOptions, func(value string) {
 						if value == "" {
 							delete(actions, kind)
 						} else {

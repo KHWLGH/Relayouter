@@ -1,10 +1,13 @@
 package preferences
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -284,5 +287,105 @@ func TestSyncRejectInvalidService(t *testing.T) {
 		if err := f.save(syncStatus{}); err == nil || strings.Contains(err.Error(), "private") {
 			t.Fatal("invalid service saved or disclosed", f.kind)
 		}
+	}
+}
+
+func TestSyncWebDAVCredentialChanges(t *testing.T) {
+	backupTestPage(t)
+	cfg := davsync.Config{URL: "https://dav.invalid/private", User: "fixture", Passphrase: "original", AutoEvery: 30}
+	if err := davsync.Configure(cfg); err != nil {
+		t.Fatal(err)
+	}
+	// Older clients allowed a username with an empty password.
+	f := newSyncForm(cfg, "WebDAV")
+	f.confirmed, f.agents = true, true
+	if err := f.save(localSyncStatus()); err != nil {
+		t.Error("scope edit rejected an unchanged login", err)
+	}
+	f.password = "fixture-password"
+	if err := f.save(localSyncStatus()); err != nil {
+		t.Fatal(err)
+	}
+	s := localSyncStatus()
+	f.address, f.password, f.passphrase, f.repeat = "https://dav.invalid/public", "", "new-phrase", "new-phrase"
+	if err := f.save(s); err == nil {
+		t.Fatal("changed path reused a saved password")
+	}
+	f.user = ""
+	if err := f.save(s); err != nil {
+		t.Fatal("could not switch to anonymous access", err)
+	}
+	got, ok := davsync.Load()
+	if !ok || got.User != "" || got.Password != "" || got.Passphrase != f.passphrase || !got.Agents || got.AutoEvery != 30 {
+		t.Fatal("anonymous setup kept credentials or lost settings")
+	}
+}
+
+func TestSyncAzureRetainedDestination(t *testing.T) {
+	backupTestPage(t)
+	// Legacy setups retained one inactive connection in Other, without Servers.
+	azure := davsync.Server{URL: "azure://account/container/reports", Endpoint: "storage.invalid", Password: "sv=fixture&sig=original"}
+	legacy := davsync.Config{URL: "https://dav.invalid", Password: "dav-password", Passphrase: "dav-phrase", Other: &azure}
+	data, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(settings.Dir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(settings.Dir(), "sync.json"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	f := newSyncForm(legacy, "Azure")
+	f.confirmed, f.agents, f.passphrase, f.repeat = true, true, "container-phrase", "container-phrase"
+	if err := f.save(localSyncStatus()); err != nil {
+		t.Fatal("switching back reparsed the custom endpoint", err)
+	}
+	got, _ := davsync.Load()
+	kept, ok := got.Kept("WebDAV")
+	if got.Endpoint != azure.Endpoint || got.URL != azure.URL || got.Password != azure.Password || !got.Agents || !ok || kept.Password != legacy.Password {
+		t.Fatal("custom Azure destination or previous service did not round-trip")
+	}
+	got.Endpoint = "https://private-login@storage.invalid"
+	if err := davsync.Configure(got); err != nil {
+		t.Fatal(err)
+	}
+	f = newSyncForm(got, "Azure")
+	f.password, f.confirmed = "https://other.blob.core.windows.net/container?sv=fixture&sig=wrong", true
+	if !f.keepAddress || f.save(localSyncStatus()) == nil {
+		t.Fatal("a hidden destination accepted another container's SAS link")
+	}
+	const endpoint = "https://account.blob.core.windows.net:8443"
+	f = syncForm{kind: "Azure", address: endpoint + "/container", password: "sig=fixture",
+		confirmed: true, preferences: true, passphrase: "new-phrase", repeat: "new-phrase"}
+	if err := f.save(localSyncStatus()); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = davsync.Load()
+	if got.Endpoint != endpoint {
+		t.Fatal("explicit Azure endpoint port was dropped")
+	}
+}
+
+func TestSyncSignInsStayWithTargetWhenDiscoveryOff(t *testing.T) {
+	backupTestPage(t)
+	t.Setenv("MAGPIE_NO_ACCOUNTS", "1")
+	cfg := davsync.Config{URL: "https://dav.invalid/old", Passphrase: "fixture", SignIns: true,
+		SignInsExcept: []string{"excluded"}, ProviderSettingsHere: true, UsageDays: 30}
+	if err := davsync.Configure(cfg); err != nil {
+		t.Fatal(err)
+	}
+	f := newSyncForm(cfg, "WebDAV")
+	f.confirmed, f.agents = true, true
+	if err := f.save(localSyncStatus()); err != nil {
+		t.Fatal("unchanged target lost its existing sign-in setting", err)
+	}
+	got, _ := davsync.Load()
+	if !got.SignIns || len(got.SignInsExcept) != 1 || got.SignInsExcept[0] != "excluded" || !got.ProviderSettingsHere || got.UsageDays != 30 {
+		t.Fatal("lost settings during an unrelated edit")
+	}
+	f.address, f.passphrase, f.repeat = "https://dav.invalid/new", "replacement", "replacement"
+	if err := f.save(localSyncStatus()); err == nil || !strings.Contains(err.Error(), "发现订阅账号") {
+		t.Fatal("a different target inherited sign-in synchronization", err)
 	}
 }

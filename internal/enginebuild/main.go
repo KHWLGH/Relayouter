@@ -90,7 +90,18 @@ var changes = map[string]func(string) string{
             if RelayouterConfig != "" { return "" }`)
 	},
 	"settings/settings.go": func(s string) string {
-		return replace(s, "k := pathFrom{appdir.Portable(),", "k := pathFrom{appdir.RelayouterConfig + appdir.Portable(),")
+		s = replace(s, "k := pathFrom{appdir.Portable(),", "k := pathFrom{appdir.RelayouterConfig + appdir.Portable(),")
+		// Restore, sync comparisons and the preview must all agree on the
+		// local-only fields. Otherwise an identical second restore consumes
+		// the undo record created by the first one.
+		return replace(s, "func (s *Settings) KeepOwn(cur Settings) {", `func (s *Settings) KeepOwn(cur Settings) {
+		s.OTel, s.NoStats, s.NoUsageStats = cur.OTel, cur.NoStats, cur.NoUsageStats
+		s.Theme, s.Contrast, s.ReduceMotion = cur.Theme, cur.Contrast, cur.ReduceMotion
+		s.Tray, s.PanelUsageHidden = cur.Tray, cur.PanelUsageHidden
+		s.WhatsNew, s.NoWhatsNew, s.UpdateChannel = cur.WhatsNew, cur.NoWhatsNew, cur.UpdateChannel
+		s.NoUpdatePill, s.UpdateSkip, s.UpdateMirror = cur.NoUpdatePill, cur.UpdateSkip, cur.UpdateMirror
+		s.NoAutoUpdate, s.UpdateEvery = cur.NoAutoUpdate, cur.UpdateEvery
+		s.NoAutoDownload, s.AutoRestart = cur.NoAutoDownload, cur.AutoRestart`)
 	},
 	"agent/claude_statusline.go": func(s string) string {
 		return replace(s, `if base != "magpie" &&`, `if base != "relayouter" && base != "magpie" &&`)
@@ -307,16 +318,8 @@ func adaptAPI(s string) string {
 }
 
 func adaptBackup(s string) string {
-	s = replace(s, "s.UpdateHook, s.UpdateHookToken = \"\", \"\"", `s.UpdateHook, s.UpdateHookToken = "", ""
+	return replace(s, "s.UpdateHook, s.UpdateHookToken = \"\", \"\"", `s.UpdateHook, s.UpdateHookToken = "", ""
 		s.OTel = settings.OTel{}
 		s.NoStats, s.NoUsageStats = true, true
 		s.UpdateProxy, s.UpdateProxyCustom = "", ""`)
-	return replace(s, "if err := settings.Save(s); err != nil {", `s.OTel, s.NoStats, s.NoUsageStats = cur.OTel, cur.NoStats, cur.NoUsageStats
-		s.Theme, s.Contrast, s.ReduceMotion = cur.Theme, cur.Contrast, cur.ReduceMotion
-		s.Tray, s.PanelUsageHidden = cur.Tray, cur.PanelUsageHidden
-		s.WhatsNew, s.NoWhatsNew, s.UpdateChannel = cur.WhatsNew, cur.NoWhatsNew, cur.UpdateChannel
-		s.NoUpdatePill, s.UpdateSkip, s.UpdateMirror = cur.NoUpdatePill, cur.UpdateSkip, cur.UpdateMirror
-		s.NoAutoUpdate, s.UpdateEvery = cur.NoAutoUpdate, cur.UpdateEvery
-		s.NoAutoDownload, s.AutoRestart = cur.NoAutoDownload, cur.AutoRestart
-		if err := settings.Save(s); err != nil {`)
 }

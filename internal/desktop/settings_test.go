@@ -1,15 +1,18 @@
 package desktop
 
 import (
+	"context"
 	"math"
 	"path/filepath"
 	"strconv"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/backup"
 	"github.com/yetone/magpie/relayouter/internal/appupdate"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/testenv"
 )
 
 func TestSettingsUpdates(t *testing.T) {
@@ -147,6 +150,81 @@ func TestSettingsControlColumn(t *testing.T) {
 				t.Errorf("%d %s: %v - %v, want x=%v width=%v", width, pair[0], left, right, zoom.X, widgets.SettingControlWidth)
 			}
 		}
+	}
+}
+
+type settingsSheetHost struct {
+	*desktop
+	t *testing.T
+}
+
+func (h settingsSheetHost) Prepare(_ string, read func(context.Context) (*core.Sheet, error)) {
+	s, err := read(h.t.Context())
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	h.PromptSheet(s)
+}
+
+func TestBackupSheetColumns(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	if err := backup.SaveAuto(backup.AutoConfig{Dir: filepath.Join("C:/Demo", "Relayouter", "auto-backups")}); err != nil {
+		t.Fatal(err)
+	}
+	widgets.LoadDesign()
+	defer widgets.Theme(false)
+	d := fixture()
+	d.Editor.Host = settingsSheetHost{d, t}
+	d.OpenSettings("备份与恢复")
+	if err := ui.NewTester(d.view, 660, 660).Click("备份设置"); err != nil {
+		t.Fatal(err)
+	}
+	for _, scale := range []float32{1, 1.5, 2} {
+		widgets.Theme(scale == 1.5)
+		tt := ui.NewTester(func(c *ui.Context) {
+			c.SetTheme(widgets.WindowTheme)
+			d.renderDialog(c, 683)
+		}, 510, 683)
+		tt.SetDark(scale == 1.5)
+		tt.SetScale(scale)
+		tt.Frame()
+		find := func(key string) ui.Rect {
+			t.Helper()
+			r, ok := tt.Find(key)
+			if !ok {
+				t.Fatal(key, tt.Texts())
+			}
+			return r
+		}
+		name := "backup-settings-" + strconv.Itoa(int(scale*100))
+		saveUIPreview(t, tt, name)
+		for _, key := range []string{"备份间隔", "每类保留", "备份目录", "随资源库备份"} {
+			if r := find(key); r.X != 26 {
+				t.Errorf("%s left edge %v", key, r)
+			}
+		}
+		for _, key := range []string{"开关 自动备份", "开关 备份登录状态", "选择目录", "备份间隔 每周", "每类保留 30 份", "MCP 服务"} {
+			if r := find(key); math.Abs(float64(r.X+r.W-484)) > .1 {
+				t.Errorf("%s right edge %v", key, r)
+			}
+		}
+		for i, key := range []string{"每小时", "每 6 小时", "每天", "每周"} {
+			a := find("备份间隔 " + key)
+			b := find("每类保留 " + []string{"3 份", "7 份", "14 份", "30 份"}[i])
+			if a.X != b.X || a.W != b.W || a.W < 70 {
+				t.Errorf("unaligned segments at scale %v: %v %v", scale, a, b)
+			}
+		}
+		y := find("开关 自动备份").Y + 10
+		left, right, middle := int(21*scale), int(489*scale), int(y*scale)
+		base := tt.Image().At(left, middle)
+		tt.Move(34, y)
+		tt.Frame()
+		image := tt.Image()
+		if fill := image.At(left, middle); fill == base || fill != image.At(right, middle) {
+			t.Errorf("clipped switch highlight at scale %v", scale)
+		}
+		saveUIPreview(t, tt, name+"-hover")
 	}
 }
 

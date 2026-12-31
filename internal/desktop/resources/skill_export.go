@@ -47,8 +47,11 @@ func (d *Library) exportSkill(selected string) {
 			widgets.Paragraph(c, "把技能目录中的 SKILL.md、脚本和资源打包为 ZIP。跳过链接、隐藏项、依赖目录和常见凭据文件。文件内容按原样导出。")
 		}, Apply: func(ctx context.Context) (string, error) {
 			path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: d.Win, Title: "导出技能", DefaultPath: name + ".zip", Filters: []mygo.FileFilter{{Name: "ZIP", Extensions: []string{"zip"}}}})
-			if err != nil || path == "" {
+			if err != nil {
 				return "", err
+			}
+			if path == "" {
+				return "", core.ErrPickerCanceled
 			}
 			if dir != library.Dir() {
 				return "", core.ErrChanged

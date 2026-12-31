@@ -16,6 +16,7 @@ import (
 	"github.com/yetone/magpie/internal/gitaddr"
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/redact"
+	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
@@ -84,6 +85,7 @@ func backupParts(b backup.Bundle, parts *backup.Parts) []backupPart {
 }
 
 func (d *Editor) backupImportSheet(name string, bundle backup.Bundle) *core.Sheet {
+	accountsOff := settings.AccountDiscoveryOff()
 	parts := backup.Parts{KeepKeysHere: true}
 	rows := backupParts(bundle, &parts)
 	var skills, mcp *bool
@@ -106,13 +108,16 @@ func (d *Editor) backupImportSheet(name string, bundle backup.Bundle) *core.Shee
 		widgets.Paragraph(c, "仅恢复勾选项。同名配置可能被替换，未带入的技能和 MCP 服务沿用本机内容。")
 		for _, row := range rows {
 			widgets.Row(c, 40).Gap(8).Children(func() {
-				ui.Checkbox(c.Key(row.name), row.selected, row.name)
-				widgets.Flex(widgets.Label(c, row.description, 13, widgets.Body)).TextAlign(ui.End)
+				ui.Checkbox(c.Key(row.name), row.selected, row.name).Disabled(row.selected == &parts.SignIns && accountsOff)
+				widgets.Tip(c, widgets.Flex(widgets.Label(c, row.description, 13, widgets.Body)).TextAlign(ui.End), row.description)
 			})
+			if row.selected == &parts.SignIns && accountsOff {
+				loginBackupHint(c)
+			}
 			if row.selected == &parts.Settings && settingsKeys && bundle.GatewayKeys != nil {
 				widgets.KeyValue(c, "网关密钥", fmt.Sprintf("%d 个，随偏好设置恢复", len(*bundle.GatewayKeys)))
 				if parts.Settings {
-					widgets.Checked(c, "保留本机独有的网关密钥和账户组", &parts.KeepKeysHere)
+					widgets.Checked(c, "保留本机独有的网关密钥和账户组", &parts.KeepKeysHere).MarginLeft(backupChildInset).MarginTop(4).MarginBottom(10)
 				}
 			}
 			if row.selected == &parts.Library && parts.Library {
@@ -137,6 +142,9 @@ func (d *Editor) backupImportSheet(name string, bundle backup.Bundle) *core.Shee
 		}
 		if err := ctx.Err(); err != nil {
 			return "", err
+		}
+		if parts.SignIns && settings.AccountDiscoveryOff() {
+			return "", errors.New("订阅账号发现已关闭，请取消勾选登录状态后重试")
 		}
 		b := bundle
 		b.Library = b.Library.Leaving(backup.LibraryOff(skills, mcp)...)

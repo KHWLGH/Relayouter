@@ -57,6 +57,8 @@ func displayFields(p *clientprefs.Display) []Preference {
 		meta := SettingLabels[key]
 		f := Preference{Key: key, Category: meta.Category, Title: meta.Title, Inline: displayValue(p, key)}
 		switch key {
+		case "trayUsageEvery":
+			f.aliases = "缓存间隔（分） 分钟"
 		case "theme":
 			f.aliases = "深色模式 暗色模式 夜间模式 浅色模式 黑暗模式 外观 皮肤 dark light darkmode"
 		case "reduceMotion":

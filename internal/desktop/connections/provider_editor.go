@@ -476,7 +476,7 @@ func (d *Manager) OpenProviderField(id, tab, field string) {
 			v.maskingField(c)
 			widgets.Rule(c)
 			current := ProviderInfo{ID: id, Name: p.Shown(), Host: p.Host(), Icon: p.Icon, Keys: p.KeyList()}
-			widgets.LinkRow(c, "删除供应商", p.Shown(), func() { d.confirmProviderDelete(current) })
+			widgets.SheetLink(c, "删除供应商", p.Shown(), func() { d.confirmProviderDelete(current) })
 		}
 		form.Apply = func(ctx context.Context) (string, error) {
 			return "", v.saveContext(ctx)

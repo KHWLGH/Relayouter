@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/backup"
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/datadir"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
@@ -122,10 +123,11 @@ func (o backupOptions) collect() (backup.Bundle, error) {
 }
 
 func (d *Editor) exportBackup() {
+	accountsOff := settings.AccountDiscoveryOff()
 	var password, repeat string
 	opt := backupOptions{library: true, skills: true, mcp: true, memory: true}
 	d.Host.PromptSheet(&core.Sheet{Title: "导出加密备份", Submit: "选择保存位置", Transient: true, Body: func(c *ui.Context) {
-		widgets.Paragraph(c, "导出供应商、路由组、偏好设置、配置方案和 Agent 配置。迁移的偏好不含本机设置。请妥善保管文件口令。")
+		backupNote(c, "导出供应商、路由组、偏好设置、配置方案和 Agent 配置。本机设置留在当前设备。请妥善保管文件口令。").MarginBottom(0)
 		widgets.Input(c, "备份口令", "输入备份口令", &password).Password()
 		widgets.Input(c, "再次输入", "确认口令", &repeat).Password()
 		widgets.Checked(c, "包含资源库", &opt.library)
@@ -136,16 +138,25 @@ func (d *Editor) exportBackup() {
 		widgets.Checked(c, "包含 Agent 自有设置文件", &opt.agentFiles)
 		widgets.Checked(c, "包含用量历史", &opt.usage)
 		widgets.Checked(c, "包含供应商、网关等密钥", &opt.keys)
-		widgets.Checked(c, "包含可复制的登录状态", &opt.signIns)
+		widgets.Checked(c, "包含可复制的登录状态", &opt.signIns).Disabled(accountsOff)
+		if accountsOff {
+			loginBackupHint(c)
+		}
 	}, Dismiss: func() {
 		password, repeat = "", ""
 	}, Apply: func(ctx context.Context) (string, error) {
 		if password == "" || repeat != password {
 			return "", errors.New("请输入两次相同的备份口令")
 		}
+		if opt.signIns && settings.AccountDiscoveryOff() {
+			return "", errors.New("订阅账号发现已关闭，请取消勾选登录状态后重试")
+		}
 		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: d.Win, Title: "保存加密备份", DefaultPath: "Relayouter-" + time.Now().Format("20060102-1504") + backup.Ext, Filters: backupTypes})
-		if err != nil || path == "" {
+		if err != nil {
 			return "", err
+		}
+		if path == "" {
+			return "", core.ErrPickerCanceled
 		}
 		b, err := opt.collect()
 		if err != nil {
@@ -181,9 +192,14 @@ func (d *Editor) importBackup() {
 		if pass == "" {
 			return "", errors.New("请输入备份口令")
 		}
-		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: d.Win, Title: "选择备份文件", Filters: backupTypes})
-		if err != nil || len(paths) == 0 {
+		// A native Save dialog may have been given a name with no extension.
+		filters := append(backupTypes, mygo.FileFilter{Name: "所有文件", Extensions: []string{"*"}})
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: d.Win, Title: "选择备份文件", Filters: filters})
+		if err != nil {
 			return "", err
+		}
+		if len(paths) == 0 {
+			return "", core.ErrPickerCanceled
 		}
 		file, err := os.ReadFile(paths[0])
 		if err != nil {

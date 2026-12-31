@@ -2,6 +2,7 @@ package preferences
 
 import (
 	"context"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/davsync"
@@ -9,6 +10,22 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
+
+// A change of destination requires a fresh selection of sensitive content.
+// A full Azure SAS link can specify the container through the password input.
+type syncDestination struct {
+	address, user, endpoint, region, branch string
+	keepAddress, pathStyle                  bool
+}
+
+func (f syncForm) target() syncDestination {
+	address := strings.TrimSpace(f.address)
+	if f.kind == "Azure" && address == "" && strings.Contains(f.password, "://") {
+		address, _, _ = strings.Cut(strings.TrimSpace(f.password), "?")
+	}
+	return syncDestination{address, strings.TrimSpace(f.user), strings.TrimSpace(f.endpoint),
+		strings.TrimSpace(f.region), strings.TrimSpace(f.branch), f.keepAddress, f.pathStyle}
+}
 
 func (p *backupPage) configureSync(s syncStatus, temporary bool) {
 	title := "配置同步"
@@ -22,60 +39,86 @@ func (p *backupPage) configureSync(s syncStatus, temporary bool) {
 		if err != nil {
 			return nil, err
 		}
-		drafts := make(map[string]syncForm, len(syncServices))
-		for _, service := range syncServices {
-			drafts[service.Value] = newSyncForm(cfg, service.Value)
+		type serviceDraft struct {
+			original, form syncForm
+			target         syncDestination
+			advanced       bool
 		}
-		initial, ok := drafts[cfg.Kind()]
-		if !ok {
+		drafts := make(map[string]*serviceDraft, len(syncServices))
+		for _, service := range syncServices {
+			initial := newSyncForm(cfg, service.Value)
+			drafts[service.Value] = &serviceDraft{original: initial, form: initial, target: initial.target()}
+		}
+		initial := drafts[cfg.Kind()]
+		if initial == nil {
 			initial = drafts["WebDAV"]
 		}
-		f := initial
+		current := initial
 		accountsOff := settings.AccountDiscoveryOff()
-		var advanced bool
 		sheet := &core.Sheet{Title: title, Transient: true, Dirty: func() bool {
-			return f != initial
-		}, Body: func(c *ui.Context) {
-			widgets.ChoiceBar(c, "同步服务", f.kind, syncServices, false, func(kind string) {
-				f, advanced = drafts[kind], false
-			}).MarginBottom(10)
-			selected := drafts[f.kind]
+			if current != initial {
+				return true
+			}
+			for _, draft := range drafts {
+				if draft.form != draft.original {
+					return true
+				}
+			}
+			return false
+		}}
+		sheet.Body = func(c *ui.Context) {
+			widgets.ChoiceTabs(c, "同步服务", current.form.kind, syncServices, func(kind string) {
+				current = drafts[kind]
+				sheet.Issue = ""
+			}).MarginBottom(12)
+			f, selected := &current.form, current.original
 			ui.Column(c.Key(f.kind)).FillWidth().Shrink(0).Children(func() {
 				switch {
 				case temporary:
-					widgets.Paragraph(c, "只读比较配置差异，凭据仅供本次预览。")
+					backupNote(c, "只读比较配置差异，凭据仅供本次预览。").MarginBottom(0)
 				case s.server == "":
-					widgets.Paragraph(c, "默认手动双向同步，预览并确认后执行。")
+					backupNote(c, "默认手动双向同步，预览并确认后执行。").MarginBottom(0)
 				case s.kind == f.kind:
 					widgets.KeyValue(c, s.mode, "保留原定时设置 "+s.interval)
-					widgets.Paragraph(c, "目标和账号未变时，留空可沿用已有凭据和同步口令。")
+					backupNote(c, "目标和账号未变时，留空可沿用已有凭据和同步口令。")
 				default:
-					widgets.Paragraph(c, "保存后切换服务，原连接信息保留在本机。切换时需填写同步口令。")
+					backupNote(c, "保存后切换服务，原连接信息保留在本机。切换时需填写同步口令。")
 					if selected.address != "" || selected.keepAddress {
-						widgets.Paragraph(c, "已载入之前的连接，目标未变时可留空沿用服务凭据。")
+						backupNote(c, "已载入之前的连接，目标未变时可留空沿用服务凭据。")
 					}
 				}
-				f.connection(c, selected, &advanced)
+				f.connection(c, selected, &current.advanced)
+				if target := f.target(); target != current.target {
+					current.target = target
+					f.keys, f.signIns, f.titles, f.confirmed = false, false, false, false
+				}
+				changed := current.target != selected.target()
+				if changed && (selected.keys || selected.signIns || selected.titles) {
+					backupNote(c, "同步目标已更改。请重新选择需要同步的密钥、登录状态和会话标题。").MarginTop(10).MarginBottom(0)
+				}
 				widgets.Input(c, "同步口令", "用于加密备份，与服务凭据分开设置", &f.passphrase).Password()
 				if !temporary {
 					widgets.Input(c, "确认同步口令", "再次输入同步口令", &f.repeat).Password()
 				}
-				f.scope(c, temporary, accountsOff && !selected.signIns)
+				f.scope(c, temporary, accountsOff && (changed || !selected.signIns))
 				if !temporary {
 					widgets.Rule(c)
 					ui.Box(c).Height(10)
-					widgets.Paragraph(c, "服务凭据和同步口令将保存在本机。")
-					widgets.Checked(c, "确认保存在本机", &f.confirmed)
+					backupNote(c, "服务凭据和同步口令将保存在本机。").MarginBottom(0)
+					widgets.Checked(c, "确认保存在本机", &f.confirmed).MarginTop(8)
 				}
 			})
-		}, Dismiss: func() {
-			f = syncForm{}
-		}}
+		}
+		sheet.Dismiss = func() {
+			for _, draft := range drafts {
+				*draft = serviceDraft{}
+			}
+		}
 		if temporary {
 			var plan davsync.Plan
 			sheet.Submit = "读取预览"
 			sheet.Apply = func(ctx context.Context) (string, error) {
-				result, err := temporaryPlan(ctx, f)
+				result, err := temporaryPlan(ctx, current.form)
 				plan = result
 				return "", err
 			}
@@ -88,7 +131,7 @@ func (p *backupPage) configureSync(s syncStatus, temporary bool) {
 				if err := ctx.Err(); err != nil {
 					return "", err
 				}
-				return "", f.save(s)
+				return "", current.form.save(s)
 			}
 			sheet.Success = func(string) {
 				p.refresh()
@@ -103,7 +146,7 @@ func (f *syncForm) connection(c *ui.Context, initial syncForm, advanced *bool) {
 	if initial.keepAddress {
 		label := "撤销更换地址"
 		if f.keepAddress {
-			widgets.Paragraph(c, "已隐藏含特殊参数的地址。保存时会原样保留。")
+			backupNote(c, "已隐藏含特殊参数的地址。保存时会原样保留。")
 			label = "更换 " + f.kind + " 地址"
 		}
 		widgets.Button(c, label, false, func() {
@@ -163,7 +206,7 @@ func (f *syncForm) scope(c *ui.Context, temporary, loginLocked bool) {
 	}
 	check("供应商与路由组", &f.providers)
 	if f.providers {
-		check("供应商设置仅保留在本机", &f.localProviderSettings).MarginLeft(22)
+		check("供应商设置仅保留在本机", &f.localProviderSettings).MarginLeft(backupChildInset)
 	}
 	check("偏好设置（不含本机设置）", &f.preferences)
 	check("配置方案", &f.profiles)
@@ -177,7 +220,7 @@ func (f *syncForm) scope(c *ui.Context, temporary, loginLocked bool) {
 	if !temporary {
 		check("用量历史", &f.usage)
 		if f.usage {
-			check("包含脱敏后的会话标题", &f.titles).MarginLeft(22)
+			check("包含脱敏后的会话标题", &f.titles).MarginLeft(backupChildInset)
 		}
 		check("作品页面及历史版本", &f.pages)
 	}
@@ -189,6 +232,6 @@ func (f *syncForm) scope(c *ui.Context, temporary, loginLocked bool) {
 	}
 	check("订阅账号与插件登录状态", &f.signIns).Disabled(loginLocked)
 	if loginLocked {
-		widgets.Paragraph(c, "在「隐私与安全」开启「发现订阅账号」后可用。")
+		loginBackupHint(c)
 	}
 }

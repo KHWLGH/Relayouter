@@ -343,15 +343,17 @@ func TestProviderDetectHoverInset(t *testing.T) {
 	editorClick(t, tt, "协议探测")
 	tt.Frame()
 	right, ok := tt.Find("收起")
-	if !ok || right.X+right.W > 529 {
+	// Text ends on the form edge. The highlight extends into the outer
+	// padding, leaving the same ten DIP of breathing room on both sides.
+	if !ok || right.X+right.W != 552-14 {
 		t.Fatalf("right edge %v", right)
 	}
 	y := right.Y + right.H/2
 	tt.Move(270, y)
 	tt.Frame()
 	frame := tt.Image()
-	for _, x := range []int{19, 533} {
-		if frame.At(x, int(y)) == frame.At(4, int(y)) {
+	for _, x := range []int{9, 543} {
+		if frame.At(x, int(y)) == frame.At(2, int(y)) {
 			t.Fatal("missing hover margin", x)
 		}
 	}

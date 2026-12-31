@@ -302,7 +302,8 @@ func (d *Manager) editAgentAsync(a AgentInfo) {
 	p := a.preferences
 	on, pct := p.async, percentText(p.asyncPercent)
 	d.Host.PromptSheet(&core.Sheet{Title: a.Name + " 的后台压缩", Body: func(c *ui.Context) {
-		widgets.SwitchRow(c, "启用后台压缩", on, false, func(v bool) { on = v })
+		widgets.SheetSwitch(c, "启用后台压缩", on, false, func(v bool) { on = v })
+		widgets.Rule(c)
 		if on {
 			widgets.Input(c, "窗口百分比（1–100，留空恢复默认）", "65%", &pct)
 		}
