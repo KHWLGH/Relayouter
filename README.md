@@ -2,7 +2,7 @@
 
 Windows 原生桌面客户端。MyGo 负责窗口与绘制，Magpie 提供网关、供应商和会话能力，Relayouter 维护本地用量索引。
 
-解压 Windows 预览包，双击 `Relayouter.exe`。从源码构建时，程序在 `dist` 目录。已有 Magpie 的用户与原客户端共用供应商、密钥、路由和账本。若其他进程已提供网关，Relayouter 使用现有服务，端口释放后按本机偏好接管。
+解压 Windows 分发包，双击 `Relayouter.exe`。从源码构建时，程序在 `dist` 目录。已有 Magpie 的用户与原客户端共用供应商、密钥、路由和账本。若其他进程已提供网关，Relayouter 使用现有服务，端口释放后按本机偏好接管。
 
 ## 首次使用与升级
 
@@ -159,13 +159,13 @@ Relayouter 的发行构建剔除了产品统计、安装标识、合作推广请
 | `.\build.ps1` | 完整检查、构建 `dist\Relayouter.exe`，后台验证通过后输出带版本的 ZIP 和 SHA-256 校验文件 |
 | `.\build.ps1 -Task Check` | 检查格式、依赖、静态分析并运行测试 |
 | `.\build.ps1 -Task Build` | 直接构建，适合本地迭代 |
-| `.\build.ps1 -Task Package` | 重新构建 EXE、预览包与校验文件，适合单独检查分发内容 |
+| `.\build.ps1 -Task Package` | 重新构建 EXE、分发包与校验文件，适合单独检查分发内容 |
 | `.\build.ps1 -Task Background` | 在内存中验证托盘、雨滴和快捷键，再通过 MyGo 自动化插件在隐藏的主窗口和托盘面板中切换模型 |
 | `.\build.ps1 -Task Smoke` | 后台验证界面、独立启动、端口恢复与迁移、限流转交、预算拦截、路由与用量记录、索引更新和错误恢复 |
 | `.\build.ps1 -Task NativeTray` | 前台专项测试，会显示真实窗口、托盘面板和 Windows 右键菜单 |
 | `go run -tags nogui .` | 在控制台启动原生客户端 |
 
-`nogui` 控制 Magpie 的原版 GUI。运行 `go test -trimpath -tags nogui ./...` 可以覆盖所有包，单独运行界面集成测试可指定 `./internal/desktop`。构建脚本还为 EXE 嵌入产品版本和图标，使用 MyGo 的生产标志关闭界面检查器和动态库自动下载。预览包内含使用说明、Go 和字体许可，以及按实际构建依赖收集的模块根目录和已引用包目录中的许可与声明。
+`nogui` 控制 Magpie 的原版 GUI。运行 `go test -trimpath -tags nogui ./...` 可以覆盖所有包，单独运行界面集成测试可指定 `./internal/desktop`。构建脚本还为 EXE 嵌入产品版本和图标，使用 MyGo 的生产标志关闭界面检查器和动态库自动下载。分发包内含使用说明、Go 和字体许可，以及按实际构建依赖收集的模块根目录和已引用包目录中的许可与声明。
 
 请使用 `build.ps1` 构建和验证客户端。构建脚本通过 `internal/enginebuild` 为锁定版本的内核生成临时 Go overlay，选择辅助命令和本机管理接口，适配程序名、隐私和备份行为。升级内核后需复核匹配失败的源码位置。直接执行 `go build` 会绕过这些适配。
 
@@ -176,7 +176,7 @@ Relayouter 的发行构建剔除了产品统计、安装标识、合作推广请
 普通构建使用手动更新。发布在线更新时，在项目外运行一次 `mygo keygen`，保存生成的 `mygo-update.key` 和 `mygo-update.pub`。后续版本使用同一签名密钥。在 [assets/releases.md](assets/releases.md) 用 `## 版本号` 添加本版更新日志。将下例中的仓库、版本和密钥路径替换为实际值。
 
 ```powershell
-.\build.ps1 -Task Release -Version 0.1.0-preview.3 -UpdateRepository owner/repo -UpdateKeyFile C:\Keys\mygo-update.key -UpdatePublicKeyFile C:\Keys\mygo-update.pub
+.\build.ps1 -Task Release -Version 0.1.0 -UpdateRepository owner/repo -UpdateKeyFile C:\Keys\mygo-update.key -UpdatePublicKeyFile C:\Keys\mygo-update.pub
 ```
 
 - `-Task Build` 只需更新源和公钥文件。签名打包可用环境变量 `MYGO_UPDATER_PRIVATE_KEY` 提供私钥文件的 Base64 文本内容，构建脚本会校验配对公钥。仅指定私钥时自动推导公钥。

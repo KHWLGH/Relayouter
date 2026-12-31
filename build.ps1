@@ -3,7 +3,7 @@ param(
     [ValidateSet('Check', 'Build', 'Background', 'Smoke', 'NativeTray', 'Package', 'Release')]
     [string]$Task = 'Release',
     [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\z')]
-    [string]$Version = '0.1.0-preview.2',
+    [string]$Version = '0.1.0',
     [string]$UpdateRepository,
     [string]$UpdateUrl,
     [string]$UpdatePublicKeyFile,
