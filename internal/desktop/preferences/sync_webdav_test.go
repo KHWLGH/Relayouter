@@ -44,7 +44,7 @@ func TestSyncWebDAVSettingsAndRemoteRestore(t *testing.T) {
 	}
 	p.status.Data = &backupStatus{auto: backup.AutoStatus()}
 	tt := ui.NewTester(p.rows, 366, 670)
-	if err := tt.Click("配置 WebDAV"); err != nil {
+	if err := tt.Click("配置同步"); err != nil {
 		t.Fatal(err)
 	}
 	form := host.sheet
@@ -144,18 +144,18 @@ func TestSyncWebDAVSaveGuards(t *testing.T) {
 	}))
 	defer server.Close()
 	c := davsync.Config{URL: server.URL, User: "fixture", Password: "password", Passphrase: "separate", AutoEvery: davsync.Manual}
-	newForm := func() webDAVForm {
-		f := newWebDAVForm(c)
+	newForm := func() syncForm {
+		f := newSyncForm(c, "WebDAV")
 		f.password, f.passphrase, f.repeat, f.confirmed = c.Password, c.Passphrase, c.Passphrase, true
 		return f
 	}
-	for _, mutate := range []func(*webDAVForm){
-		func(f *webDAVForm) { f.address += "?secret=fixture" },
-		func(f *webDAVForm) { f.address = "http://fixture:password@127.0.0.1/" },
-		func(f *webDAVForm) { f.address = "s3://fixture" },
-		func(f *webDAVForm) { f.repeat = "different" },
-		func(f *webDAVForm) { f.password = f.passphrase },
-		func(f *webDAVForm) {
+	for _, mutate := range []func(*syncForm){
+		func(f *syncForm) { f.address += "?secret=fixture" },
+		func(f *syncForm) { f.address = "http://fixture:password@127.0.0.1/" },
+		func(f *syncForm) { f.address = "s3://fixture" },
+		func(f *syncForm) { f.repeat = "different" },
+		func(f *syncForm) { f.password = f.passphrase },
+		func(f *syncForm) {
 			f.providers, f.preferences, f.profiles, f.library, f.memory = false, false, false, false, false
 		},
 	} {
@@ -189,7 +189,7 @@ func TestSyncWebDAVSaveGuards(t *testing.T) {
 		t.Fatal("first setup overwrote an existing target")
 	}
 	s := localSyncStatus()
-	p.configureWebDAV(s)
+	p.configureSync(s, false)
 	tt := ui.NewTester(host.sheet.Body, 458, 1200)
 	if tt.HasText(c.Password) || tt.HasText(c.Passphrase) || !tt.HasText("每 30 分钟") {
 		t.Fatal("saved credentials visible or schedule omitted")
@@ -210,7 +210,7 @@ func TestSyncWebDAVSaveGuards(t *testing.T) {
 		t.Fatal("stale editor overwrote another change")
 	}
 	s = localSyncStatus()
-	change := newWebDAVForm(got)
+	change := newSyncForm(got, "WebDAV")
 	change.confirmed = true
 	change.address += "/other"
 	if err := change.save(s); err == nil {
@@ -251,10 +251,10 @@ func TestSyncWebDAVPrivateAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := localSyncStatus()
-	if strings.Contains(s.server, "private-") || newWebDAVForm(cfg).address != "" {
+	if strings.Contains(s.server, "private-") || newSyncForm(cfg, "WebDAV").address != "" {
 		t.Fatal("saved private URL reached the summary or draft")
 	}
-	p.configureWebDAV(s)
+	p.configureSync(s, false)
 	form := host.sheet
 	tt := ui.NewTester(form.Body, 458, 1300)
 	if tt.HasText("private-") || !tt.HasText("特殊参数") || form.Dirty() {
@@ -284,7 +284,7 @@ func TestSyncWebDAVPrivateAddress(t *testing.T) {
 	if _, err := form.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
 		t.Fatal("stale form reused the private URL")
 	}
-	p.configureWebDAV(localSyncStatus())
+	p.configureSync(localSyncStatus(), false)
 	form = host.sheet
 	tt = backupViewport(form.Body, 458, 1300, false, 1)
 	if err := tt.Click("更换 WebDAV 地址"); err != nil {
@@ -351,7 +351,7 @@ func TestSyncFirstUpload(t *testing.T) {
 		t.Fatal(err)
 	}
 	const pass = "fixture-upload"
-	f := webDAVForm{address: server.URL, preferences: true, passphrase: pass, repeat: pass, confirmed: true}
+	f := syncForm{kind: "WebDAV", address: server.URL, preferences: true, passphrase: pass, repeat: pass, confirmed: true}
 	if err := f.save(syncStatus{}); err != nil || reads.Load() != 0 || uploaded.Load() != nil {
 		t.Fatal("save should be local only", err)
 	}

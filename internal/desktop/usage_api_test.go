@@ -27,21 +27,22 @@ import (
 func TestUsageChanges(t *testing.T) {
 	testenv.IsolateMagpie(t)
 	const client = "relay-usage-tool"
-	apply := func(k string, v map[string]string) {
-		t.Helper()
-		v["client"] = client
-		if err := magpieapi.Local.Call(t.Context(), "usage/arrange", nil, map[string]any{k: v}, nil); err != nil {
-			t.Fatal(err)
-		}
+	if err := magpieapi.Local.SetClientLook(t.Context(), client, " 工具   A ", ""); err != nil {
+		t.Fatal(err)
 	}
-	apply("look", map[string]string{"name": " 工具   A "})
-	apply("count", map[string]string{"as": "codex"})
+	if err := magpieapi.Local.CountClient(t.Context(), client, "codex"); err != nil {
+		t.Fatal(err)
+	}
 	names := core.ClientNames(settings.Ref())
 	if names.Names[client] != "工具 A" || len(names.Counted["codex"]) != 1 || names.Counted["codex"][0] != client {
 		t.Fatal("assignment or name missing")
 	}
-	apply("count", map[string]string{"as": ""})
-	apply("look", map[string]string{"name": ""})
+	if err := magpieapi.Local.CountClient(t.Context(), client, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := magpieapi.Local.SetClientLook(t.Context(), client, "", ""); err != nil {
+		t.Fatal(err)
+	}
 	names = core.ClientNames(settings.Ref())
 	if names.Names[client] != "" || len(names.Counted["codex"]) != 0 {
 		t.Fatal("removed assignment or name still present")

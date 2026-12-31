@@ -26,6 +26,8 @@ func syncFailure(err error) error {
 		return context.Canceled
 	case errors.Is(err, context.DeadlineExceeded):
 		return errors.New("同步服务请求超时")
+	case strings.Contains(err.Error(), "is public, or GitHub"):
+		return errors.New("仅支持 GitHub 私有仓库，请检查仓库可见性和令牌权限")
 	case strings.Contains(err.Error(), "passphrase"):
 		return errors.New("请检查同步口令是否与服务器备份匹配")
 	default:
@@ -52,40 +54,13 @@ func (p *backupPage) previewSync(s syncStatus) {
 
 // PreviewWith would reuse saved credentials for empty fields. A temporary
 // preview is only for an unconfigured machine and never saves a setup.
-func temporaryPlan(ctx context.Context, cfg davsync.Config) (davsync.Plan, error) {
-	cfg.URL, cfg.User = strings.TrimSpace(cfg.URL), strings.TrimSpace(cfg.User)
-	if err := checkWebDAVAddress(cfg.URL); err != nil {
-		return davsync.Plan{}, err
-	}
-	if err := checkWebDAVCredentials(cfg); err != nil {
-		return davsync.Plan{}, err
-	}
-	if _, err := (syncStatus{}).webDAVConfig(); err != nil {
+func temporaryPlan(ctx context.Context, f syncForm) (davsync.Plan, error) {
+	cfg, err := f.config(syncStatus{}, true)
+	if err != nil {
 		return davsync.Plan{}, err
 	}
 	plan, err := davsync.PreviewWith(ctx, cfg)
 	return plan, syncFailure(err)
-}
-
-func (p *backupPage) temporarySyncPreview() {
-	var cfg davsync.Config
-	var plan davsync.Plan
-	p.Host.PromptSheet(&core.Sheet{Title: "临时 WebDAV 预览", Submit: "读取预览", Transient: true, Body: func(c *ui.Context) {
-		widgets.Paragraph(c, "本次只读取服务器备份并比较差异。地址、账号、密码和口令仅供这次预览使用。")
-		widgets.Input(c, "WebDAV 地址", "https://…", &cfg.URL)
-		widgets.Input(c, "用户名", "匿名访问可留空", &cfg.User)
-		widgets.Input(c, "服务密码", "匿名访问可留空", &cfg.Password).Password()
-		widgets.Input(c, "同步口令", "用于解密服务器备份", &cfg.Passphrase).Password()
-		widgets.Checked(c, "比较 Agent 配置", &cfg.Agents)
-	}, Apply: func(ctx context.Context) (string, error) {
-		var err error
-		plan, err = temporaryPlan(ctx, cfg)
-		return "", err
-	}, Dismiss: func() {
-		cfg = davsync.Config{}
-	}, Success: func(string) {
-		p.Host.PromptSheet(p.syncPlanSheet(syncStatus{}, plan))
-	}})
 }
 
 func (p *backupPage) syncPlanSheet(s syncStatus, plan davsync.Plan) *core.Sheet {
@@ -102,7 +77,7 @@ func (p *backupPage) syncPlanSheet(s syncStatus, plan davsync.Plan) *core.Sheet 
 			return
 		}
 		if temporary {
-			widgets.Paragraph(c, "临时 WebDAV 预览，仅比较配置差异。偏好设置不含本机设置。")
+			widgets.Paragraph(c, "临时预览仅比较配置差异。偏好设置不含本机设置。")
 		} else {
 			widgets.KeyValue(c, s.mode, s.server)
 			widgets.Paragraph(c, "同步范围　"+strings.Join(s.scope, "、"))

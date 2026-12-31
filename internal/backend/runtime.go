@@ -38,10 +38,11 @@ import (
 	_ "github.com/yetone/magpie/plugins/tools"
 	_ "github.com/yetone/magpie/plugins/usage"
 	_ "github.com/yetone/magpie/plugins/warmups"
+	"github.com/yetone/magpie/relayouter/internal/datadir"
 )
 
 // ConfigureProcess runs before resolving any profile, including subprocesses.
-// Use the installed ledger consistently even if the EXE sits beside a data folder.
+// Ignore unrelated data folders beside the executable.
 func ConfigureProcess() {
 	appdir.UseExecutable("")
 	os.Setenv("MAGPIE_NO_STATS", "1")
@@ -60,6 +61,13 @@ func version() string {
 	return "dev"
 }
 
+func StartHelper() {
+	if _, err := datadir.Start(false); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
 // Agents and the gateway launch helpers through os.Executable. Dispatch
 // before taking the window lock, including when the window is in the tray.
 func RunHelper(args []string, clientVersion string) bool {
@@ -73,6 +81,7 @@ func RunHelper(args []string, clientVersion string) bool {
 	case agent.DryRunArg, claudetui.Command, claudetui.StatusCommand, codexrelay.Command,
 		coderun.Command, skydive.EngineCommand, tuihelper.Command, tuitools.Command,
 		"claude-mcp-helper", "mcp", "fast-tools", "statusline", "tool", "tools", "healthcheck":
+		StartHelper()
 		cli.Main(version())
 		return true
 	}
@@ -114,7 +123,9 @@ func Initialize() {
 	gateway.Version, catalog.Build, plugin.MagpieVersion = build, build, build
 	gateway.Window = true
 	gateway.Serves = "relayouter"
-	gateway.TellOwner()
+	if !datadir.Independent() {
+		gateway.TellOwner()
+	}
 	catalog.Changed = agent.SyncCatalogSoon
 	// The desktop starts gateway.Server directly. Mirror the Agent routing
 	// hooks normally installed by cli.Main before the first request.

@@ -15,6 +15,7 @@ import (
 	"github.com/yetone/magpie/relayouter/assets"
 	"github.com/yetone/magpie/relayouter/internal/appupdate"
 	"github.com/yetone/magpie/relayouter/internal/backend"
+	"github.com/yetone/magpie/relayouter/internal/datadir"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/preferences"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
@@ -24,6 +25,17 @@ import (
 func Run() {
 	mygo.App.SetName("Relayouter")
 	if !mygo.App.RequestSingleInstanceLock() {
+		return
+	}
+	notice, err := datadir.Start(true)
+	if err != nil {
+		mygo.App.WhenReady(func() {
+			mygo.Dialog.Error("无法打开 Relayouter 数据目录", err.Error())
+			mygo.App.Quit()
+		})
+		if runErr := mygo.App.Run(); runErr != nil {
+			log.Print(runErr)
+		}
 		return
 	}
 	version := preferences.ClientVersion()
@@ -65,6 +77,9 @@ func Run() {
 	mygo.App.OnQuitCanceled(func() { d.quitting = false })
 	mygo.App.WhenReady(func() {
 		d.loadPreferences()
+		if notice != "" {
+			d.Tell(notice)
+		}
 		d.applyNetwork()
 		if skipped != "" {
 			d.Updates.Options.Skipped = skipped

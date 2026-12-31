@@ -144,7 +144,7 @@ func (p *backupPage) autoRows(c *ui.Context, v backup.AutoView) {
 	}
 }
 
-func (p *backupPage) openFolder(dir string) {
+func (p *Editor) openFolder(dir string) {
 	info, err := os.Stat(dir)
 	if err != nil || !info.IsDir() || !filepath.IsAbs(dir) {
 		p.Tell("目录尚未创建或无法访问")

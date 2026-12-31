@@ -35,7 +35,7 @@ func TestSyncTemporaryPreview(t *testing.T) {
 	if err := tt.Click("临时预览"); err != nil || host.sheet == nil || gets.Load() != 0 {
 		t.Fatal("opening the form should stay local", err)
 	}
-	cfg := davsync.Config{URL: server.URL + "/dav", User: "fixture-user", Password: "fixture-password", Passphrase: "fixture-pass"}
+	cfg := syncForm{kind: "WebDAV", address: server.URL + "/dav", user: "fixture-user", password: "fixture-password", passphrase: "fixture-pass", preferences: true}
 	plan, err := temporaryPlan(t.Context(), cfg)
 	if err != nil || !plan.Empty || gets.Load() == 0 {
 		t.Fatal("failed to preview a new server", err)
@@ -48,7 +48,7 @@ func TestSyncTemporaryPreview(t *testing.T) {
 		t.Fatal("temporary preview offered a write")
 	}
 	n := gets.Load()
-	cfg.URL += "?token=example"
+	cfg.address += "?token=example"
 	if _, err := temporaryPlan(t.Context(), cfg); err == nil || gets.Load() != n {
 		t.Fatal("credentials in URL accepted")
 	}

@@ -82,8 +82,11 @@ func readArchiveSettings() (archiveSettings, error) {
 	if err != nil {
 		return archiveSettings{}, err
 	}
-	if bucket, ok := davsync.SyncBucket(); ok {
-		return archiveSettings{remote: true, enabled: s.RequestArchive, location: bucket.Where(), capacity: gateway.BucketArchiveCap()}, nil
+	// Match the active gateway. A backup bucket alone does not enable remote request archives.
+	if gateway.ArchiveBucket != nil {
+		if bucket, ok := davsync.SyncBucket(); ok {
+			return archiveSettings{remote: true, enabled: s.RequestArchive, location: bucket.Where(), capacity: gateway.BucketArchiveCap()}, nil
+		}
 	}
 	return archiveSettings{enabled: s.RequestArchiveLocal, location: gateway.LocalArchive().Dir, capacity: gateway.LocalArchiveCap()}, nil
 }

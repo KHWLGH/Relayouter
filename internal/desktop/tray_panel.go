@@ -281,6 +281,7 @@ func (d *desktop) trayView(c *ui.Context) {
 			d.trayModels.Home(c, d.Agents.Data, manage)
 			widgets.Rule(c)
 			d.trayUsage(c)
+			ui.Box(c).Height(3)
 			widgets.Rule(c)
 			d.trayQuotas(c)
 			widgets.Rule(c)
@@ -350,8 +351,8 @@ func (d *desktop) trayUsage(c *ui.Context) {
 		}
 		for _, item := range metrics {
 			widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
-				widgets.Tip(c, widgets.Label(c, item.value, 19, widgets.Ink).FontWeight(650).LetterSpacing(-.5), item.value)
-				widgets.Label(c, item.title, 12, widgets.Body)
+				widgets.Tip(c, widgets.Label(c, item.value, 19, widgets.Ink).Height(24).FontWeight(650).LetterSpacing(-.5), item.value)
+				widgets.Label(c, item.title, 12, widgets.Body).Font(c.Theme().Font).Height(17)
 			})
 		}
 	})
@@ -369,7 +370,7 @@ func (d *desktop) trayQuotas(c *ui.Context) {
 	}
 	pages := max(1, (len(cards)+2)/3)
 	d.trayPage = min(d.trayPage, pages-1)
-	widgets.Row(c, 39).Gap(5).Children(func() {
+	widgets.Row(c, 36).PaddingLeft(8).Gap(6).Children(func() {
 		widgets.Icon(c, "额度", 16, widgets.Ink)
 		widgets.Heading(c, title)
 		if pages > 1 {
@@ -423,7 +424,7 @@ func (d *desktop) trayQuotas(c *ui.Context) {
 
 func (d *desktop) trayGateway(c *ui.Context) {
 	widgets.Row(c, 51).Gap(6).Children(func() {
-		widgets.Flex(widgets.TextAction(c, "网关详情", d.fromTray(func() { d.Visit("Gateway", "") }))).Height(44).Gap(9).Children(func() {
+		widgets.Flex(widgets.TextAction(c, "网关详情", d.fromTray(func() { d.Visit("Gateway", "") }))).Height(44).Gap(7).Children(func() {
 			widgets.Icon(c, "Gateway", 17, widgets.Ink)
 			widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
 				widgets.Tip(c, widgets.Label(c, d.GatewayStatus(), 14, widgets.Ink).FontWeight(600), d.GatewayFailure)

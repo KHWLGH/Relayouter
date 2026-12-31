@@ -993,6 +993,46 @@ func TestTrayPanelBounds(t *testing.T) {
 	}
 }
 
+func TestTrayModelColumns(t *testing.T) {
+	widgets.LoadDesign()
+	d := fixture()
+	d.trayToday.Data = d.Page
+	catalog := d.Agents.Data
+	for i, id := range catalog.Quick[:3] {
+		a := catalog.Agents[id]
+		a.Fields[0].Note = []string{"GPT-6.3 Astra", "provider/claude-model-long-name", "Orchestrator (Neon)"}[i]
+		if i == 2 {
+			a.Name = "Antigravity CLI"
+			delete(a.Options, "effort")
+		} else {
+			a.Fields[1].Note = []string{"xhigh", "max"}[i]
+		}
+		catalog.Agents[id] = a
+	}
+	for _, scale := range []float32{1, 1.5, 2} {
+		tt := ui.NewTester(d.trayView, trayWidth, trayHeight)
+		tt.SetScale(scale)
+		tt.Frame()
+		first, ok := tt.Find("切换模型 " + catalog.Quick[0])
+		if !ok {
+			t.Fatal("missing model picker")
+		}
+		for i, id := range catalog.Quick[:3] {
+			picker, ok := tt.Find("切换模型 " + id)
+			if !ok || picker.X != first.X || picker.W != first.W {
+				t.Fatal("misaligned model controls", scale, id, picker, first)
+			}
+			effort, ok := tt.Find("推理强度 " + id)
+			if i == 2 && ok || i < 2 && (!ok || effort.W < 44 || effort.X <= picker.X+picker.W || effort.X+effort.W != trayWidth-24) {
+				t.Fatal("misaligned effort control", scale, id, effort)
+			}
+		}
+		if scale == 2 {
+			saveUIPreview(t, tt, "tray-alignment")
+		}
+	}
+}
+
 func TestTrayPanel(t *testing.T) {
 	widgets.LoadDesign()
 	d := fixture()

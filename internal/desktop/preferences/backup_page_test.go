@@ -490,7 +490,7 @@ func backupFixture() *backupStatus {
 	}
 	return &backupStatus{auto: v, sync: syncStatus{
 		server: "WebDAV 127.0.0.1", mode: "双向同步", last: "2026-11-07 12:30:00",
-		webDAV: true, interval: "手动", scope: []string{"偏好设置", "记忆"}, restoreScope: []string{"偏好设置"},
+		kind: "WebDAV", interval: "手动", scope: []string{"偏好设置", "记忆"}, restoreScope: []string{"偏好设置"},
 	}}
 }
 
@@ -610,7 +610,7 @@ func TestBackupLayout(t *testing.T) {
 			}
 			p.status.Data = &backupStatus{auto: backup.AutoView{Hours: 24, Keep: 7, Dir: "C:/Demo"}}
 			tt.Frame()
-			visible("临时预览", "配置 WebDAV")
+			visible("临时预览", "配置同步")
 			if !tt.HasText("暂无快照") {
 				t.Fatal("no empty state")
 			}

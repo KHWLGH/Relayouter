@@ -186,13 +186,12 @@ func (d *Dashboard) checkinOptions(m *ui.Menu, q provider.SubscriptionQuota) {
 	on := d.checkinAuto[q.CheckinBy]
 	if m.Item("此供应商自动签到").Checked(on).Disabled(d.Saving || d.checking).Chosen() {
 		d.Host.Change("已更新供应商签到设置", func() error {
-			kind, id, _ := strings.Cut(by, ":")
-			return d.AccountAPI.Call(d.Ctx, "settings/"+kind+"-checkin", nil, map[string]any{"on": !on, "provider": id}, nil)
+			return d.AccountAPI.SetProviderCheckin(d.Ctx, q.CheckinBy, !on)
 		})
 	}
 	if m.Item("此账号参与自动签到").Checked(!q.CheckinOff).Disabled(d.Saving || d.checking || !on).Chosen() {
 		d.Host.Change("已更新账号签到设置", func() error {
-			return d.AccountAPI.Call(d.Ctx, "settings/checkin-account", nil, map[string]any{"key": q.CheckinKey, "on": q.CheckinOff}, nil)
+			return d.AccountAPI.SetAccountCheckin(d.Ctx, q.CheckinKey, q.CheckinOff)
 		})
 	}
 	skipVendor := slices.Contains(d.quotaExcludedBy, by)
@@ -356,7 +355,7 @@ func (d *Dashboard) warmAccount(q provider.SubscriptionQuota) {
 	d.Host.PromptSheet(&core.Sheet{Title: "立即预热", Submit: "预热", Transient: true, Body: func(c *ui.Context) {
 		widgets.Paragraph(c, "向「"+d.CardName(q)+"」发送一次小请求，启动此账号的 5 小时额度窗口。")
 	}, Apply: func(ctx context.Context) (string, error) {
-		return "", d.AccountAPI.Call(ctx, "warm-now", nil, map[string]string{"agent": q.Provider, "user": q.User}, nil)
+		return "", d.AccountAPI.WarmNow(ctx, q.Provider, q.User)
 	}, Success: func(string) {
 		if d.warmed == nil {
 			d.warmed = make(map[quotaAccount]time.Time)

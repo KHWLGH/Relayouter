@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/artifact"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/relayouter/internal/datadir"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
@@ -152,6 +153,10 @@ func (d *Library) Artifacts(c *ui.Context, art *ArtCollection) {
 	d.Split(c, &d.artMenu, "作品或文件夹", items, nil, func(id string) {
 		a := art.ByID[id]
 		open := func(version int) {
+			if datadir.Independent() && d.Running == nil {
+				d.Tell("请先启动当前目录的网关")
+				return
+			}
 			go func() {
 				if !gateway.Running() {
 					d.Win.Update(func() { d.Tell("请先启动本机网关") })

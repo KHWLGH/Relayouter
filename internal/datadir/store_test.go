@@ -1,0 +1,194 @@
+package datadir
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/yetone/magpie/relayouter/internal/testenv"
+)
+
+func state(t *testing.T) State {
+	t.Helper()
+	s, err := Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func put(t *testing.T, dir, name, data string) {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func contents(t *testing.T, dir, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestStorageSelection(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	s := state(t)
+	if s.Active != Shared {
+		t.Fatal("existing XDG home should stay shared")
+	}
+	if err := s.Create(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	first := state(t)
+	if first.Active != Shared || first.Pending == "" {
+		t.Fatal(first)
+	}
+	if err := s.Create(t.Context()); err == nil {
+		t.Fatal("stale dialog overwrote pending switch")
+	}
+	if err := first.Select(Shared); err != nil {
+		t.Fatal(err)
+	}
+	now := state(t)
+	if now.Pending != "" || len(now.Profiles) != 1 {
+		t.Fatal(now)
+	}
+	if err := now.Select(first.Pending); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(first.Dir(first.Pending)); err != nil {
+		t.Fatal(err)
+	}
+	if supportsProfiles {
+		notice, err := Start(true)
+		if err != nil || notice == "" || state(t).Active != Shared || state(t).Pending != "" {
+			t.Fatal(notice, err)
+		}
+	}
+	put(t, s.root, "storage.json", `{"active":"../other","profiles":[{"id":"../other","name":"bad"}]}`)
+	if _, err := Start(true); err == nil {
+		t.Fatal("invalid selector fell back to shared")
+	}
+}
+
+func TestStorageImport(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	s := state(t)
+	source := s.Dir(Shared)
+	const config = `{"updateHook":"legacy","otel":{"enabled":true},"noUsageStats":false,"custom":123}`
+	put(t, source, "settings.json", config)
+	put(t, source, "providers.json", `{"providers":[{"name":"example"}]}`)
+	put(t, source, "icons/vendor.png", "asset")
+	put(t, source, "library/skills/a/SKILL.md", "sample")
+	put(t, source, "usage.jsonl", "{}\n")
+	put(t, source, "plugins.yml", "preset: all\nplugins:\n  - id: otel\n  - id: gateway\n")
+	put(t, source, "plugins.json", `{"plugins":[{"spec":"demo","autoUpdate":"on","options":{"n":1}}]}`)
+	put(t, source, "plugins/node_modules/demo/index.js", "sample")
+	put(t, source, "relayouter-plugin-permissions.json", `{"npm:demo":["url.open"]}`)
+	put(t, source, "relayouter-autobackup.json", `{"hours":3,"dir":"original"}`)
+	put(t, source, "gateway-paused.json", "{}")
+	put(t, source, "install-id", "skip")
+	put(t, source, "logins.json", "{}")
+	p, err := Scan(t.Context(), source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, _ := p.Total()
+	if n != 6 || p.Skipped != 2 {
+		t.Fatalf("selected=%d skipped=%d groups=%+v", n, p.Skipped, p.Groups)
+	}
+	for i, g := range p.Groups {
+		if g.Issue != "" {
+			t.Fatal(g.Issue)
+		}
+		p.Groups[i].Selected = !strings.HasPrefix(g.Title, "登录")
+	}
+	if err := s.Import(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	after := state(t)
+	to := after.Dir(after.Pending)
+	if after.Active != Shared || after.Pending == "" || contents(t, source, "settings.json") != config {
+		t.Fatal("original changed")
+	}
+	for _, name := range []string{"providers.json", "icons/vendor.png", "library/skills/a/SKILL.md", "plugins/node_modules/demo/index.js", "relayouter-plugin-permissions.json", "usage.jsonl"} {
+		if contents(t, to, name) != contents(t, source, name) {
+			t.Fatal(name)
+		}
+	}
+	settings := contents(t, to, "settings.json")
+	if strings.Contains(settings, "otel") || strings.Contains(settings, "updateHook") || !strings.Contains(settings, `"noUsageStats": true`) || !strings.Contains(settings, "custom") {
+		t.Fatal(settings)
+	}
+	if strings.Contains(contents(t, to, "plugins.yml"), "otel") || !strings.Contains(contents(t, to, "plugins.yml"), "gateway") {
+		t.Fatal("incorrect built-ins")
+	}
+	plugin := contents(t, to, "plugins.json")
+	if !strings.Contains(plugin, `"off": true`) || !strings.Contains(plugin, `"autoUpdate": "off"`) || !strings.Contains(plugin, "options") {
+		t.Fatal(plugin)
+	}
+	if strings.Contains(contents(t, to, "relayouter-autobackup.json"), "original") {
+		t.Fatal("schedule still points at shared backups")
+	}
+	for _, name := range []string{"gateway-paused.json", "install-id", "logins.json"} {
+		if _, err := os.Stat(filepath.Join(to, name)); !os.IsNotExist(err) {
+			t.Fatal(name, err)
+		}
+	}
+}
+
+func TestStorageImportInterrupted(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	s := state(t)
+	src := s.Dir(Shared)
+	put(t, src, "settings.json", `{"unknown":1}`)
+	put(t, src, "plugins.json", "[broken")
+	p, err := Scan(t.Context(), src)
+	if err != nil || len(p.Groups) != 2 || p.Groups[1].Issue == "" || p.Groups[1].Selected {
+		t.Fatal(p, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := s.Import(ctx, p); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	path := filepath.Join(src, "settings.json")
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, src, "settings.json", `{"unknown":2}`)
+	if err := os.Chtimes(path, before.ModTime(), before.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Import(t.Context(), p); !errors.Is(err, errChanged) {
+		t.Fatal(err)
+	}
+	items, err := os.ReadDir(s.ProfilesDir())
+	if err != nil || len(items) > 0 || state(t).Pending != "" {
+		t.Fatal("partial directory", items, err)
+	}
+}
+
+func TestStorageRejectLinks(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	src := state(t).Dir(Shared)
+	put(t, src, "library/a", "sample")
+	if err := os.Symlink(t.TempDir(), filepath.Join(src, "library", "link")); err != nil {
+		t.Skip(err)
+	}
+	p, err := Scan(t.Context(), src)
+	if err != nil || len(p.Groups) != 1 || p.Groups[0].Issue == "" || p.Groups[0].Selected {
+		t.Fatal(p, err)
+	}
+}

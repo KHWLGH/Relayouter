@@ -552,7 +552,7 @@ func (f *PluginFrame) bridge(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	visible, closed := f.visible, f.closed
 	f.mu.Unlock()
-	if closed || !visible && (call.Method == "plugin.open" || call.Method == "url.open") {
+	if closed || !visible && (call.Method == "plugin.open" || call.Method == PageOpenURL) {
 		http.Error(w, "请先打开插件页面", http.StatusForbidden)
 		return
 	}
@@ -569,7 +569,13 @@ func (f *PluginFrame) bridge(w http.ResponseWriter, r *http.Request) {
 	case "plugin.open":
 		f.openPlugin(w, call.Params.Name)
 		return
-	case "url.open":
+	case PageOpenURL:
+		if !f.permits(PageOpenURL) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, `{"error":"已禁止插件页面打开外部链接","code":"permission_denied"}`)
+			return
+		}
 		raw := call.Params.URL
 		u, err := url.Parse(raw)
 		if err != nil || len(raw) > 4096 || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || strings.EqualFold(u.Hostname(), r.URL.Host+"."+r.URL.Scheme+".localhost") || f.OpenURL == nil {
@@ -598,7 +604,7 @@ func (f *PluginFrame) bridge(w http.ResponseWriter, r *http.Request) {
 			input["options"] = call.Params.Options
 		}
 	case "read":
-		if !slices.Contains(plugin.PageReads, call.Params.Name) || !slices.Contains(f.page.Reads, call.Params.Name) {
+		if !slices.Contains(plugin.PageReads, call.Params.Name) || !slices.Contains(f.page.Reads, call.Params.Name) || !f.permits(call.Params.Name) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = io.WriteString(w, `{"error":"插件页面没有此读取权限","code":"permission_denied"}`)

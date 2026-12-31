@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/backup"
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/relayouter/internal/datadir"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
@@ -71,6 +72,12 @@ func (p *backupPage) rows(c *ui.Context) {
 	core.ShowData(p.refresh, c, &p.status, func(c *ui.Context, v *backupStatus) {
 		p.autoRows(c, v.auto)
 	})
+	settingHeading(c, "本机数据")
+	mode := "共用 Magpie 目录"
+	if datadir.Independent() {
+		mode = "独立目录"
+	}
+	settingLink(c, "数据目录与迁移", mode, p.OpenStorage)
 	settingHeading(c, "加密备份文件")
 	settingLink(c, "导出加密备份", "选择内容并保存到文件", p.exportBackup)
 	settingLink(c, "导入加密备份", "解密预览，按需恢复", p.importBackup)

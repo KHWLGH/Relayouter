@@ -15,6 +15,7 @@ import (
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
+	"github.com/yetone/magpie/relayouter/internal/datadir"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
@@ -130,6 +131,9 @@ func ReadGateway(ctx context.Context) (*GatewayView, error) {
 		return nil, err
 	}
 	info.Served = gateway.ServedAt(info.Url)
+	if datadir.Independent() && info.Served.Pid != os.Getpid() {
+		info.Served = gateway.Served{}
+	}
 	if info.Served.Running {
 		// Only use the listener record belonging to the process and port
 		// that answered. A previous gateway may have left its file behind.

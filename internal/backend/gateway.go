@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/magpie/internal/pluginrt"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/relayouter/internal/datadir"
 )
 
 // Only used when migrating legacy desktop startup preferences.
@@ -51,12 +52,22 @@ func GatewayError(err error) error {
 	return fmt.Errorf("无法监听端口 %s，端口已被占用或由系统保留", port)
 }
 
+func existingGateway(start bool) (bool, error) {
+	if datadir.Independent() {
+		if !start {
+			return false, nil
+		}
+		return false, fmt.Errorf("端口 %s 已由另一个网关使用，请更换端口或停止该网关", gateway.Port())
+	}
+	gateway.ClearHeld()
+	return true, nil
+}
+
 // Serve only owns the listener it starts. Never send a stop or handover
 // request to another desktop or a gateway running as a service.
 func Serve(ctx context.Context, start bool, ready func(*gateway.Server)) (external bool, err error) {
 	if gateway.Running() {
-		gateway.ClearHeld()
-		return true, nil
+		return existingGateway(start)
 	}
 	if !start || ctx.Err() != nil {
 		return false, nil
@@ -78,8 +89,7 @@ func Serve(ctx context.Context, start bool, ready func(*gateway.Server)) (extern
 			// Another Magpie can finish starting between the health check
 			// and Listen. Follow it just as on a normal external startup.
 			if ctx.Err() == nil && PortConflict(err) && gateway.Running() {
-				gateway.ClearHeld()
-				return true, nil
+				return existingGateway(start)
 			}
 			return false, err
 		case <-ticker.C:

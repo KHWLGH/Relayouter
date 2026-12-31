@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/usage"
+	"github.com/yetone/magpie/relayouter/internal/datadir"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/stats"
@@ -46,6 +47,11 @@ func (d *Inspector) LoadTrace(force bool) {
 			return
 		}
 		d.stopTraceUpdates()
+		if d.Running == nil && datadir.Independent() {
+			d.Trace.Data = nil
+			d.Trace.Issue = "请先启动当前目录的网关"
+			return
+		}
 		d.Trace.Issue = ""
 		ctx, stop := context.WithCancel(d.Ctx)
 		d.Trace.Stop = stop

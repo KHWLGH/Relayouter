@@ -231,7 +231,8 @@ func (d *Editor) groupSettings(c *ui.Context, v *Configuration, group, query str
 		})
 		link("网关密钥", "管理接入授权", "API key", func() { d.Host.Visit("Gateway", "网关密钥") })
 	case group == "备份与恢复":
-		link("管理备份", "本机备份与同步", "导入 导出 加密 还原 WebDAV 自动备份 立即备份 同步", func() { d.OpenSettings(group) })
+		link("数据目录与迁移", "独立目录与本机导入", "Magpie 共享 共用 切换 数据迁移", d.OpenStorage)
+		link("管理备份", "本机备份与同步", "导入 导出 加密 还原 WebDAV S3 R2 MinIO GitHub Azure Blob 自动备份 立即备份 同步", func() { d.OpenSettings(group) })
 	case group == "运行诊断":
 		link("查看诊断", "运行状态与配置检查", "检查网关 本机用量索引 重新同步 复制诊断摘要", func() { d.OpenSettings(group) })
 	case group == AboutGroup:

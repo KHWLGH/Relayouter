@@ -11,6 +11,7 @@ import (
 
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/usage"
+	"github.com/yetone/magpie/relayouter/internal/datadir"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 	"github.com/yetone/magpie/relayouter/internal/stats"
@@ -26,6 +27,9 @@ func contextTrace(ctx context.Context, run *core.LocalGateway) func() []gateway.
 		}
 		if run != nil && run.Server != nil {
 			return run.Server.Trace(ctx, 0, 0).Routes
+		}
+		if datadir.Independent() {
+			return nil
 		}
 		// OwnerTrace enforces Magpie's loopback and owner response checks.
 		// An unavailable owner must not hold up local history for a full poll.

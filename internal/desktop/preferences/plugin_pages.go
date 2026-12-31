@@ -211,6 +211,11 @@ func (d *Editor) pluginPageBody(c *ui.Context, v *pluginView, subject map[string
 		} else {
 			widgets.Tip(c, widgets.Flex(widgets.Label(c, status, 13, widgets.Body)), status)
 		}
+		if v.issue != "" || v.warning != "" {
+			widgets.Button(c, "权限与恢复", false, func() {
+				d.openPluginPermissions(plugin.WithoutUser(p.Spec))
+			}).Shrink(0).Disabled(d.Saving)
+		}
 		widgets.IconButton(c, "refresh", "重新加载", false, func() {
 			// A healthy panel still gets its save interval. Its replacement
 			// waits for those writes instead of resuming the old document.

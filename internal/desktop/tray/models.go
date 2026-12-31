@@ -69,7 +69,7 @@ func (s *Switcher) Home(c *ui.Context, catalog *connections.AgentCatalog, manage
 	if catalog != nil {
 		ids = catalog.Quick
 	}
-	widgets.Row(c, 36).Gap(6).Children(func() {
+	widgets.Row(c, 36).PaddingLeft(8).Gap(6).Children(func() {
 		widgets.Icon(c, "model", 16, widgets.Ink)
 		widgets.Heading(c, "切换模型")
 		s.status(c, "")
@@ -117,24 +117,31 @@ func (s *Switcher) row(c *ui.Context, a connections.AgentInfo, highlighted bool)
 	field := a.Primary()
 	title := current(a, field)
 	effort, hasEffort := effortOf(a)
-	widgets.Row(c, 33).Gap(5).PaddingRight(6).Children(func() {
-		main := widgets.Flex(widgets.TextAction(c, "切换模型 "+a.ID, func() { s.Select(a.ID, field.ID) })).Height(30).Gap(7)
-		widgets.Tip(c, main, widgets.MagpieCaption(a.Name)+"  "+field.Name+"  "+widgets.NameOf(a.Choices[field.ID], field.Note))
+	const effortWidth = 46
+	widgets.Row(c, 33).Gap(4).PaddingRight(8).Children(func() {
+		main := widgets.Flex(widgets.TextAction(c, "切换模型 "+a.ID, func() { s.Select(a.ID, field.ID) })).Height(30).Gap(6)
+		detail := widgets.NameOf(a.Choices[field.ID], field.Note)
+		if !strings.Contains(detail, title) {
+			detail = strings.TrimSpace(title + "  " + detail)
+		}
+		widgets.Tip(c, main, widgets.MagpieCaption(a.Name)+"  "+field.Name+"  "+detail)
 		if highlighted {
 			main.Background(widgets.Shade)
 		}
 		main.Children(func() {
 			widgets.Brand(c, a.ID, a.Icon, 17)
-			widgets.Label(c, widgets.MagpieCaption(a.Name), 13, widgets.Ink).MaxWidth(125).Shrink(0).FontWeight(600)
-			widgets.Flex(widgets.Label(c, title, 13, widgets.Body)).TextAlign(ui.End)
+			widgets.Label(c, widgets.MagpieCaption(a.Name), 13, widgets.Ink).MarginLeft(1).MaxWidth(100).Shrink(0).FontWeight(600)
+			widgets.Flex(widgets.Label(c, title, 13, widgets.Body)).TruncateMiddle().TextAlign(ui.End)
 			widgets.Icon(c, "switch", 14, widgets.Body)
 		})
-		if hasEffort && effort.ID != field.ID {
-			value := current(a, effort)
-			widgets.Tip(c, widgets.Action(c, "推理强度 "+a.ID, func() { s.Select(a.ID, effort.ID) }).Height(23).MinWidth(34).MaxWidth(62).PaddingX(6).Background(widgets.Soft), "推理强度 "+value).Children(func() {
-				widgets.Label(c, value, 12, widgets.Body)
-			})
+		if !hasEffort || effort.ID == field.ID {
+			ui.Box(c).Width(effortWidth).Shrink(0)
+			return
 		}
+		value := current(a, effort)
+		widgets.Tip(c, widgets.Action(c, "推理强度 "+a.ID, func() { s.Select(a.ID, effort.ID) }).Size(effortWidth, 24).Shrink(0).PaddingX(5).Background(widgets.Soft), "推理强度 "+value).Children(func() {
+			widgets.Label(c, value, 12, widgets.Body)
+		})
 	})
 }
 

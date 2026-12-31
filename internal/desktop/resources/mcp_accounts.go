@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/mcpauth"
+	"github.com/yetone/magpie/relayouter/internal/datadir"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
@@ -271,6 +272,9 @@ func (d *Library) reconnectServer(lib *ResourceLibrary, name string) {
 			mygo.RunOnMain(func() { local = d.Running != nil })
 		} else {
 			local = d.Running != nil
+		}
+		if !local && datadir.Independent() {
+			return "", errors.New("请先启动当前目录的网关")
 		}
 		reconnect := gateway.OwnerReconnect
 		if local {

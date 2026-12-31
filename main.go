@@ -13,6 +13,7 @@ import (
 func main() {
 	backend.ConfigureProcess()
 	if len(os.Args) > 1 && os.Args[1] == indexworker.Command {
+		backend.StartHelper()
 		err := indexworker.Run(len(os.Args) > 2 && os.Args[2] == "--force")
 		os.Exit(indexworker.ExitCode(err))
 	}

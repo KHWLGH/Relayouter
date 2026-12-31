@@ -18,6 +18,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 )
 
 // plugin.open shows package information above the caller. It cannot
@@ -28,6 +29,7 @@ type pluginDetail struct {
 	readme   core.Dataset[plugin.Page]
 	canCheck bool
 	runtime  core.Dataset[pluginRuntimeReport]
+	refresh  func()
 }
 
 type pluginInfo struct {
@@ -40,6 +42,10 @@ type pluginInfo struct {
 	hookFile, bunIssue              string
 	requestsSkills                  bool
 	unsupported                     []string
+	middleware, agent, privacy      bool
+	autoUpdate                      string
+	restrictions                    magpieapi.PluginRestrictions
+	permissionIssue                 string
 }
 
 func readPluginInfo(name string, exact bool) (*pluginInfo, error) {
@@ -55,24 +61,15 @@ func readPluginInfo(name string, exact bool) (*pluginInfo, error) {
 		if !exact && !pluginMatchesLink(e.Spec, name) {
 			continue
 		}
-		p := installedExtension(e)
-		info.installed = &p
+		info = inspectInstalledPlugins().info(e)
+		p := info.installed
 		if exact && p.enabled {
 			info.server = library.PluginServers()[plugin.Name(p.id)]
 			if info.server.Name != "" {
 				info.serverScope = pluginServerScope(info.server)
 			}
 		}
-		info.version = plugin.Installed(e.Spec)
-		dir := plugin.Target(e.Spec)
-		info.window, _ = plugin.Window(dir)
-		info.hosted = !plugin.InMagpieOnly(dir)
-		info.hookFile = plugin.Gateway(dir)
-		if info.hosted {
-			info.bunIssue = pluginBunIssue()
-		}
-		info.readPermissions(dir)
-		_, summary, descriptions := plugin.PackageAbout(dir)
+		_, summary, descriptions := plugin.PackageAbout(plugin.Target(e.Spec))
 		info.description = widgets.Fallback(descriptions["zh"], summary)
 		return info, nil
 	}
@@ -268,17 +265,18 @@ func (i *pluginInfo) render(c *ui.Context) {
 			}
 			pluginFact(c, menu, widgets.Fallback(a.Titles["zh"], widgets.Fallback(a.Title, i.installed.pageTitle)))
 		}
-		reads := widgets.Fallback(strings.Join(w.Reads, "、"), "无")
-		if !i.installed.enabled || i.installed.flagged {
-			reads = "页面已停用，声明 " + reads
-		}
-		pluginFact(c, "页面读取权限", reads)
+		pluginFact(c, "页面读取权限", i.pageReads(false))
 	}
 	if i.requestsSkills {
 		pluginFact(c, "工具权限声明", plugin.SkillsRead+"，仅适用于宿主加载的工具")
 	}
 	if len(i.unsupported) > 0 {
 		pluginFact(c, "不支持的权限", strings.Join(i.unsupported, "、"))
+	}
+	if i.installed != nil {
+		pluginFact(c, "网络相关", i.networkAccess())
+		pluginFact(c, "运行时钩子", i.runtimeHooks())
+		pluginFact(c, "自动更新", i.updateStatus())
 	}
 	if i.hosted {
 		part := "插件宿主"
@@ -324,12 +322,16 @@ func (detail *pluginDetail) actions(c *ui.Context, d *Editor, edit func()) {
 }
 
 func (d *Editor) pluginInfo(p extension) {
+	d.openPluginInfo(p, nil)
+}
+
+func (d *Editor) openPluginInfo(p extension, refresh func()) {
 	d.Host.Prepare(p.name, func(context.Context) (*core.Sheet, error) {
 		info, err := readPluginInfo(p.id, true)
 		if err != nil {
 			return nil, err
 		}
-		detail := &pluginDetail{name: p.id}
+		detail := &pluginDetail{name: p.id, refresh: refresh}
 		detail.info.Data = info
 		detail.canCheck = info.installed.enabled && info.installed.advisory == "" && info.hosted
 		return &core.Sheet{Back: true, Title: "插件详情", Body: func(c *ui.Context) {
@@ -337,6 +339,9 @@ func (d *Editor) pluginInfo(p extension) {
 		}, Dismiss: func() {
 			if detail.runtime.Data != nil || detail.runtime.Issue != "" {
 				d.LoadPlugins()
+				if refresh != nil {
+					refresh()
+				}
 			}
 			core.DiscardData(&detail.runtime)
 			core.DiscardData(&detail.readme)
@@ -349,6 +354,9 @@ func (detail *pluginDetail) installedBody(c *ui.Context, d *Editor) {
 	p := info.installed
 	pluginIdentity(c, "插件", widgets.Fallback(p.pageTitle, p.name), plugin.WithoutUser(p.id))
 	detail.runtimeBody(c, d)
+	if detail.refresh != nil {
+		info.permissionControls(c, d, detail.refresh)
+	}
 	if server := info.server; server.Name != "" {
 		widgets.SectionLabel(c, "MCP 服务")
 		widgets.LinkRow(c, server.Name, "查看工具与分配", func() {
@@ -360,6 +368,9 @@ func (detail *pluginDetail) installedBody(c *ui.Context, d *Editor) {
 	}
 	detail.actions(c, d, func() { d.editPluginOptions(*p) })
 	info.render(c)
+	if detail.refresh == nil {
+		info.permissionControls(c, d, nil)
+	}
 }
 
 func pluginServerScope(server library.PluginServer) string {

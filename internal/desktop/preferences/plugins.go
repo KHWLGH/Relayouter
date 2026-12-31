@@ -127,7 +127,7 @@ func (p extension) verifyStop(approved []string) error {
 }
 
 func (d *Editor) confirmPluginStop(p extension, verb, explanation string, stop func(context.Context, string) error) {
-	s := &core.Sheet{Title: verb + "插件", Submit: verb, Body: func(c *ui.Context) {
+	s := &core.Sheet{Back: true, Title: verb + "插件", Submit: verb, Body: func(c *ui.Context) {
 		widgets.Paragraph(c, explanation)
 	}}
 	s.Apply = func(ctx context.Context) (string, error) {
@@ -217,7 +217,18 @@ func (d *Editor) plugins(c *ui.Context, v *Configuration) {
 		d.pluginFilter = ""
 	}
 	widgets.Row(c, 56).Gap(8).Children(func() {
-		pluginSearch(c, "搜索插件", &d.pluginFilter, "搜索插件、页面或面板", nil)
+		width := d.ContentWidth
+		if width == 0 {
+			width, _ = c.Size()
+		}
+		open := func() { d.openPluginPermissions("") }
+		if width < 460 {
+			pluginSearch(c, "搜索插件", &d.pluginFilter, "搜索插件", nil)
+			widgets.Quick(c, "内容检查", "权限与恢复", open).Size(32, 32).Disabled(d.Saving)
+		} else {
+			pluginSearch(c, "搜索插件", &d.pluginFilter, "搜索插件、页面或面板", nil)
+			widgets.IconButton(c, "内容检查", "权限与恢复", false, open).Height(32).Shrink(0).Disabled(d.Saving)
+		}
 		widgets.IconButton(c, "plus", "安装插件", false, d.installPlugin).Height(32).Shrink(0).Disabled(d.Saving)
 		widgets.IconButton(c, "Artifacts", "插件市场", true, d.OpenPluginMarket).Height(32).Shrink(0).Disabled(d.Saving)
 	})
@@ -557,19 +568,26 @@ func (d *Editor) pluginToggle(c *ui.Context, p pluginListing, title string, comp
 		locked := d.Saving || d.Plugins.Busy || p.inUse || p.flagged && !p.enabled
 		toggle := widgets.Switch(c.Key("开关"), &on).Label("启用 " + title).Disabled(locked)
 		widgets.Tip(c, toggle, title+"  "+status).OnChange(func() {
-			if p.enabled && len(p.moved) > 0 {
-				explanation := "停用「" + title + "」将同时停用以下订阅：" + strings.Join(p.moved, "、") + "。登录记录会保留，重新启用插件后可继续使用。"
-				d.confirmPluginStop(p.extension, "停用", explanation, func(ctx context.Context, spec string) error {
-					return provider.SetPluginOff(ctx, spec, true)
-				})
-				return
-			}
-			d.Host.ChangeAfter("已更新 "+title, func() error { return p.toggle(d.Ctx) }, func() {
-				if !p.builtin {
-					d.pluginChanged(p.id)
-				}
-			})
+			d.changePluginState(p.extension, title, nil)
 		})
+	})
+}
+
+func (d *Editor) changePluginState(p extension, title string, refresh func()) {
+	if p.enabled && len(p.moved) > 0 {
+		explanation := "停用「" + title + "」将同时停用以下订阅：" + strings.Join(p.moved, "、") + "。登录记录会保留，重新启用插件后可继续使用。"
+		d.confirmPluginStop(p, "停用", explanation, func(ctx context.Context, spec string) error {
+			return provider.SetPluginOff(ctx, spec, true)
+		})
+		return
+	}
+	d.Host.ChangeAfter("已更新 "+title, func() error { return p.toggle(d.Ctx) }, func() {
+		if !p.builtin {
+			d.pluginChanged(p.id)
+		}
+		if refresh != nil {
+			refresh()
+		}
 	})
 }
 

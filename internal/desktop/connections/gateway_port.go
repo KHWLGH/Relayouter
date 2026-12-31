@@ -15,6 +15,7 @@ import (
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/relayouter/internal/datadir"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
@@ -125,7 +126,7 @@ func movePort(ctx context.Context, run *core.LocalGateway, expected string, next
 		return result, err
 	}
 	if run == nil {
-		if gateway.Running() {
+		if !datadir.Independent() && gateway.Running() {
 			return result, errors.New("当前由其他进程提供网关，请在该进程中更改端口")
 		}
 	} else if run.Server == nil || !gatewayBoundAt(run.Server.Addr(), expected, current.LAN) {
@@ -135,12 +136,17 @@ func movePort(ctx context.Context, run *core.LocalGateway, expected string, next
 		return result, err
 	}
 	// Capture only agents still wired to this address before changing it.
-	on := agent.OnGateway()
+	// An independent profile cannot establish which Agents belong to
+	// another listener on this address. A stopped profile edits its port only.
+	var on []*agent.Agent
+	if run != nil || !datadir.Independent() {
+		on = agent.OnGateway()
+	}
 	if run != nil {
 		if err := checkGatewayOwner(run.Server, expected, current.LAN); err != nil {
 			return result, err
 		}
-	} else if gateway.ServedAt("http://" + expected).Running {
+	} else if !datadir.Independent() && gateway.ServedAt("http://"+expected).Running {
 		return result, core.ErrChanged
 	}
 	if err := ctx.Err(); err != nil {
@@ -201,6 +207,11 @@ func (d *Manager) gatewayPortSheet(run *core.LocalGateway, start bool, current s
 	_, value, _ := net.SplitHostPort(current)
 	var result portChange
 	title := "保存并同步"
+	note := "会同步更新已接入网关的 Agent 配置。手动填写过地址的客户端需要改用新端口。"
+	if run == nil && datadir.Independent() {
+		title = "保存端口"
+		note = "只修改独立目录的网关端口。启动成功后，可在 Agents 中重新接入需要使用它的客户端。"
+	}
 	if start {
 		title = "保存并启动"
 	}
@@ -213,7 +224,7 @@ func (d *Manager) gatewayPortSheet(run *core.LocalGateway, start bool, current s
 			}
 			widgets.Button(c, "默认 "+strconv.Itoa(settings.DefaultPort), false, func() { value = strconv.Itoa(settings.DefaultPort) })
 		})
-		widgets.Paragraph(c, "会同步更新已接入网关的 Agent 配置。手动填写过地址的客户端需要改用新端口。")
+		widgets.Paragraph(c, note)
 	}, Apply: func(ctx context.Context) (string, error) {
 		if !d.gatewayEditorCurrent(run) {
 			return "", core.ErrChanged

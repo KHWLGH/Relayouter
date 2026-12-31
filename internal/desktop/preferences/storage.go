@@ -1,0 +1,173 @@
+package preferences
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/relayouter/internal/datadir"
+	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+)
+
+func (d *Editor) OpenStorage() {
+	d.Host.Prepare("数据目录与迁移", func(context.Context) (*core.Sheet, error) {
+		s, err := datadir.Read()
+		if err != nil {
+			return nil, err
+		}
+		return d.storageSheet(s), nil
+	})
+}
+
+func (d *Editor) storageSheet(s datadir.State) *core.Sheet {
+	return &core.Sheet{Title: "数据目录与迁移", Body: func(c *ui.Context) {
+		settingLink(c, "当前目录", s.Name(s.Active), func() { d.openFolder(s.Dir(s.Active)) })
+		widgets.Paragraph(c, s.Dir(s.Active))
+		if s.Pending != "" {
+			widgets.SectionLabel(c, "重启后使用"+s.Name(s.Pending))
+			widgets.Paragraph(c, s.Dir(s.Pending))
+			widgets.Paragraph(c, "重启前的修改仍写入当前目录。取消切换会保留已创建的目录。")
+			settingLink(c, "立即重启", "切换目录", func() {
+				d.Host.PromptSheet(nil)
+				d.Host.RestartUpdated()
+			})
+			settingLink(c, "取消切换", "继续使用当前目录", func() {
+				d.Host.PromptSheet(&core.Sheet{Title: "取消切换", Submit: "确认取消", Back: true, Transient: true,
+					Body: func(c *ui.Context) {
+						widgets.Paragraph(c, "继续使用"+s.Name(s.Active)+"，以后可再次选择其他目录。")
+					},
+					Apply:   func(context.Context) (string, error) { return "", s.Select(s.Active) },
+					Success: func(string) { d.Tell("已取消切换") },
+				})
+			})
+			return
+		}
+		widgets.SectionLabel(c, "建立独立目录")
+		settingLink(c, "从 Magpie 导入", "预览本机数据", func() { d.previewStorage(s, s.Dir(datadir.Shared)) })
+		settingLink(c, "选择其他目录", "从旧安装或便携版导入", func() { d.previewStorage(s, "") })
+		settingLink(c, "新建空白目录", "使用默认配置", func() { d.switchStorage(s, "") })
+		if s.Active != datadir.Shared || len(s.Profiles) > 0 {
+			widgets.SectionLabel(c, "切换数据目录")
+			if s.Active != datadir.Shared {
+				settingLink(c, "共用 Magpie 目录", "直接读写", func() { d.switchStorage(s, datadir.Shared) })
+			}
+			for _, profile := range s.Profiles {
+				if profile.ID == s.Active {
+					continue
+				}
+				settingDetail(c, profile.ID, profile.Name, "切换", func() { d.switchStorage(s, profile.ID) })
+			}
+		}
+		widgets.Paragraph(c, "独立目录分别保存供应商、资源库、插件和账本。窗口偏好和 Agent 自己的配置文件仍在本机共用。")
+	}}
+}
+
+func (d *Editor) switchStorage(s datadir.State, id string) {
+	title, submit, path := "切换至"+s.Name(id), "下次启动时切换", s.Dir(id)
+	note := "切换后可在这里选回原目录。两个目录的数据各自保存。"
+	if id == "" {
+		title, submit, path = "新建空白目录", "创建并安排切换", s.ProfilesDir()
+		note = "将在此处建立独立子目录。重启后使用默认配置，原目录可以随时切回。"
+	} else if id == datadir.Shared {
+		note = "重启后直接读写 Magpie 的供应商、密钥和账本。独立目录中的修改仅保存在原处。"
+	}
+	d.Host.PromptSheet(&core.Sheet{Title: title, Submit: submit, Back: true, Transient: true,
+		Body: func(c *ui.Context) {
+			widgets.Paragraph(c, path)
+			widgets.Paragraph(c, note)
+		},
+		Apply: func(ctx context.Context) (string, error) {
+			if id == "" {
+				return "", s.Create(ctx)
+			}
+			return "", s.Select(id)
+		},
+		Success: func(string) { d.OpenStorage() },
+	})
+}
+
+func (d *Editor) previewStorage(s datadir.State, dir string) {
+	d.Host.Prepare("预览本机数据", func(ctx context.Context) (*core.Sheet, error) {
+		source := dir
+		if source == "" {
+			paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: d.Win, Directory: true, Title: "选择存放配置文件的目录"})
+			if err != nil {
+				return nil, err
+			}
+			if len(paths) == 0 {
+				return d.storageSheet(s), nil
+			}
+			source = paths[0]
+		}
+		p, err := datadir.Scan(ctx, source)
+		if err != nil {
+			return nil, err
+		}
+		return d.importSelection(s, p), nil
+	})
+}
+
+func importTotal(p *datadir.Preview) string {
+	n, size := p.Total()
+	return fmt.Sprintf("共 %d 个文件，%s", n, backupSize(size))
+}
+
+func (d *Editor) importSelection(s datadir.State, p *datadir.Preview) *core.Sheet {
+	return &core.Sheet{Title: "选择导入内容", Submit: "下一步", Back: true, Transient: true,
+		Body: func(c *ui.Context) {
+			widgets.Paragraph(c, p.Source)
+			widgets.Paragraph(c, "仅导入可信来源。配置、资源和插件可能包含密钥或本机路径，第三方插件导入后默认停用。")
+			for i := range p.Groups {
+				g := &p.Groups[i]
+				if g.Issue != "" {
+					widgets.Checked(c, g.Title, &g.Selected).Disabled(true)
+					widgets.Paragraph(c, g.Issue)
+				} else {
+					widgets.Row(c, 46).Gap(8).Children(func() {
+						widgets.Flex(ui.Checkbox(c.Key(g.Title), &g.Selected, g.Title))
+						widgets.Label(c, fmt.Sprintf("%d 个文件，%s", g.Count(), backupSize(g.Bytes)), 13, widgets.Body)
+					})
+				}
+				widgets.Rule(c)
+			}
+			settingStatus(c, "已选", importTotal(p))
+			if p.Skipped > 0 {
+				widgets.Paragraph(c, fmt.Sprintf("已排除 %d 个运行文件、缓存或未识别项目。", p.Skipped))
+			}
+		},
+		Apply: func(context.Context) (string, error) {
+			if n, _ := p.Total(); n == 0 {
+				return "", errors.New("请至少选择一项可导入的数据")
+			}
+			return "", nil
+		},
+		Next: func() *core.Sheet { return d.importConfirmation(s, p) },
+	}
+}
+
+func (d *Editor) importConfirmation(s datadir.State, p *datadir.Preview) *core.Sheet {
+	return &core.Sheet{Title: "确认导入", Submit: "复制到独立目录", Back: true, Transient: true,
+		Body: func(c *ui.Context) {
+			var labels []string
+			for _, g := range p.Groups {
+				if g.Selected {
+					labels = append(labels, g.Title)
+				}
+			}
+			widgets.Heading(c, "来源")
+			widgets.Paragraph(c, p.Source)
+			widgets.Heading(c, "目标")
+			widgets.Paragraph(c, s.ProfilesDir()+" 下的新目录")
+			widgets.Heading(c, importTotal(p))
+			widgets.Paragraph(c, strings.Join(labels, "\n"))
+			widgets.Paragraph(c, "导入只复制当前数据，重启后切换。第三方插件需手动启用，快照保存到新目录。原目录和已有独立目录都可随时切回。")
+		},
+		Progress: func(c *ui.Context) { widgets.Empty(c, "正在复制并核对文件…") },
+		Apply:    func(ctx context.Context) (string, error) { return "", s.Import(ctx, p) },
+		Success:  func(string) { d.OpenStorage() },
+	}
+}

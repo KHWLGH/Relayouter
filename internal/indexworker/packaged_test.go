@@ -13,9 +13,52 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/usage"
+	"github.com/yetone/magpie/relayouter/internal/datadir"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 	"github.com/yetone/magpie/relayouter/internal/testenv"
 )
+
+func TestPackagedPrivateIndex(t *testing.T) {
+	exe, err := filepath.Abs("../../dist/Relayouter.exe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := testenv.IsolateAccounts(t)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	run := func() error {
+		cmd := exec.CommandContext(ctx, exe, Command)
+		cmd.Dir = root
+		return cmd.Run()
+	}
+	if err := run(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := datadir.Read()
+	if err != nil || s.Active == datadir.Shared {
+		t.Fatal("first launch", s, err)
+	}
+	if err := s.Select(datadir.Shared); err != nil {
+		t.Fatal(err)
+	}
+	broken := filepath.Join(s.Dir(s.Active), "usage.jsonl")
+	if err := os.Mkdir(broken, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(); err == nil || FailureMessage(err, "") == "" {
+		t.Fatal("worker ignored active ledger", err)
+	}
+	if err := os.Remove(broken); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(); err != nil {
+		t.Fatal(err)
+	}
+	if now, err := datadir.Read(); err != nil || now.Pending != datadir.Shared || now.Active != s.Active {
+		t.Fatal("worker consumed pending selection", now, err)
+	}
+}
 
 // Magpie settles session permissions differently in a test process. Exercise
 // the shipped binary with empty homes so the real first-run path is covered.

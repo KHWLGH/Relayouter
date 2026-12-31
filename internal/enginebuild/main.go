@@ -75,6 +75,23 @@ func replace(s, from, to string) string {
 }
 
 var changes = map[string]func(string) string{
+	// Redirect engine state only. Agent config homes and the desktop cache
+	// must still resolve against the user's original XDG environment.
+	"appdir/appdir.go": func(s string) string {
+		s = replace(s, "func Config() string {", `var RelayouterConfig string
+
+        func Config() string {
+            if RelayouterConfig != "" { return RelayouterConfig }
+            return InstalledConfig()
+        }
+
+        func InstalledConfig() string {`)
+		return replace(s, "func Redirected() string {", `func Redirected() string {
+            if RelayouterConfig != "" { return "" }`)
+	},
+	"settings/settings.go": func(s string) string {
+		return replace(s, "k := pathFrom{appdir.Portable(),", "k := pathFrom{appdir.RelayouterConfig + appdir.Portable(),")
+	},
 	"agent/claude_statusline.go": func(s string) string {
 		return replace(s, `if base != "magpie" &&`, `if base != "relayouter" && base != "magpie" &&`)
 	},
@@ -267,14 +284,6 @@ func routes(s, function, method string, paths ...string) string {
 }
 
 func adaptAPI(s string) string {
-	inline := routes(s, "Handler", "POST", "usage/arrange", "warm-now", "settings/workbuddy-checkin", "settings/trae-checkin",
-		"settings/minimax-checkin", "settings/qoder-checkin", "settings/relay-checkin",
-		"settings/plugin-checkin", "settings/checkin-account")
-	// Native callers refresh their own views. Do not notify the original
-	// desktop's tray and updater or return a copy of all shared settings.
-	inline = replace(inline, "was := s", "")
-	inline = replace(inline, section(inline, "// the menu bar leaves out", "writeJSON(rw, settingsState())"), "")
-	inline = strings.ReplaceAll(inline, "writeJSON(rw, settingsState())", `writeJSON(rw, map[string]bool{"ok": true})`)
 	s = replace(s, "func Handler(w Windows, gw *gateway.Server)", "func fullDesktopHandler(w Windows, gw *gateway.Server)")
 	return s + `
 	func Handler(w Windows, gw *gateway.Server) http.Handler {
@@ -293,7 +302,6 @@ func adaptAPI(s string) string {
 		modelPriceRoutes(mux)
 		contextRoutesAPI(mux)
 		tuneRoutes(mux)
-		` + inline + `
 		return noFramedAPI(held(mux))
 	}`
 }

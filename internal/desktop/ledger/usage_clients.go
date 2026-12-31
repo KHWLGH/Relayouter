@@ -20,7 +20,7 @@ func (d *Explorer) countAs(client, id string) {
 		text = client + " 已计入 " + widgets.Fallback(d.Clients.Names[id], id)
 	}
 	d.Host.ChangeAfter(text, func() error {
-		return magpieapi.Local.Call(d.Ctx, "usage/arrange", nil, map[string]any{"count": map[string]string{"client": client, "as": id}}, nil)
+		return magpieapi.Local.CountClient(d.Ctx, client, id)
 	}, func() {
 		if id != "" && d.Query.Agent != "" {
 			values := strings.Split(d.Query.Agent, usage.PickSep)
@@ -45,7 +45,7 @@ func (d *Explorer) renameClient(client string) {
 		widgets.KeyValue(c, "客户端", client)
 		widgets.Input(c, "显示名称", "留空恢复原名", &name)
 	}, Apply: func(ctx context.Context) (string, error) {
-		return "", magpieapi.Local.Call(ctx, "usage/arrange", nil, map[string]any{"look": map[string]string{"client": client, "name": name, "icon": look.Icon}}, nil)
+		return "", magpieapi.Local.SetClientLook(ctx, client, name, look.Icon)
 	}, Success: func(string) { d.Tell("已更新客户端名称") }})
 }
 

@@ -27,7 +27,8 @@ type syncStatus struct {
 	server, mode, last, interval string
 	scope, extras, issues        []string
 	restoreScope                 []string
-	webDAV, signIns, providers   bool
+	kind                         string
+	signIns, providers           bool
 	notice                       *davsync.Notice
 	applied                      *davsync.Applied
 	undo                         bool
@@ -56,13 +57,16 @@ func localSyncStatus() syncStatus {
 	}
 	v := davsync.Status()
 	s := syncStatus{
-		target: syncTarget(cfg), server: cfg.Kind(), mode: "双向同步", last: "暂无成功记录", interval: "手动",
-		applied: v.Applied, undo: v.Undo, webDAV: v.Kind == "webdav", signIns: v.SignIns, providers: v.Providers,
+		target: syncTarget(cfg), server: widgets.NameOf(syncServices, cfg.Kind()), mode: "双向同步", last: "暂无成功记录", interval: "手动",
+		applied: v.Applied, undo: v.Undo, kind: cfg.Kind(), signIns: v.SignIns, providers: v.Providers,
 	}
-	if s.webDAV {
+	if s.kind == "WebDAV" {
 		if u, err := url.Parse(v.URL); err == nil && u.Host != "" {
 			s.server += " " + u.Host
 		}
+	}
+	if !s.available() {
+		s.issues = append(s.issues, "当前版本缺少 Google Drive 登录配置，可切换同步服务")
 	}
 	if v.FollowServer {
 		s.mode = "跟随服务器"
@@ -73,7 +77,8 @@ func localSyncStatus() syncStatus {
 	if v.Auto > 0 {
 		s.interval = fmt.Sprintf("每 %d 分钟", v.Auto)
 	}
-	if v.Notice != nil {
+	// The upstream view can still include the previous server's notice after a switch.
+	if v.Notice != nil && (!v.Last.IsZero() || v.Undo || v.Applied != nil) {
 		n := *v.Notice
 		n.Saved = ""
 		s.notice = &n
@@ -166,33 +171,39 @@ func syncPartNames(parts []string) string {
 	return strings.Join(labels, "、")
 }
 
+func (s syncStatus) available() bool {
+	return s.kind != "Drive" || davsync.GDriveAvailable()
+}
+
 func (p *backupPage) syncRows(c *ui.Context, s syncStatus) {
 	widgets.Row(c, 52).PaddingX(widgets.SettingInset).Gap(8).Children(func() {
 		widgets.Heading(c, "远端同步")
 		if s.server == "" {
 			widgets.Flex(widgets.Label(c, "未配置", 13, widgets.Body))
-			widgets.Button(c, "临时预览", false, p.temporarySyncPreview).Disabled(p.Saving || p.status.Busy)
-			widgets.Button(c, "配置 WebDAV", false, func() { p.configureWebDAV(s) }).Disabled(p.Saving || p.status.Busy)
+			widgets.Button(c, "临时预览", false, func() { p.configureSync(s, true) }).Disabled(p.Saving || p.status.Busy)
+			widgets.Button(c, "配置同步", false, func() { p.configureSync(s, false) }).Disabled(p.Saving || p.status.Busy)
 			return
 		}
-		kind := s.server
-		if s.webDAV {
-			kind = "WebDAV"
-		}
+		kind := widgets.NameOf(syncServices, s.kind)
 		widgets.Tip(c, widgets.Flex(widgets.Label(c, kind+" "+s.mode, 13, widgets.Body)), s.server)
 		widgets.Button(c, "同步状态", false, func() { p.showSyncStatus(s) })
-		widgets.Button(c, "同步预览", true, func() { p.previewSync(s) }).Disabled(p.Saving || p.status.Busy)
+		widgets.Button(c, "同步预览", true, func() { p.previewSync(s) }).Disabled(p.Saving || p.status.Busy || !s.available())
 	})
 	if s.server == "" {
-		widgets.Label(c, "临时预览只读。配置后可手动同步或从远端恢复。", 13, widgets.Body).MarginLeft(widgets.SettingInset)
+		widgets.Label(c, "支持 WebDAV、S3、GitHub 私有仓库和 Azure Blob", 13, widgets.Body).MarginLeft(widgets.SettingInset)
 		return
 	}
 	widgets.Rule(c)
-	if s.webDAV {
-		settingLink(c, "WebDAV 设置", strings.TrimPrefix(s.server, "WebDAV "), func() { p.configureWebDAV(s) })
-		if len(s.restoreScope) > 0 {
-			settingLink(c, "从远端恢复", "用服务器配置覆盖本机", func() { p.restoreRemote(s) })
-		}
+	name, detail := widgets.NameOf(syncServices, s.kind)+" 设置", "编辑或切换服务"
+	if strings.HasPrefix(s.server, "WebDAV ") {
+		detail = strings.TrimPrefix(s.server, "WebDAV ")
+	}
+	if !s.available() {
+		name, detail = "切换同步服务", "Google Drive 暂不可用"
+	}
+	settingLink(c, name, detail, func() { p.configureSync(s, false) })
+	if s.available() && len(s.restoreScope) > 0 {
+		settingLink(c, "从远端恢复", "用服务器配置覆盖本机", func() { p.restoreRemote(s) })
 	}
 	settingStatus(c, "最近成功", s.last)
 	if len(s.issues) > 0 {
@@ -217,7 +228,7 @@ func (p *backupPage) showSyncStatus(s syncStatus) {
 	p.Host.PromptSheet(&core.Sheet{Title: "本机同步状态", Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "服务", s.server)
 		widgets.KeyValue(c, "方向", s.mode)
-		widgets.KeyValue(c, "Magpie 定时设置", s.interval)
+		widgets.KeyValue(c, "保留的定时设置", s.interval)
 		widgets.KeyValue(c, "最近成功", s.last)
 		widgets.SectionLabel(c, "同步范围")
 		widgets.Paragraph(c, strings.Join(slices.Concat(s.scope, s.extras), "、"))
@@ -225,7 +236,7 @@ func (p *backupPage) showSyncStatus(s syncStatus) {
 		for _, message := range s.issues {
 			widgets.Paragraph(c, message)
 		}
-		widgets.Button(c, "同步预览", true, func() { p.previewSync(s) })
+		widgets.Button(c, "同步预览", true, func() { p.previewSync(s) }).Disabled(!s.available())
 	}})
 }
 
@@ -328,7 +339,7 @@ func (p *backupPage) restoreRemote(s syncStatus) {
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
-		if !s.webDAV || len(s.restoreScope) == 0 {
+		if !s.available() || len(s.restoreScope) == 0 {
 			return "", core.ErrChanged
 		}
 		if err := s.checkHistory(); err != nil {

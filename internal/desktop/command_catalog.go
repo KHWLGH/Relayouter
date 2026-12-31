@@ -40,7 +40,8 @@ func (d *desktop) settingCommands(f *commandFinder) {
 		}}, link.terms)
 	}
 	f.add(command{title: "网关会话记录", note: "隐私与安全", icon: "Gateway", run: d.GatewayRecording}, "保留天数 保留时间 空间上限 清除记录 聊天记录 history")
-	f.add(command{title: "备份与恢复", note: "设置 → 备份与同步", icon: "备份", run: func() { d.OpenSettings("备份与恢复") }}, "WebDAV 自动备份 导出 导入 同步 加密 还原 backup export import restore")
+	f.add(command{title: "数据目录与迁移", note: "设置 → 备份与恢复", icon: "备份", run: d.OpenStorage}, "独立目录 本机导入 共用 切换 Magpie storage")
+	f.add(command{title: "备份与恢复", note: "设置 → 备份与恢复", icon: "备份", run: func() { d.OpenSettings("备份与恢复") }}, "WebDAV S3 R2 MinIO GitHub Azure Blob 自动备份 导出 导入 同步 加密 还原 backup export import restore")
 	f.add(command{title: "运行诊断", note: "设置 → 运行状态与配置检查", icon: "诊断", run: func() { d.OpenSettings("运行诊断") }}, "检查网关 用量索引 重新同步 复制诊断摘要 diagnostics")
 	f.add(command{title: preferences.AboutGroup, note: "设置 → Relayouter", icon: "details", run: func() { d.OpenSettings(preferences.AboutGroup) }}, preferences.AboutTerms())
 	f.add(command{title: "局域网共享", note: "网关 → LAN", icon: "Gateway", run: d.EditGatewayLAN}, "端口 监听地址 共享网关 内网 远程 手机")

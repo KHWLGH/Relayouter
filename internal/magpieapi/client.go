@@ -1,5 +1,5 @@
-// Package magpieapi adapts Magpie's in-process management handler to the
-// desktop client. Transport details and incremental headers stay here.
+// Package magpieapi connects the desktop client to Magpie's Go APIs and
+// in-process management handler.
 package magpieapi
 
 import (
@@ -18,15 +18,15 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 )
 
-// Local uses the process-wide handler shared by read and management calls.
+// Local uses native operations and the shared in-process handler.
 var Local Client
 
 var localHandler = sync.OnceValue(func() http.Handler { return gui.Handler(nil, nil) })
 
 const HiddenRequestIssue = "已关闭请求正文显示"
 
-// The zero value uses the shared local handler. Tests can supply a handler
-// for operations that would otherwise change real account state.
+// The zero value runs locally. A supplied handler takes precedence over
+// native operations so tests can avoid changing real account state.
 type Client struct {
 	Handler http.Handler
 }
@@ -77,6 +77,14 @@ func (c Client) request(ctx context.Context, path string, query url.Values, inpu
 		data, err = json.Marshal(input)
 		if err != nil {
 			return nil, err
+		}
+		if c.Handler == nil {
+			if handled, err := managementPost(ctx, path, data); handled {
+				if err != nil {
+					return nil, err
+				}
+				return &Response{Body: []byte(`{"ok":true}`)}, nil
+			}
 		}
 	}
 	if len(query) > 0 {
