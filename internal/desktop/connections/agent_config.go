@@ -132,7 +132,7 @@ func (d *Manager) disconnectSheet(title string, a AgentInfo, preview *agentResto
 	retry := func() { d.previewDisconnect(a, requirePreview) }
 	if requirePreview && (preview.unavailable || len(preview.files) == 0 && preview.settings == 0) {
 		return &core.Sheet{Title: title, Submit: "重新预览", SubmitLocal: retry, Body: func(c *ui.Context) {
-			widgets.Paragraph(c, "没有可核对的恢复内容。请重试，或取消卸载后在「Agents」中核对本机配置。")
+			widgets.Paragraph(c, "没有可核对的恢复内容。请重试，或在「Agents」中核对本机配置。")
 			widgets.Paragraph(c, a.ID)
 		}}
 	}

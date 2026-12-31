@@ -3,6 +3,7 @@ package ledger
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/usage"
@@ -19,6 +20,29 @@ type requestDrillHost struct {
 
 func (h *requestDrillHost) Requests(q stats.Query)    { h.query = q }
 func (h *requestDrillHost) PromptSheet(s *core.Sheet) { h.sheet = s }
+
+func TestSpeedFilters(t *testing.T) {
+	d := Explorer{Runtime: &core.Runtime{}}
+	q := stats.Query{Period: usage.All, MinTTFT: 1200, MaxTPS: 12.5, Provider: "test"}
+	f := RangeForm(q, time.Now())
+	if got, ok := d.filterQuery(&f); !ok || got != q {
+		t.Fatal("reopening filters changed a threshold", got)
+	}
+	for _, v := range []string{"-1", "NaN", "inf", "0"} {
+		f.maxTPS = v
+		if _, ok := d.filterQuery(&f); ok || f.issue == "" {
+			t.Fatal("accepted invalid speed", v)
+		}
+	}
+	f.minTTFT, f.maxTPS = "1.5", ""
+	if _, ok := d.filterQuery(&f); ok || f.issue == "" {
+		t.Fatal("accepted a fractional millisecond")
+	}
+	f.Extra.Source = usage.SourceMCP
+	if got, ok := d.filterQuery(&f); !ok || got.MinTTFT != 0 || got.MaxTPS != 0 {
+		t.Fatal("hidden thresholds excluded MCP requests")
+	}
+}
 
 func TestRequestChoicesAndDrillDown(t *testing.T) {
 	widgets.LoadDesign()

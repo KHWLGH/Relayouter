@@ -244,6 +244,105 @@ func TestStorageImport(t *testing.T) {
 	}
 }
 
+func TestStorageImportRouting(t *testing.T) {
+	home := testenv.IsolateAccounts(t)
+	if !supportsProfiles {
+		base := t.TempDir()
+		put(t, base, "portable.txt", "")
+		UseExecutable(filepath.Join(base, "Relayouter.exe"))
+		t.Cleanup(func() { UseExecutable(filepath.Join(home, "Relayouter.exe")) })
+	}
+	s := state(t)
+	src := s.Dir(Shared)
+	const pause = `{"agents":["previous-client"]}`
+	const affinity = `{"a|sess":{"rest":"a","who":"a#one","at":"2026-12-31T10:00:00Z","summed":"18446744073709551615"}}`
+	const rules = `{"group/g|sess|hash":{"turn":2,"at":"2026-12-31T10:00:00Z","by":{"model":"a/m","effort":"high"},"future":true}}`
+	put(t, src, "providers.json", "{}")
+	put(t, src, "affinity.json", affinity)
+	put(t, src, "turn-rules.json", rules)
+	put(t, src, "affinity.json.magpie-tmp", "unrelated")
+	scan := func() *Preview {
+		t.Helper()
+		p, err := Scan(t.Context(), src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	p := scan()
+	put(t, src, "gateway-paused.json", pause)
+	if err := s.Import(t.Context(), p); !errors.Is(err, errChanged) || state(t).Active != "" {
+		t.Fatal("missed a pause during import", err)
+	}
+	p = scan()
+	if len(p.Groups) != 2 || p.Groups[1].Title != routingGroup || p.Groups[1].Selected || p.Groups[1].Count() != 2 {
+		t.Fatal("routing should be a separate opt-in", p.Groups)
+	}
+	p.Groups[1].Selected = true
+	p.Groups[0].Selected = false
+	if err := s.Import(t.Context(), p); err == nil || state(t).Active != "" {
+		t.Fatal("imported routing without its providers")
+	}
+	p.Groups[0].Selected = true
+	put(t, src, "affinity.json", strings.Replace(affinity, "#one", "#two", 1))
+	if err := s.Import(t.Context(), p); !errors.Is(err, errChanged) {
+		t.Fatal("accepted changed routing data", err)
+	}
+	put(t, src, "affinity.json", affinity)
+	p = scan()
+	p.Groups[1].Selected = true
+	if err := s.Import(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	now := state(t)
+	dst := now.Dir(now.Active)
+	if !ImportedGatewayPaused() || contents(t, src, "gateway-paused.json") != pause ||
+		strings.Contains(contents(t, s.root, "storage.json"), "previous-client") {
+		t.Fatal("expected only the pause intent")
+	}
+	for _, name := range []string{"gateway-paused.json", "affinity.json.magpie-tmp"} {
+		if _, err := os.Lstat(filepath.Join(dst, name)); !os.IsNotExist(err) {
+			t.Fatal(name, err)
+		}
+	}
+	if err := now.Import(t.Context(), scan()); err != nil {
+		t.Fatal(err)
+	}
+	later := state(t)
+	if later.Profiles[1].ImportedPause {
+		t.Fatal("later import inherited the startup preference")
+	}
+	for name, want := range map[string]string{"affinity.json": affinity, "turn-rules.json": rules} {
+		if contents(t, src, name) != want || contents(t, dst, name) != want {
+			t.Fatal("routing data changed", name)
+		}
+		if _, err := os.Lstat(filepath.Join(later.Dir(later.Pending), name)); !os.IsNotExist(err) {
+			t.Fatal("imported unselected file", name, err)
+		}
+	}
+}
+
+func TestStorageRoutingFormat(t *testing.T) {
+	src := t.TempDir()
+	put(t, src, "affinity.json", `{"s":{"who":"subscription","at":"2026-12-31T10:00:00Z"}}`)
+	p, err := Scan(t.Context(), src)
+	if err != nil || len(p.Groups) != 1 {
+		t.Fatal("subscription-only profile", err)
+	}
+	p.Groups[0].Selected = true
+	if err := p.ValidateSelection(); err != nil {
+		t.Fatal(err)
+	}
+	put(t, src, "providers.json", "{}")
+	for _, bad := range []string{"null", "[]", `{"s":null}`, `{"s":{"who":"a","at":"broken"}}`} {
+		put(t, src, "affinity.json", bad)
+		p, err := Scan(t.Context(), src)
+		if err != nil || len(p.Groups) != 2 || p.Groups[1].Issue == "" || p.ValidateSelection() != nil {
+			t.Fatal("bad routing file should only block its own group", err)
+		}
+	}
+}
+
 func TestStorageImportInterrupted(t *testing.T) {
 	testenv.IsolateAccounts(t)
 	s := state(t)

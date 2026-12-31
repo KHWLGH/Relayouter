@@ -12,8 +12,8 @@ const PageSize = 100
 
 // The page format may change without invalidating the expensive daily
 // projections. When a persisted fact or hour changes, bump both versions.
-const projectionVersion = 17
-const dailyVersion = 14
+const projectionVersion = 18
+const dailyVersion = 15
 
 type Query struct {
 	Period                         usage.Period
@@ -21,6 +21,8 @@ type Query struct {
 	Answer                         string
 	Outcome, Search, Session       string
 	Measure                        string
+	MinTTFT                        int64   `json:",omitempty"`
+	MaxTPS                         float64 `json:",omitempty"`
 	Caller, UpstreamKey, Account   string
 	Through                        bool
 	Computer                       string
@@ -59,6 +61,7 @@ type Page struct {
 	Through                     *Page   `json:",omitempty"`
 	Accounts, Callers, ModelsAt []Group `json:",omitempty"`
 	Sessions                    []Session
+	SessionAgents               []string `json:",omitempty"`
 	Active                      int
 	Hours                       map[string][24]int
 	Sum                         Metrics
@@ -195,6 +198,14 @@ func status(r usage.Row) string {
 	default:
 		return "成功"
 	}
+}
+
+// Search only projected fields. MCP names have already passed through
+// mcpName, and provider credentials, raw sessions and request bodies stay out.
+func (r *Request) searchText() string {
+	return strings.ToLower(strings.Join([]string{
+		r.Model, r.Requested, r.Served, r.Wire, r.Provider, r.Agent, r.Target, r.Effort, r.MCPServer,
+	}, "\n"))
 }
 
 // Reuse public model names and opaque ids only within one publication.

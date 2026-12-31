@@ -29,6 +29,8 @@ func CanUseProfiles() bool { return supportsProfiles || Portable() }
 type Profile struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// Only consulted when initializing the desktop's gateway preference.
+	ImportedPause bool `json:"importedPause,omitempty"`
 }
 
 type State struct {
@@ -109,6 +111,21 @@ func Read() (State, error) {
 		return State{}, fmt.Errorf("数据目录记录损坏，请检查 %s", s.path())
 	}
 	return s, nil
+}
+
+// ImportedGatewayPaused survives an interrupted first launch. The selector
+// publishes the flag and the new directory in the same atomic write.
+func ImportedGatewayPaused() bool {
+	s, err := Read()
+	if err != nil {
+		return true
+	}
+	for _, p := range s.Profiles {
+		if p.ID == s.Active {
+			return p.ImportedPause
+		}
+	}
+	return false
 }
 
 func (s State) check(id string) error {
@@ -239,12 +256,12 @@ func (s State) Select(id string) error {
 
 func (s State) Create(ctx context.Context) error {
 	if s.Active == "" {
-		return s.create(ctx, "初始独立目录", nil)
+		return s.create(ctx, Profile{Name: "初始独立目录"}, nil)
 	}
-	return s.create(ctx, "空白目录 "+time.Now().Format("2006-01-02 15:04:05"), nil)
+	return s.create(ctx, Profile{Name: "空白目录 " + time.Now().Format("2006-01-02 15:04:05")}, nil)
 }
 
-func (s State) create(ctx context.Context, name string, fill func(string) error) error {
+func (s State) create(ctx context.Context, p Profile, fill func(string) error) error {
 	if !CanUseProfiles() {
 		return errProfilesUnavailable
 	}
@@ -262,7 +279,7 @@ func (s State) create(ctx context.Context, name string, fill func(string) error)
 	if _, err := rand.Read(key[:]); err != nil {
 		return err
 	}
-	p := Profile{ID: hex.EncodeToString(key[:]), Name: name}
+	p.ID = hex.EncodeToString(key[:])
 	profile := s.profileDir(p.ID)
 	if err := os.Mkdir(profile, 0700); err != nil {
 		return err

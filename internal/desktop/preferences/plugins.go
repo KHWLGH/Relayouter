@@ -216,18 +216,29 @@ func (d *Editor) plugins(c *ui.Context, v *Configuration) {
 	if c.Shortcut(0, ui.KeyEscape) {
 		d.pluginFilter = ""
 	}
+	items, pages := d.pluginListings(v.plugins)
 	widgets.Row(c, 56).Gap(8).Children(func() {
 		width := d.ContentWidth
 		if width == 0 {
 			width, _ = c.Size()
 		}
 		open := func() { d.openPluginPermissions("") }
-		if width < 460 {
+		sortable := d.pluginScope == "页面与面板" && len(pages) > 1
+		if width < 460 || sortable && width < 550 {
 			pluginSearch(c, "搜索插件", &d.pluginFilter, "搜索插件", nil)
 			widgets.Quick(c, "内容检查", "权限与恢复", open).Size(32, 32).Disabled(d.Saving)
 		} else {
 			pluginSearch(c, "搜索插件", &d.pluginFilter, "搜索插件、页面或面板", nil)
 			widgets.IconButton(c, "内容检查", "权限与恢复", false, open).Height(32).Shrink(0).Disabled(d.Saving)
+		}
+		if sortable {
+			arrange := func() { d.arrangePluginPages(pages) }
+			disabled := d.Saving || d.Plugins.Busy || d.PluginPages.Busy || d.PluginPages.Issue != ""
+			if width < 460 {
+				widgets.Quick(c, "sort", "页面排序", arrange).Size(32, 32).Disabled(disabled)
+			} else {
+				widgets.Button(c, "页面排序", false, arrange).Height(32).Shrink(0).Disabled(disabled)
+			}
 		}
 		widgets.IconButton(c, "plus", "安装插件", false, d.installPlugin).Height(32).Shrink(0).Disabled(d.Saving)
 		widgets.IconButton(c, "Artifacts", "插件市场", true, d.OpenPluginMarket).Height(32).Shrink(0).Disabled(d.Saving)
@@ -240,7 +251,7 @@ func (d *Editor) plugins(c *ui.Context, v *Configuration) {
 		if d.PluginPages.Issue != "" {
 			widgets.LinkRow(c, "重新读取插件页面", d.PluginPages.Issue, func() { d.LoadPluginPages(true) })
 		}
-		d.pluginList(c, v, query)
+		d.pluginList(c, items, v.pluginIssue, query)
 	})
 }
 
@@ -321,33 +332,97 @@ func (p pluginListing) visibleIn(scope string) bool {
 	return true
 }
 
-func (d *Editor) pluginList(c *ui.Context, v *Configuration, query string) {
-	pages := make(map[string]magpieapi.PluginPage)
-	panels := make(map[string][]magpieapi.PluginPage)
-	if d.PluginPages.Data != nil {
-		for _, page := range *d.PluginPages.Data {
-			if page.Slot == "" {
-				pages[page.Spec] = page
-			} else {
-				panels[page.Spec] = append(panels[page.Spec], page)
-			}
+// Only active page owners trade places. Keep the other packages in their
+// installation slots and attach each panel to its owner before filtering.
+func (d *Editor) pluginListings(plugins []extension) (items, pages []*pluginListing) {
+	active := make(map[string]*pluginListing)
+	for _, p := range plugins {
+		item := &pluginListing{extension: p}
+		items = append(items, item)
+		if !p.builtin && p.enabled && !p.flagged {
+			active[p.id] = item
 		}
 	}
-
-	var installed, builtin, essential []pluginListing
-	for _, p := range v.plugins {
-		item := pluginListing{extension: p}
-		// A package may have the same name as an internal component.
-		if !p.builtin && p.enabled && !p.flagged {
-			item.page, item.panels = pages[p.id], panels[p.id]
+	if d.PluginPages.Data == nil {
+		return items, nil
+	}
+	for _, page := range *d.PluginPages.Data {
+		item := active[page.Spec]
+		if item == nil {
+			continue
 		}
+		if page.Slot != "" {
+			item.panels = append(item.panels, page)
+		} else if page.Key != "" && item.page.Key == "" {
+			item.page = page
+			pages = append(pages, item)
+		}
+	}
+	next := 0
+	for i, item := range items {
+		if item.page.Key != "" {
+			items[i] = pages[next]
+			next++
+		}
+	}
+	return items, pages
+}
+
+func (d *Editor) arrangePluginPages(pages []*pluginListing) {
+	order := slices.Clone(pages)
+	s := &core.Sheet{Title: "页面排序"}
+	s.Dirty = func() bool { return !slices.Equal(order, pages) }
+	s.Body = func(c *ui.Context) {
+		for i, item := range order {
+			page := item.page
+			row := c.Key(page.Key)
+			widgets.Row(row, 48).Gap(8).Children(func() {
+				widgets.Flex(ui.Column(row)).Gap(2).Children(func() {
+					widgets.Label(row, page.Label(), 14, widgets.Ink)
+					widgets.Label(row, page.Key, 12, widgets.Body)
+				})
+				widgets.Button(row, "上移", false, func() {
+					order[i-1], order[i] = order[i], order[i-1]
+				}).Label("上移 " + page.Label()).Disabled(i == 0)
+				widgets.Button(row, "下移", false, func() {
+					order[i+1], order[i] = order[i], order[i+1]
+				}).Label("下移 " + page.Label()).Disabled(i+1 == len(order))
+			})
+		}
+	}
+	s.Apply = func(ctx context.Context) (string, error) {
+		if !s.Dirty() {
+			return "", nil
+		}
+		current, err := magpieapi.Local.PluginPages(ctx)
+		if err != nil {
+			return "", err
+		}
+		current = slices.DeleteFunc(current, func(p magpieapi.PluginPage) bool { return p.Slot != "" })
+		if !slices.EqualFunc(current, pages, func(p magpieapi.PluginPage, item *pluginListing) bool {
+			return p.Spec == item.id && p.Key == item.page.Key
+		}) {
+			return "", core.ErrChanged
+		}
+		keys := make([]string, len(order))
+		for i, item := range order {
+			keys[i] = item.page.Key
+		}
+		return "", magpieapi.Local.ArrangePluginPages(ctx, keys)
+	}
+	d.Host.PromptSheet(s)
+}
+
+func (d *Editor) pluginList(c *ui.Context, items []*pluginListing, issue, query string) {
+	var installed, builtin, essential []*pluginListing
+	for _, item := range items {
 		if !item.visibleIn(d.pluginScope) || !item.matches(query) {
 			continue
 		}
 		switch {
-		case !p.builtin:
+		case !item.builtin:
 			installed = append(installed, item)
-		case p.essential:
+		case item.essential:
 			essential = append(essential, item)
 		default:
 			builtin = append(builtin, item)
@@ -357,7 +432,7 @@ func (d *Editor) pluginList(c *ui.Context, v *Configuration, query string) {
 		switch {
 		case d.Plugins.Busy || d.PluginPages.Busy:
 			widgets.Empty(c, "正在读取插件…")
-		case v.pluginIssue != "" || d.PluginPages.Issue != "":
+		case issue != "" || d.PluginPages.Issue != "":
 			return
 		case query != "":
 			pluginEmpty(c, "没有匹配的插件", "清空搜索", func() { d.pluginFilter = "" })
@@ -372,7 +447,7 @@ func (d *Editor) pluginList(c *ui.Context, v *Configuration, query string) {
 		}
 		return
 	}
-	if len(installed) == 0 && query == "" && d.pluginScope == "" && v.pluginIssue == "" && d.PluginPages.Issue == "" {
+	if len(installed) == 0 && query == "" && d.pluginScope == "" && issue == "" && d.PluginPages.Issue == "" {
 		widgets.Row(c, 38).PaddingX(10).Gap(9).Children(func() {
 			widgets.Icon(c, "插件", 17, widgets.Body)
 			widgets.Label(c, "尚未安装第三方插件", 13, widgets.Body)
@@ -384,7 +459,7 @@ func (d *Editor) pluginList(c *ui.Context, v *Configuration, query string) {
 	}
 	for _, group := range []struct {
 		title string
-		items []pluginListing
+		items []*pluginListing
 	}{
 		{"已安装", installed}, {"内置功能", builtin}, {"核心组件", essential},
 	} {
@@ -405,7 +480,7 @@ func (d *Editor) pluginList(c *ui.Context, v *Configuration, query string) {
 			if i > 0 {
 				widgets.Rule(c)
 			}
-			d.pluginRow(c, item, width < 460)
+			d.pluginRow(c, *item, width < 460)
 		}
 	}
 }

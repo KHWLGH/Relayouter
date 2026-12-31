@@ -151,10 +151,7 @@ func importSelection(s datadir.State, p *datadir.Preview, done func(string)) *co
 			}
 		},
 		Apply: func(context.Context) (string, error) {
-			if n, _ := p.Total(); n == 0 {
-				return "", errors.New("请至少选择一项可导入的数据")
-			}
-			return "", nil
+			return "", p.ValidateSelection()
 		},
 		Next: func() *core.Sheet { return importConfirmation(s, p, done) },
 	}
@@ -167,6 +164,9 @@ func importConfirmation(s datadir.State, p *datadir.Preview, done func(string)) 
 	if s.Active == "" {
 		submit = "导入副本并启动"
 		note = "复制完成后，Relayouter 将使用这份独立副本。"
+		if p.GatewayPaused {
+			note += "来源网关已暂停。首次设置时沿用暂停状态，已有的启动偏好优先。"
+		}
 	}
 	return &core.Sheet{Title: "确认导入", Submit: submit, Back: true, Transient: true,
 		Body: func(c *ui.Context) {

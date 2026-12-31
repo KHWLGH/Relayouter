@@ -20,6 +20,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+const routingGroup = "会话路由与账号亲和性（含会话和账号标识）"
+
 // Only import known persistent state. Never mirror the source root, active
 // gateway state, device identities, update hooks, pending jobs or caches.
 var groups = []struct {
@@ -29,6 +31,7 @@ var groups = []struct {
 	{"供应商、路由和密钥",
 		"providers.json caller-keys.json account-groups.json key-rates.json relay-prices.json maker-prices.json account-reorders.json account-ref.key oidc-rules.json",
 		"icons mtls", false},
+	{routingGroup, "turn-rules.json affinity.json", "", true},
 	{"设置与配置方案",
 		"settings.json profiles.json plugins.yml redact.key models.json claude-desktop.model claude-desktop.tiers.json relayouter-update-proxy.dat",
 		"masking", false},
@@ -70,9 +73,11 @@ type Group struct {
 func (g Group) Count() int { return len(g.files) }
 
 type Preview struct {
-	Source  string
-	Groups  []Group
-	Skipped int
+	Source        string
+	Groups        []Group
+	Skipped       int
+	GatewayPaused bool
+	hasProviders  bool
 }
 
 func (p Preview) Total() (int, int64) {
@@ -85,6 +90,33 @@ func (p Preview) Total() (int, int64) {
 		}
 	}
 	return n, size
+}
+
+func (p Preview) ValidateSelection() error {
+	var routing, providers bool
+	for _, g := range p.Groups {
+		if !g.Selected || g.Issue != "" {
+			continue
+		}
+		if g.Title == routingGroup {
+			routing = true
+		}
+		for _, f := range g.files {
+			if f.name == "providers.json" {
+				providers = true
+				break
+			}
+		}
+	}
+	// Subscription-only profiles can have session bindings without
+	// a providers file. Keep an existing file with its routing state.
+	if routing && p.hasProviders && !providers {
+		return errors.New("会话路由与账号亲和性需同时导入「供应商、路由和密钥」中的 providers.json")
+	}
+	if n, _ := p.Total(); n == 0 {
+		return errors.New("请至少选择一项可导入的数据")
+	}
+	return nil
 }
 
 func category(name string) (int, bool) {
@@ -118,7 +150,7 @@ func hasMagpieData(dir string) (bool, error) {
 		return false, err
 	}
 	for _, entry := range entries {
-		if index, _ := category(strings.ToLower(entry.Name())); index >= 0 {
+		if index, _ := category(strings.ToLower(entry.Name())); index >= 0 || strings.EqualFold(entry.Name(), "gateway-paused.json") {
 			return true, nil
 		}
 	}
@@ -154,6 +186,14 @@ func Scan(ctx context.Context, source string) (*Preview, error) {
 			return nil, err
 		}
 		name := entry.Name()
+		// Magpie treats even an unreadable pause file as paused. Its
+		// contents are a list of agents to reconnect, local to Magpie.
+		if strings.EqualFold(name, "gateway-paused.json") {
+			p.GatewayPaused = true
+		}
+		if name == "providers.json" {
+			p.hasProviders = true
+		}
 		idx, dir := category(name)
 		if idx < 0 {
 			p.Skipped++
@@ -240,6 +280,24 @@ func readConfig(root *os.Root, f file) ([]byte, error) {
 		return nil, invalid
 	}
 	switch f.name {
+	case "turn-rules.json", "affinity.json":
+		// Both are conversation-keyed maps. Preserve the original bytes,
+		// including optional fields. The gateway applies its own expiry.
+		var records map[string]struct {
+			At   time.Time
+			Who  string
+			Turn *int
+			By   *struct{ Model string }
+		}
+		if json.Unmarshal(data, &records) != nil || records == nil {
+			return nil, invalid
+		}
+		for _, rec := range records {
+			if rec.At.IsZero() || f.name == "affinity.json" && rec.Who == "" ||
+				f.name == "turn-rules.json" && (rec.Turn == nil || rec.By == nil) {
+				return nil, invalid
+			}
+		}
 	case "settings.json", "plugins.json", "providers.json", "library.json", "autobackup.json", "relayouter-autobackup.json":
 		var fields map[string]json.RawMessage
 		if json.Unmarshal(data, &fields) != nil || fields == nil {
@@ -305,10 +363,14 @@ func readConfig(root *os.Root, f file) ([]byte, error) {
 var errChanged = errors.New("来源已变化，请重新预览后再导入")
 
 func (s State) Import(ctx context.Context, p *Preview) error {
-	if n, _ := p.Total(); n == 0 {
-		return errors.New("请至少选择一项可导入的数据")
+	if err := p.ValidateSelection(); err != nil {
+		return err
 	}
-	return s.create(ctx, "导入于 "+time.Now().Format("2006-01-02 15:04:05"), func(dir string) error {
+	profile := Profile{
+		Name:          "导入于 " + time.Now().Format("2006-01-02 15:04:05"),
+		ImportedPause: s.Active == "" && p.GatewayPaused,
+	}
+	return s.create(ctx, profile, func(dir string) error {
 		source, err := openSource(p.Source)
 		if err != nil {
 			return err
@@ -335,6 +397,9 @@ func (s State) Import(ctx context.Context, p *Preview) error {
 		after, err := Scan(ctx, p.Source)
 		if err != nil {
 			return err
+		}
+		if s.Active == "" && after.GatewayPaused != p.GatewayPaused {
+			return errChanged
 		}
 		for _, g := range p.Groups {
 			if !g.Selected {

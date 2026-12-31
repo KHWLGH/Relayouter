@@ -225,6 +225,10 @@ func fixtureAt(now time.Time) *desktop {
 			row.Status, row.Code, row.Duration = "限流", 429, 215
 			row.Input, row.Read, row.Output, row.TTFT, row.Cost = 0, 0, 0, 0, 0
 		}
+		timing := usage.Record{Output: row.Output, TTFT: row.TTFT, Millis: row.Duration}
+		if tokens, ms := timing.Decode(); ms > 0 {
+			row.TPS = 1000 * float64(tokens) / float64(ms)
+		}
 		p.Rows = append(p.Rows, row)
 	}
 	d.Gate.Data = &connections.GatewayView{

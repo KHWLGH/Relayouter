@@ -73,7 +73,7 @@ func (d *desktop) uninstallView(c *ui.Context, profile string) {
 			ui.Box(c).Height(14)
 			widgets.Paragraph(c, "按当前数据目录的记录逐个预览，确认「断开接入」后才会恢复配置。断开也会影响使用同一配置的 Magpie 和其他程序。")
 			widgets.Paragraph(c, "要保留的接入可直接跳过。手动接入的客户端请在各自的设置中改回。")
-			core.ShowData(d.Reload, c, &d.Agents, d.UninstallAgents)
+			core.ShowData(d.Reload, c, &d.Agents, d.ConnectedAgents)
 		})
 		widgets.Rule(c)
 		widgets.Row(c, 56).Justify(ui.End).Children(func() {

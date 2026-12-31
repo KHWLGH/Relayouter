@@ -4,6 +4,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,8 @@ import (
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/pluginrt"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 )
@@ -226,6 +229,101 @@ func TestPluginScopesAndPanelPicker(t *testing.T) {
 		strings.Contains(strings.Join(picker.Texts(), " "), "synthetic-") {
 		t.Fatal("provider picker did not enforce the panel's provider scope")
 	}
+}
+
+func TestPluginPageOrder(t *testing.T) {
+	d, host := isolatedPluginEditor(t)
+	var list plugin.List
+	for _, name := range []string{"alpha", "paused", "beta", "new"} {
+		dir := filepath.Join(t.TempDir(), name)
+		writePluginFixture(t, filepath.Join(dir, "index.html"), "<p>Test</p>")
+		manifest := `{"name":"` + name + `","magpie":{"page":{"file":"index.html","title":"` + name + `"}`
+		if name == "beta" {
+			manifest += `,"panels":[{"file":"index.html","slot":"settings","title":"Beta panel"}]`
+		}
+		writePluginFixture(t, filepath.Join(dir, "package.json"), manifest+"}}")
+		list.Plugins = append(list.Plugins, plugin.Entry{Spec: dir})
+	}
+	load := func() {
+		t.Helper()
+		writePluginJSON(t, plugin.ListPath(), list)
+		if _, err := plugin.LoadNow(); err != nil {
+			t.Fatal(err)
+		}
+		pages, err := magpieapi.Local.PluginPages(t.Context())
+		if err != nil || len(pages) < 4 {
+			t.Fatal("missing test pages", err)
+		}
+		d.PluginPages.Data = &pages
+	}
+	load()
+	initial := *d.PluginPages.Data
+	alpha, paused, beta, added := initial[0].Key, initial[1].Key, initial[2].Key, initial[3].Key
+	if err := settings.Edit(func(s *settings.Settings) error {
+		s.PluginPageOrder = []string{beta, paused, alpha}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	list.Plugins[1].Off = true
+	load()
+	cfg := &Configuration{}
+	for _, entry := range list.Plugins {
+		cfg.plugins = append(cfg.plugins, installedExtension(entry))
+	}
+	cfg.plugins = slices.Insert(cfg.plugins, 1, extension{id: "hook", name: "Hook", enabled: true})
+	check := func(tt *ui.Tester, labels ...string) {
+		t.Helper()
+		var last float32 = -1
+		for _, label := range labels {
+			r, ok := tt.Find(label)
+			if !ok || r.Y <= last {
+				t.Fatalf("expected %v in order, got %v", labels, tt.Texts())
+			}
+			last = r.Y
+		}
+	}
+	tt := pluginTester(func(c *ui.Context) { d.plugins(c, cfg) }, 536, 500, false, 1)
+	check(tt, "打开插件 beta", "打开插件 Beta panel", "启用 Hook", "启用 paused", "打开插件 alpha", "打开插件 new")
+	d.pluginScope, d.pluginFilter = "页面与面板", "alpha"
+	d.ContentWidth = 366
+	compact := pluginTester(func(c *ui.Context) { d.plugins(c, cfg) }, 366, 350, false, 1)
+	search, found := compact.Find("搜索插件")
+	order, ok := compact.Find("页面排序")
+	if !found || !ok || search.W < 48 || search.X+search.W > order.X {
+		t.Fatalf("compact sort control overlaps search: %v %v", search, order)
+	}
+	d.ContentWidth = 536
+	tt.Frame()
+	if err := tt.Click("页面排序"); err != nil || host.sheet == nil {
+		t.Fatal("missing ordering action", err)
+	}
+	form := host.sheet
+	picker := pluginTester(form.Body, 366, 300, false, 1)
+	check(picker, "下移 beta", "下移 alpha", "下移 new")
+	if err := picker.Click("上移 alpha"); err != nil {
+		t.Fatal(err)
+	}
+	picker.Frame()
+	check(picker, "下移 alpha", "下移 beta", "下移 new")
+	if !slices.Equal(settings.Load().PluginPageOrder, []string{beta, paused, alpha}) {
+		t.Fatal("draft changed the saved order")
+	}
+	if _, err := form.Apply(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := settings.Load().PluginPageOrder; !slices.Equal(got, []string{alpha, beta, paused, added}) {
+		t.Fatal("lost an absent or filtered page, or included a panel", got)
+	}
+	if _, err := form.Apply(t.Context()); err != core.ErrChanged {
+		t.Fatal("stale page order was accepted", err)
+	}
+	list.Plugins[1].Off = false
+	load()
+	cfg.plugins[2].enabled = true
+	d.pluginFilter = ""
+	tt.Frame()
+	check(tt, "打开插件 alpha", "打开插件 beta", "打开插件 Beta panel", "打开插件 paused", "打开插件 new")
 }
 
 func TestPluginLayoutIdentity(t *testing.T) {

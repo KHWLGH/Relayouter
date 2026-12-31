@@ -70,6 +70,8 @@ func (d *Explorer) requestCells(c *ui.Context, request *stats.Request, selected 
 	mcp := d.Query.PicksMCP()
 	tool, server := "工具", "服务器"
 	tokens, first, duration, cost := "Tokens", "首字", "耗时", "费用"
+	speed := "Token/s"
+	showSpeed := !mcp && d.ContentWidth >= 560
 	identity := func(label, id, icon string, width float32) {
 		if request == nil || id == "" {
 			cell(label, width, false)
@@ -94,6 +96,16 @@ func (d *Explorer) requestCells(c *ui.Context, request *stats.Request, selected 
 			model, tokens = "MCP "+mcpLabel(*r), "—"
 		}
 		duration = widgets.Seconds(r.Duration)
+		if showSpeed {
+			switch {
+			case r.TPS > 0:
+				speed = fmt.Sprintf("%.1f", r.TPS)
+			case r.FloorTPS > 0:
+				speed = fmt.Sprintf("≥%.1f", r.FloorTPS)
+			default:
+				speed = "—"
+			}
+		}
 		if d.ContentWidth >= 810 {
 			first = widgets.Seconds(r.TTFT)
 		}
@@ -129,17 +141,20 @@ func (d *Explorer) requestCells(c *ui.Context, request *stats.Request, selected 
 			id = request.Provider
 		}
 		if !mcp || d.ContentWidth >= 810 {
-			identity(provider, id, d.ProviderIcons[id], min(148, d.ContentWidth*.15))
+			identity(provider, id, d.ProviderIcons[id], min(148, d.ContentWidth*.14))
 		}
 		if !mcp {
-			cell(tokens, min(102, d.ContentWidth*.135), true)
+			cell(tokens, min(96, d.ContentWidth*.13), true)
 			if d.ContentWidth >= 810 {
-				cell(first, 68, true)
+				cell(first, 60, true)
+			}
+			if showSpeed {
+				cell(speed, 62, true)
 			}
 		}
 		cell(duration, 62, true)
 		if !mcp && d.ContentWidth >= 700 {
-			cell(cost, 88, true)
+			cell(cost, 78, true)
 		}
 		ui.Row(c).Width(84).AlignItems(ui.Center).Justify(ui.End).Children(func() {
 			if request == nil {

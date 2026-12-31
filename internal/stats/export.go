@@ -123,7 +123,7 @@ func writeMCPTools(ctx context.Context, w *csv.Writer, zone *time.Location, tool
 }
 
 func writeRequests(w *csv.Writer, zone *time.Location, rs *sql.Rows) (int, error) {
-	err := w.Write([]string{"时间", "来源", "Agent", "模型", "供应商", "用途", "状态", "HTTP", "输入", "输出", "推理", "缓存读取", "缓存写入", "首字毫秒", "总耗时毫秒", "估算费用 USD", "MCP 服务器", "MCP 工具"})
+	err := w.Write([]string{"时间", "来源", "Agent", "模型", "供应商", "用途", "状态", "HTTP", "输入", "输出", "推理", "缓存读取", "缓存写入", "首字毫秒", "总耗时毫秒", "估算费用 USD", "MCP 服务器", "MCP 工具", "实测输出速度 Token/s", "估算输出速度下限 Token/s"})
 	if err != nil {
 		return 0, err
 	}
@@ -145,9 +145,15 @@ func writeRequests(w *csv.Writer, zone *time.Location, rs *sql.Rows) (int, error
 		if r.Source == usage.SourceMCP {
 			server, tool = csvText(r.MCPServer), csvText(r.Requested)
 		}
+		var speed, floor string
+		if r.TPS > 0 {
+			speed = strconv.FormatFloat(r.TPS, 'f', -1, 64)
+		} else if r.FloorTPS > 0 {
+			floor = strconv.FormatFloat(r.FloorTPS, 'f', -1, 64)
+		}
 		if err = w.Write([]string{r.At.In(zone).Format(time.RFC3339Nano), csvText(r.Source), csvText(r.Agent), csvText(r.Model), csvText(r.Provider), csvText(r.Kind), r.Status,
 			strconv.Itoa(r.Code), strconv.Itoa(r.Input), strconv.Itoa(r.Output), strconv.Itoa(r.Reasoning), strconv.Itoa(r.Read), strconv.Itoa(r.Write),
-			strconv.FormatInt(r.TTFT, 10), strconv.FormatInt(r.Duration, 10), cost, server, tool}); err != nil {
+			strconv.FormatInt(r.TTFT, 10), strconv.FormatInt(r.Duration, 10), cost, server, tool, speed, floor}); err != nil {
 			return 0, err
 		}
 		count++

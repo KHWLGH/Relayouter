@@ -7,8 +7,9 @@ import (
 
 // Use the full Agents catalog, including hidden installations. Quick only
 // includes visible agents with a model picker.
-func (d *Manager) UninstallAgents(c *ui.Context, catalog *AgentCatalog) {
+func (d *Manager) ConnectedAgents(c *ui.Context, catalog *AgentCatalog) {
 	found := false
+	stale := catalog == d.Agents.Data && (d.Agents.Busy || d.Agents.Issue != "")
 	for _, item := range catalog.Items {
 		a := catalog.Agents[item.ID]
 		if !a.Connected {
@@ -20,14 +21,14 @@ func (d *Manager) UninstallAgents(c *ui.Context, catalog *AgentCatalog) {
 		widgets.TitleRow(row, a.Name, a.ID, func() {
 			widgets.Button(row, "预览恢复", false, func() {
 				d.previewDisconnect(a, true)
-			}).Label("预览恢复 " + a.ID).Disabled(d.Saving || d.Agents.Busy || d.Agents.Issue != "")
+			}).Label("预览恢复 " + a.ID).Disabled(d.Saving || stale)
 		})
 		if a.path != "" {
 			ui.Text(row, a.path).FillWidth().FontSize(13).TextColor(widgets.Body).Selectable().MarginBottom(10)
 		}
 		widgets.Rule(row)
 	}
-	if !found && !d.Agents.Busy && d.Agents.Issue == "" {
+	if !found && !stale {
 		widgets.Paragraph(c, "当前未检测到已接入的 Agent。")
 	}
 }

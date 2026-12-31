@@ -506,6 +506,30 @@ func TestActivityNavigation(t *testing.T) {
 	}
 }
 
+func TestRequestPageJump(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
+	d := fixture()
+	d.SelectTab("请求")
+	q := stats.Query{Period: usage.All, Provider: "alpha", Outcome: "failed", Search: "test"}
+	d.Query, d.Page.Query, d.Page.Total = q, q, 80001
+	tt := ui.NewTester(d.view, minWidth, minHeight)
+	clickOn(t, tt, "跳转到指定页")
+	tt.Type("802")
+	tt.Key(0, ui.KeyEnter)
+	if d.Dialog == nil || d.Dialog.Issue == "" || d.Query != q {
+		t.Fatal("out-of-range page changed the request list")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Key(ui.Cmd, ui.KeyG)
+	tt.Type("801")
+	tt.Key(0, ui.KeyEnter)
+	q.Offset = 80000
+	if d.Dialog != nil || d.Query != q {
+		t.Fatalf("jump to partial last page lost filters: %+v", d.Query)
+	}
+}
+
 func TestRequestFilterHistory(t *testing.T) {
 	d := fixture()
 	d.preferredPeriod = usage.Today
@@ -522,6 +546,8 @@ func TestRequestFilterHistory(t *testing.T) {
 	temporary.Search, manual.Search = "one", "one"
 	manual.Offset = 0
 	temporary.Outcome, manual.Outcome = "retried", "retried"
+	temporary.MinTTFT, manual.MinTTFT = 750, 750
+	temporary.MaxTPS, manual.MaxTPS = 24.5, 24.5
 	d.FilterRequests(temporary)
 	d.SelectTab("额度")
 	d.Back(false)

@@ -63,7 +63,7 @@ func (d *desktop) loadPreferences() {
 }
 
 func (d *desktop) migrateGateway() {
-	d.manualGateway = d.manualGateway || !backend.AutoStartAllowed()
+	d.manualGateway = d.manualGateway || datadir.ImportedGatewayPaused() || !backend.AutoStartAllowed()
 	d.SavePreferences()
 }
 
@@ -493,11 +493,15 @@ func (d *desktop) shortcuts(c *ui.Context) {
 			d.StepMessage(1)
 		}
 	}
-	if d.Section == "02-Requests" && d.Sub == "" && d.Inspected == nil && !c.FocusTakesText() {
-		if c.Shortcut(0, ui.KeySpace) && !c.ShortcutRepeated() {
+	if d.Section == "02-Requests" && d.Sub == "" && d.Inspected == nil {
+		if c.Shortcut(ui.Cmd, ui.KeyG) {
+			d.GoToRequestPage()
+			return
+		}
+		if !c.FocusTakesText() && c.Shortcut(0, ui.KeySpace) && !c.ShortcutRepeated() {
 			d.TogglePeek()
 		}
-		if c.Shortcut(0, ui.KeyF) {
+		if !c.FocusTakesText() && c.Shortcut(0, ui.KeyF) {
 			d.OpenFilters()
 		}
 	}

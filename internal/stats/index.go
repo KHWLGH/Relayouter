@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,7 +25,10 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+// Choose larger pages before enabling WAL to reduce I/O on bulk writes and
+// index scans. Existing databases keep the page size in their file header.
 const schema = `
+PRAGMA page_size=8192;
 PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS revision(id INTEGER PRIMARY KEY, generation INTEGER NOT NULL);
 INSERT OR IGNORE INTO revision VALUES(1,0);
@@ -39,16 +43,11 @@ CREATE TABLE IF NOT EXISTS facts(
     tokens INTEGER, usd REAL, has_input INTEGER, account TEXT, remote INTEGER, failed_try INTEGER,
     answer TEXT, unpriced INTEGER, ttft INTEGER, tps REAL, up_bytes INTEGER, down_bytes INTEGER,
     cache_read INTEGER, cache_write INTEGER, cache_known INTEGER, reasoning INTEGER,
-    computer TEXT, label_session TEXT, mcp_server TEXT, mcp_tool TEXT
+    computer TEXT, label_session TEXT, mcp_server TEXT, mcp_tool TEXT, search_text TEXT
 );
 CREATE INDEX IF NOT EXISTS by_day ON facts(day);
-CREATE INDEX IF NOT EXISTS by_provider ON facts(provider,ts DESC,id);
-CREATE INDEX IF NOT EXISTS by_agent ON facts(agent,ts DESC,id);
-CREATE INDEX IF NOT EXISTS by_session ON facts(session,ts DESC,id);
 CREATE INDEX IF NOT EXISTS by_caller ON facts(caller,ts DESC,id) WHERE caller!='';
 CREATE INDEX IF NOT EXISTS by_upstream_key ON facts(upstream_key,ts DESC,id) WHERE upstream_key!='';
-CREATE INDEX IF NOT EXISTS by_route ON facts(route_id,ts DESC,id) WHERE route_id!=0;
-CREATE INDEX IF NOT EXISTS by_outcome ON facts(outcome,ts DESC,id);
 `
 
 type Index struct {
@@ -243,8 +242,23 @@ func (x *Index) publish(ctx context.Context, rows []usage.Row, now time.Time, cl
 		return err
 	}
 	project := newProjector()
+	// A calendar selection can extend beyond the selected period. Include
+	// every session owner, even those absent from the billable breakdown.
+	owners := make(map[string]struct{})
+	for i := range rows {
+		if rows[i].Session != "" || rows[i].NativeSession != "" {
+			owners[rows[i].Agent] = struct{}{}
+		}
+	}
+	for i := range extra.rows {
+		if extra.rows[i].Session != "" {
+			owners[extra.rows[i].Agent] = struct{}{}
+		}
+	}
+	sessionAgents := slices.Sorted(maps.Keys(owners))
 	store := func(s *snapshot) error {
 		p := s.finish()
+		p.SessionAgents = sessionAgents
 		p.Clears = clears
 		p.compare(rows, now)
 		p.includeProbes(extra.rows)
@@ -300,6 +314,9 @@ func (x *Index) publish(ctx context.Context, rows []usage.Row, now time.Time, cl
 		return err
 	}
 	if err := replaceDays(ctx, tx, rows, extra.rows, now.Location(), project, preview); err != nil {
+		return err
+	}
+	if err := ensureHistoryIndexes(ctx, tx); err != nil {
 		return err
 	}
 	if clears != clearDigest() {
@@ -397,16 +414,41 @@ func ensureMeasures(ctx context.Context, tx *sql.Tx) error {
 			return err
 		}
 	}
-	// Cover free-text and source filters in time order. Scanning these
-	// columns in the index avoids reading the detail blob for every row.
+	var hasSearch bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pragma_table_info('facts') WHERE name='search_text')").Scan(&hasSearch); err != nil {
+		return err
+	}
+	if !hasSearch {
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE facts ADD COLUMN search_text TEXT;
+			DROP INDEX IF EXISTS measure_history;
+			DROP INDEX IF EXISTS by_failed_try;
+			UPDATE daily SET digest=X'';`); err != nil {
+			return err
+		}
+	}
+	// Maintain sparse indexes during loading to avoid a full table scan
+	// for each one. The day index also serves deletes and append checks.
 	_, err := tx.ExecContext(ctx, `
 		CREATE INDEX IF NOT EXISTS by_mcp ON facts(ts DESC,id,mcp_server,mcp_tool,failed_try,purpose,source) WHERE mcp_server IS NOT NULL;
 		CREATE INDEX IF NOT EXISTS by_computer ON facts(computer,ts DESC,id) WHERE computer!='';
-		CREATE INDEX IF NOT EXISTS by_failed_try ON facts(ts DESC,id) WHERE failed_try=1;
-		CREATE INDEX IF NOT EXISTS by_through ON facts(ts DESC,id) WHERE source IN ('through','reported');
+		CREATE INDEX IF NOT EXISTS by_failed_try ON facts(ts DESC,id,tokens,usd,outcome) WHERE failed_try=1;
 		CREATE INDEX IF NOT EXISTS by_account ON facts(account,ts DESC,id) WHERE account!='';
-		DROP INDEX IF EXISTS measure_time;
-		CREATE INDEX IF NOT EXISTS measure_history ON facts(ts DESC,id,tokens,usd,outcome,source,model,provider,agent,mcp_server,mcp_tool);
+		DROP INDEX IF EXISTS measure_time;`)
+	return err
+}
+
+// Build dense indexes in bulk after the first load. Existing indexes stay
+// in place for incremental updates. All DDL shares the publication commit.
+func ensureHistoryIndexes(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `
+		CREATE INDEX IF NOT EXISTS by_provider ON facts(provider,ts DESC,id);
+		CREATE INDEX IF NOT EXISTS by_agent ON facts(agent,ts DESC,id);
+		CREATE INDEX IF NOT EXISTS by_session ON facts(session,ts DESC,id);
+		CREATE INDEX IF NOT EXISTS by_route ON facts(route_id,ts DESC,id) WHERE route_id!=0;
+		CREATE INDEX IF NOT EXISTS by_outcome ON facts(outcome,ts DESC,id);
+		CREATE INDEX IF NOT EXISTS by_through ON facts(ts DESC,id) WHERE source IN ('through','reported');
+		-- Cover free-text and source filters without reading every detail blob.
+		CREATE INDEX IF NOT EXISTS measure_history ON facts(ts DESC,id,tokens,usd,outcome,source,search_text);
 		CREATE INDEX IF NOT EXISTS measure_pair ON facts(model,provider,ts DESC,id,tokens,usd,outcome);`)
 	return err
 }
@@ -444,8 +486,8 @@ func replaceDays(ctx context.Context, tx *sql.Tx, rows []usage.Row, extra []Requ
 	}
 	insert, err := tx.Prepare(`INSERT INTO facts(day,ts,model,provider,agent,source,outcome,session,caller,
 		upstream_key,route_id,purpose,masked,detail,tokens,usd,has_input,account,remote,failed_try,
-		answer,unpriced,ttft,tps,up_bytes,down_bytes,cache_read,cache_write,cache_known,reasoning,computer,label_session,mcp_server,mcp_tool)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+		answer,unpriced,ttft,tps,up_bytes,down_bytes,cache_read,cache_write,cache_known,reasoning,computer,label_session,mcp_server,mcp_tool,search_text)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 	if err != nil {
 		return err
 	}
@@ -559,7 +601,7 @@ func replaceDays(ctx context.Context, tx *sql.Tx, rows []usage.Row, extra []Requ
 			if _, err = insert.ExecContext(ctx, day, r.At.UnixNano(), strings.ToLower(r.Model), r.Provider, r.Agent, r.Source, outcome,
 				r.Session, r.Caller, r.UpstreamKey, r.Route, usage.PurposeOf(r.Kind), r.Masking > 0, detail, tokens, cost, input,
 				r.Account, r.Remote, r.FailedTry, strings.ToLower(answer), unpriced, ttft, r.TPS, r.UpBytes, r.DownBytes,
-				r.Read, r.Write, r.cacheKnown(), r.Reasoning, r.Computer, r.LabelSession, server, tool); err != nil {
+				r.Read, r.Write, r.cacheKnown(), r.Reasoning, r.Computer, r.LabelSession, server, tool, r.searchText()); err != nil {
 				return err
 			}
 			progress(1)
@@ -866,6 +908,15 @@ func (q Query) condition(p *Page) (string, []any) {
 			where += " AND 0"
 		}
 	}
+	if q.MinTTFT > 0 {
+		where += " AND ttft>=?"
+		args = append(args, q.MinTTFT)
+	}
+	if q.MaxTPS > 0 {
+		// A missing measurement or an estimated lower bound has tps=0.
+		where += " AND tps>0 AND tps<=?"
+		args = append(args, q.MaxTPS)
+	}
 	switch q.Computer {
 	case "":
 	case usage.ThisComputer:
@@ -899,9 +950,17 @@ func (q Query) condition(p *Page) (string, []any) {
 		args = append(args, q.Before)
 	}
 	if search := strings.TrimSpace(q.Search); search != "" {
-		where += " AND (instr(model,?) OR instr(lower(provider),?) OR instr(lower(agent),?) OR instr(lower(mcp_server),?) OR instr(lower(mcp_tool),?))"
-		term := strings.ToLower(search)
-		args = append(args, term, term, term, term, term)
+		// Match full session IDs through the existing scope-specific index.
+		// Keep the raw ID out of both the database and the search projection.
+		sessions := make([]string, 0, len(p.SessionAgents))
+		for _, agent := range p.SessionAgents {
+			sessions = append(sessions, SessionID(agent, search))
+		}
+		ids, _ := json.Marshal(sessions)
+		where += ` AND (instr(search_text,?) OR id IN (
+			SELECT id FROM facts WHERE session IN (SELECT value FROM json_each(?))
+		))`
+		args = append(args, strings.ToLower(search), string(ids))
 	}
 	return where, args
 }

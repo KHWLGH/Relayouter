@@ -75,6 +75,12 @@ func (c Client) PluginPages(ctx context.Context) ([]PluginPage, error) {
 	return pages, err
 }
 
+// Send the visible page keys together. Magpie retains the positions of
+// absent pages, including plugins that are temporarily switched off.
+func (c Client) ArrangePluginPages(ctx context.Context, order []string) error {
+	return c.Call(ctx, "plugin-pages/arrange", nil, map[string][]string{"order": order}, nil)
+}
+
 // Magpie's display routes use Load, which can return a partially decoded
 // list. Validate local access separately, including for already open pages.
 func (c Client) pageAccess() (map[string]bool, error) {

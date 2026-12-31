@@ -346,6 +346,7 @@ func (x *Index) rangeSummary(ctx context.Context, tx *sql.Tx, generation int64, 
 	}
 	all, gw := newReport(newPage(), now), newReport(newPage(), now)
 	p := all.page
+	p.SessionAgents = base.SessionAgents
 	if err := readHours(ctx, tx, all, gw); err != nil {
 		return nil, err
 	}

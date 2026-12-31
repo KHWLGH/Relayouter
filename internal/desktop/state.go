@@ -59,6 +59,7 @@ type desktop struct {
 	stopPrices                           context.CancelFunc
 	openAtLogin                          bool
 	gatewayDone                          chan struct{}
+	checkingStop                         bool
 	externalGateway                      bool
 	zoomPercent                          int
 	observed                             *stats.Watch

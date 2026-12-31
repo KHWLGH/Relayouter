@@ -3,8 +3,10 @@ package ledger
 import (
 	"context"
 	"fmt"
+	"math"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,6 +33,8 @@ type filterForm struct {
 	From, To time.Time
 	Timed    bool
 	Extra    stats.Query
+	minTTFT  string
+	maxTPS   string
 	issue    string
 }
 
@@ -138,6 +142,12 @@ func FilterDescription(q stats.Query) string {
 	if q.Measure != "" {
 		parts = append(parts, widgets.NameOf(requestMeasures, q.Measure))
 	}
+	if q.MinTTFT > 0 {
+		parts = append(parts, fmt.Sprintf("首字 ≥ %d ms", q.MinTTFT))
+	}
+	if q.MaxTPS > 0 {
+		parts = append(parts, fmt.Sprintf("输出 ≤ %g Token/s", q.MaxTPS))
+	}
 	switch q.Computer {
 	case "":
 	case usage.ThisComputer:
@@ -180,6 +190,12 @@ func (d *Explorer) OpenFilters() {
 // open on the selected bucket, including windows spanning midnight.
 func RangeForm(q stats.Query, now time.Time) filterForm {
 	f := filterForm{Period: widgets.PeriodName(q.Period), Extra: q, From: now.AddDate(0, 0, -6), To: now}
+	if q.MinTTFT > 0 {
+		f.minTTFT = strconv.FormatInt(q.MinTTFT, 10)
+	}
+	if q.MaxTPS > 0 {
+		f.maxTPS = strconv.FormatFloat(q.MaxTPS, 'f', -1, 64)
+	}
 	switch {
 	case q.Since != 0 || q.Before != 0:
 		if q.Since != 0 {
@@ -251,10 +267,21 @@ func (d *Explorer) extraFilters(c *ui.Context, f *filterForm, p *stats.Page) {
 		choices = append(choices, widgets.NamedValue{Value: v, Name: purposeLabel(v)})
 	}
 	widgets.NamedChoice(c, "用途", &q.Purpose, choices)
-	if d.adjustedFilters(*q).PicksMCP() || q.Purpose == "" && q.Source == "" && !q.Through && slices.Contains(p.Purposes, usage.PurposeOf(usage.KindMCP)) {
+	mcp := d.adjustedFilters(*q).PicksMCP()
+	if mcp || q.Purpose == "" && q.Source == "" && !q.Through && slices.Contains(p.Purposes, usage.PurposeOf(usage.KindMCP)) {
 		d.mcpFilters(c, f)
 	}
 	widgets.NamedChoice(c, "用量指标", &q.Measure, requestMeasures)
+	if !mcp {
+		ui.Row(c).FillWidth().Gap(12).Shrink(0).Children(func() {
+			widgets.Flex(ui.Column(c)).Children(func() {
+				widgets.Input(c, "首字耗时 ≥（ms）", "不限", &f.minTTFT).OnSubmit(d.ApplyFilters)
+			})
+			widgets.Flex(ui.Column(c)).Children(func() {
+				widgets.Input(c, "实测输出速度 ≤（Token/s）", "不限", &f.maxTPS).OnSubmit(d.ApplyFilters)
+			})
+		})
+	}
 	d.deviceAndLabelFilters(c, q)
 	if keys := d.callerChoices(p.Callers, q.Caller); len(keys) > 0 {
 		widgets.NamedChoice(c, "网关密钥", &q.Caller, keys)
@@ -287,15 +314,32 @@ func (d *Explorer) extraFilters(c *ui.Context, f *filterForm, p *stats.Page) {
 }
 
 func (d *Explorer) ApplyFilters() {
-	if q, ok := d.Filters.query(); ok {
+	if q, ok := d.filterQuery(&d.Filters); ok {
 		d.FilterRequests(q)
 	}
 }
 
-func (f *filterForm) query() (stats.Query, bool) {
+func (d *Explorer) filterQuery(f *filterForm) (stats.Query, bool) {
 	f.issue = ""
-	q := f.Extra
+	q := d.adjustedFilters(f.Extra)
 	q.Offset, q.Since, q.Before = 0, 0, 0
+	q.MinTTFT, q.MaxTPS = 0, 0
+	if value := strings.TrimSpace(f.minTTFT); value != "" && !q.PicksMCP() {
+		ms, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || ms <= 0 {
+			f.issue = "首字耗时请填写正整数，单位为毫秒"
+			return stats.Query{}, false
+		}
+		q.MinTTFT = ms
+	}
+	if value := strings.TrimSpace(f.maxTPS); value != "" && !q.PicksMCP() {
+		speed, err := strconv.ParseFloat(value, 64)
+		if err != nil || speed <= 0 || math.IsNaN(speed) || math.IsInf(speed, 0) {
+			f.issue = "输出速度请填写大于 0 的数字，单位为 Token/s"
+			return stats.Query{}, false
+		}
+		q.MaxTPS = speed
+	}
 	if f.window != "" && f.Period == f.window {
 		q.Since, q.Before = f.Extra.Since, f.Extra.Before
 	}

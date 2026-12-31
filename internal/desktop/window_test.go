@@ -11,16 +11,60 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/allowance"
+	"github.com/yetone/magpie/relayouter/internal/datadir"
+	"github.com/yetone/magpie/relayouter/internal/desktop/connections"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/inspector"
 	"github.com/yetone/magpie/relayouter/internal/desktop/ledger"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 	"github.com/yetone/magpie/relayouter/internal/stats"
+	"github.com/yetone/magpie/relayouter/internal/testenv"
 )
+
+func TestGatewayStopReview(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
+	d := fixture()
+	stops := 0
+	run := &core.LocalGateway{Server: &gateway.Server{}, Stop: func() { stops++ }}
+	d.Running = run
+	catalog := &connections.AgentCatalog{
+		Items: []widgets.Item{{ID: "codex"}},
+		Agents: map[string]connections.AgentInfo{
+			"codex": {ID: "codex", Name: "Codex", Connected: true, Hidden: true},
+		},
+	}
+	d.reviewGatewayStop(run, catalog)
+	if d.Dialog == nil || stops != 0 {
+		t.Fatal("hidden client missed by stop review")
+	}
+	tt := ui.NewTester(d.view, minWidth, minHeight)
+	if _, ok := tt.Find("预览恢复 codex"); !ok {
+		t.Fatal("no restore action for hidden client")
+	}
+	d.Running = &core.LocalGateway{Server: &gateway.Server{}, Stop: func() { stops++ }}
+	d.Dialog.SubmitLocal()
+	if stops != 0 || d.Dialog == nil || d.Dialog.Issue == "" {
+		t.Fatal("stale confirmation could stop a different listener")
+	}
+	d.PromptSheet(nil)
+	d.Running = run
+	d.reviewGatewayStop(run, catalog)
+	d.Dialog.SubmitLocal()
+	if stops != 1 || !d.GatewayBusy || d.Dialog != nil || d.manualGateway {
+		t.Fatal("temporary stop changed startup preference or left the listener running")
+	}
+	d.GatewayBusy = false
+	d.reviewGatewayStop(run, &connections.AgentCatalog{})
+	if stops != 2 || d.Dialog != nil {
+		t.Fatal("idle gateway without clients should stop immediately")
+	}
+}
 
 func TestBannerMotion(t *testing.T) {
 	widgets.LoadDesign()
@@ -770,6 +814,79 @@ func TestGatewayStartupMigration(t *testing.T) {
 	}
 	if data, err := os.ReadFile(paused); err != nil || string(data) != "{}" {
 		t.Fatal("modified upstream gateway state")
+	}
+}
+
+func TestGatewayStartupImportedPause(t *testing.T) {
+	for _, tc := range []struct {
+		name, pause, prefs string
+		manual             bool
+	}{
+		{"paused", `{"agents":["codex"]}`, "", true},
+		{"unreadable", "{", `{"Zoom":110}`, true},
+		{"running", "", "", false},
+		{"manual preference", "", `{"ManualGateway":true}`, true},
+		{"explicit autostart", "{}", `{"GatewayMigrated":true,"ManualGateway":false}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := testenv.IsolateAccounts(t)
+			// The development engine supports isolated copies in portable mode.
+			if !datadir.CanUseProfiles() {
+				base := t.TempDir()
+				if err := os.WriteFile(filepath.Join(base, "portable.txt"), nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+				datadir.UseExecutable(filepath.Join(base, "Relayouter.exe"))
+			}
+			t.Cleanup(func() { datadir.UseExecutable(filepath.Join(home, "Relayouter.exe")) })
+			s, err := datadir.Read()
+			if err != nil {
+				t.Fatal(err)
+			}
+			source := s.Dir(datadir.Shared)
+			write := func(dir, name, text string) {
+				t.Helper()
+				if err := os.MkdirAll(dir, 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write(source, "settings.json", "{}")
+			if tc.pause != "" {
+				write(source, "gateway-paused.json", tc.pause)
+			}
+			if tc.prefs != "" {
+				dir, err := datadir.ConfigDir()
+				if err != nil {
+					t.Fatal(err)
+				}
+				write(dir, "window.json", tc.prefs)
+			}
+			preview, err := datadir.Scan(t.Context(), source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Import(t.Context(), preview); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := datadir.Start(true); err != nil {
+				t.Fatal(err)
+			}
+			d := newDesktop()
+			d.loadPreferences()
+			if d.manualGateway != tc.manual || d.prefError != "" {
+				t.Fatalf("manual=%v, want %v, %s", d.manualGateway, tc.manual, d.prefError)
+			}
+			d.manualGateway = !tc.manual
+			d.SavePreferences()
+			reopened := newDesktop()
+			reopened.loadPreferences()
+			if reopened.manualGateway != d.manualGateway {
+				t.Fatal("imported pause overrode the user's later choice")
+			}
+		})
 	}
 }
 

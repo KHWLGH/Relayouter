@@ -3,6 +3,7 @@ package ledger
 import (
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -21,6 +22,9 @@ func (d *Explorer) adjustedFilters(q stats.Query) stats.Query {
 		if q.Purpose != "" && q.Source == usage.SourceMCP {
 			q.Source = ""
 		}
+	}
+	if q.PicksMCP() {
+		q.MinTTFT, q.MaxTPS = 0, 0
 	}
 	if q.Period != d.Query.Period || q.Since != d.Query.Since || q.Before != d.Query.Before {
 		q.Pick = stats.Span{}
@@ -83,6 +87,12 @@ func (d *Explorer) keepManualFilters(q stats.Query) {
 	}
 	if q.Masked != prev.Masked {
 		last.Query.Masked = q.Masked
+	}
+	if q.MinTTFT != prev.MinTTFT {
+		last.Query.MinTTFT = q.MinTTFT
+	}
+	if q.MaxTPS != prev.MaxTPS {
+		last.Query.MaxTPS = q.MaxTPS
 	}
 	if q.Period != prev.Period || q.Since != prev.Since || q.Before != prev.Before {
 		last.Query.Period, last.Query.Since, last.Query.Before = q.Period, q.Since, q.Before
@@ -155,7 +165,7 @@ func (d *Explorer) quickFilters(c *ui.Context, p *stats.Page) {
 			d.FilterRequests(q)
 		}).Width(103).MinWidth(0).Height(30)
 		term := d.Query.Search
-		search := widgets.Tip(c, widgets.Flex(widgets.SearchField(c, "search", &term, "搜索请求")).Grow(1.25).Label("搜索请求"), "搜索模型、供应商、Agent、MCP 服务器或工具   Ctrl + F").OnChange(func() { d.SearchRequests(term) }).OnSubmit(d.Host.Read)
+		search := widgets.Tip(c, widgets.Flex(widgets.SearchField(c, "search", &term, "搜索请求")).Grow(1.25).Label("搜索请求"), "搜索请求与应答模型、上游、供应商、Agent、推理强度、完整会话 ID 或 MCP 服务器与工具   Ctrl + F").OnChange(func() { d.SearchRequests(term) }).OnSubmit(d.Host.Read)
 		if d.FocusLedgerSearch {
 			d.FocusRequestList = false
 			search.Focus()
@@ -214,6 +224,42 @@ func (d *Explorer) quickFilters(c *ui.Context, p *stats.Page) {
 	widgets.Rule(c)
 }
 
+func (d *Explorer) GoToRequestPage() {
+	q := d.Query
+	if d.Page == nil || d.Page.Query != q || d.Reading || d.Page.Total <= stats.PageSize {
+		return
+	}
+	pages := (d.Page.Total-1)/stats.PageSize + 1
+	s := &core.Sheet{Title: "跳转到指定页", Submit: "跳转", Width: 360}
+	var input string
+	s.SubmitLocal = func() {
+		if d.Page == nil || d.Reading || d.Query != q || d.Page.Query != q {
+			s.Issue = "请求列表已更新，请重新选择页码"
+			return
+		}
+		page, err := strconv.Atoi(strings.TrimSpace(input))
+		if err != nil || page < 1 || page > pages {
+			s.Issue = fmt.Sprintf("请输入 1 到 %d 之间的整数", pages)
+			return
+		}
+		offset := (page - 1) * stats.PageSize
+		if offset >= d.Page.Total {
+			s.Issue = "记录数已变化，请重新选择页码"
+			return
+		}
+		d.Host.PromptSheet(nil)
+		if q.Offset != offset {
+			q.Offset = offset
+			d.FilterRequests(q)
+		}
+	}
+	s.Body = func(c *ui.Context) {
+		widgets.KeyValue(c, "当前页", fmt.Sprintf("%d / %d", q.Offset/stats.PageSize+1, pages))
+		widgets.Input(c, "页码", fmt.Sprintf("1 – %d", pages), &input).AutoFocus().OnSubmit(s.SubmitLocal)
+	}
+	d.Host.PromptSheet(s)
+}
+
 func (d *Explorer) Records(c *ui.Context, width float32) {
 	p := d.Page
 	widgets.Rule(c)
@@ -268,7 +314,16 @@ func (d *Explorer) Records(c *ui.Context, width float32) {
 		if p.Total > 0 {
 			start++
 		}
-		widgets.Label(c, fmt.Sprintf("%s – %s   /   %s", widgets.Number(start), widgets.Number(p.Query.Offset+len(p.Rows)), widgets.Number(p.Total)), 14, widgets.Body)
+		counter := fmt.Sprintf("%s – %s   /   %s", widgets.Number(start), widgets.Number(p.Query.Offset+len(p.Rows)), widgets.Number(p.Total))
+		if p.Total > stats.PageSize {
+			jump := widgets.Action(c, "跳转到指定页", d.GoToRequestPage).Height(28).Gap(4).Disabled(d.Reading || p.Query != d.Query)
+			widgets.Tip(c, jump, "跳转到指定页   Ctrl + G").Children(func() {
+				widgets.Label(c, counter, 14, widgets.Body)
+				ui.Icon(c, widgets.DownIcon).Size(14, 14).TextColor(widgets.Body)
+			})
+		} else {
+			widgets.Label(c, counter, 14, widgets.Body)
+		}
 		d.trafficStatus(c)
 		widgets.Tip(c, widgets.Segment(c, "请求速览", "速览", d.RequestPeek, d.TogglePeek).Disabled(!canPeek), "速览所选请求   空格").KeepFocus()
 		if width >= 590 {
@@ -495,6 +550,11 @@ func (d *Explorer) detail(c *ui.Context, r stats.Request) {
 
 func (d *Explorer) requestTokens(c *ui.Context, r stats.Request) {
 	widgets.KeyValue(c, "首字 / 总耗时", widgets.Seconds(r.TTFT)+"   /   "+widgets.Seconds(r.Duration))
+	if r.TPS > 0 {
+		widgets.KeyValue(c, "实测输出速度", fmt.Sprintf("%.1f Token/s", r.TPS))
+	} else if r.FloorTPS > 0 {
+		widgets.KeyValue(c, "估算输出速度下限", fmt.Sprintf("≥ %.1f Token/s", r.FloorTPS))
+	}
 	widgets.Rule(c)
 	widgets.Row(c, 43).Children(func() {
 		widgets.Heading(c, "Token 明细")

@@ -226,6 +226,8 @@ func (d *desktop) newMainWindow(opts mygo.WindowOptions) *mygo.Window {
 	opts.Content = view
 	win := mygo.NewWindow(opts)
 	win.OnHide(view.Hide)
+	win.OnMinimize(view.Hide)
+	win.OnRestore(view.CancelRelease)
 	win.OnClosed(view.CancelRelease)
 	win.OnShow(func() {
 		view.Show()

@@ -97,6 +97,71 @@ func TestRequestMeasures(t *testing.T) {
 	}
 }
 
+func TestRequestSearchAndSpeed(t *testing.T) {
+	x := testIndex(t)
+	now := time.Now().In(usage.Zone("")).Add(-time.Minute)
+	rows := []usage.Row{
+		{Record: usage.Record{Time: now, Agent: "codex", Provider: "relay", Model: "sol", Requested: "fast",
+			Served: "luna", Effort: "high", Upstream: "regional", Session: "private-session-72",
+			Status: 200, Output: 1000, TTFT: 1500, Millis: 11500}},
+		{Record: usage.Record{Time: now.Add(-time.Minute), Agent: "codex", Provider: "relay", Model: "sol",
+			Status: 200, Output: 1500, TTFT: 500, Millis: 3500}},
+		{Record: usage.Record{Time: now.Add(-2 * time.Minute), Agent: "codex", Provider: "relay", Model: "sol",
+			Status: 200, Output: 1000, Millis: 30000}, Source: "log"},
+		{Record: usage.Record{Time: now.Add(-3 * time.Minute), Agent: "only-mcp", Kind: usage.KindMCP,
+			Session: "private-session-73", Requested: "list_notes", Host: "notes"}, Source: usage.SourceMCP},
+	}
+	if err := x.publish(t.Context(), rows, now.Add(time.Minute), clearDigest(), probes{}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, term := range []string{"LUNA", "fast", "HIGH", "region", "private-session-72"} {
+		p := allRows(t, x, Query{Search: term})
+		if p.Total != 1 || p.Rows[0].Served != "luna" {
+			t.Fatalf("search %q returned %d matches", term, p.Total)
+		}
+	}
+	for _, term := range []string{"private-session-73", "LIST_NOTES"} {
+		p := allRows(t, x, Query{Search: term, Source: usage.SourceMCP})
+		if p.Total != 1 || p.Rows[0].Agent != "only-mcp" {
+			t.Fatalf("search %q missed an MCP-only agent", term)
+		}
+	}
+	var leaked bool
+	if err := x.db.QueryRow("SELECT EXISTS(SELECT 1 FROM facts WHERE instr(search_text, 'private-session'))").Scan(&leaked); err != nil || leaked {
+		t.Fatal("raw session ID in search projection", err)
+	}
+	p := allRows(t, x, Query{MaxTPS: 150})
+	if p.Total != 1 || p.Rows[0].TPS <= 0 || p.Rows[0].Served != "luna" {
+		t.Fatal("estimated or missing speeds passed the measured speed filter")
+	}
+	q := Query{Period: usage.All, Search: "relay", MinTTFT: 1500, MaxTPS: p.Rows[0].TPS}
+	p = allRows(t, x, q)
+	if p.Total != 1 || p.Selection.Tokens != 1000 {
+		t.Fatal("combined speed thresholds excluded an exact match")
+	}
+	plot, err := x.ReadPlot(t.Context(), p.PlotSpec(false, 0, now))
+	if err != nil || plot.Total.KeyUse != p.Selection {
+		t.Fatal("filtered chart disagrees with list", err)
+	}
+	path := filepath.Join(t.TempDir(), "slow.csv")
+	if n, err := x.SaveCSV(t.Context(), q, path); err != nil || n != 1 {
+		t.Fatal("filtered export disagrees with list", n, err)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	lines, err := csv.NewReader(file).ReadAll()
+	if err != nil || len(lines) != 2 || len(lines[1]) != 20 || lines[1][18] == "" || lines[1][19] != "" {
+		t.Fatal("measured output speed missing from CSV", err)
+	}
+	q.MinTTFT++
+	if p := allRows(t, x, q); p.Total != 0 {
+		t.Fatal("TTFT threshold reused a stale selection")
+	}
+}
+
 func TestPublishedUsageSettings(t *testing.T) {
 	x := testIndex(t)
 	now := time.Now()
@@ -343,6 +408,57 @@ func TestSessionPaginationAndScope(t *testing.T) {
 	}
 }
 
+func TestHistoryIndexBuildRollback(t *testing.T) {
+	x := testIndex(t)
+	reader, err := x.cache.Index()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	now := time.Now().In(usage.Zone(""))
+	rows := []usage.Row{{Record: usage.Record{Time: now, Model: "demo", Provider: "test", Input: 7, Status: 200}}}
+	publish := func() error { return x.publish(t.Context(), rows, now, clearDigest(), probes{}, nil, nil) }
+
+	// A name collision fails the final CREATE INDEX after facts and the
+	// other indexes have been written. The next window must see a clean retry.
+	if _, err := x.db.Exec("CREATE TABLE measure_pair(blocker INTEGER)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := publish(); err == nil || !strings.Contains(err.Error(), "measure_pair") {
+		t.Fatalf("expected index creation to fail, got %v", err)
+	}
+	var dirty bool
+	if err := reader.db.QueryRow(`SELECT (SELECT generation FROM revision) != 0
+		OR EXISTS(SELECT 1 FROM facts) OR EXISTS(SELECT 1 FROM daily)
+		OR EXISTS(SELECT 1 FROM publication) OR EXISTS(SELECT 1 FROM input_state)
+		OR EXISTS(SELECT 1 FROM probe_cache) OR EXISTS(SELECT 1 FROM sqlite_master WHERE name='measure_history')`).Scan(&dirty); err != nil || dirty {
+		t.Fatal("partial import after failed index build", err)
+	}
+	if _, err := x.db.Exec("DROP TABLE measure_pair"); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := reader.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer snapshot.Rollback()
+	checkEmpty := func() {
+		t.Helper()
+		var count int
+		if err := snapshot.QueryRow("SELECT count(*) FROM facts").Scan(&count); err != nil || count != 0 {
+			t.Fatalf("reader saw %d rows in the old snapshot: %v", count, err)
+		}
+	}
+	checkEmpty()
+	if err := publish(); err != nil {
+		t.Fatal(err)
+	}
+	checkEmpty()
+	if p := allRows(t, reader, Query{Model: "demo", Provider: "test"}); p.Revision != 1 || p.Total != 1 || p.Selection.Tokens != 7 {
+		t.Fatal("second window missed the completed import")
+	}
+}
+
 func TestHistoryIndexUpgradeAndAppend(t *testing.T) {
 	x := testIndex(t)
 	now := time.Now().In(usage.Zone(""))
@@ -407,8 +523,9 @@ func TestUpgradeRollback(t *testing.T) {
 	if err := publish(); err != nil {
 		t.Fatal(err)
 	}
-	_, err := x.db.Exec(`DROP INDEX measure_pair; DROP INDEX measure_history;
+	_, err := x.db.Exec(`DROP INDEX measure_pair; DROP INDEX measure_history; DROP INDEX by_failed_try;
         DROP INDEX by_computer;
+        ALTER TABLE facts DROP COLUMN search_text;
         ALTER TABLE facts DROP COLUMN computer;
         ALTER TABLE facts DROP COLUMN label_session;
         ALTER TABLE facts DROP COLUMN tokens; ALTER TABLE facts DROP COLUMN usd;
@@ -428,7 +545,7 @@ func TestUpgradeRollback(t *testing.T) {
 		t.Fatal("upgrade bypassed row migration")
 	}
 	var migrated bool
-	err = x.db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('facts') WHERE name IN ('tokens','tps','answer','computer','label_session'))").Scan(&migrated)
+	err = x.db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('facts') WHERE name IN ('tokens','tps','answer','computer','label_session','search_text'))").Scan(&migrated)
 	if err != nil || migrated {
 		t.Fatal("failed upgrade changed the schema", err)
 	}

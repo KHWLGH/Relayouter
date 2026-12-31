@@ -63,7 +63,7 @@ func (d *Explorer) mcpFilters(c *ui.Context, f *filterForm) {
 		widgets.LinkRow(c, "移除工具限制", mcpToolName(q.MCPTool), func() { q.MCPTool = "" })
 	}
 	widgets.LinkRow(c, mcpTitle, "按当前条件统计", func() {
-		selected, ok := f.query()
+		selected, ok := d.filterQuery(f)
 		if !ok {
 			return
 		}
@@ -71,6 +71,7 @@ func (d *Explorer) mcpFilters(c *ui.Context, f *filterForm) {
 		if !selected.PicksMCP() {
 			selected.Purpose = usage.PurposeOf(usage.KindMCP)
 		}
+		selected.MinTTFT, selected.MaxTPS = 0, 0
 		page := d.Page
 		if page != nil && selected == page.Query {
 			d.ShowFilters = false

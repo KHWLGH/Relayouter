@@ -10,7 +10,7 @@ In the Windows x64 tray startup test, Relayouter used less private working set a
 
 Magpie uses WebView2 on Windows. Light mode releases WebView2 after the window has been hidden for a while. Relayouter uses MyGo’s native Windows UI. Its gateway can start forwarding requests before the main window renders. Web plugins load WebView2 on demand.
 
-Opening the main window for the first time initializes the renderer. After 20 seconds back in the tray, Relayouter releases rendering resources and keeps the current page and filters. UI state, font caches, and graphics drivers can keep memory use above the tray startup figures.
+Opening the main window initializes MyGo’s default hardware-accelerated renderer. After 20 seconds minimized or hidden in the tray, Relayouter releases rendering resources and keeps the current page and filters. UI state, font caches, and graphics drivers can keep memory use above the tray startup figures.
 
 ## Request history
 
@@ -19,6 +19,8 @@ With 100,000 gateway records, Relayouter retrieved older records, filtered by pr
 Relayouter uses a separate process to read the gateway ledger and authorized sessions, compute usage totals, and build a local SQLite index. Queries scan from the end closest to the requested page and reuse totals across pages with the same filters.
 
 The test measures the pagination APIs. Magpie also prepares time series and rankings in the same call. Relayouter loads charts separately. The timings exclude rendering and conversation text search.
+
+Both clients display time to first token and output speed. Relayouter combines thresholds for both metrics with model, provider, and session filters. You can chart the results, jump to a page, or export the matching requests as CSV. [Find slow requests](ACTIVITY.md#定位慢请求)
 
 ## Product telemetry
 
