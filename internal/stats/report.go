@@ -352,7 +352,7 @@ func (x *Index) rangeSummary(ctx context.Context, tx *sql.Tx, generation int64, 
 	for _, b := range []*report{all, gw} {
 		b.finish()
 		where, args := (Query{Through: b == gw}).condition(p)
-		b.page.Rows, err = readRows(ctx, tx, where, args, 0)
+		b.page.Rows, err = readRows(ctx, tx, where, args, 0, b.page.Total)
 		if err != nil {
 			return nil, err
 		}

@@ -11,6 +11,7 @@ The first release of Relayouter for Windows lets you connect agents to models, m
 
 ## Usage and sessions
 
+- A local SQLite index speeds up pagination, filtering, and repeat queries in large request histories.
 - Review tokens, costs, and quotas by model, provider, or agent. Open a request to check its status, latency, and actual route.
 - Search local sessions by title or message, export selected conversations, or resume a session in another client.
 
@@ -31,6 +32,7 @@ The first release of Relayouter for Windows lets you connect agents to models, m
 
 ## Desktop and compatibility
 
+- Tray startup builds the usage index in the background and initializes the renderer when the main window first opens. This reduces tray memory use and brings the gateway online sooner.
 - Relayouter imports existing appearance, tray, gateway startup, update proxy, and scheduled backup preferences on first use, then saves them independently.
 - Model selectors and reasoning controls line up in the tray. Settings and quick search show only options that Relayouter supports.
 - Fixed detection and restoration of status lines and built-in MCP commands for Codex and Claude Code. Fewer dependencies and compressed assets reduce the Windows package size.

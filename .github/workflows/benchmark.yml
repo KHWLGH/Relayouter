@@ -64,6 +64,7 @@ jobs:
           if-no-files-found: error
           path: |
             dist/benchmark/*/results.json
+            dist/benchmark/*/history.json
             dist/benchmark/*/samples.csv
             dist/benchmark/*/BENCHMARKS*.md
             dist/benchmark/*/benchmark-memory.png

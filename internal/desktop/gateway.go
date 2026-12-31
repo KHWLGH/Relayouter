@@ -11,45 +11,68 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
-// Establish Magpie's cache paths once before the listener or the first
-// query can start. The window and tray are already available during I/O.
-func (d *desktop) boot() {
+type startupServices struct {
+	cache     *stats.Cache
+	pluginErr error
+}
+
+// Overlap disk I/O with MyGo startup. No listener or query runs before the
+// cache paths have settled, and only the window thread installs monitors.
+func prepareServices() <-chan startupServices {
+	ready := make(chan startupServices, 1)
+	go func() {
+		var services startupServices
+		if cache, err := stats.Open(); err == nil {
+			services.cache = &cache
+		}
+		services.pluginErr = backend.LoadPlugins()
+		ready <- services
+	}()
+	return ready
+}
+
+func (d *desktop) boot(ready <-chan startupServices) {
 	d.GatewayBusy = true
 	d.Refreshing = true
 	d.refreshStage = "正在打开本机数据…"
-	done := make(chan struct{})
-	d.workerDone = done
-	go func() {
-		defer close(done)
-		cache, err := stats.Open()
-		pluginErr := backend.LoadPlugins()
-		d.Win.Update(func() {
-			if d.Ctx.Err() != nil {
-				return
-			}
-			if err == nil {
-				d.cache = &cache
-				d.updatePriceTask()
-			}
-			d.GatewayBusy = false
-			d.LoadPluginPages(false)
-			d.monitors = backend.StartMonitors(d.Ctx, d)
-			if pluginErr != nil {
-				d.gatewayError(pluginErr)
-			} else {
-				d.runGateway(!d.manualGateway)
-			}
-			d.Refreshing = false
-			d.updatedStart.Confirm()
-			d.updatedStart = nil
-			if len(d.TrayPrefs.Picks) > 0 {
-				d.FetchTrayCards()
-			}
-			force := d.refreshPending
-			d.refreshPending = false
-			d.startRefresh(force)
-		})
-	}()
+	select {
+	case services := <-ready:
+		d.startServices(services)
+	default:
+		// Slow storage must not block the first frame or tray commands.
+		done := make(chan struct{})
+		d.workerDone = done
+		go func() {
+			defer close(done)
+			services := <-ready
+			d.Win.Update(func() { d.startServices(services) })
+		}()
+	}
+}
+
+func (d *desktop) startServices(services startupServices) {
+	if d.Ctx.Err() != nil {
+		return
+	}
+	d.cache = services.cache
+	d.updatePriceTask()
+	d.GatewayBusy = false
+	d.LoadPluginPages(false)
+	d.monitors = backend.StartMonitors(d.Ctx, d)
+	if services.pluginErr != nil {
+		d.gatewayError(services.pluginErr)
+	} else {
+		d.runGateway(!d.manualGateway)
+	}
+	d.Refreshing = false
+	d.updatedStart.Confirm()
+	d.updatedStart = nil
+	if len(d.TrayPrefs.Picks) > 0 {
+		d.FetchTrayCards()
+	}
+	force := d.refreshPending
+	d.refreshPending = false
+	d.startRefresh(force)
 }
 
 func (d *desktop) StartGateway() {

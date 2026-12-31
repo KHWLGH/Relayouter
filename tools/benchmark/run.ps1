@@ -49,6 +49,19 @@ try {
     }
     $dir = "$root/dist/benchmark/$version-$arch-$Mode-" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff')
     $output = "$dir/results.json"
+    if ($Mode -ne 'Soak') {
+        # The API test uses a separate fixed fixture, independent of -Rows.
+        # Build once so both workers report the same binary and VCS revision.
+        [string[]]$historyOptions = if ($Mode -eq 'Quick') { '-rows=10000', '-rounds=1', '-repeat=2' } else { '-rows=100000' }
+        [void][IO.Directory]::CreateDirectory($dir)
+        $historyExe = "$dir/history.exe"
+        go build -mod=readonly -trimpath -tags nogui -o $historyExe ./tools/benchmark/history
+        try {
+            & $historyExe @historyOptions -out "$dir/history.json"
+        } finally {
+            Remove-Item -LiteralPath $historyExe
+        }
+    }
     go run -mod=readonly ./tools/benchmark @options "-mode=$Mode" "-rows=$Rows" "-version=$version" "-kernel=$kernel" `
         "-magpie=$magpie" "-sha256=$sha" "-relayouter=$Executable" "-out=$output"
     Write-Host "Results: $output"

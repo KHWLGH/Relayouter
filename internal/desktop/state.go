@@ -44,6 +44,7 @@ type desktop struct {
 	monitors                             *backend.Monitors
 	noticeSlot                           int
 	tray                                 *mygo.Tray
+	awaitingView                         bool
 	trayPanel                            *mygo.Window
 	trayToday                            core.Dataset[stats.Page]
 	trayTimer                            *time.Timer

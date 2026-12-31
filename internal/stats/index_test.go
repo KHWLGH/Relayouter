@@ -178,6 +178,76 @@ func TestLogOrderAtPageBoundary(t *testing.T) {
 	}
 }
 
+func TestFilteredPageOrder(t *testing.T) {
+	x := testIndex(t)
+	now := time.Now().Truncate(time.Second)
+	rows := make([]usage.Row, 6*PageSize+17)
+	var successes []int
+	for i := range rows {
+		// Ties span page boundaries and both outcomes in the success tab.
+		r := usage.Record{Time: now.Add(-time.Duration(i/37) * time.Second), Model: "m", Provider: "p", Status: 200, Input: i + 1}
+		switch i % 4 {
+		case 0:
+			r.Status = 503
+		case 1:
+			r.Tries = 2
+		}
+		if r.Status == 200 {
+			successes = append(successes, r.Input)
+		}
+		rows[i] = usage.Row{Record: r}
+	}
+	if err := x.publish(t.Context(), rows, now, clearDigest(), probes{}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	last := (len(successes) - 1) / PageSize * PageSize
+	for _, offset := range []int{len(rows), last - PageSize, last - 7, PageSize, 0, last} {
+		p := allRows(t, x, Query{Outcome: "success", Offset: offset})
+		start := min(offset, last)
+		want := successes[start:min(start+PageSize, len(successes))]
+		if p.Total != len(successes) || p.Query.Offset != start || len(p.Rows) != len(want) {
+			t.Fatalf("offset %d: got %d rows at %d of %d", offset, len(p.Rows), p.Query.Offset, p.Total)
+		}
+		for i, r := range p.Rows {
+			if r.Input != want[i] {
+				t.Fatalf("offset %d row %d: got input %d, want %d", offset, i, r.Input, want[i])
+			}
+		}
+	}
+}
+
+func TestQuickFilterSelection(t *testing.T) {
+	x := testIndex(t)
+	now := time.Now().Truncate(time.Second)
+	r := usage.Record{Time: now, Model: "Alpha", Provider: "one", Agent: "demo", Input: 10, Status: 200}
+	rows := make([]usage.Row, 5)
+	for i := range rows {
+		rows[i] = usage.Row{Record: r, Priced: true, Cost: .25}
+	}
+	rows[1].HandedOn, rows[1].Status = true, 503
+	rows[2].Rejected, rows[2].Status = true, 403
+	rows[3].Priced = false
+	rows[4].Provider, rows[4].Agent, rows[4].Model = "two", "other", "Beta"
+	extra := probes{rows: []Request{{At: now, Source: usage.SourceProbe, Provider: r.Provider, Agent: r.Agent, Model: r.Model}}}
+	if err := x.publish(t.Context(), rows, now, clearDigest(), extra, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []Query{{Provider: r.Provider}, {Agent: r.Agent}, {Model: "ALPHA"}} {
+		p := allRows(t, x, q)
+		if p.Total != 5 || len(p.Rows) != 5 || p.Selection != (KeyUse{Calls: 2, Tokens: 30, Cost: .50}) {
+			t.Fatalf("%+v: got %d rows and usage %+v", q, p.Total, p.Selection)
+		}
+	}
+	multi := allRows(t, x, Query{Provider: "one" + usage.PickSep + "two"})
+	if multi.Total != 6 || multi.Selection != (KeyUse{Calls: 3, Tokens: 40, Cost: .75}) {
+		t.Fatal("multi-select used a single provider's totals")
+	}
+	filtered := allRows(t, x, Query{Provider: "one", Outcome: "attempt"})
+	if filtered.Total != 1 || filtered.Selection != (KeyUse{Tokens: 10, Cost: .25}) {
+		t.Fatal("additional filter used the whole provider's totals")
+	}
+}
+
 func TestSelectionMeasuresAndCSV(t *testing.T) {
 	x := testIndex(t)
 	now := time.Now().Truncate(time.Second)
@@ -273,6 +343,62 @@ func TestSessionPaginationAndScope(t *testing.T) {
 	}
 }
 
+func TestHistoryIndexUpgradeAndAppend(t *testing.T) {
+	x := testIndex(t)
+	now := time.Now().In(usage.Zone(""))
+	start := usage.Today.Since(now).AddDate(0, 0, -2).Add(time.Hour)
+	var rows []usage.Row
+	appendRow := func(input int) error {
+		r := usage.Record{Time: start.Add(time.Duration(input) * time.Minute), Model: "Alpha", Status: 200, Input: input}
+		rows = append([]usage.Row{{Record: r}}, rows...)
+		return x.publish(t.Context(), rows, now, clearDigest(), probes{}, nil, nil)
+	}
+	if err := appendRow(1); err != nil {
+		t.Fatal(err)
+	}
+	// A current publication can still have the previous time index.
+	if _, err := x.db.Exec(`DROP INDEX measure_history;
+		CREATE INDEX measure_time ON facts(ts DESC,id,tokens,usd,outcome);
+		CREATE TRIGGER keep_old BEFORE DELETE ON facts BEGIN SELECT RAISE(ABORT,'rewrote old rows'); END;
+		CREATE TRIGGER fail BEFORE INSERT ON facts BEGIN SELECT RAISE(ABORT,'interrupted'); END;`); err != nil {
+		t.Fatal(err)
+	}
+	q := Query{Search: "alpha"}
+	before := allRows(t, x, q)
+	if err := appendRow(2); err == nil {
+		t.Fatal("expected interrupted upgrade")
+	}
+	if _, err := x.db.Exec("DROP TRIGGER fail"); err != nil {
+		t.Fatal(err)
+	}
+	checkIndex := func(want string) {
+		t.Helper()
+		var index string
+		if err := x.db.QueryRow(`SELECT group_concat(name) FROM pragma_index_list('facts')
+			WHERE name IN ('measure_time','measure_history')`).Scan(&index); err != nil || index != want {
+			t.Fatalf("time index: got %q, want %q, %v", index, want, err)
+		}
+	}
+	checkIndex("measure_time")
+	if p := allRows(t, x, q); p.Revision != before.Revision || p.Total != 1 {
+		t.Fatal("failed upgrade changed the publication")
+	}
+	if err := x.publish(t.Context(), rows, now, clearDigest(), probes{}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	checkIndex("measure_history")
+	if p := allRows(t, x, q); p.Total != 2 || p.Selection.Tokens != 3 {
+		t.Fatal("upgrade missed old or new rows")
+	}
+	if err := appendRow(3); err != nil {
+		t.Fatal(err)
+	}
+	checkIndex("measure_history")
+	if p := allRows(t, x, q); p.Total != 3 || p.Selection.Tokens != 6 || len(p.Rows) != 3 || p.Rows[0].Input != 3 {
+		t.Fatal("incremental update after upgrade returned stale search results")
+	}
+}
+
 func TestUpgradeRollback(t *testing.T) {
 	x := testIndex(t)
 	now := time.Now()
@@ -281,7 +407,7 @@ func TestUpgradeRollback(t *testing.T) {
 	if err := publish(); err != nil {
 		t.Fatal(err)
 	}
-	_, err := x.db.Exec(`DROP INDEX measure_pair; DROP INDEX measure_time;
+	_, err := x.db.Exec(`DROP INDEX measure_pair; DROP INDEX measure_history;
         DROP INDEX by_computer;
         ALTER TABLE facts DROP COLUMN computer;
         ALTER TABLE facts DROP COLUMN label_session;

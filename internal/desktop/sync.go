@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"runtime"
 	"time"
 
 	"github.com/yetone/magpie/internal/settings"
@@ -141,10 +142,11 @@ func (d *desktop) startRefresh(force bool) {
 				d.Index = idx
 				if idx == nil {
 					d.finishRefresh(indexworker.FailureMessage(err, "无法打开本机索引，点击重试"))
-				} else {
-					d.Read()
 				}
-				d.loadSection()
+				if !d.awaitingView {
+					d.Read()
+					d.loadSection()
+				}
 			})
 			if err != nil {
 				return
@@ -171,7 +173,7 @@ func (d *desktop) startRefresh(force bool) {
 					d.Preview = make(map[usage.Period]*stats.Page)
 				}
 				d.Preview[p.Query.Period] = p
-				if d.Query == p.Query {
+				if !d.awaitingView && d.Query == p.Query {
 					d.Page = p
 				}
 			})
@@ -185,6 +187,12 @@ func (d *desktop) startRefresh(force bool) {
 			} else if err != nil {
 				d.finishRefresh(indexworker.FailureMessage(err, "账本更新失败，点击重试"))
 			} else {
+				// The initial catalog and ledger scans leave temporary buffers
+				// in the gateway heap. A tray-only process may then be idle
+				// for minutes before it allocates enough for another GC.
+				if d.awaitingView && d.lastScan.IsZero() {
+					go runtime.GC()
+				}
 				d.observed = observed
 				d.lastScan = time.Now()
 				d.finishRefresh("")
@@ -209,7 +217,7 @@ func (d *desktop) finishRefresh(issue string) {
 		d.Refresh()
 		return
 	}
-	if issue == "" {
+	if issue == "" && !d.awaitingView {
 		d.Read()
 	}
 	d.readTrayToday()

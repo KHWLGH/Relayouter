@@ -10,6 +10,7 @@ import (
 	"log"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/egoist/mygo/ui"
@@ -29,7 +30,18 @@ var Tokens struct {
 	}
 }
 
-var Art *ui.Bitmap
+// Decode the overview illustration only when the banner is first painted.
+// ImageRegion multiplies the source colors by the tint. Keep just the
+// stroke coverage on white so one bitmap can take either theme's ink.
+var BannerArt = sync.OnceValue(func() *ui.Bitmap {
+	src, err := png.Decode(bytes.NewReader(assets.Overhead))
+	if err != nil {
+		log.Fatal(err)
+	}
+	mask := image.NewRGBA(src.Bounds())
+	draw.DrawMask(mask, mask.Bounds(), image.White, image.Point{}, src, src.Bounds().Min, draw.Src)
+	return ui.NewBitmap(mask)
+})
 
 var WindowTheme *ui.Theme
 
@@ -56,15 +68,6 @@ func LoadDesign() {
 			log.Fatal(err)
 		}
 	}
-	// ImageRegion multiplies the source colors by the tint. Keep just the
-	// stroke coverage on white so one bitmap can take either theme's ink.
-	src, err := png.Decode(bytes.NewReader(assets.Overhead))
-	if err != nil {
-		log.Fatal(err)
-	}
-	mask := image.NewRGBA(src.Bounds())
-	draw.DrawMask(mask, mask.Bounds(), image.White, image.Point{}, src, src.Bounds().Min, draw.Src)
-	Art = ui.NewBitmap(mask)
 	// Pi's filled mark uses currentColor, so the same SVG follows the theme in menus and rows.
 	pi, ok := loadMark("pi").(*ui.SVG)
 	if !ok {

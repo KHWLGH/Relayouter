@@ -397,13 +397,16 @@ func ensureMeasures(ctx context.Context, tx *sql.Tx) error {
 			return err
 		}
 	}
+	// Cover free-text and source filters in time order. Scanning these
+	// columns in the index avoids reading the detail blob for every row.
 	_, err := tx.ExecContext(ctx, `
 		CREATE INDEX IF NOT EXISTS by_mcp ON facts(ts DESC,id,mcp_server,mcp_tool,failed_try,purpose,source) WHERE mcp_server IS NOT NULL;
 		CREATE INDEX IF NOT EXISTS by_computer ON facts(computer,ts DESC,id) WHERE computer!='';
 		CREATE INDEX IF NOT EXISTS by_failed_try ON facts(ts DESC,id) WHERE failed_try=1;
 		CREATE INDEX IF NOT EXISTS by_through ON facts(ts DESC,id) WHERE source IN ('through','reported');
 		CREATE INDEX IF NOT EXISTS by_account ON facts(account,ts DESC,id) WHERE account!='';
-		CREATE INDEX IF NOT EXISTS measure_time ON facts(ts DESC,id,tokens,usd,outcome);
+		DROP INDEX IF EXISTS measure_time;
+		CREATE INDEX IF NOT EXISTS measure_history ON facts(ts DESC,id,tokens,usd,outcome,source,model,provider,agent,mcp_server,mcp_tool);
 		CREATE INDEX IF NOT EXISTS measure_pair ON facts(model,provider,ts DESC,id,tokens,usd,outcome);`)
 	return err
 }
@@ -591,6 +594,23 @@ func (x *Index) cached(generation int64, q Query) *Page {
 	return x.pages[q]
 }
 
+// A restored list may start in the middle, and eviction can drop page
+// one. Any page of the same selection has the full totals and MCP tally.
+func (x *Index) cachedSelection(summary *Page, q Query) *Page {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if summary.Revision != x.generation {
+		return nil
+	}
+	for key, page := range x.pages {
+		key.Offset = 0
+		if key == q && page.From == summary.From && page.Until == summary.Until && !page.rollingExpired() {
+			return page
+		}
+	}
+	return nil
+}
+
 func (x *Index) remember(generation int64, q Query, p *Page) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
@@ -662,11 +682,16 @@ func (x *Index) Read(ctx context.Context, q Query) (*Page, error) {
 			return &p, nil
 		}
 	} else if !q0.Overview() {
-		if first := x.cached(generation, q0); first != nil && first.From == summary.From && !first.rollingExpired() {
-			p.Total, p.Selection = first.Total, first.Selection
-			p.Tools, p.ToolFailures, p.toolsAt = first.Tools, first.ToolFailures, first.toolsAt
+		if cached := x.cachedSelection(summary, q0); cached != nil {
+			p.Total, p.Selection = cached.Total, cached.Selection
+			p.Tools, p.ToolFailures, p.toolsAt = cached.Tools, cached.ToolFailures, cached.toolsAt
 		} else if q.PicksMCP() {
 			if err := p.readMCPTools(ctx, tx, where, args); err != nil {
+				return nil, err
+			}
+		} else if selection, ok := q0.groupSelection(summary); ok {
+			p.Selection = selection
+			if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM facts"+where, args...).Scan(&p.Total); err != nil {
 				return nil, err
 			}
 		} else if err := tx.QueryRowContext(ctx, `SELECT count(*),count(tokens) FILTER(WHERE outcome!='attempt'),
@@ -675,7 +700,7 @@ func (x *Index) Read(ctx context.Context, q Query) (*Page, error) {
 		}
 	}
 	p.Query.Offset = max(0, min(q.Offset, (p.Total-1)/PageSize*PageSize))
-	p.Rows, err = readRows(ctx, tx, where, args, p.Query.Offset)
+	p.Rows, err = readRows(ctx, tx, where, args, p.Query.Offset, p.Total)
 	if err != nil {
 		return nil, err
 	}
@@ -686,13 +711,55 @@ func (x *Index) Read(ctx context.Context, q Query) (*Page, error) {
 	return &p, nil
 }
 
-func readRows(ctx context.Context, tx *sql.Tx, where string, args []any, offset int) ([]Request, error) {
-	rs, err := tx.QueryContext(ctx, "SELECT detail FROM facts"+where+" ORDER BY ts DESC,id LIMIT ? OFFSET ?", append(args, PageSize, offset)...)
+// A single quick filter already has its usage in the period breakdown.
+// Count rows separately on the index: handoffs and diagnostics can make
+// the length of the list differ from the number of calls.
+func (q Query) groupSelection(summary *Page) (KeyUse, bool) {
+	var groups []Group
+	var id string
+	switch q {
+	case Query{Period: q.Period, Provider: q.Provider}:
+		groups, id = summary.Providers, q.Provider
+	case Query{Period: q.Period, Agent: q.Agent}:
+		groups, id = summary.Agents, q.Agent
+	case Query{Period: q.Period, Model: q.Model}:
+		groups, id = summary.Models, strings.ToLower(q.Model)
+	default:
+		return KeyUse{}, false
+	}
+	if id == "" || strings.Contains(id, usage.PickSep) {
+		return KeyUse{}, false
+	}
+	for i := range groups {
+		g := &groups[i]
+		if g.ID == id {
+			return KeyUse{Calls: g.Calls, Tokens: g.Tokens, Cost: g.Cost}, true
+		}
+	}
+	return KeyUse{}, false
+}
+
+func readRows(ctx context.Context, tx *sql.Tx, where string, args []any, offset, total int) ([]Request, error) {
+	limit := min(PageSize, total-offset)
+	if limit == 0 {
+		return []Request{}, nil
+	}
+	// Start at the nearer end of the same snapshot. Reverse both sort
+	// keys so a page boundary can split a run of identical timestamps.
+	order := "ts DESC,id"
+	if tail := total - offset - limit; tail < offset {
+		order, offset = "ts,id DESC", tail
+	}
+	// Some filters span several index ranges. Sort only keys, then fetch
+	// the page's details in display order.
+	rs, err := tx.QueryContext(ctx, `SELECT detail FROM facts WHERE id IN (
+		SELECT id FROM facts`+where+" ORDER BY "+order+` LIMIT ? OFFSET ?
+	) ORDER BY ts DESC,id`, append(args, limit, offset)...)
 	if err != nil {
 		return nil, err
 	}
 	defer rs.Close()
-	rows := make([]Request, 0, PageSize)
+	rows := make([]Request, 0, limit)
 	for rs.Next() {
 		var b []byte
 		var r Request
@@ -768,7 +835,9 @@ func (q Query) condition(p *Page) (string, []any) {
 	case "failed":
 		where += " AND failed_try=1"
 	case "success":
-		where += " AND outcome IN ('success','retried')"
+		// Success usually covers most rows. Unary + keeps SQLite from
+		// picking by_outcome and sorting two ranges back into time order.
+		where += " AND +outcome IN ('success','retried')"
 	case "":
 	default:
 		where += " AND outcome=?"

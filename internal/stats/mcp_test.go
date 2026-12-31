@@ -75,8 +75,14 @@ func TestMCPToolsAndDrillDown(t *testing.T) {
 	scope.Agent, scope.Provider, scope.Model, scope.Masked = "demo", "example", "model", true
 	scope.Account, scope.Caller = AccountID("example", "private-account"), SessionID("caller", "caller")
 	scope.Rank = RankPick{By: "agent", ID: "demo"}
-	if page := allRows(t, x, scope); page.Total != calls+1 || len(page.Tools) != 2 {
+	restored := allRows(t, x, scope)
+	if restored.Total != calls+1 || len(restored.Tools) != 2 {
 		t.Fatal("source, search or existing filters did not carry through to the summary")
+	}
+	first := scope
+	first.Offset = 0
+	if page := allRows(t, x, first); len(page.Tools) != 2 || &page.Tools[0] != &restored.Tools[0] || len(page.Rows) != PageSize {
+		t.Fatal("returning from a restored later page should reuse the tool tally and load the first rows")
 	}
 	scope.Search, scope.MCPServer, scope.MCPTool, scope.Outcome = "READ", "alpha", "Read", "failed"
 	if page := allRows(t, x, scope); page.Total != 1 || page.ToolFailures != 1 || len(page.Tools) != 1 ||
@@ -160,6 +166,7 @@ func TestMCPUpgradeAndMissingNames(t *testing.T) {
 	}
 	// Simulate a previous publication whose probe cache discarded Host.
 	if _, err := x.db.Exec(`DROP INDEX by_mcp;
+		DROP INDEX measure_history;
 		ALTER TABLE facts DROP COLUMN mcp_server;
 		ALTER TABLE facts DROP COLUMN mcp_tool;
 		UPDATE revision SET generation=generation+1;

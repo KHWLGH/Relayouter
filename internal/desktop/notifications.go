@@ -33,7 +33,8 @@ func (d *desktop) QuotaUpdatedInCache() {
 		}
 		d.QuotaReadAt = time.Time{}
 		d.QuotaHistory.Stale = true
-		if d.trayPanel != nil || len(d.TrayPrefs.Picks) > 0 || d.Section == "01-Usage" && (d.Tab == "额度" || d.Tab == "概览") || d.Section == "02-Requests" && d.Sub == "" {
+		usesQuota := d.Section == "01-Usage" && (d.Tab == "额度" || d.Tab == "概览") || d.Section == "02-Requests" && d.Sub == ""
+		if d.trayPanel != nil || len(d.TrayPrefs.Picks) > 0 || !d.awaitingView && usesQuota {
 			d.RefreshQuotaCache()
 		}
 	})

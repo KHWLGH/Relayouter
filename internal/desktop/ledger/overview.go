@@ -219,7 +219,7 @@ func (d *Explorer) banner(c *ui.Context, p *stats.Page, width, h float32) {
 	size := widgets.Tokens.Type.Hero * h / widgets.Tokens.Sizes.HeroHeight
 	ui.Box(c).FillWidth().Height(h).Shrink(0).Clip().Draw(func(p *ui.Painter, r ui.Rect) {
 		art := ui.Rect{X: r.X + r.W - 3*r.H, Y: r.Y, W: 3 * r.H, H: r.H}
-		p.ImageRegion(widgets.Art, ui.Rect{}, art, ui.ImageOptions{Tint: widgets.Ink.Alpha(.84)})
+		p.ImageRegion(widgets.BannerArt(), ui.Rect{}, art, ui.ImageOptions{Tint: widgets.Ink.Alpha(.84)})
 	}).Children(func() {
 		d.rainOverlay(c)
 		title := widgets.PeriodName(d.Query.Period)

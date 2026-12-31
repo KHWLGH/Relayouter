@@ -54,16 +54,22 @@ func (d *Explorer) SearchRequests(term string) {
 	if d.SearchTimer != nil {
 		d.SearchTimer.Stop()
 	}
+	if term == "" {
+		d.Host.Read()
+		return
+	}
 	q := d.Query
-	d.SearchTimer = time.AfterFunc(160*time.Millisecond, func() {
+	var timer *time.Timer
+	timer = time.AfterFunc(90*time.Millisecond, func() {
 		if d.Ctx.Err() == nil {
 			d.Win.Update(func() {
-				if d.Query == q {
+				if d.SearchTimer == timer && d.Query == q {
 					d.Host.Read()
 				}
 			})
 		}
 	})
+	d.SearchTimer = timer
 }
 
 func purposeLabel(id string) string {

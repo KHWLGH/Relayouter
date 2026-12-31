@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -89,28 +90,30 @@ func (d *desktop) start(chooser *mygo.Window, cancel context.CancelFunc) {
 	}
 	backend.Initialize()
 	appupdate.Configure(version)
+	d.loadPreferences()
+	d.applyNetwork()
+	backend.AllowCodexRestart(d.allowCodexRestart)
+	d.originalCache = os.Getenv("XDG_CACHE_HOME")
+	d.updatedStart = pending
+	gateway.WhileServing = append(gateway.WhileServing, d.KeepResourceSync)
+	if !backgroundAutomation {
+		gateway.WhileServing = append(gateway.WhileServing, preferences.RunAutoBackup)
+	}
+	services := prepareServices()
 	if chooser == nil {
 		widgets.LoadDesign()
 	}
 	if err := preferences.RegisterPluginProtocol(); err != nil {
 		log.Print(err)
 	}
-	d.updatedStart = pending
-	gateway.WhileServing = append(gateway.WhileServing, d.KeepResourceSync)
-	if !backgroundAutomation {
-		gateway.WhileServing = append(gateway.WhileServing, preferences.RunAutoBackup)
-	}
-	d.originalCache = os.Getenv("XDG_CACHE_HOME")
 	d.Section, d.Tab, d.Query = "01-Usage", "概览", stats.Query{Period: usage.Today}
 	mygo.App.OnSecondInstance(func([]string, string) { d.revealWindow() })
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { d.quitting = true })
 	mygo.App.OnQuitCanceled(func() { d.quitting = false })
 	mygo.App.WhenReady(func() {
-		d.loadPreferences()
 		if notice != "" {
 			d.Tell(notice)
 		}
-		d.applyNetwork()
 		if skipped != "" {
 			d.Updates.Options.Skipped = skipped
 			d.SavePreferences()
@@ -119,7 +122,6 @@ func (d *desktop) start(chooser *mygo.Window, cancel context.CancelFunc) {
 		if recoveryErr != nil {
 			d.Tell(recoveryErr.Error())
 		}
-		backend.AllowCodexRestart(d.allowCodexRestart)
 		prefs := d.readDisplay()
 		d.loadAppearance(prefs)
 		stopAppearance := mygo.Theme.OnUpdated(d.applyAppearance)
@@ -138,7 +140,7 @@ func (d *desktop) start(chooser *mygo.Window, cancel context.CancelFunc) {
 		opts.AlwaysOnTop = prefs.OnTop
 		opts.SkipTaskbar = backgroundAutomation
 		opts.BackgroundColor, opts.Content = d.paperColor(), ui.View(d.view)
-		d.Win = mygo.NewWindow(opts)
+		d.Win = d.newMainWindow(opts)
 		_ = d.Win.SetIcon(assets.Icon)
 		if chooser != nil {
 			// Closing the last MyGo window would quit the application.
@@ -210,9 +212,42 @@ func (d *desktop) start(chooser *mygo.Window, cancel context.CancelFunc) {
 		d.Win.OnMinimize(hide)
 		d.Win.OnShow(show)
 		d.Win.OnRestore(show)
-		d.boot()
+		d.boot(services)
 	})
 }
+
+// MyGo renders the first frame even for Hidden windows. Keep the native
+// window for tray commands, message dispatch and shutdown, but attach the
+// view only when the window first shows. UI automation draws offscreen.
+func (d *desktop) newMainWindow(opts mygo.WindowOptions) *mygo.Window {
+	if !opts.Hidden || backgroundAutomation {
+		return mygo.NewWindow(opts)
+	}
+	d.awaitingView = true
+	content, attach := deferContent(opts.Content.AttachContent)
+	opts.Content = content
+	win := mygo.NewWindow(opts)
+	win.OnShow(sync.OnceFunc(func() {
+		d.awaitingView = false
+		attach()
+		if d.Index != nil || d.RefreshError != "" {
+			d.Read()
+			d.loadSection()
+		}
+	}))
+	return win
+}
+
+// Infer MyGo's private connection type from Content.AttachContent. Both
+// callbacks run on the main thread and the connection belongs to one window.
+type pendingView[T any] struct{ conn T }
+
+func deferContent[T any](attach func(T)) (*pendingView[T], func()) {
+	view := new(pendingView[T])
+	return view, func() { attach(view.conn) }
+}
+
+func (v *pendingView[T]) AttachContent(conn T) { v.conn = conn }
 
 func (d *desktop) RestartUpdated() {
 	if d.Saving || d.GatewayBusy || d.Dialog != nil {
