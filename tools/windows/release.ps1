@@ -28,7 +28,7 @@ function Get-Draft {
     return $releases[0]
 }
 
-function New-Draft {
+function New-Draft($files) {
     $notes = foreach ($language in 'zh-CN','en-US') {
         $content = Get-Content -LiteralPath "changelog/$version/$language.md" -Raw
         $header, $links, $body = $content -split '\r?\n\r?\n', 3
@@ -39,7 +39,8 @@ function New-Draft {
     [IO.File]::WriteAllText($notesPath, ($notes -join "`n`n## English`n`n"))
     $options = @('--draft', '--target', $commit, '--title', "Relayouter $version", '--notes-file', $notesPath)
     if ($version.Contains('-')) { $options += '--prerelease' }
-    gh release create $tag --repo $repo @options | Write-Host
+    $paths = @($files.Values)
+    gh release create $tag --repo $repo @options @paths | Write-Host
 }
 
 function Test-DraftAssets($draft, $files, [switch]$AllowMissing) {
@@ -51,6 +52,17 @@ function Test-DraftAssets($draft, $files, [switch]$AllowMissing) {
         }
     }
     if (!$AllowMissing -and $draft.assets.Count -ne $files.Count) { throw 'Incomplete draft' }
+}
+
+# GitHub can briefly return the old release list after a successful write.
+# Poll only for visibility. Never retry a write or accept a digest mismatch.
+function Confirm-Draft($files) {
+    foreach ($delay in 0, 1, 2, 4, 8, 15) {
+        if ($delay) { Start-Sleep -Seconds $delay }
+        $current = Get-Draft
+        if ($current -and $current.assets.Count -ge $files.Count) { break }
+    }
+    Test-DraftAssets $current $files
 }
 
 function Add-VerifiedUpdates {
@@ -124,15 +136,17 @@ try {
         $packages = $draft.assets | Where-Object { $files.Contains($_.name) }
         Test-DraftAssets @{assets=@($packages)} $files
         Add-VerifiedUpdates
-    } elseif (!$draft) {
-        New-Draft
+        $draft = Get-Draft
     }
 
-    $draft = Get-Draft
-    Test-DraftAssets $draft $files -AllowMissing
-    $missing = @($files.Keys | Where-Object { $_ -cnotin $draft.assets.name } | ForEach-Object { $files[$_] })
-    if ($missing.Count) { gh release upload $tag --repo $repo @missing }
-    Test-DraftAssets (Get-Draft) $files
+    if (!$sign -and !$draft) {
+        New-Draft $files
+    } else {
+        Test-DraftAssets $draft $files -AllowMissing
+        $missing = @($files.Keys | Where-Object { $_ -cnotin $draft.assets.name } | ForEach-Object { $files[$_] })
+        if ($missing.Count) { gh release upload $tag --repo $repo @missing }
+    }
+    Confirm-Draft $files
     Write-Host "Verified $($files.Count) assets on draft $tag for $commit"
 } finally {
     if ($work -and [IO.Path]::GetDirectoryName($work) -eq (Join-Path $root 'dist')) {
