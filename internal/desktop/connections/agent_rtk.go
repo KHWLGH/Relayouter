@@ -73,7 +73,7 @@ func (d *Manager) agentRTK(c *ui.Context, a AgentInfo, t rtkTarget, v *library.R
 	case t.path == "":
 		status = "未安装"
 		if t.On {
-			status = "钩子已启用 · 程序缺失"
+			status = "钩子已启用，程序缺失"
 			hints = append(hints, "钩子找不到 RTK，命令可能执行失败。可停用钩子或重新安装 RTK。")
 		}
 		if t.install != "" {
@@ -91,7 +91,7 @@ func (d *Manager) agentRTK(c *ui.Context, a AgentInfo, t rtkTarget, v *library.R
 		hints = append(hints, t.Blocked)
 	}
 	if t.WSL != "" {
-		status += " · WSL " + t.WSL
+		status += "（WSL " + t.WSL + "）"
 	} else if t.path != "" {
 		if t.version != "" {
 			actions = append(actions, agentToolAction{"检查更新", func() {
@@ -120,7 +120,7 @@ func (d *Manager) checkRTK(a AgentInfo, t rtkTarget, source *library.RTKView) {
 }
 
 func (d *Manager) rtkUpdate(a AgentInfo, t rtkTarget, v *library.RTKView) *core.Sheet {
-	const title = "RTK · 检查更新"
+	const title = "检查 RTK 更新"
 	switch {
 	case v.Latest == "":
 		return toolMessage(title, "无法获取 RTK 发布版本，请检查网络后重试。")
@@ -199,6 +199,6 @@ func (d *Manager) rtkChange(a AgentInfo, t rtkTarget, verb, latest string) *core
 		if err != nil {
 			return "", err
 		}
-		return toolResult("RTK · "+verb+"完成", v.Backup, v.Note, v.Restart), nil
+		return toolResult("RTK "+verb+"完成", v.Backup, v.Note, v.Restart), nil
 	})
 }

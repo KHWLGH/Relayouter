@@ -91,15 +91,15 @@ func (d *desktop) chooseModel() {
 		d.OpenAgent("")
 		return
 	}
-	d.Win.Update(func() { d.openPanel(true) })
+	d.Win.Update(func() { d.openPanel(true, nil) })
 }
 
 var morePages = []entry{
-	{"01-Usage", "额度", "Quota · 配额 / 余量", "额度"}, {"01-Usage", "上下文", "Context", "上下文"},
-	{"01-Usage", "会话分析", "会话用量 · Sessions", "会话"},
-	{"02-Requests", "请求记录", "用量 · Requests", ""},
-	{"02-Requests", "脱敏规则", "请求脱敏 · 敏感词 / 掩码", "脱敏规则"},
-	{"02-Requests", "测试脱敏", "网关 · 本机测试", "测试脱敏"}, {"Advanced", "本机偏好", "通用设置", "本机偏好"},
+	{"01-Usage", "额度", "Quota  配额 / 余量", "额度"}, {"01-Usage", "上下文", "Context", "上下文"},
+	{"01-Usage", "会话分析", "会话用量  Sessions", "会话"},
+	{"02-Requests", "请求记录", "用量 → Requests", ""},
+	{"02-Requests", "脱敏规则", "请求脱敏  敏感词 / 掩码", "脱敏规则"},
+	{"02-Requests", "测试脱敏", "网关 → 本机测试", "测试脱敏"}, {"Advanced", "本机偏好", "通用设置", "本机偏好"},
 	{"Advanced", "会话权限", "Permissions", "会话权限"},
 	{"Library", "MCP 服务", "MCP", "MCP 服务"}, {"Library", "技能", "Skills", "技能"},
 	{"Library", "记忆", "Memory", "记忆"}, {"Library", "项目", "Projects", "项目"},
@@ -147,7 +147,7 @@ func (d *desktop) matchingCommands() []command {
 		d.actionCommands(f)
 		if raw, ok := strings.CutPrefix(term, "#"); ok {
 			if route, err := strconv.ParseInt(raw, 10, 64); err == nil && route > 0 {
-				f.results = append(f.results, command{title: "查看请求路由 " + term, note: "全部时间 · 关联请求", icon: "请求路由", rank: 110, run: func() {
+				f.results = append(f.results, command{title: "查看请求路由 " + term, note: "全部时间的关联请求", icon: "请求路由", rank: 110, run: func() {
 					q := d.Base()
 					q.Route, q.Period = route, usage.All
 					d.Requests(q)
@@ -244,14 +244,14 @@ func (d *desktop) actionCommands(f *commandFinder) {
 	}
 	if !d.DisabledPages.Library {
 		actions = append(actions,
-			command{title: "新建记忆", note: "资源库 · 记忆", icon: "记忆", run: func() {
+			command{title: "新建记忆", note: "资源库 → 记忆", icon: "记忆", run: func() {
 				d.Visit("Library", "记忆")
 				d.NewMemory()
 			}},
-			command{title: "Claude 插件", note: "资源库 · Claude Code", icon: "Claude 插件", run: func() { d.Visit("Library", "Claude 插件") }},
-			command{title: "Pi 包", note: "资源库 · Pi packages", icon: "Pi 包", run: func() { d.Visit("Library", "Pi 包") }},
-			command{title: "导出技能", note: "资源库 · ZIP", icon: "技能", run: d.ExportSkill},
-			command{title: "检查技能更新", note: "资源库 · 技能", icon: "技能", run: func() {
+			command{title: "Claude 插件", note: "资源库 → Claude Code", icon: "Claude 插件", run: func() { d.Visit("Library", "Claude 插件") }},
+			command{title: "Pi 包", note: "资源库 → Pi packages", icon: "Pi 包", run: func() { d.Visit("Library", "Pi 包") }},
+			command{title: "导出技能", note: "资源库 → ZIP", icon: "技能", run: d.ExportSkill},
+			command{title: "检查技能更新", note: "资源库 → 技能", icon: "技能", run: func() {
 				d.Visit("Library", "技能")
 				d.CheckSkillUpdates()
 			}},

@@ -315,8 +315,8 @@ func (d *Browser) sessionTotals(c *ui.Context, x *sessionstats.SessionActivity) 
 	if x.Filter.Model != "" {
 		active, note = "—", "活跃时间未按模型统计"
 	}
-	tokenNote := "输入 " + widgets.ShortNum(t.Input) + " · 输出 " + widgets.ShortNum(t.Output)
-	median := "中位 " + widgets.ShortNum(ov.Median) + " · P90 " + widgets.ShortNum(ov.P90)
+	tokenNote := "输入 " + widgets.ShortNum(t.Input) + "，输出 " + widgets.ShortNum(t.Output)
+	median := "中位 " + widgets.ShortNum(ov.Median) + "，P90 " + widgets.ShortNum(ov.P90)
 	if d.ContentWidth < 645 {
 		median = "中位 " + widgets.ShortNum(ov.Median) + " / P90 " + widgets.ShortNum(ov.P90)
 		if x.Filter.Model == "" && t.Seconds >= 3600 {
@@ -335,7 +335,7 @@ func (d *Browser) sessionTotals(c *ui.Context, x *sessionstats.SessionActivity) 
 		}
 		projectNote = lead.Name
 		if total := d.sessionTokens(x.ProjectTokens); x.Projects > 1 && total > 0 {
-			projectNote = fmt.Sprintf("%.0f%% · %s", 100*float64(d.sessionTokens(lead.Tokens))/float64(total), lead.Name)
+			projectNote = fmt.Sprintf("%.0f%%，%s", 100*float64(d.sessionTokens(lead.Tokens))/float64(total), lead.Name)
 		}
 	}
 	items := []struct{ name, value, note, metric string }{
@@ -396,7 +396,7 @@ func (d *Browser) sessionTotals(c *ui.Context, x *sessionstats.SessionActivity) 
 			}
 			info.Children(func() {
 				widgets.Label(c, v.name, 14, widgets.Body).Shrink(0)
-				widgets.Tip(c, widgets.Flex(widgets.Label(c, v.value, 16, widgets.Ink)).FontWeight(620), v.value+"   ·   "+v.note)
+				widgets.Tip(c, widgets.Flex(widgets.Label(c, v.value, 16, widgets.Ink)).FontWeight(620), v.value+"  "+v.note)
 			})
 		}
 	})
@@ -602,7 +602,7 @@ func (d *Browser) sessionRow(c *ui.Context, s *sessionstats.LocalConversation) {
 					title = "未记录提示词的网关会话"
 				}
 				widgets.Tip(c, widgets.Label(c, title, 14, widgets.Ink).FontWeight(640), title+"\n"+hint)
-				widgets.Tip(c, widgets.Label(c, strings.Join(sub, " · "), 13, widgets.Body), strings.Join(sub, " · ")+"\n"+s.Cwd)
+				widgets.Tip(c, widgets.Label(c, strings.Join(sub, "，"), 13, widgets.Body), strings.Join(sub, "，")+"\n"+s.Cwd)
 			})
 		})
 		expense := widgets.Tip(c, widgets.Action(c, "展开会话用量 "+id, func() {

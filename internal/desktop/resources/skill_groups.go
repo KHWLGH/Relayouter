@@ -51,10 +51,8 @@ func (d *Library) skillGroupSheet(lib *ResourceLibrary) *core.Sheet {
 	form.Body = func(c *ui.Context) {
 		widgets.Row(c, 40).Gap(8).Children(func() {
 			widgets.IconButton(c, "plus", groupCreate, true, func() { d.editSkillGroup(lib, "", groupCreate) }).Disabled(len(skills) == 0)
-			widgets.Button(c, groupAssign, false, func() { d.editSkillGroup(lib, "", groupAssign) }).Disabled(len(skills) == 0)
-			widgets.Button(c, groupWithdraw, false, func() { d.editSkillGroup(lib, "", groupWithdraw) }).Disabled(len(skills) == 0)
 			ui.Spacer(c)
-			widgets.Label(c, fmt.Sprintf("%d 组 · 共 %d 个技能", len(groups), len(skills)), 13, widgets.Body)
+			widgets.Label(c, fmt.Sprintf("%d 组，共 %d 个技能", len(groups), len(skills)), 13, widgets.Body)
 		})
 		if len(names) == 0 {
 			widgets.Empty(c, "暂无技能分组")
@@ -412,7 +410,7 @@ func (lib *ResourceLibrary) skillAssignmentPreview(change skillGroupChange, skil
 			changed = append(changed, name)
 		}
 		if len(changed) > 0 {
-			lines = append(lines, fmt.Sprintf("%s · %d 个技能　%s", id, len(changed), strings.Join(changed, "、")))
+			lines = append(lines, fmt.Sprintf("%s  %d 个技能　%s", id, len(changed), strings.Join(changed, "、")))
 		}
 	}
 	if len(lines) == 0 {
@@ -423,7 +421,7 @@ func (lib *ResourceLibrary) skillAssignmentPreview(change skillGroupChange, skil
 		title = "撤下全局分配"
 	}
 	if change.group != "" {
-		title += " · 「" + change.group + "」"
+		title += "  「" + change.group + "」"
 	}
 	return title + "\n" + strings.Join(lines, "\n") + "\n共用技能目录的 Agent 会联动。", nil
 }

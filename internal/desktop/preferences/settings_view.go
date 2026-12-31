@@ -1,9 +1,11 @@
 package preferences
 
 import (
+	"runtime"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
@@ -18,7 +20,7 @@ var settingsGroups = []struct{ name, icon string }{
 	{"隐私与安全", "脱敏记录"},
 	{"备份与恢复", "export"},
 	{"运行诊断", "test"},
-	{"Magpie", "03-Providers"},
+	{AboutGroup, "details"},
 }
 
 func (d *Editor) OpenSettings(group string) {
@@ -37,6 +39,9 @@ func (d *Editor) SettingsSelection() (string, string) {
 }
 
 func (d *Editor) RestoreSettings(group, query string) {
+	if group == "Magpie" {
+		group = AboutGroup
+	}
 	d.settingsGroup, d.settingsFilter = group, query
 	if group == "托盘" {
 		d.Host.FetchTrayCards()
@@ -54,12 +59,12 @@ func (d *Editor) SettingView(c *ui.Context, v *Configuration) {
 		return
 	}
 	if v == nil || d.Settings.Issue != "" {
-		v = &Configuration{localOnly: true, Fields: localFields(), providerIssue: "尚未检查", pluginIssue: "尚未检查"}
+		v = &Configuration{localOnly: true, Fields: append(localFields(), resourceSyncField), providerIssue: "尚未检查", pluginIssue: "尚未检查"}
 	}
-	d.magpieSettings(c, v)
+	d.settingsView(c, v)
 }
 
-func (d *Editor) magpieSettings(c *ui.Context, v *Configuration) {
+func (d *Editor) settingsView(c *ui.Context, v *Configuration) {
 	group, query := d.SettingsSelection()
 	query = strings.TrimSpace(query)
 	navWidth := min(float32(158), max(118, d.ContentWidth*.21))
@@ -84,6 +89,8 @@ func (d *Editor) magpieSettings(c *ui.Context, v *Configuration) {
 					d.backups(c, width)
 				case group == "运行诊断":
 					d.diagnostics(c, v)
+				case group == AboutGroup:
+					d.about(c, v, width)
 				default:
 					d.groupSettings(c, v, group, "", width)
 				}
@@ -120,6 +127,9 @@ func (d *Editor) settingsMenu(c *ui.Context, current string, searching bool) {
 					name := widgets.Label(c, group.name, 14, tone)
 					if active {
 						name.FontWeight(650)
+					}
+					if group.name == AboutGroup && d.Updates.Badge() {
+						ui.Box(c).Absolute().Top(4).Right(4).Size(6, 6).Radius(3).Background(ui.Hex("#de653b")).IgnoreInput(true)
 					}
 				})
 			}
@@ -185,9 +195,7 @@ func (d *Editor) groupSettings(c *ui.Context, v *Configuration, group, query str
 			return
 		}
 		shown = true
-		if group == "Magpie" {
-			settingHeading(c, "Magpie 客户端专用设置")
-		} else if query != "" {
+		if query != "" {
 			settingHeading(c, group)
 		}
 	}
@@ -207,7 +215,7 @@ func (d *Editor) groupSettings(c *ui.Context, v *Configuration, group, query str
 		link("局域网共享", "网关监听地址与端口", "LAN 监听地址 端口", func() { d.Host.Visit("Gateway", "") })
 		allowed := widgets.Fallback(strings.Join(v.allowed, "、"), "无限制")
 		if v.allowEnv {
-			allowed = "环境变量 · " + allowed
+			allowed = "由环境变量指定 " + allowed
 		}
 		link("来源地址限制", allowed, "IP 白名单 MAGPIE_ALLOW_IPS", func() {
 			if v.allowEnv {
@@ -223,7 +231,9 @@ func (d *Editor) groupSettings(c *ui.Context, v *Configuration, group, query str
 	case group == "备份与恢复":
 		link("管理备份", "本机备份与同步", "导入 导出 加密 还原 WebDAV 自动备份 立即备份 同步", func() { d.OpenSettings(group) })
 	case group == "运行诊断":
-		link("查看诊断", "配置和用量索引", "检查网关 本机用量索引 重新同步", func() { d.OpenSettings(group) })
+		link("查看诊断", "运行状态与配置检查", "检查网关 本机用量索引 重新同步 复制诊断摘要", func() { d.OpenSettings(group) })
+	case group == AboutGroup:
+		link("关于 Relayouter", "版本与更新", AboutTerms(), func() { d.OpenSettings(group) })
 	}
 	if len(fields) > 0 {
 		begin()
@@ -264,7 +274,7 @@ func (d *Editor) maskSettingsLink(c *ui.Context, v *Configuration, query string,
 			title = "自定义规则"
 		}
 	}
-	settingLink(c, title, "网关 · "+destination, func() { d.Host.Visit("02-Requests", destination) })
+	settingLink(c, title, "网关 → "+destination, func() { d.Host.Visit("02-Requests", destination) })
 }
 
 func (d *Editor) fieldRows(c *ui.Context, fields []Preference, width float32) {
@@ -289,7 +299,61 @@ func (d *Editor) fieldRows(c *ui.Context, fields []Preference, width float32) {
 	}
 }
 
+// Set by build.ps1. Magpie's own version identifies the embedded gateway.
+var clientVersion = "开发版"
+
+func ClientVersion() string { return clientVersion }
+
+func (d *Editor) indexStatus() string {
+	switch {
+	case d.Refreshing:
+		return "正在同步"
+	case d.RefreshError != "" || d.ReadError != "":
+		return "读取失败"
+	case d.Page == nil:
+		return "等待读取"
+	default:
+		return "就绪"
+	}
+}
+
+// Raw errors can contain paths, URLs and credentials. Only copy fixed
+// status labels, including when the configuration could not be loaded.
+func (d *Editor) diagnosticSummary(v *Configuration) string {
+	check := func(issue string) string {
+		if issue != "" {
+			return "读取失败"
+		}
+		if v.localOnly {
+			return "尚未检查"
+		}
+		return "读取正常"
+	}
+	lines := []string{
+		"Relayouter " + clientVersion,
+		"Magpie " + gateway.Version,
+		runtime.GOOS + "/" + runtime.GOARCH + " " + runtime.Version(),
+		d.Host.GatewayStatus(),
+		"Magpie 配置 " + check(d.Settings.Issue),
+	}
+	if !v.localOnly {
+		lines = append(lines, "供应商配置 "+check(v.providerIssue), "插件配置 "+check(v.pluginIssue))
+	}
+	return strings.Join(append(lines, "用量索引 "+d.indexStatus()), "\r\n")
+}
+
 func (d *Editor) diagnostics(c *ui.Context, v *Configuration) {
+	widgets.SettingRow(c).Gap(10).Children(func() {
+		widgets.Heading(c, "运行状态")
+		ui.Spacer(c)
+		widgets.Tip(c, widgets.Button(c, "复制诊断摘要", false, func() {
+			d.CopyText(d.diagnosticSummary(v))
+		}), "仅复制版本、系统架构及各项检查状态")
+	})
+	settingLink(c, "检查网关", d.Host.GatewayStatus(), func() { d.Host.Visit("Gateway", "") })
+	if v.address != "" {
+		settingStatus(c, "网关地址", v.address)
+	}
 	settingHeading(c, "配置检查")
 	status := "读取正常"
 	if v.localOnly {
@@ -298,18 +362,13 @@ func (d *Editor) diagnostics(c *ui.Context, v *Configuration) {
 	settingStatus(c, "Magpie 配置", status)
 	settingStatus(c, "供应商配置", widgets.Fallback(v.providerIssue, "读取正常"))
 	settingStatus(c, "插件配置", widgets.Fallback(v.pluginIssue, "读取正常"))
-	settingLink(c, "检查网关", v.address, func() { d.Host.Visit("Gateway", "") })
 	settingHeading(c, "本机用量索引")
-	state := "就绪"
-	if d.Refreshing {
-		state = "正在同步"
-	} else if d.RefreshError != "" {
-		state = d.RefreshError
-	} else if d.ReadError != "" {
-		state = d.ReadError
+	state := d.indexStatus()
+	if !d.Refreshing {
+		state = widgets.Fallback(d.RefreshError, widgets.Fallback(d.ReadError, state))
 	}
 	settingStatus(c, "同步状态", state)
-	if d.Page != nil {
+	if d.Page != nil && !d.Page.Updated.IsZero() {
 		settingStatus(c, "最近同步", d.Page.Updated.Local().Format("2006-01-02 15:04:05"))
 		settingStatus(c, "统计范围", widgets.PeriodName(d.Query.Period)+"    /    "+widgets.Number(d.Page.Total)+" 条记录")
 	}

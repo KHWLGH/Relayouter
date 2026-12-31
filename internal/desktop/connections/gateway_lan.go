@@ -211,7 +211,7 @@ func (d *Manager) gatewayLANSheet(run *core.LocalGateway, before gatewayLANState
 				transport = "HTTPS"
 			}
 			if before.mtls {
-				transport = "HTTPS · 需客户端证书"
+				transport = "HTTPS（需客户端证书）"
 			}
 			widgets.KeyValue(c, "远程连接", transport)
 			widgets.Paragraph(c, "网关将在所有网络接口上监听，包括本机的公网接口。其他设备须使用已启用的网关密钥，首次开启时 Magpie 会创建默认密钥。")

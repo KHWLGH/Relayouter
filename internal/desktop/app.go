@@ -10,9 +10,11 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/backup"
 	"github.com/yetone/magpie/internal/fx"
+	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/assets"
+	"github.com/yetone/magpie/relayouter/internal/appupdate"
 	"github.com/yetone/magpie/relayouter/internal/backend"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/preferences"
@@ -25,7 +27,25 @@ func Run() {
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
+	version := preferences.ClientVersion()
+	var pending *appupdate.Previous
+	var skipped string
+	var recoveryErr error
+	if appupdate.Feed != "" {
+		var restart bool
+		pending, restart, skipped, recoveryErr = appupdate.Start(version)
+		if restart {
+			// Relaunch closes the instance socket first. Starting the
+			// restored EXE directly would forward to this dying instance.
+			mygo.App.WhenReady(func() { mygo.App.Relaunch() })
+			if err := mygo.App.Run(); err != nil {
+				log.Print(err)
+			}
+			return
+		}
+	}
 	backend.Initialize()
+	appupdate.Configure(version)
 	defer backend.Shutdown()
 	widgets.LoadDesign()
 	if err := preferences.RegisterPluginProtocol(); err != nil {
@@ -34,6 +54,8 @@ func Run() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	d := newDesktop()
+	d.updatedStart = pending
+	gateway.WhileServing = append(gateway.WhileServing, d.KeepResourceSync)
 	d.Ctx, d.originalCache = ctx, os.Getenv("XDG_CACHE_HOME")
 	d.Section, d.Tab, d.Query = "01-Usage", "概览", stats.Query{Period: usage.Today}
 	mygo.App.OnSecondInstance(func([]string, string) { d.revealWindow() })
@@ -41,6 +63,14 @@ func Run() {
 	mygo.App.OnQuitCanceled(func() { d.quitting = false })
 	mygo.App.WhenReady(func() {
 		d.loadPreferences()
+		if skipped != "" {
+			d.Updates.Options.Skipped = skipped
+			d.SavePreferences()
+			d.Tell("新版启动失败，已恢复到 " + version)
+		}
+		if recoveryErr != nil {
+			d.Tell(recoveryErr.Error())
+		}
 		backend.AllowCodexRestart(d.allowCodexRestart)
 		prefs := settings.Ref()
 		d.loadAppearance(prefs)
@@ -64,6 +94,7 @@ func Run() {
 		if !backgroundAutomation {
 			d.installTray()
 			go backup.RunAuto(ctx)
+			d.StartUpdates()
 		}
 		d.loadTrayPreferences(prefs)
 		if opts.Hidden && d.tray == nil && !backgroundAutomation {
@@ -75,6 +106,12 @@ func Run() {
 			if d.closeToTray() {
 				e.PreventDefault()
 				d.Win.Hide()
+			} else if d.deferQuit() {
+				e.PreventDefault()
+				if !d.quitAfterSave {
+					d.Win.Update(d.revealWindow)
+					return
+				}
 			}
 			if d.Win.IsMinimized() || d.Win.IsMaximized() || d.Win.IsFullScreen() {
 				return
@@ -88,6 +125,7 @@ func Run() {
 		d.Win.OnClosed(func() {
 			stopAppearance()
 			cancel()
+			d.Updates.Stop()
 			d.ClosePluginPages()
 			if d.trayTimer != nil {
 				d.trayTimer.Stop()
@@ -129,6 +167,8 @@ func Run() {
 		log.Fatal(err)
 	}
 	cancel()
+	d.Updates.Wait()
+	d.updatedStart.Confirm()
 	if d.gatewayDone != nil {
 		<-d.gatewayDone
 	}
@@ -141,6 +181,42 @@ func Run() {
 	if d.Index != nil {
 		d.Index.Close()
 	}
+}
+
+func (d *desktop) RestartUpdated() {
+	if d.Saving || d.GatewayBusy || d.Dialog != nil {
+		d.Tell("请等当前操作完成后再重启")
+		return
+	}
+	if d.Running != nil && d.Running.Server != nil && d.Running.Server.Busy().Any() {
+		d.Tell("网关仍在处理请求或等待工具结果，请稍后重启")
+		return
+	}
+	mygo.App.Relaunch()
+}
+
+// Inline changes and form submissions share one writer. A native file picker
+// also marks its form busy, but has no save completion to wait for.
+func (d *desktop) deferQuit() bool {
+	if d.Saving {
+		d.quitAfterSave = true
+		return true
+	}
+	return d.confirmDiscard(leaveApp)
+}
+
+func (d *desktop) finishSave(err error) {
+	d.Saving = false
+	if !d.quitAfterSave {
+		return
+	}
+	d.quitAfterSave = false
+	if err != nil {
+		d.revealWindow()
+		return
+	}
+	// Recheck any parent draft after the submit callback restores its form.
+	d.Win.Update(mygo.App.Quit)
 }
 
 func (d *desktop) Requests(q stats.Query) {

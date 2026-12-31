@@ -133,7 +133,7 @@ func TestQuotaBudgetColumns(t *testing.T) {
 			ui.Column(c).Fill().Font(widgets.Tokens.Font.En).Children(func() { d.budgetRows(c) })
 		}, width, 320)
 		box := func(label string) ui.Rect { return quotaBox(t, tt, label) }
-		for i, name := range []string{"Studio", "Lab · Test"} {
+		for i, name := range []string{"Studio", "Lab（Test）"} {
 			value, _ := caps[i].amount()
 			edit := box([]string{"编辑供应商预算", "编辑密钥消费上限"}[i])
 			action := box("操作")

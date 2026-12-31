@@ -145,7 +145,7 @@ func (f *pluginInstallForm) body(c *ui.Context) {
 			if finding.Level == skillscan.Warn {
 				where := finding.File
 				if finding.Line > 0 {
-					where += " · 第 " + widgets.Number(finding.Line) + " 行"
+					where += "，第 " + widgets.Number(finding.Line) + " 行"
 				}
 				widgets.KeyValue(c, finding.Kind, where)
 			}

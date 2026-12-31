@@ -51,7 +51,7 @@ func (d *Manager) agentConfig(c *ui.Context, a AgentInfo) {
 		widgets.Flex(widgets.Label(c, "本机配置", 14, widgets.Ink)).FontWeight(650)
 		if a.Connected {
 			widgets.Button(c, "重新应用", false, func() {
-				d.Host.Confirm("重新应用 · "+a.Name, "按 Magpie 的接入记录重新写入网关和模型配置。", "重新应用", func() error {
+				d.Host.Confirm("重新应用 "+a.Name+" 的配置", "按 Magpie 的接入记录重新写入网关和模型配置。", "重新应用", func() error {
 					live, err := a.checkedConnection()
 					if err != nil {
 						return err
@@ -59,24 +59,41 @@ func (d *Manager) agentConfig(c *ui.Context, a AgentInfo) {
 					return live.Reapply()
 				})
 			}).Disabled(busy)
-			widgets.Button(c, "预览断开与恢复", false, func() { d.wireAgent(a) }).Disabled(busy)
 		}
 	})
 	if a.path != "" {
 		ui.Text(c, a.path).FillWidth().FontSize(13).TextColor(widgets.Body).Selectable().MarginBottom(8)
 	}
 	widgets.Rule(c)
-	widgets.KeyValue(c, "接入状态", a.status())
-	widgets.KeyValue(c, "配置路由", a.configuredRoute())
+	model, option := a.configuredModel()
+	if model.ID == "" {
+		widgets.KeyValue(c, "配置路由", a.configuredRoute())
+	}
 	for _, field := range a.Fields {
-		value := widgets.NameOf(a.Choices[field.ID], field.Note)
-		widgets.KeyValue(c, field.Name, widgets.Fallback(value, "默认"))
+		value := widgets.Fallback(widgets.NameOf(a.Choices[field.ID], field.Note), "默认")
+		var route string
+		if field.ID == model.ID {
+			route = agentRoute(field.Note, option)
+			if option != nil && (agentGroup(option) || agentModelShowsRef(value, option.Ref)) && route != "" {
+				value, route = route, ""
+			}
+		}
+		ui.Row(c.Key(field.ID)).FillWidth().PaddingY(8).Gap(10).Children(func() {
+			ui.Text(c, field.Name).MaxWidthPercent(40).FontSize(13).TextColor(widgets.Body)
+			widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
+				ui.Text(c, value).FillWidth().TextAlign(ui.End).FontSize(14).TextColor(widgets.Ink).Selectable()
+				if route != "" && route != value {
+					ui.Text(c, route).FillWidth().TextAlign(ui.End).FontSize(12).TextColor(widgets.Body).Selectable()
+				}
+			})
+		})
 	}
 }
 
 func (d *Manager) wireAgent(a AgentInfo) {
+	a.Name = widgets.MagpieCaption(a.Name)
 	if !a.Connected {
-		d.Host.Confirm("接入网关   /   "+a.Name, "将 "+a.Name+" 的本机配置接入 Magpie 网关。请在保存后重新打开对应的 Agent。", "接入网关", func() error {
+		d.Host.Confirm("将 "+a.Name+" 接入网关", "将本机配置接入 Magpie 网关。请在保存后重新打开对应的 Agent。", "接入网关", func() error {
 			live, err := a.checkedConnection()
 			if err != nil {
 				return err
@@ -85,7 +102,7 @@ func (d *Manager) wireAgent(a AgentInfo) {
 		})
 		return
 	}
-	title := "断开接入   /   " + a.Name
+	title := "断开接入（" + a.Name + "）"
 	d.Host.Prepare(title, func(ctx context.Context) (*core.Sheet, error) {
 		live, err := a.checkedConnection()
 		if err != nil {
@@ -139,7 +156,7 @@ func (d *Manager) unavailableRestore(title string, a AgentInfo, preview *agentRe
 	return &core.Sheet{Title: title, Submit: "重新预览", SubmitLocal: func() { d.wireAgent(a) }, Body: func(c *ui.Context) {
 		preview.view(c)
 		widgets.Button(c, "无预览断开…", false, func() {
-			d.Host.Confirm("无预览断开 · "+a.Name, "无法核对文件差异。确认按 Magpie 的接入记录恢复配置并断开接入？", "确认无预览断开", leave)
+			d.Host.Confirm("无预览断开 "+a.Name, "无法核对文件差异。确认按 Magpie 的接入记录恢复配置并断开接入？", "确认无预览断开", leave)
 		}).MarginTop(12)
 	}}
 }
@@ -282,7 +299,7 @@ func restoreSummary(file agent.FileChange) string {
 			parts = append(parts, fmt.Sprintf("%s %d 行", op.title, n))
 		}
 	}
-	text := strings.Join(parts, " · ")
+	text := strings.Join(parts, "，")
 	if len(keys) > 0 {
 		text += "\n" + strings.Join(keys, "、")
 	}
@@ -290,11 +307,11 @@ func restoreSummary(file agent.FileChange) string {
 }
 
 func (p *agentRestore) view(c *ui.Context) {
-	widgets.Paragraph(c, "确认后将断开 "+p.name+" 的网关接入，按 Magpie 的记录恢复接入前的配置。")
+	widgets.Paragraph(c, "确认后将断开 "+widgets.MagpieCaption(p.name)+" 的网关接入，按 Magpie 的记录恢复接入前的配置。")
 	if len(p.related) != 0 {
 		var names []string
 		for _, linked := range p.related {
-			names = append(names, linked.Name+"（"+linked.ID+"）")
+			names = append(names, widgets.MagpieCaption(linked.Name)+"（"+linked.ID+"）")
 		}
 		widgets.Paragraph(c, "同时断开 "+strings.Join(names, "、"))
 	}

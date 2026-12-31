@@ -29,7 +29,7 @@ func TestPluginFrameLoad(t *testing.T) {
 		t.Helper()
 		out := httptest.NewRecorder()
 		frame.ServeHTTP(out, httptest.NewRequest("GET", "relaypage://probe/", nil))
-		if out.Code != 200 || !strings.Contains(strings.Join(strings.Fields(out.Body.String()), " "), "const localService = false") {
+		if out.Code != 200 || !strings.Contains(out.Body.String(), `"localService":false`) {
 			t.Fatalf("page-only wrapper did not render: %d", out.Code)
 		}
 		if frame.ServicePreload() != "" || frame.Reusable(next) {
@@ -83,6 +83,28 @@ func TestPluginFrameLoad(t *testing.T) {
 	}
 }
 
+func TestPluginFrameInitialData(t *testing.T) {
+	frame := testPluginFrame(t)
+	defer frame.Close()
+	const name = "</script><script>untrusted</script>\n\"{{.Nonce}}\u2028"
+	frame.context = map[string]any{"provider": map[string]any{"id": "sample", "name": name}}
+	out := httptest.NewRecorder()
+	frame.ServeHTTP(out, httptest.NewRequest("GET", "relaypage://probe/", nil))
+	body := out.Body.String()
+	if out.Code != 200 || strings.Count(body, "</script>") != 1 ||
+		!strings.Contains(body, `<script nonce="`+frame.nonce+`">`) ||
+		!strings.Contains(out.Header().Get("Content-Security-Policy"), "'nonce-"+frame.nonce+"'") {
+		t.Fatal("frame script or nonce changed")
+	}
+	_, data, ok := strings.Cut(body, "const initial = ")
+	var initial struct {
+		Context map[string]map[string]string
+	}
+	if !ok || json.NewDecoder(strings.NewReader(data)).Decode(&initial) != nil || initial.Context["provider"]["name"] != name {
+		t.Fatal("provider name did not survive the wrapper's JSON encoding")
+	}
+}
+
 func TestPluginHostedLoad(t *testing.T) {
 	testenv.IsolateAccounts(t)
 	t.Setenv("MAGPIE_ADDR", "127.0.0.1:3456")
@@ -119,7 +141,7 @@ func TestPluginHostedLoad(t *testing.T) {
 	}
 	out := httptest.NewRecorder()
 	frame.ServeHTTP(out, httptest.NewRequest("GET", "relaypage://probe/", nil))
-	if out.Code != 200 || !strings.Contains(strings.Join(strings.Fields(out.Body.String()), " "), "const localService = true") {
+	if out.Code != 200 || !strings.Contains(out.Body.String(), `"localService":true`) {
 		t.Fatal("native launchers need a service watchdog even with an empty service field")
 	}
 	req := httptest.NewRequest("POST", "relaypage://probe/load", strings.NewReader(`{"document":1,"state":"timeout"}`))

@@ -227,17 +227,20 @@ func (d *Dashboard) quotaTable(c *ui.Context, cards []provider.SubscriptionQuota
 				arrow = "↓"
 			}
 			if d.quotaDesc == quotaDescendingFirst(name) {
-				tip += " · 点击反向排序"
+				tip += "，点击反向排序"
 			} else {
-				tip += " · 点击恢复默认顺序"
+				tip += "，点击恢复默认顺序"
 			}
 		}
 		button := widgets.Flex(widgets.Action(c, key, func() { d.SortQuota(name) }))
 		widgets.Tip(c, button.Height(34).Justify(ui.Start).Gap(4), tip).Children(func() {
-			label := widgets.Label(c, name, 14, widgets.Body).MinWidth(0).Shrink(1)
+			// The button's flex basis must match the data cells below it.
+			label := widgets.Label(c, name, 14, widgets.Body).MinWidth(0).Shrink(1).MarginLeft(6)
 			if arrow != "" {
 				label.TextColor(widgets.Ink).FontWeight(650)
-				widgets.Label(c, arrow, 14, widgets.Ink).Shrink(0)
+				widgets.Label(c, arrow, 14, widgets.Ink).Shrink(0).MarginRight(5)
+			} else {
+				label.MarginRight(6)
 			}
 		})
 	}
@@ -285,7 +288,7 @@ func (d *Dashboard) tableGroup(c *ui.Context, g quotaGroup, layout quotaTableLay
 		d.Options.TableOpen[id] = !open
 		d.Host.SavePreferences()
 	}).FillWidth().MinHeight(59).PaddingY(6).Gap(layout.gap).Children(func() {
-		ui.Row(c).Width(layout.account).Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Width(layout.account).PaddingX(6).Gap(6).AlignItems(ui.Center).Children(func() {
 			if open {
 				ui.Icon(c, widgets.DownIcon).Size(14, 14).TextColor(widgets.Body)
 			} else {
@@ -297,7 +300,7 @@ func (d *Dashboard) tableGroup(c *ui.Context, g quotaGroup, layout quotaTableLay
 				widgets.Tip(c, widgets.Label(c, name, 14, widgets.Ink).FontWeight(650).TruncateMiddle(), name)
 				note := fmt.Sprintf("%d 个账号", len(g.Accounts))
 				if g.Quota.From != "" {
-					note += " · " + g.Quota.From
+					note += "  " + g.Quota.From
 				}
 				widgets.Tip(c, widgets.Label(c, note, 13, widgets.Body), note)
 			})
@@ -379,7 +382,7 @@ func (d *Dashboard) tableAccount(c *ui.Context, item allowance.QuotaRow, layout 
 			if !open {
 				d.QuotaJump = key
 			}
-		}).Width(layout.account).MinHeight(46).Gap(6).Children(func() {
+		}).Width(layout.account).MinHeight(46).Padding(5, 6).Gap(6).Children(func() {
 			if open {
 				ui.Icon(c, widgets.DownIcon).Size(14, 14).TextColor(widgets.Body)
 			} else {
@@ -413,8 +416,9 @@ func (d *Dashboard) tableAccount(c *ui.Context, item allowance.QuotaRow, layout 
 				return
 			}
 			details := widgets.Action(c, "余额明细 "+key, func() { d.quotaDetails(reading) })
-			widgets.Tip(c, details.FillWidth().Height(26).Justify(ui.Start), "查看余额明细 · "+q.Balance).Children(func() {
-				widgets.Label(c, q.Balance, 15, widgets.Ink).FontWeight(630).MaxWidthPercent(100)
+			balance := balanceLabel(q.Balance)
+			widgets.Tip(c, details.AlignSelf(ui.Stretch).Height(28).PaddingX(6).MarginX(-6).Justify(ui.Start), "查看余额明细 "+balance).Children(func() {
+				widgets.Label(c, balance, 15, widgets.Ink).FontWeight(630).MaxWidthPercent(100)
 			})
 		}, func() {
 			at := quotaReadAt(reading)
@@ -440,7 +444,8 @@ func (d *Dashboard) quotaTableWindow(c *ui.Context, q provider.SubscriptionQuota
 	key, name := allowance.CardID(q), w.LineName()
 	value, share := allowance.WindowReading(w, d.Options.QuotaUsed, now)
 	elapsed := WindowElapsed(w, now)
-	tip := name + " · " + value
+	caption := windowCaption(name)
+	tip := caption + "  " + value
 	if elapsed >= 0 && share >= 0 {
 		tip += fmt.Sprintf("\n周期已过 %.0f%%，已用 %.1f%%", elapsed, w.Used)
 	}
@@ -474,7 +479,7 @@ func (d *Dashboard) quotaTableWindow(c *ui.Context, q provider.SubscriptionQuota
 		}
 		compact = compact || share < 0
 		if named && compact {
-			widgets.Tip(c, widgets.Label(c, widgets.Fallback(w.Pool, w.Name), 13, widgets.Body), name)
+			widgets.Tip(c, widgets.Label(c, widgets.Fallback(w.Pool, windowCaption(w.Name)), 13, widgets.Body), caption)
 		}
 		widgets.Row(c, 22).Gap(6).Children(func() {
 			if share >= 0 {
@@ -483,7 +488,7 @@ func (d *Dashboard) quotaTableWindow(c *ui.Context, q provider.SubscriptionQuota
 				widgets.Tip(c, widgets.Label(c, value, 13, widgets.Ink).FontWeight(600).MaxWidthPercent(100), value)
 			}
 			if !compact && named {
-				widgets.Tip(c, widgets.Flex(widgets.Label(c, widgets.Fallback(w.Pool, w.Name), 13, widgets.Body)).TextAlign(ui.End), name)
+				widgets.Tip(c, widgets.Flex(widgets.Label(c, widgets.Fallback(w.Pool, windowCaption(w.Name)), 13, widgets.Body)).TextAlign(ui.End), caption)
 			} else if !compact && reset != "" {
 				widgets.Flex(widgets.Label(c, reset, 13, widgets.Body)).TextAlign(ui.End)
 			}

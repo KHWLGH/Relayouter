@@ -413,7 +413,7 @@ func TestBackupGatewayKeyScope(t *testing.T) {
 	form := p.backupImportSheet("fixture"+backup.Ext, b)
 	defer form.Dismiss()
 	tt := ui.NewTester(form.Body, 458, 560)
-	for _, want := range []string{"不含本机设置", "网关密钥", "2 个 · 随偏好设置恢复", at.Local().Format(time.DateTime)} {
+	for _, want := range []string{"不含本机设置", "网关密钥", "2 个，随偏好设置恢复", at.Local().Format(time.DateTime)} {
 		if !tt.HasText(want) {
 			t.Fatal("missing import detail", want, tt.Texts())
 		}
@@ -433,7 +433,7 @@ func backupFixture() *backupStatus {
 		v.Backups = append(v.Backups, b)
 	}
 	return &backupStatus{auto: v, sync: syncStatus{
-		server: "WebDAV · 127.0.0.1", mode: "双向同步", last: "2026-11-07 12:30:00",
+		server: "WebDAV 127.0.0.1", mode: "双向同步", last: "2026-11-07 12:30:00",
 		webDAV: true, interval: "手动", scope: []string{"偏好设置", "记忆"}, restoreScope: []string{"偏好设置"},
 	}}
 }

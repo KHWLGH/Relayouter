@@ -17,14 +17,14 @@ func (d *Manager) fallbackRow(c *ui.Context, p ProviderInfo) {
 	summary := "未设置"
 	switch {
 	case p.fallbacks > 0 && p.globalFallbacks > 0:
-		summary = fmt.Sprintf("%d 项   /   全局 %d 项", p.fallbacks, p.globalFallbacks)
+		summary = fmt.Sprintf("本地 %d 项，全局 %d 项", p.fallbacks, p.globalFallbacks)
 	case p.fallbacks > 0:
 		summary = fmt.Sprintf("%d 项", p.fallbacks)
 	case p.globalFallbacks > 0:
 		summary = fmt.Sprintf("全局 %d 项", p.globalFallbacks)
 	}
 	d.providerRule(c, "路由组", "备用模型", summary, "调整上游限流或故障时的转交顺序", func() {
-		d.editFallbacks("备用模型   /   "+p.Name, p)
+		d.editFallbacks(p.Name+" 的备用模型", p)
 	})
 }
 
@@ -38,7 +38,9 @@ func (d *Manager) editFallbacks(title string, source ProviderInfo) {
 		if err != nil {
 			return nil, err
 		}
-		return &core.Sheet{Title: title, Body: e.view, Apply: e.save}, nil
+		return &core.Sheet{Title: title, Body: e.view, Apply: e.save, Dirty: func() bool {
+			return !slices.Equal(e.values(), e.original)
+		}}, nil
 	})
 }
 

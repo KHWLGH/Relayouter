@@ -61,7 +61,7 @@ func localSyncStatus() syncStatus {
 	}
 	if s.webDAV {
 		if u, err := url.Parse(v.URL); err == nil && u.Host != "" {
-			s.server += " · " + u.Host
+			s.server += " " + u.Host
 		}
 	}
 	if v.FollowServer {
@@ -175,8 +175,11 @@ func (p *backupPage) syncRows(c *ui.Context, s syncStatus) {
 			widgets.Button(c, "配置 WebDAV", false, func() { p.configureWebDAV(s) }).Disabled(p.Saving || p.status.Busy)
 			return
 		}
-		kind, _, _ := strings.Cut(s.server, " · ")
-		widgets.Tip(c, widgets.Flex(widgets.Label(c, kind+" · "+s.mode, 13, widgets.Body)), s.server)
+		kind := s.server
+		if s.webDAV {
+			kind = "WebDAV"
+		}
+		widgets.Tip(c, widgets.Flex(widgets.Label(c, kind+" "+s.mode, 13, widgets.Body)), s.server)
 		widgets.Button(c, "同步状态", false, func() { p.showSyncStatus(s) })
 		widgets.Button(c, "同步预览", true, func() { p.previewSync(s) }).Disabled(p.Saving || p.status.Busy)
 	})
@@ -186,7 +189,7 @@ func (p *backupPage) syncRows(c *ui.Context, s syncStatus) {
 	}
 	widgets.Rule(c)
 	if s.webDAV {
-		settingLink(c, "WebDAV 设置", strings.TrimPrefix(s.server, "WebDAV · "), func() { p.configureWebDAV(s) })
+		settingLink(c, "WebDAV 设置", strings.TrimPrefix(s.server, "WebDAV "), func() { p.configureWebDAV(s) })
 		if len(s.restoreScope) > 0 {
 			settingLink(c, "从远端恢复", "用服务器配置覆盖本机", func() { p.restoreRemote(s) })
 		}

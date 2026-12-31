@@ -162,9 +162,13 @@ func (e *agentOrder) view(c *ui.Context) {
 			dragHandle(c, id)
 			widgets.Brand(c, id, a.Icon, 24)
 			widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
-				widgets.Tip(c, widgets.Label(c, a.Name, 14, widgets.Ink).FontWeight(600), a.Name)
-				name := a.status() + " · " + a.modelLabel()
-				widgets.Tip(c, widgets.Label(c, name, 12, widgets.Body), name)
+				name := widgets.MagpieCaption(a.Name)
+				widgets.Tip(c, widgets.Label(c, name, 14, widgets.Ink).FontWeight(600).TruncateMiddle(), name)
+				widgets.Row(c, 17).Gap(8).Children(func() {
+					status, model := a.connectionStatus(), a.modelLabel()
+					widgets.Tip(c, widgets.Label(c, status, 12, widgets.Body).MaxWidthPercent(48), status)
+					widgets.Tip(c, widgets.Flex(widgets.Label(c, model, 12, widgets.Body)).TruncateMiddle(), model)
+				})
 			})
 			switch {
 			case e.hidden[id]:

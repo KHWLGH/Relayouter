@@ -57,7 +57,7 @@ func claudeMarketOptions(lib *ResourceLibrary, plugins []library.ClaudeMarketPlu
 		_, have := lib.bundles[p.Name]
 		title := p.Name
 		if p.Title != "" && p.Title != p.Name {
-			title = bundleText(p.Title) + " · " + p.Name
+			title = bundleText(p.Title) + "  " + p.Name
 		}
 		var meta []string
 		if have {
@@ -70,7 +70,7 @@ func claudeMarketOptions(lib *ResourceLibrary, plugins []library.ClaudeMarketPlu
 		}
 		options = append(options, bundleOption{
 			name: p.Name, title: title, description: bundleText(p.Description),
-			meta: strings.Join(meta, " · "), keywords: bundleText(strings.Join(p.Tags, " ")),
+			meta: strings.Join(meta, "  "), keywords: bundleText(strings.Join(p.Tags, " ")),
 			have: have, disabled: have,
 		})
 	}
@@ -95,7 +95,7 @@ func bundleOptions(lib *ResourceLibrary, kind string, p *library.PluginProbe) []
 			option.disabled = true
 			meta = append(meta, "已有同名"+old.kind)
 		case have:
-			meta = append(meta, "已安装 · 将替换")
+			meta = append(meta, "将替换已安装版本")
 		}
 		if item.Remote {
 			meta = append(meta, "外部仓库")
@@ -106,7 +106,7 @@ func bundleOptions(lib *ResourceLibrary, kind string, p *library.PluginProbe) []
 		if item.Version != "" {
 			meta = append(meta, bundleText(item.Version))
 		}
-		option.meta = strings.Join(meta, " · ")
+		option.meta = strings.Join(meta, "  ")
 		options = append(options, option)
 	}
 	return options

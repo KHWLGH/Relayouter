@@ -3,12 +3,12 @@ package resources
 import (
 	"cmp"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/library"
-	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
@@ -19,6 +19,9 @@ type subagentEditor struct {
 	models                     subagentModels
 	agents                     []assignment
 	projectAgents              []string
+	projectOnly                bool
+	recent                     string
+	readRecent                 bool
 	model, effort              string
 	manual                     bool
 	skills, servers            subagentLinks
@@ -58,6 +61,16 @@ func newSubagentEditor(saved *library.Library, s library.Subagent, models subage
 	return e
 }
 
+func (e *subagentEditor) watchEdits() func() bool {
+	agents := chosenAgents(e.agents)
+	model, effort, shape := e.model, e.effort, e.shape
+	skills, servers := e.skills.text, e.servers.text
+	return func() bool {
+		return e.model != model || e.effort != effort || e.shape != shape || e.front != e.initialFront ||
+			e.skills.text != skills || e.servers.text != servers || !slices.Equal(chosenAgents(e.agents), agents)
+	}
+}
+
 func (e *subagentEditor) fields(c *ui.Context, d *Library, parent *core.Sheet) {
 	if e.original.File != "" {
 		widgets.Paragraph(c, "保存时会同步更新关联的外部文件。")
@@ -73,12 +86,25 @@ func (e *subagentEditor) fields(c *ui.Context, d *Library, parent *core.Sheet) {
 	}
 }
 
+func (e *subagentEditor) targetAgents() (global, project []string) {
+	if e.projectOnly {
+		return []string{}, chosenAgents(e.agents)
+	}
+	return chosenAgents(e.agents), e.projectAgents
+}
+
 func (e *subagentEditor) modelField(c *ui.Context, d *Library, parent *core.Sheet) {
 	id := strings.TrimSpace(e.model)
 	current := e.models.byID[id]
-	selected := append(chosenAgents(e.agents), e.projectAgents...)
+	global, project := e.targetAgents()
+	selected := withInstallAgents(global, project)
 	open := func() {
-		d.Host.PromptSheet(e.models.picker(id, selected, func(next string) {
+		models := e.models
+		if !slices.Contains(global, "opencode") && slices.Contains(project, "opencode") {
+			models.openCode = maps.Clone(models.openCode)
+			models.openCode["opencode"] = models.projectOpenCode
+		}
+		d.Host.PromptSheet(models.picker(id, selected, func(next string) {
 			e.model = next
 			_, ok := e.models.byID[next]
 			e.manual = !ok
@@ -99,7 +125,7 @@ func (e *subagentEditor) modelField(c *ui.Context, d *Library, parent *core.Shee
 				current.mark(c)
 				title := current.name
 				if id != "" && current.source != "" {
-					title += " · " + current.source
+					title += "  " + current.source
 				}
 				widgets.Tip(c, widgets.Flex(widgets.Label(c, title, 14, widgets.Ink)), cmp.Or(id, title))
 				ui.Icon(c, widgets.DownIcon).Size(15, 15).TextColor(widgets.Body)
@@ -107,43 +133,32 @@ func (e *subagentEditor) modelField(c *ui.Context, d *Library, parent *core.Shee
 			widgets.Quick(c, "edit", "手动输入模型 ID", func() { e.manual = true })
 		})
 	}
-	codex := hasCodex(selected)
-	claude := includesAgent(selected, "claude")
-	openCode := includesAgent(selected, "opencode")
-	var allowed []string
-	if codex {
-		allowed = e.models.codexModel(id).efforts
-	}
 	values := []widgets.NamedValue{{Name: "默认"}}
 	for _, value := range library.SubagentEfforts {
-		if len(allowed) == 0 || slices.Contains(allowed, value) {
+		if value == e.effort || e.models.checkTargets("", id, value, selected) == nil {
 			values = append(values, widgets.NamedValue{Value: value, Name: value})
 		}
 	}
 	widgets.NamedChoice(c, "推理强度", &e.effort, values)
-	if len(selected) > 0 && !codex && !claude && !openCode {
-		widgets.Paragraph(c, "当前分配的 Agent 自行决定模型和推理强度。")
+	e.models.showTargets(c, id, e.effort, global, project)
+	if role := e.original.Name; role != "" {
+		widgets.LinkRow(c, "角色模型追踪", "已保存角色 "+bundleText(role), func() {
+			d.traceSubagentRole(role)
+		})
 	}
-	if id != "" && claude && !claudeModelID(id) {
-		widgets.Paragraph(c, "Claude Code 将自行选择模型。如需指定，请选择 Claude Code 别名或填写 claude- 开头的模型 ID。")
+	if hasCodex(selected) {
+		if !e.readRecent && d.Running != nil && d.Running.Server != nil {
+			e.recent = recentCodexModel(d.Running.Server.Recent())
+			e.readRecent = true
+		}
+		if e.recent != "" {
+			widgets.KeyValue(c, "最近实际模型（全部 Codex 子 Agent）", e.recent)
+		} else if e.original.Name == "" {
+			widgets.Paragraph(c, "保存后可在角色模型追踪中核对请求和实际回复模型。")
+		}
 	}
-	if id != "" && openCode {
-		widgets.Paragraph(c, "OpenCode 使用「供应商/模型」格式的 ID，需要先在本机接入该供应商。")
-	}
-	if codex {
-		if gateway := e.models.gateway; gateway != "" {
-			label := cmp.Or(e.models.byID[gateway].name, gateway)
-			if gateway == provider.CodexSubagentLead {
-				label = "跟随主模型"
-			}
-			widgets.Paragraph(c, "Codex 网关优先使用「"+label+"」。可在 Agents 的子 Agent 路由模型中修改。")
-		}
-		if claudeModelID(id) {
-			widgets.Paragraph(c, "该模型仅写入 Claude Code 配置，Codex 由主 Agent 或网关选择。")
-		}
-		if err := e.models.checkEffort("子 Agent", id, e.effort); err != nil {
-			widgets.Paragraph(c, err.Error())
-		}
+	if err := e.models.checkTargets("子 Agent", id, e.effort, selected); err != nil {
+		widgets.Paragraph(c, err.Error())
 	}
 }
 
@@ -154,23 +169,22 @@ func (e *subagentEditor) build(name, description, prompt string) (library.Subage
 	}
 	next.Name, next.Prompt, next.Description = name, prompt, description
 	next.Model, next.Effort = strings.TrimSpace(e.model), e.effort
-	next.Agents = chosenAgents(e.agents)
+	global, project := e.targetAgents()
+	next.Agents = global
 	next.Skills, next.MCP = widgets.SplitList(e.skills.text), widgets.SplitList(e.servers.text)
 	if err := checkSubagentEdit(e.saved, e.original, next); err != nil {
 		return next, err
 	}
-	if hasCodex(next.Agents) || hasCodex(e.projectAgents) {
-		// Recheck at save time, as the gateway or catalog may have changed.
-		models := readSubagentModels()
-		_, wasListed := e.models.byID[next.Model]
-		_, listed := models.byID[next.Model]
-		if wasListed && !listed || models.gateway != e.models.gateway ||
-			!slices.Equal(models.codexModel(next.Model).efforts, e.models.codexModel(next.Model).efforts) {
+	selected := withInstallAgents(next.Agents, project)
+	models := e.models
+	if hasCodex(selected) || includesAgent(selected, "claude") || includesAgent(selected, "opencode") {
+		models = readSubagentModels()
+		if !models.sameTargets(e.models, next.Model, next.Agents, project) {
 			return next, core.ErrChanged
 		}
-		if err := models.checkEffort(name, next.Model, next.Effort); err != nil {
-			return next, err
-		}
+	}
+	if err := models.checkTargets(name, next.Model, next.Effort, selected); err != nil {
+		return next, err
 	}
 	// Pass an explicit empty slice when the last header key was the model.
 	// A nil slice restores the old header, undoing a reset on the next read.

@@ -109,6 +109,14 @@ func agentGroup(o *agent.Option) bool {
 	return o.Group == agent.RoutingGroups || strings.HasPrefix(o.Ref, provider.GroupPrefix)
 }
 
+// Display labels commonly spell a catalog reference as "Provider / Model".
+func agentModelShowsRef(label, ref string) bool {
+	if group, model, ok := strings.Cut(label, " / "); ok {
+		label = strings.TrimSpace(group) + "/" + strings.TrimSpace(model)
+	}
+	return strings.EqualFold(label, ref)
+}
+
 // Ref is the catalog ID. An agent's Value may have its own prefix or
 // be a display name with no provider ID at all.
 func (d *Manager) agentModelIcon(o *agent.Option) (id, icon string) {
@@ -153,7 +161,11 @@ type agentPickerKey struct {
 func (d *Manager) agentSelect(c *ui.Context, name, current string, options []widgets.NamedValue, o *agent.Option, choose func(string)) ui.Element {
 	key := agentPickerKey{name, d.Agents.Data}
 	title := widgets.Fallback(widgets.NameOf(options, current), "默认")
-	b := widgets.Tip(c, ui.ButtonBase(c.Key(key)).Label(name).Cursor(ui.CursorPointer).Height(30).PaddingX(7).Gap(5).Radius(widgets.Tokens.Sizes.CornerRadius), name+"   ·   "+title)
+	tip := name + "\n" + title
+	if current != "" && agentRouteKind(o) != "" {
+		tip += "\n" + agentRoute(current, o)
+	}
+	b := widgets.Tip(c, ui.ButtonBase(c.Key(key)).Label(name).Cursor(ui.CursorPointer).Height(30).PaddingX(7).Gap(5).Radius(widgets.Tokens.Sizes.CornerRadius), tip)
 	p := ui.Local(b, "picker", func() widgets.UsagePicker { return widgets.UsagePicker{} })
 	b.OnClick(func() {
 		if p.Open {
@@ -174,10 +186,9 @@ func (d *Manager) agentSelect(c *ui.Context, name, current string, options []wid
 		hasBrand := o != nil && (o.Ref != "" || o.Direct != "" || o.Icon != "" || o.GroupIcon != "")
 		if hasBrand || strings.Contains(name, "模型") {
 			d.agentModelBrand(c, o, 18)
-		} else {
-			widgets.Icon(c, "switch", 15, widgets.Body)
 		}
-		widgets.Flex(widgets.Label(c, title, 13, widgets.Ink))
+		widgets.Flex(widgets.Label(c, title, 13, widgets.Ink)).TruncateMiddle()
+		ui.Icon(c, widgets.DownIcon).Size(13, 13).Shrink(0).TextColor(widgets.Body)
 	})
 	if p.Open {
 		p.Popup(c, b, name, current, false, true, func(value string) {

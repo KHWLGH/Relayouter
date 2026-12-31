@@ -23,7 +23,10 @@ func (d *Editor) editSearchModels(field Preference) {
 		}
 		defer provider.Hold()()
 		e := newSearchModelEditor(s, gateway.Searchers())
-		return &core.Sheet{Title: field.Title, Body: e.view, Apply: e.save, Success: func(string) {
+		initial := slices.Clone(e.order)
+		return &core.Sheet{Title: field.Title, Body: e.view, Apply: e.save, Dirty: func() bool {
+			return !slices.Equal(e.values(), initial)
+		}, Success: func(string) {
 			d.Tell("已保存备用搜索模型")
 		}}, ctx.Err()
 	})
@@ -57,16 +60,16 @@ func newSearchModelEditor(s settings.Settings, searchers []gateway.SearcherChoic
 		name := cmp.Or(choice.Provider.Shown(), id)
 		// A bare provider follows its current default, even if the model changes.
 		if choice.Service {
-			add(id, name+" · 搜索服务")
+			add(id, name+"搜索服务")
 			continue
 		}
-		add(id, name+" · 自动选择模型")
+		add(id, name+"（自动选择模型）")
 		if choice.Search {
-			add(id+"/@search", name+" · ChatGPT 搜索")
+			add(id+"/@search", name+" 的 ChatGPT 搜索")
 		}
 		for _, model := range choice.Models {
 			ref := id + "/" + model.ID
-			add(ref, name+" · "+cmp.Or(s.ModelNames[ref], model.Name, model.ID))
+			add(ref, name+"  "+cmp.Or(s.ModelNames[ref], model.Name, model.ID))
 		}
 	}
 	e.order = e.clean(e.original)

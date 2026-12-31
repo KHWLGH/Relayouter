@@ -122,6 +122,7 @@ type providerEditor struct {
 	icon              providerIconDraft
 	urls              endpoints
 	fields            []providerAddress
+	initialAddresses  []string
 	alternates        []*providerAlternate
 	tab, baseAPI      string
 	adding, listOff   bool
@@ -161,7 +162,7 @@ func newProviderEditor(p *provider.Provider) *providerEditor {
 		add("responses", "OpenAI Responses", "https://…/v1", &v.urls.responses)
 		add("anthropic", "Anthropic Messages", "https://…", &v.urls.anthropic)
 		add("gemini", "Google Gemini", "https://…/v1beta", &v.urls.gemini)
-		add("decide", "决策 API · System One", "https://…/v1", &v.urls.decide)
+		add("decide", "System One 决策 API", "https://…/v1", &v.urls.decide)
 		add("decisions", "OpenAI Decisions", "https://…/v1", &v.urls.decisions)
 		add("models", "模型列表地址", "完整的模型列表 URL", &v.urls.models)
 		add("media", "媒体 API 地址", "图片与视频的 API 根地址", &v.urls.media)
@@ -171,10 +172,19 @@ func newProviderEditor(p *provider.Provider) *providerEditor {
 		v.server = provider.AddressOf(v.field(v.baseAPI).initial)
 	}
 	v.restoreWorkspace()
+	v.initialAddresses = v.addressInputs()
 	for _, raw := range p.Addresses {
 		v.alternates = append(v.alternates, &providerAlternate{original: raw})
 	}
 	return v
+}
+
+func (v *providerEditor) addressURL(field providerAddress) string {
+	scheme := "https"
+	if field.api == "remote" || v.preset != nil && v.preset.Kind == provider.KindLocal {
+		scheme = "http"
+	}
+	return provider.WithScheme(field.text, scheme)
 }
 
 // Keep the field targets stable for the icon picker. Each pass starts
@@ -183,11 +193,7 @@ func (v *providerEditor) draftURLs() endpoints {
 	v.urls = addresses(v.before)
 	for _, field := range v.fields {
 		if !field.private || field.replace {
-			scheme := "https"
-			if field.api == "remote" || v.preset != nil && v.preset.Kind == provider.KindLocal {
-				scheme = "http"
-			}
-			*field.target = provider.WithScheme(field.text, scheme)
+			*field.target = v.addressURL(field)
 		}
 	}
 	if v.preset != nil && v.workspace != "" {
@@ -337,29 +343,43 @@ func sameVertex(a, b *provider.Vertex) bool {
 }
 
 func (d *Manager) AddProvider() {
+	d.AddProviderPreset("")
+}
+
+func (d *Manager) AddProviderPreset(id string) {
 	if d.Providers.Data == nil {
 		d.Host.Prepare("添加供应商", func(ctx context.Context) (*core.Sheet, error) {
-			return d.providerSheet(provider.Presets()), ctx.Err()
+			return d.newProviderSheet(provider.Presets(), id), ctx.Err()
 		})
 		return
 	}
-	d.Host.PromptSheet(d.providerSheet(d.Providers.Data.Presets))
+	d.Host.PromptSheet(d.newProviderSheet(d.Providers.Data.Presets, id))
 }
 
-func (d *Manager) providerSheet(presets []provider.PresetDef) *core.Sheet {
+func (d *Manager) newProviderSheet(presets []provider.PresetDef, initial string) *core.Sheet {
 	v := newProviderEditor(&provider.Provider{})
 	v.adding = true
+	// The custom form has its own draft, even if its typed ID matches a preset.
+	drafts := map[string]*providerEditor{"": v}
 	var preset provider.PresetDef
-	choices := []widgets.NamedValue{{Name: "自定义供应商"}}
-	for _, p := range presets {
-		choices = append(choices, widgets.NamedValue{Value: p.ID, Name: p.Name + "   /   " + p.ID})
+	choices := presetOptions(presets)
+	form := &core.Sheet{Title: "添加供应商", Submit: "添加供应商", Width: 580, Back: true}
+	form.Dirty = func() bool {
+		for _, draft := range drafts {
+			if draft.dirty() {
+				return true
+			}
+		}
+		return false
 	}
-	form := &core.Sheet{Title: "添加供应商", Submit: "添加供应商", Width: 580}
+	form.Dismiss = func() {
+		drafts = nil
+		v = nil
+	}
 	choose := func(id string) {
 		if preset.ID == id {
 			return
 		}
-		var next provider.Provider
 		var selected provider.PresetDef
 		if id != "" {
 			i := slices.IndexFunc(presets, func(p provider.PresetDef) bool { return p.ID == id })
@@ -367,35 +387,41 @@ func (d *Manager) providerSheet(presets []provider.PresetDef) *core.Sheet {
 				return
 			}
 			selected = presets[i]
-			var err error
-			next, err = provider.FromPreset(id)
+		}
+		if drafts[id] == nil {
+			next, err := provider.FromPreset(id)
 			if err != nil {
 				form.Issue = core.ErrorText(err)
 				return
 			}
+			draft := newProviderEditor(&next)
+			draft.adding = true
+			drafts[id] = draft
 		}
-		// Keep keys, typed URLs and uploaded pictures scoped to their preset.
-		v, preset, form.Issue = newProviderEditor(&next), selected, ""
-		v.adding = true
+		v, preset, form.Issue = drafts[id], selected, ""
+	}
+	if initial != "" {
+		choose(initial)
+		if preset.ID == "" && form.Issue == "" {
+			form.Issue = "此预设已不可用，请重新选择供应商"
+		}
 	}
 	form.Body = func(c *ui.Context) {
+		c = c.Key(preset.ID)
 		v.tabs(c)
 		if v.tab != "" {
 			v.optionPage(c.Key(v.tab), form)
 			return
 		}
-		widgets.Row(c, 34).Gap(6).Children(func() {
-			title := widgets.Fallback(preset.Name, "搜索供应商预设")
-			widgets.Flex(widgets.PickValue(c, "供应商预设", "03-Providers", title, preset.ID, choices, choose))
+		widgets.Row(c, 42).MarginTop(4).Gap(6).Children(func() {
+			presetField(c, choices, preset, choose)
 			widgets.Segment(c, "自定义供应商", "自定义", preset.ID == "", func() { choose("") })
 			if preset.ID == "" {
 				widgets.Segment(c, "快捷填写", "快捷填写", v.fill.open, func() {
 					v.fill.open = !v.fill.open
-					v.fill.text = ""
 				})
 			}
 		})
-		c = c.Key(preset.ID)
 		v.basicFields(c, form)
 		d.keysLink(c, v.keysURL())
 		d.providerDetect(c, form, v)
@@ -432,7 +458,7 @@ func (d *Manager) OpenProviderField(id, tab, field string) {
 		v := newProviderEditor(p)
 		v.tab = tab
 		v.target = fieldTarget{name: field}
-		form := &core.Sheet{Title: "编辑供应商", Width: 580}
+		form := &core.Sheet{Title: "编辑供应商", Width: 580, Back: true, Dirty: v.dirty}
 		form.Body = func(c *ui.Context) {
 			if p.Account != nil {
 				v.subscriptionFields(c)

@@ -62,7 +62,7 @@ func (d *Manager) proxyListRow(c *ui.Context, rows []proxyRow, row proxyRow) {
 	widgets.Row(c, 42).Gap(6).Children(func() {
 		summary := row.protocol
 		if len(row.members) > 0 {
-			summary = fmt.Sprintf("代理组 · %d 个成员 · %s", len(row.members), widgets.NameOf(proxyModes, row.mode))
+			summary = fmt.Sprintf("%d 个代理，%s", len(row.members), widgets.NameOf(proxyModes, row.mode))
 		}
 		widgets.Flex(widgets.Label(c, row.label(), 14, widgets.Ink)).FontWeight(600)
 		widgets.Label(c, summary, 13, widgets.Body)
@@ -74,7 +74,7 @@ func (d *Manager) proxyListRow(c *ui.Context, rows []proxyRow, row proxyRow) {
 		}).Label("删除代理 " + row.label()).Disabled(row.uses != "")
 	})
 	if row.uses != "" {
-		providerHint(c, "引用位置 · "+row.uses)
+		providerHint(c, "引用位置包括 "+row.uses)
 	}
 	if len(row.models) != 0 {
 		widgets.Row(c.Key("models "+row.id), 42).Children(func() {
@@ -123,7 +123,7 @@ func (d *Manager) proxyForm(rows []proxyRow, v proxyDraft, remove bool) {
 			return
 		}
 		if v.before.uses != "" {
-			providerHint(c, "更改会应用到所有引用位置 · "+v.before.uses)
+			providerHint(c, "更改会应用到所有引用位置包括 "+v.before.uses)
 		}
 		hint := "填写唯一名称"
 		if v.before.id != "" && v.before.name == "" {
@@ -196,7 +196,7 @@ func (v *proxyDraft) groupFields(c *ui.Context, rows []proxyRow) {
 		}
 	}
 	widgets.Row(c, 44).Gap(8).Children(func() {
-		widgets.Label(c, fmt.Sprintf("组成员 · %d", len(v.members)), 14, widgets.Ink)
+		widgets.Label(c, fmt.Sprintf("组成员（%d）", len(v.members)), 14, widgets.Ink)
 		widgets.Flex(widgets.PickValue(c, "添加组成员", "plus", "选择命名代理", "", choices, func(id string) {
 			v.members = append(v.members, id)
 		})).Disabled(len(choices) == 0)

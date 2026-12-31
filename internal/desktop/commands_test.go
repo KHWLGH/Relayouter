@@ -4,10 +4,93 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/relayouter/internal/desktop/history"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/testenv"
 )
+
+func TestCommandAddPreset(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
+	d := fixture()
+	d.find = "添加 硅基流动"
+	results := d.matchingCommands()
+	if len(results) == 0 || results[0].brand != "siliconflow" || results[0].mark != provider.Preset("siliconflow").Icon {
+		t.Fatal("quick find missed the brand or preset alias")
+	}
+	results[0].run()
+	tt := ui.NewTester(d.view, 840, 680)
+	if d.Dialog == nil || d.Dialog.Dirty() || !tt.HasText("SiliconFlow") {
+		t.Fatal("expected the preset in a clean add-provider sheet")
+	}
+}
+
+func TestProviderPresetPicker(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
+	t.Cleanup(func() { widgets.Theme(false) })
+	for _, size := range []struct {
+		w, h int
+		dark bool
+		name string
+	}{{560, 420, true, "small"}, {860, 700, false, "normal"}} {
+		d := fixture()
+		d.Night = size.dark
+		widgets.Theme(size.dark)
+		d.Section = "03-Providers"
+		d.AddProvider()
+		tt := ui.NewTester(d.view, size.w, size.h)
+		tt.SetScale(1.5)
+		click := func(key string) { clickOn(t, tt, key) }
+		click("供应商预设")
+		saveUIPreview(t, tt, "provider-presets-"+size.name)
+		if !tt.Focused("查找供应商预设") {
+			t.Fatal("search was not focused on open")
+		}
+		for _, k := range []struct{ kind, id string }{
+			{"模型厂商", "anthropic"}, {"中转平台", "openrouter"}, {"本地服务", "ollama"}, {"远程服务", provider.RemoteMagpiePreset},
+		} {
+			click("预设分类 " + k.kind)
+			b, ok := tt.Find("选择供应商预设 " + k.id)
+			if !ok || b.X < 0 || b.X+b.W > float32(size.w) || b.Y < 0 || b.Y+b.H > float32(size.h) {
+				t.Fatalf("%dx%d: %s missing or clipped %v", size.w, size.h, k.kind, b)
+			}
+		}
+		click("预设分类 本地服务")
+		tt.Type("cloud")
+		tt.Frame()
+		if !tt.HasText("没有找到匹配的预设") {
+			t.Fatal("local filter included cloud service")
+		}
+		click("重置筛选")
+		tt.Type("本地 localhost")
+		tt.Frame()
+		tt.Key(0, ui.KeyDown)
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+		if !tt.HasText("LM Studio") || !tt.HasText("输入服务器地址") || d.Dialog.Dirty() {
+			t.Fatalf("keyboard selection did not load the local preset: %v", tt.Texts())
+		}
+		click("供应商预设")
+		tt.Type("abc")
+		tt.Frame()
+		click("清除预设搜索")
+		tt.Type("api.deepseek.com")
+		tt.Frame()
+		click("选择供应商预设 deepseek")
+		if !tt.HasText("预设图标") || !tt.HasText("输入OpenAI Chat") || tt.HasText("输入服务器地址") {
+			t.Fatal("host search did not switch forms")
+		}
+		saveUIPreview(t, tt, "provider-preset-selected-"+size.name)
+		click("供应商预设")
+		tt.Key(0, ui.KeyEscape)
+		if d.Dialog == nil || !tt.HasText("DeepSeek") || tt.HasText("预设分类 全部") {
+			t.Fatal("Escape should close only the picker")
+		}
+	}
+}
 
 func TestCommandSearchTargets(t *testing.T) {
 	widgets.LoadDesign()
@@ -18,7 +101,7 @@ func TestCommandSearchTargets(t *testing.T) {
 		{"Codex RTK", "RTK"}, {"Claude Context Mode", "Context Mode"}, {"OpenAI 网关密钥授权", "网关密钥授权"}, {"MCP 复制", "生成项目配置"}, {"MCP run_code", "Hub 工具与说明"},
 		{"导入子智能体", "导入子 Agent"}, {"新建子智能体", "新建子 Agent"}, {"安装技能", "安装技能"},
 		{"技能 自动更新", "技能管理"}, {"MCP Hub", "MCP 管理"}, {"Notebook 工具", "Notebook"}, {"资源 还原", "资源回收站"},
-		{"代码审查 依赖", "技能依赖 · 代码审查"}, {"OpenAI gpt-5.4-mini 模型代理", "模型代理 · gpt-5.4-mini"},
+		{"代码审查 依赖", "技能依赖 代码审查"}, {"OpenAI gpt-5.4-mini 模型代理", "模型代理 gpt-5.4-mini"},
 		{"技能 codex 审查", "代码审查"}, {"Claude 插件 团队", "团队开发工具"}, {"作品 趋势", "用量趋势对照"},
 		{"Relayouter 首次", "用量页首次打开优化"}, {"#5501", "查看请求路由 #5501"},
 	} {

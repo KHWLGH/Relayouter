@@ -17,6 +17,21 @@ import (
 
 func (d *desktop) Refresh() { d.startRefresh(true) }
 
+func (d *desktop) IndexWorkerDone() <-chan struct{} {
+	if d.Refreshing {
+		return d.workerDone
+	}
+	return nil
+}
+
+func (d *desktop) UpdateFinished() {
+	if d.refreshPending && !d.Refreshing {
+		d.refreshPending = false
+		d.Refresh()
+	}
+	d.Settings.Stale = true
+}
+
 // Provider-specific and shared model prices affect the same historical
 // totals. Keep navigation, request selection and session filters intact.
 func (d *desktop) RepriceUsage() {
@@ -87,6 +102,10 @@ func (d *desktop) InvalidateUsage() {
 }
 
 func (d *desktop) startRefresh(force bool) {
+	if d.Updates.Installing {
+		d.refreshPending = true
+		return
+	}
 	if d.Refreshing {
 		d.refreshPending = d.refreshPending || force
 		return
@@ -100,6 +119,7 @@ func (d *desktop) startRefresh(force bool) {
 	done := make(chan struct{})
 	d.workerDone = done
 	idx, cache := d.Index, d.cache
+	worker := d.Updates.Worker
 	go func() {
 		defer close(done)
 		if idx == nil {
@@ -131,7 +151,7 @@ func (d *desktop) startRefresh(force bool) {
 			}
 		}
 		var observed *stats.Watch
-		err := indexworker.Refresh(ctx, force, d.originalCache, func(event stats.Update) {
+		err := indexworker.Refresh(ctx, force, d.originalCache, worker, func(event stats.Update) {
 			if event.Watch != nil {
 				observed = event.Watch
 			}
@@ -143,7 +163,7 @@ func (d *desktop) startRefresh(force bool) {
 				p := event.Page
 				if p == nil {
 					if d.Preview != nil {
-						d.refreshStage = "临时预览 · " + event.Stage
+						d.refreshStage = "临时预览，" + event.Stage
 					}
 					return
 				}

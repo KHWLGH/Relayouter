@@ -41,8 +41,9 @@ func skillCopiesFixture(t *testing.T) (*Library, *resourceDialog, map[string]str
 		t.Fatal(err)
 	}
 	d.skillManagement(readCatalog(t))
-	groupTestClick(t, groupTestView(h.sheet), "发现已有技能")
+	groupTestClick(t, groupTestView(h.sheet), "发现本机资源")
 	h.submit("开始扫描")
+	groupTestClick(t, groupTestView(h.sheet), "同名技能副本")
 	groupTestClick(t, groupTestView(h.sheet), "delta")
 	return d, h, paths
 }

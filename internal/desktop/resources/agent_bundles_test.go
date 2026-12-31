@@ -332,7 +332,7 @@ func TestAgentBundleMarketplaceReplacement(t *testing.T) {
 	h.submit("核对所选")
 	v = editorView(h.sheet)
 	v.Frame()
-	if !v.HasText("新装 2 项 · 替换 1 项") || v.HasText("分配给 Agent") {
+	if !v.HasText("新装 2 项，替换 1 项") || v.HasText("分配给 Agent") {
 		t.Fatal(v.Texts())
 	}
 	writeBundleVersion(t, root, "berry", "2.0")
@@ -470,7 +470,7 @@ func TestAgentBundleUpdateBatchAndWarnings(t *testing.T) {
 				t.Fatal("confirmed update failed")
 			}
 			d.bundleDetails(lib, row)
-			if err := narrowBundleView(h.sheet).Click("本地扫描"); err != nil {
+			if err := narrowBundleView(h.sheet).Click("内容检查"); err != nil {
 				t.Fatal(err)
 			}
 			v = narrowBundleView(h.sheet)

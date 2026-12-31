@@ -164,13 +164,19 @@ func (d *desktop) workspaceActions(c *ui.Context) {
 			}
 		case "Agents":
 			d.PluginActions(c, "agents", "", "")
-			widgets.IconButton(c, "sort", "排序与显示", false, d.EditAgentOrder).Disabled(d.Agents.Busy || d.Saving || d.Agents.Data == nil || len(d.Agents.Data.Items) == 0)
+			if d.Agents.Data != nil && len(d.Agents.Data.Items) == 0 {
+				return
+			}
+			if d.Agents.Data != nil {
+				widgets.IconButton(c, "sort", "排序与显示", false, d.EditAgentOrder).Disabled(d.Agents.Busy || d.Saving)
+			}
 		case "03-Providers":
 			if d.Sub == "路由组" {
 				widgets.Tip(c, widgets.IconButton(c, "plus", "新建路由组", true, func() { d.EditGroup("") }).Disabled(d.Providers.Data == nil), "新建路由组   Ctrl N")
+			} else if d.Providers.Data != nil && len(d.Providers.Data.Items) == 0 {
+				widgets.Button(c, "代理管理", false, d.ManageProxies).Disabled(d.Saving || d.Providers.Busy)
 			} else {
-				widgets.IconButton(c, "额度", "登录订阅", false, d.ChooseLogin)
-				widgets.Tip(c, widgets.IconButton(c, "plus", "添加供应商", true, d.AddProvider).Disabled(d.Providers.Data == nil), "添加供应商   Ctrl N")
+				d.ProviderActions(c)
 			}
 		case "Gateway":
 			if d.Sub == "" {
@@ -188,7 +194,7 @@ func (d *desktop) workspaceActions(c *ui.Context) {
 			}
 			d.PluginActions(c, "library", "", "")
 			widgets.IconButton(c, "trash", "回收站", false, func() { d.Visit("Library", "回收站") })
-			widgets.IconButton(c, "folder", "扫描本机资源", false, d.Discover).Disabled(d.Shelf.Busy || d.Saving)
+			widgets.IconButton(c, "folder", "发现本机资源", false, d.Discover).Disabled(d.Shelf.Busy || d.Saving)
 			widgets.IconButton(c, "switch", "同步分配", true, d.SyncLibrary).Disabled(d.Shelf.Data == nil || d.Shelf.Busy || d.Saving)
 		case "Artifacts":
 			d.ArtifactActions(c)
@@ -243,6 +249,8 @@ func (d *desktop) workView(c *ui.Context) {
 		}
 		if d.prefError != "" {
 			widgets.Paragraph(c, d.prefError)
+		} else if d.recoveredFile != "" {
+			widgets.Paragraph(c, "已重建本机偏好，原文件另存为 "+d.recoveredFile+"。请在通用和网络与共享中检查后台设置。")
 		}
 		if issue := d.Settings.Issue; issue != "" {
 			widgets.Tip(c, widgets.Action(c, "重试读取设置", d.Reload).FillWidth().Height(38).PaddingX(8).Background(widgets.Shade), issue).Children(func() {
@@ -309,7 +317,7 @@ func (d *desktop) writeChange(message string, apply func() error, done func(bool
 			return
 		}
 		d.Win.Update(func() {
-			d.Saving = false
+			d.finishSave(err)
 			if err != nil {
 				d.Tell(core.ErrorText(err))
 			} else {

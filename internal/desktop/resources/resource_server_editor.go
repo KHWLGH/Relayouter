@@ -138,6 +138,16 @@ func newServerEditor(s *library.Server) *serverEditor {
 	}
 }
 
+func (e *serverEditor) watchEdits(options []assignment) func() bool {
+	before := *e
+	before.env, before.headers = slices.Clone(e.env), slices.Clone(e.headers)
+	agents := chosenAgents(options)
+	return func() bool {
+		before.showDetails = e.showDetails
+		return !reflect.DeepEqual(before, *e) || !slices.Equal(agents, chosenAgents(options))
+	}
+}
+
 func (e *serverEditor) body(c *ui.Context) {
 	s := e.original
 	widgets.Input(c, "名称", "MCP 服务名称", &e.name)
@@ -177,7 +187,7 @@ func (e *serverEditor) body(c *ui.Context) {
 		widgets.KeyValue(c, "已配置请求头", widgets.Number(len(s.Headers)))
 	}
 	if s.Hidden {
-		widgets.KeyValue(c, "已禁用 · 保留分配", strings.Join(s.Paused, "、"))
+		widgets.KeyValue(c, "已禁用，保留分配", strings.Join(s.Paused, "、"))
 	} else if s.Name != "" {
 		widgets.KeyValue(c, "已分配给", strings.Join(s.Agents, "、"))
 	}
@@ -226,35 +236,83 @@ func (e *serverEditor) server() (library.Server, error) {
 }
 
 func (d *Library) editServer(old string) {
-	d.Host.Prepare("MCP 服务", func(context.Context) (*core.Sheet, error) {
-		current := &library.Server{Transport: "stdio"}
-		title := "添加 MCP 服务"
-		if old != "" {
-			var err error
-			current, err = storedServer(old)
+	dir := d.projectFilter
+	d.Host.Prepare("MCP 服务", func(ctx context.Context) (*core.Sheet, error) {
+		if old == "" {
+			lib, err := ReadLibrary(ctx)
 			if err != nil {
 				return nil, err
 			}
-			title = "编辑 MCP 服务"
+			if _, err := installProject(lib.projects, dir); err != nil {
+				return nil, err
+			}
+			return newServerSheet(lib, nil, dir, d.Tell), nil
+		}
+		current, err := storedServer(old)
+		if err != nil {
+			return nil, err
 		}
 		editor := newServerEditor(current)
-		return &core.Sheet{Back: true, Title: title, Body: editor.body, Apply: func(context.Context) (string, error) {
+		return &core.Sheet{Back: true, Title: "编辑 MCP 服务", Dirty: editor.watchEdits(nil), Body: editor.body, Apply: func(context.Context) (string, error) {
 			s, err := editor.server()
 			if err != nil {
 				return "", err
 			}
-			if old != "" {
-				latest, err := storedServer(old)
-				if err != nil {
-					return "", err
-				}
-				if !reflect.DeepEqual(latest, current) {
-					return "", core.ErrChanged
-				}
+			latest, err := storedServer(old)
+			if err != nil {
+				return "", err
+			}
+			if !reflect.DeepEqual(latest, current) {
+				return "", core.ErrChanged
 			}
 			return changeResult("已保存服务", libraryResult(library.SaveServer(old, s)))
 		}, Success: d.Tell}, nil
 	})
+}
+
+func (d *Library) addServer(lib *ResourceLibrary) {
+	d.OpenResourceMarket(lib, "MCP 服务")
+}
+
+// Prefill the draft, keeping the original blank so that validation and
+// the add operation never treat the proposed name as an existing server.
+func serverDraft(custom *library.Custom) *serverEditor {
+	editor := newServerEditor(&library.Server{Transport: "stdio"})
+	if custom != nil {
+		editor.name, editor.transport = custom.Name, custom.Transport
+		editor.command, editor.args = custom.Command, strings.Join(custom.Args, "\n")
+		editor.address = custom.URL
+	}
+	return editor
+}
+
+func (d *Library) newServerForm(lib *ResourceLibrary, custom *library.Custom, dir string, done func(string)) {
+	if _, err := installProject(lib.projects, dir); err != nil {
+		d.Tell(err.Error())
+		return
+	}
+	form := newServerSheet(lib, custom, dir, done)
+	form.Submit = "确认添加"
+	d.Host.PromptSheet(form)
+}
+
+func newServerSheet(lib *ResourceLibrary, custom *library.Custom, dir string, done func(string)) *core.Sheet {
+	editor := serverDraft(custom)
+	options := installTargets(lib, "MCP 服务", dir)
+	return &core.Sheet{Back: true, Title: "添加 MCP 服务", Dirty: editor.watchEdits(options), Body: func(c *ui.Context) {
+		installScope(c, dir, chosenAgents(options))
+		editor.body(c)
+		pickAgents(c, options)
+	}, Apply: func(ctx context.Context) (string, error) {
+		s, err := editor.server()
+		if err != nil {
+			return "", err
+		}
+		return installServer(ctx, lib, dir, s.Name, s.Transport, chosenAgents(options), func(global []string) (*library.Result, error) {
+			s.Agents = global
+			return library.SaveServer("", s)
+		})
+	}, Success: done}
 }
 
 // Detail may contain stderr, the full URL or credentials. Only render

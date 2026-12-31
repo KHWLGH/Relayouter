@@ -35,6 +35,16 @@ func ChartPointer(c *ui.Context, chart ui.Element) (float32, float32, bool) {
 // tips behind menus. Its toolbar grace period would otherwise skip the
 // delay on the next row. Keep a separate rest time for each target.
 func Tip(c *ui.Context, target ui.Element, text string) ui.Element {
+	return showTip(c, target, text, false)
+}
+
+// Keep a multi-line card readable even when the pointer is on its edge
+// and the popup flips above it near the bottom of the window.
+func CardTip(c *ui.Context, target ui.Element, text string) ui.Element {
+	return showTip(c, target, text, true)
+}
+
+func showTip(c *ui.Context, target ui.Element, text string, outside bool) ui.Element {
 	if text == "" {
 		return target
 	}
@@ -70,16 +80,24 @@ func Tip(c *ui.Context, target ui.Element, text string) ui.Element {
 				tip.Size(0, 0)
 				return
 			}
-			// Both coordinates are in content DIPs, including list scrolling
-			// and window zoom. Let MyGo flip the bubble at window edges.
-			point := ui.Box(c).Absolute().Left(x).Top(y).Size(1, 1).IgnoreInput(true)
-			tip.AttachTo(point, ui.AnchorBottomLeft, ui.AnchorTopLeft).MarginTop(18).AttachEdgeMargin(6)
 		} else if !target.FocusVisible() {
 			tip.Size(0, 0)
 			return
 		}
+		if !over {
+			tip.AttachTo(target, ui.AnchorBottom, ui.AnchorTop).MarginTop(9)
+		} else {
+			// Keep the horizontal origin at the pointer. A card excludes
+			// its entire height on either side when the bubble flips.
+			height, gap := float32(1), float32(18)
+			if outside {
+				y, height, gap = rest.bounds.Y, rest.bounds.H, 9
+			}
+			point := ui.Box(c).Absolute().Left(x).Top(y).Size(1, height).IgnoreInput(true)
+			tip.AttachTo(point, ui.AnchorBottomLeft, ui.AnchorTopLeft).MarginTop(gap)
+		}
 		w, h := c.Size()
-		tip.MaxWidth(min(340, w-16)).MaxHeight(h-16).Padding(6, 9).Radius(6).
+		tip.AttachEdgeMargin(8).MaxWidth(min(340, w-16)).MaxHeight(h-16).Padding(8, 11).Radius(6).
 			Background(Ink).TextColor(Reverse).FontSize(13).Font(c.Theme().Font).
 			Children(func() { ui.Text(c, text) })
 	})

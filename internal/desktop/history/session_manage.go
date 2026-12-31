@@ -161,7 +161,7 @@ type sessionOutcome struct {
 }
 
 func (o *sessionOutcome) reject(name, reason string) {
-	o.issues = append(o.issues, name+" · "+core.ErrorText(errors.New(reason)))
+	o.issues = append(o.issues, name+"  "+core.ErrorText(errors.New(reason)))
 }
 
 func (d *Browser) reportSessionOutcome(message string, out sessionOutcome) {
@@ -391,7 +391,7 @@ func (d *Browser) TrashView(c *ui.Context, rows *[]sessions.Trashed) {
 		widgets.Row(c, 78).Gap(16).Children(func() {
 			widgets.Flex(ui.Column(c)).Gap(7).Children(func() {
 				widgets.Tip(c, widgets.Label(c, name, 15, widgets.Ink).FontWeight(640), name)
-				widgets.Tip(c, widgets.Label(c, strings.Join(info, "   ·   "), 13, widgets.Body), s.Cwd)
+				widgets.Tip(c, widgets.Label(c, strings.Join(info, "，"), 13, widgets.Body), s.Cwd)
 			})
 			if s.Size > 0 {
 				widgets.Label(c, widgets.ByteLabel(s.Size), 13, widgets.Body)
@@ -466,7 +466,7 @@ func (d *Browser) GatewayRecording() {
 		on := cfg.GatewayConversations
 		return &core.Sheet{Title: "网关会话记录", Submit: widgets.SwitchText(on) + "记录", Transient: true, Body: func(c *ui.Context) {
 			widgets.KeyValue(c, "在本机记录", widgets.EnabledText(on))
-			widgets.LinkRow(c, "保留策略", keep+" · "+limit, func() {
+			widgets.LinkRow(c, "保留策略", keep+"  "+limit, func() {
 				d.editGatewayRetention(cfg.GatewayKeepDays, cfg.GatewayKeepMB)
 			})
 			ui.Box(c).Height(16)

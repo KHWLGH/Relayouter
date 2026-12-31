@@ -57,12 +57,19 @@ func (v *providerEditor) basicFields(c *ui.Context, form *core.Sheet) {
 	v.mainAddress(c, form)
 	if v.adding {
 		hint := "本机或内网服务可留空"
-		if v.preset != nil && v.preset.KeyHint != "" {
-			hint = v.preset.KeyHint
-		} else if v.before.IsVertex() {
+		switch {
+		case v.before.IsVertex():
 			hint = "留空使用 Google 凭据"
-		} else if v.before.IsBedrock() {
+		case v.before.IsBedrock():
 			hint = "也可在请求与认证中填写 AWS 访问密钥"
+		case v.preset != nil && v.preset.NoKey && v.preset.Kind == provider.KindRelay:
+			hint = "使用免费模型时可留空"
+		case v.preset != nil && v.preset.KeyHint != "":
+			hint = v.preset.KeyHint
+		case v.preset != nil && v.preset.NoKey:
+			hint = "可选，服务启用认证时填写"
+		case v.preset != nil && v.preset.Kind != provider.KindLocal:
+			hint = "填写 " + widgets.MagpieCaption(v.preset.Name) + " 的 API Key"
 		}
 		widgets.Row(c, 42).Gap(8).Children(func() {
 			widgets.Label(c, "API Key", 13, widgets.Body).Width(64)

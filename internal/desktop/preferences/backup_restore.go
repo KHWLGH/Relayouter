@@ -47,7 +47,7 @@ func backupParts(b backup.Bundle, parts *backup.Parts) []backupPart {
 		rows = append(rows, backupPart{name, description, selected})
 	}
 	if b.Providers != nil || b.Groups != nil || b.Searches != nil || b.Plugins != nil || b.Proxies != nil || b.AutoGroups != nil || len(b.Order)+len(b.GroupOrder) > 0 {
-		add("供应商与路由组", fmt.Sprintf("%d 个供应商 · %d 个组", len(b.Providers), len(b.Groups)), &parts.Providers)
+		add("供应商与路由组", fmt.Sprintf("%d 个供应商 %d 个组", len(b.Providers), len(b.Groups)), &parts.Providers)
 	}
 	if b.Settings != nil || b.GatewayKeys != nil {
 		add("偏好设置", "不含本机设置", &parts.Settings)
@@ -59,7 +59,7 @@ func backupParts(b backup.Bundle, parts *backup.Parts) []backupPart {
 		add("Agent 配置", fmt.Sprintf("%d 个字段", len(b.Agents)), &parts.Agents)
 	}
 	if b.AgentFiles != nil && len(*b.AgentFiles) > 0 {
-		add("Agent 自有设置文件", fmt.Sprintf("%d 份 · 按键合并", len(*b.AgentFiles)), &parts.AgentFiles)
+		add("Agent 自有设置文件", fmt.Sprintf("%d 份，按键合并", len(*b.AgentFiles)), &parts.AgentFiles)
 	}
 	if l := b.Library; l != nil {
 		items := []string{fmt.Sprintf("指令集 %d", len(l.Texts))}
@@ -69,16 +69,16 @@ func backupParts(b backup.Bundle, parts *backup.Parts) []backupPart {
 		if !l.Leaves(library.PartMCP) {
 			items = append(items, fmt.Sprintf("MCP %d", len(l.MCP)))
 		}
-		add("资源库", strings.Join(items, " · "), &parts.Library)
+		add("资源库", strings.Join(items, "，"), &parts.Library)
 	}
 	if b.Memory != nil {
-		add("记忆", fmt.Sprintf("%d 条 · 合并", len(b.Memory.Memories)), &parts.Memory)
+		add("记忆", fmt.Sprintf("%d 条，合并", len(b.Memory.Memories)), &parts.Memory)
 	}
 	if b.Usage != nil {
-		add("用量历史", fmt.Sprintf("%d 次请求 · 合并", b.Usage.Calls), &parts.Usage)
+		add("用量历史", fmt.Sprintf("%d 次请求，合并", b.Usage.Calls), &parts.Usage)
 	}
 	if b.SignIns != nil {
-		add("登录状态", fmt.Sprintf("%d 个账户 · %d 个插件", len(b.SignIns.Logins), len(b.SignIns.Plugins)), &parts.SignIns)
+		add("登录状态", fmt.Sprintf("%d 个账户，%d 个插件", len(b.SignIns.Logins), len(b.SignIns.Plugins)), &parts.SignIns)
 	}
 	return rows
 }
@@ -110,7 +110,7 @@ func (d *Editor) backupImportSheet(name string, bundle backup.Bundle) *core.Shee
 				widgets.Flex(widgets.Label(c, row.description, 13, widgets.Body)).TextAlign(ui.End)
 			})
 			if row.selected == &parts.Settings && settingsKeys && bundle.GatewayKeys != nil {
-				widgets.KeyValue(c, "网关密钥", fmt.Sprintf("%d 个 · 随偏好设置恢复", len(*bundle.GatewayKeys)))
+				widgets.KeyValue(c, "网关密钥", fmt.Sprintf("%d 个，随偏好设置恢复", len(*bundle.GatewayKeys)))
 				if parts.Settings {
 					widgets.Checked(c, "保留本机独有的网关密钥和账户组", &parts.KeepKeysHere)
 				}

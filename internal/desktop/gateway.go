@@ -40,6 +40,8 @@ func (d *desktop) boot() {
 				d.runGateway(allowed && !d.manualGateway)
 			}
 			d.Refreshing = false
+			d.updatedStart.Confirm()
+			d.updatedStart = nil
 			if len(d.TrayPrefs.Picks) > 0 {
 				d.FetchTrayCards()
 			}
@@ -73,7 +75,7 @@ func (d *desktop) StopGateway() {
 func (d *desktop) gatewayError(err error) {
 	msg := core.ErrorText(backend.GatewayError(err))
 	if d.GatewayFailure != msg {
-		d.Tell("网关启动失败   ·   " + msg)
+		d.Tell("网关启动失败，" + msg)
 	}
 	d.GatewayFailure = msg
 	d.updateTray()

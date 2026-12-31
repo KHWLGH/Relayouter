@@ -106,7 +106,13 @@ func TestResourceEditorServerSheet(t *testing.T) {
 	if strings.Contains(strings.Join(view.Texts(), ""), private) {
 		t.Fatal("private fields visible after expanding")
 	}
+	if h.sheet.Dirty() {
+		t.Fatal("revealing fields marked a server as modified")
+	}
 	enterEditorText(t, view, "请求头 1", "X-Renamed")
+	if !h.sheet.Dirty() {
+		t.Fatal("header rename did not mark a server as modified")
+	}
 	if err := view.Click("移除请求头 2"); err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +249,13 @@ func TestResourceEditorTextResources(t *testing.T) {
 	h.submit("")
 	d.editResource("子 Agent", "reviewer")
 	view = editorView(h.sheet)
+	if h.sheet.Dirty() {
+		t.Fatal("opening a saved role marked it as modified")
+	}
 	enterEditorText(t, view, "模型", "other")
+	if !h.sheet.Dirty() {
+		t.Fatal("model edit is missing from draft")
+	}
 	enterEditorText(t, view, "技能名称   /   每行一个", "missing")
 	if _, err := h.sheet.Apply(t.Context()); err == nil {
 		t.Fatal("unknown skill accepted")

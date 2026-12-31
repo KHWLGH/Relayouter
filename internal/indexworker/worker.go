@@ -72,10 +72,13 @@ func Run(force bool) error {
 	})
 }
 
-func Refresh(ctx context.Context, force bool, originalCache string, report func(stats.Update)) error {
-	path, err := os.Executable()
-	if err != nil {
-		return err
+func Refresh(ctx context.Context, force bool, originalCache, path string, report func(stats.Update)) error {
+	var err error
+	if path == "" {
+		path, err = os.Executable()
+		if err != nil {
+			return err
+		}
 	}
 	args := []string{Command}
 	if force {

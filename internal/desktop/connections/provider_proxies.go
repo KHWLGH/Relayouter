@@ -96,7 +96,7 @@ func proxyReferences(s *settings.Settings, id string, uses []provider.ProxyUse) 
 			labels = append(labels, fmt.Sprintf("%s %d", item.label, item.n))
 		}
 	}
-	return strings.Join(labels, " · "), models
+	return strings.Join(labels, "，"), models
 }
 
 var errProxyReferences = errors.New("无法读取供应商配置，请检查文件后重试")

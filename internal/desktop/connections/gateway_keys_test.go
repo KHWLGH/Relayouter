@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/budget"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/testenv"
@@ -419,6 +420,32 @@ func TestGatewayKeyConflict(t *testing.T) {
 	}
 }
 
+func TestGatewayKeyInputValidation(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	for _, name := range []string{"   ", "demo\napp", strings.Repeat("名", 121)} {
+		draft := gatewayKeyDraft{name: name, kind: gatewayNormal}
+		if _, err := draft.save(t.Context(), nil); err == nil || !strings.Contains(err.Error(), "应用名称") {
+			t.Fatalf("invalid name did not produce a field error: %v", err)
+		}
+	}
+	name := strings.Repeat("名", 120)
+	const original = "synthetic-original-1234"
+	draft := gatewayKeyDraft{name: " " + name + " ", kind: gatewayNormal, secret: original}
+	k, err := draft.save(t.Context(), nil)
+	if err != nil || k.Name != name {
+		t.Fatal("valid 120-character name rejected", err)
+	}
+	for _, value := range []string{"   ", "short", "invalid key", "synthetic-密钥", "sk-magpie-reserved", strings.Repeat("x", 257)} {
+		draft.secret = value
+		if _, err := draft.save(t.Context(), &k); err == nil || strings.Contains(err.Error(), value) || !strings.Contains(err.Error(), "已有密钥") {
+			t.Fatal("invalid rotation input was accepted or exposed")
+		}
+	}
+	if _, ok := access.Authenticate(original); !ok {
+		t.Fatal("invalid input rotated the key")
+	}
+}
+
 func TestGatewayKeySharedSettings(t *testing.T) {
 	testenv.IsolateAccounts(t)
 	widgets.LoadDesign()
@@ -462,8 +489,14 @@ func TestGatewayKeySharedSettings(t *testing.T) {
 		}
 	}
 	click("输入同时活跃的会话数")
+	if h.sheet.Dirty == nil || h.sheet.Dirty() {
+		t.Fatal("session limit must start clean")
+	}
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("1001")
+	if !h.sheet.Dirty() {
+		t.Fatal("invalid session draft would be discarded on close")
+	}
 	if _, err := h.sheet.Apply(t.Context()); err == nil {
 		t.Fatal("session limit above maximum accepted")
 	}
@@ -483,6 +516,9 @@ func TestGatewayKeySharedSettings(t *testing.T) {
 	}
 	click("minimal")
 	click("选择最低强度 high")
+	if h.sheet.Dirty == nil || !h.sheet.Dirty() {
+		t.Fatal("changed effort range would be discarded on close")
+	}
 	click("ultra")
 	click("选择最高强度 low")
 	if _, err := h.sheet.Apply(t.Context()); err == nil {
@@ -510,6 +546,126 @@ func TestGatewayKeySharedSettings(t *testing.T) {
 	}
 	if _, err := (gatewayGroup{choice: "Missing"}).resolve(nil); !errors.Is(err, core.ErrChanged) {
 		t.Fatal("joining a vanished group would silently grant default access")
+	}
+}
+
+func TestGatewayKeyCompactLayout(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
+	h := &gatewayKeyHost{}
+	d := &Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context(), Section: "Gateway", Sub: "网关密钥", ContentWidth: 466}}
+	k := Caller{Key: access.Key{ID: "demo", Name: strings.Repeat("测试", 60), Masked: "sk-magpie-key-…123456"}}
+	k.Used = []budget.Status{{Period: "month", Tokens: 123456789012345678, TokenLimit: 246913578024691356}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(widgets.WindowTheme)
+		ui.Column(c).Fill().Children(func() { d.keyDetail(c, k) })
+	}, 296, 2100)
+	status, ok := tt.Find(k.status() + "  " + k.Masked)
+	if !ok || status.W < 200 {
+		t.Errorf("key status and mask squeezed by actions: %+v", status)
+	}
+	pct, ok := tt.Find("50.0%")
+	if !ok || pct.X+pct.W > 296 || pct.W < 30 {
+		t.Errorf("limit percentage outside narrow detail: %+v", pct)
+	}
+	clickModelControl(t, tt, "管理 API")
+	grant := h.sheet
+	d.editGatewayGroup(k)
+	group := h.sheet
+	d.gatewayKeyForm(&k)
+	for _, s := range []*core.Sheet{grant, group, h.sheet} {
+		form := modelSheetTester(s)
+		name, hasName := form.Find(k.Name)
+		mask, hasMask := form.Find(k.Masked)
+		if !hasName || !hasMask || name.W < 50 || name.X+name.W > mask.X || mask.W < 120 || mask.X+mask.W > 446 {
+			t.Errorf("%s: long name crowded out the mask: %+v %+v", s.Title, name, mask)
+		}
+	}
+	for _, tc := range []struct {
+		s            *core.Sheet
+		change, undo string
+	}{
+		{group, "密钥组 新建密钥组", "密钥组 不分组"},
+		{grant, "授权范围 仅本机", "授权范围 关闭"},
+	} {
+		form := modelSheetTester(tc.s)
+		if tc.s.Dirty == nil || tc.s.Dirty() {
+			t.Errorf("%s should start clean", tc.s.Title)
+			continue
+		}
+		clickModelControl(t, form, tc.change)
+		if !tc.s.Dirty() {
+			t.Errorf("%s lost edits", tc.s.Title)
+		}
+		clickModelControl(t, form, tc.undo)
+		if tc.s.Dirty() {
+			t.Errorf("%s remained dirty after undo", tc.s.Title)
+		}
+	}
+}
+
+func TestGatewayKeyLimitDraft(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
+	h := &gatewayKeyHost{}
+	d := &Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}
+	k, err := (&gatewayKeyDraft{name: "test", kind: gatewayNormal}).save(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.editLimit(k, 0)
+	s := h.sheet
+	tt := modelSheetTester(s)
+	tt.SetSize(458, 800)
+	edit := func(label, text string) {
+		t.Helper()
+		field, ok := tt.AccessByRole(ui.RoleTextField, label)
+		if !ok {
+			t.Fatalf("missing %s", label)
+		}
+		r := field.Bounds
+		tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+		tt.Key(ui.Cmd, ui.KeyA)
+		tt.Type(text)
+	}
+	const cost = "金额上限（USD）"
+	if s.Dirty == nil || s.Dirty() {
+		t.Fatal("limit draft must start clean")
+	}
+	edit(cost, "2")
+	if !s.Dirty() {
+		t.Fatal("limit edit was not protected")
+	}
+	edit(cost, "0")
+	if s.Dirty() {
+		t.Fatal("restoring initial amount did not clear dirty state")
+	}
+	edit("Token 上限", "10")
+	for _, value := range []string{"NaN", "+Inf", "-1", "1e308"} {
+		edit(cost, value)
+		if _, err := s.Apply(t.Context()); err == nil || !strings.Contains(err.Error(), "金额") {
+			t.Fatalf("expected field error for %s, got %v", value, err)
+		}
+	}
+	edit(cost, "1.25")
+	edit("Token 上限", "-1")
+	if _, err := s.Apply(t.Context()); err == nil || !strings.Contains(err.Error(), "Token") {
+		t.Fatalf("negative token limit: %v", err)
+	}
+	edit("Token 上限", "10")
+	clickModelControl(t, tt, "每月")
+	clickModelControl(t, tt, "选择重置周期 hours")
+	edit("循环间隔", "8761")
+	if _, err := s.Apply(t.Context()); err == nil || !strings.Contains(err.Error(), "8760") {
+		t.Fatalf("invalid hours: %v", err)
+	}
+	edit("循环间隔", " 5 ")
+	if _, err := s.Apply(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	saved := gatewayKeyRow(t, k.ID)
+	if saved.Limit == nil || saved.Limit.Hours != 5 || saved.Limit.Tokens != 10 || saved.Limit.Cost != 1.25 {
+		t.Fatal("valid retry lost part of the limit")
 	}
 }
 

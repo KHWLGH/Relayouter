@@ -447,7 +447,7 @@ func (p pluginListing) presentation() (title, subtitle, icon string) {
 	case p.lastError != "":
 		subtitle = "上次" + p.lastError
 	case len(p.moved) > 0:
-		subtitle = "接管订阅 · " + strings.Join(p.moved, "、")
+		subtitle = "接管订阅 " + strings.Join(p.moved, "、")
 	case subtitle == title:
 		spec := plugin.WithoutUser(p.id)
 		switch {
@@ -473,10 +473,10 @@ func (d *Editor) pluginRow(c *ui.Context, p pluginListing, compact bool) {
 		key = "内置 " + p.id
 	}
 	ui.Column(c.Key(key)).FillWidth().Shrink(0).Children(func() {
-		widgets.Row(c, 60).PaddingX(8).Gap(10).Children(func() {
+		ui.Row(c).FillWidth().MinHeight(56).Shrink(0).AlignItems(ui.Center).Padding(6, 8).Gap(10).Children(func() {
 			pluginMark(c, icon)
 			widgets.Flex(ui.Column(c)).Gap(2).Children(func() {
-				widgets.Tip(c, widgets.Label(c, title, 14, widgets.Ink).FillWidth().FontWeight(650), title)
+				widgets.Tip(c, ui.Text(c, title).FillWidth().FontSize(14).FontWeight(650).LineHeight(1.25).MaxLines(2).TextColor(widgets.Ink), title)
 				widgets.Row(c, 20).Gap(6).Children(func() {
 					if target, ok := builtinViews[p.page.Replaces]; ok && p.page.Key != "" {
 						widgets.TextAction(c, "打开原生"+target.title, func() {
@@ -559,7 +559,7 @@ func (d *Editor) pluginToggle(c *ui.Context, p pluginListing, title string, comp
 		}
 		locked := d.Saving || d.Plugins.Busy || p.inUse || p.flagged && !p.enabled
 		toggle := widgets.Switch(c.Key("开关"), &on).Label("启用 " + title).Disabled(locked)
-		widgets.Tip(c, toggle, title+" · "+status).OnChange(func() {
+		widgets.Tip(c, toggle, title+"  "+status).OnChange(func() {
 			if p.enabled && len(p.moved) > 0 {
 				explanation := "停用「" + title + "」将同时停用以下订阅：" + strings.Join(p.moved, "、") + "。登录记录会保留，重新启用插件后可继续使用。"
 				d.confirmPluginStop(p.extension, "停用", explanation, func(ctx context.Context, spec string) error {

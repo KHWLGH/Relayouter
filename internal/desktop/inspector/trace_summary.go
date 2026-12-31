@@ -217,7 +217,7 @@ func traceSummary(r *gateway.Route) *TraceRow {
 				row.targetReason = "子 Agent 跟随主 Agent 的模型"
 			}
 		} else {
-			row.skippedSubagent = p.To + " · " + skippedReason(p.Kept)
+			row.skippedSubagent = p.To + "  " + skippedReason(p.Kept)
 		}
 	}
 	if m := r.Masked; m != nil {
@@ -260,19 +260,19 @@ func traceSummary(r *gateway.Route) *TraceRow {
 		// Magpie counts a handoff only if a resting try has a successor.
 		switch {
 		case t.Passed:
-			a.status += " · 直返"
+			a.status += "，直返"
 		case t.Gone:
-			a.status += " · 已取消重试"
+			a.status += "，已取消重试"
 		case i+1 < len(r.Tries):
 			a.again = t.Again
 			if t.Rest != nil {
-				a.status += " · 转交"
+				a.status += "，转交"
 				row.rerouted = true
 			} else {
-				a.status += " · 再试"
+				a.status += "，再试"
 			}
 		case t.Earlier:
-			a.status += " · 返回此前错误"
+			a.status += "，返回此前错误"
 		}
 		if i == len(r.Tries)-1 && fail == "" && !t.Earlier && r.Status == t.Status {
 			fail = t.Fail

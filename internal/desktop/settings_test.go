@@ -2,12 +2,67 @@ package desktop
 
 import (
 	"math"
+	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/relayouter/internal/appupdate"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
+
+func TestSettingsUpdates(t *testing.T) {
+	widgets.LoadDesign()
+	for _, size := range [][2]int{{560, 420}, {660, 600}, {1140, 720}} {
+		d := fixture()
+		d.OpenSettings("关于与更新")
+		tt := ui.NewTester(d.view, size[0], size[1])
+		tt.Frame()
+		if !tt.HasText("Relayouter") || tt.HasText("Magpie 客户端专用设置") || !tt.HasText("开源许可") {
+			t.Fatal("offline about page", tt.Texts())
+		}
+		saveUIPreview(t, tt, "about-"+strconv.Itoa(size[0]))
+	}
+	original := appupdate.Feed
+	t.Cleanup(func() { appupdate.Feed = original })
+	appupdate.Feed = "http://localhost/update-windows-amd64.json"
+	d := fixture()
+	dir := t.TempDir()
+	t.Setenv("AppData", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	d.prefFile = filepath.Join(dir, "Relayouter", "window.json")
+	d.OpenSettings("关于与更新")
+	tt := ui.NewTester(d.view, 560, 550)
+	tt.Frame()
+	saveUIPreview(t, tt, "about-updates")
+	clickOn(t, tt, "自动下载并安装")
+	clickOn(t, tt, "更新通道 预览版")
+	if !d.Updates.Options.AutoInstall || d.Updates.Options.Channel != "preview" {
+		t.Fatal("update preferences", d.Updates.Options, tt.Texts())
+	}
+	reopened := newDesktop()
+	reopened.loadPreferences()
+	if reopened.Updates.Options != d.Updates.Options {
+		t.Fatal("update preferences were not persisted")
+	}
+	clickOn(t, tt, "自动检查更新")
+	if !d.Updates.Options.Manual || d.Updates.Options.AutoInstall {
+		t.Fatal("turning off automatic checks must also turn off automatic installation")
+	}
+	clickOn(t, tt, "自动检查更新")
+	if d.Updates.Options.Manual || d.Updates.Options.AutoInstall {
+		t.Fatal("re-enabling checks also enabled automatic installation")
+	}
+	d.OpenSettings("通用")
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyK)
+	tt.Type("关于")
+	tt.Key(0, ui.KeyEnter)
+	if group, _ := d.SettingsSelection(); group != "关于与更新" {
+		t.Fatal("wrong update destination", group)
+	}
+}
 
 func TestSettingsNavigation(t *testing.T) {
 	widgets.LoadDesign()
@@ -21,7 +76,7 @@ func TestSettingsNavigation(t *testing.T) {
 			}
 		}
 		header, _ := tt.Find("查找设置")
-		for _, name := range []string{"通用", "托盘", "用量与通知", "网络与共享", "模型与路由", "隐私与安全", "备份与恢复", "运行诊断", "Magpie"} {
+		for _, name := range []string{"通用", "托盘", "用量与通知", "网络与共享", "模型与路由", "隐私与安全", "备份与恢复", "运行诊断", "关于与更新"} {
 			row, ok := tt.Find(name)
 			if !ok || row.Y < header.Y+header.H || row.Y+row.H > float32(size[1])+1 || row.X+row.W > header.X {
 				t.Fatalf("%v category %q misplaced: %+v", size, name, row)
@@ -161,7 +216,7 @@ func TestSettingsReadFailure(t *testing.T) {
 	d.Settings.Data, d.Settings.Issue = nil, "无法读取设置"
 	d.OpenSettings("通用")
 	tt := ui.NewTester(d.view, minWidth, minHeight)
-	for _, label := range []string{"界面缩放", "登录系统时启动 Relayouter", "重试读取设置"} {
+	for _, label := range []string{"界面缩放", "登录系统时启动 Relayouter", "资源库后台同步", "重试读取设置"} {
 		if _, ok := tt.Find(label); !ok {
 			t.Fatal("missing local control", label)
 		}

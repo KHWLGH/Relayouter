@@ -229,7 +229,7 @@ func (t quotaTotal) Display(used bool) (name, value, tip string, share float64) 
 	w := provider.QuotaWindow{Name: t.Key.name, Pool: t.Key.pool, Unit: t.Key.Unit, Limit: t.limit, Amount: t.amount}
 	name = w.LineName()
 	if t.Key.plan != "" {
-		name += " · " + t.Key.plan
+		name += "  " + t.Key.plan
 	}
 	share = -1
 	switch t.Key.mode {
@@ -241,7 +241,7 @@ func (t quotaTotal) Display(used bool) (name, value, tip string, share float64) 
 		w.Used = 100 * t.amount / t.limit
 		value, share = WindowReading(w, used, time.Now())
 	}
-	tip = name + "   ·   " + value
+	tip = name + "  " + value
 	switch t.Key.mode {
 	case "percent":
 		tip += fmt.Sprintf("\n同套餐 %d 个账号的平均值", t.samples)

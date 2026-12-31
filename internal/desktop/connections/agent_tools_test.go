@@ -55,7 +55,7 @@ func TestAgentToolsQuickFind(t *testing.T) {
 	cat.tools.rtk.Busy = false
 	cat.tools.rtk.Data = &library.RTKView{Path: "/rtk", Agents: []library.RTKAgent{{ID: a.ID, Blocked: "Please update RTK to use the hook."}}}
 	tt.Frame()
-	if r, ok := tt.Find("Context Mode · 停用"); !ok || r.Y < 123 || r.Y+r.H > 303 {
+	if r, ok := tt.Find("Context Mode 停用"); !ok || r.Y < 123 || r.Y+r.H > 303 {
 		t.Fatal("late RTK probe pushed the targeted control out of view", r)
 	}
 	for _, name := range []string{"Context Mode", "RTK"} {
@@ -126,8 +126,8 @@ func TestAgentToolsControls(t *testing.T) {
 		d.ContentWidth = w
 		width := int(d.DetailWidth())
 		tt := toolTester(width, func(c *ui.Context) { d.agentTools(c, a) })
-		for _, label := range []string{"RTK · 停用", "RTK · 修复 PATH", "RTK · 检查更新", "RTK · 查看统计",
-			"Context Mode · 停用", "Context Mode · 检查更新", "Context Mode · 查看统计"} {
+		for _, label := range []string{"RTK 停用", "RTK 修复 PATH", "RTK 检查更新", "RTK 查看统计",
+			"Context Mode 停用", "Context Mode 检查更新", "Context Mode 查看统计"} {
 			if r, ok := tt.Find(label); !ok || r.X < 0 || r.X+r.W > float32(width) || r.W < 38 {
 				t.Fatalf("%d: %q outside pane: %+v %v", width, label, r, tt.Texts())
 			}
@@ -181,7 +181,7 @@ func TestAgentRTKAvailability(t *testing.T) {
 	v.Agents = append(v.Agents, library.RTKAgent{ID: a.ID, WSL: "Test", On: true})
 	v.WSL = []library.RTKDistro{{Name: "Other", Path: "wrong"}, {Name: "Test", Install: "distro installer"}}
 	tt.Frame()
-	if !tt.HasText("停用") || tt.HasText("检查更新") || tt.HasText("统计") || tt.Click("RTK · 安装") != nil {
+	if !tt.HasText("停用") || tt.HasText("检查更新") || tt.HasText("统计") || tt.Click("RTK 安装") != nil {
 		t.Fatal("missing binary must allow removing the hook or installing inside WSL", tt.Texts())
 	}
 	body := toolTester(320, host.sheet.Body)
@@ -201,7 +201,7 @@ func TestAgentRTKAvailability(t *testing.T) {
 	}
 	v.Agents[0].On = false
 	tt.Frame()
-	if _, ok := tt.Find("RTK · 启用"); ok {
+	if _, ok := tt.Find("RTK 启用"); ok {
 		t.Fatal("blocked hook could be enabled")
 	}
 	v.Agents[0].NoHook = true
@@ -212,7 +212,7 @@ func TestAgentRTKAvailability(t *testing.T) {
 	v.Agents[0] = library.RTKAgent{ID: a.ID}
 	v.Path, v.Version, v.Install = "", "", "winget install rtk"
 	tt.Frame()
-	if err := tt.Click("RTK · 安装"); err != nil {
+	if err := tt.Click("RTK 安装"); err != nil {
 		t.Fatal(err)
 	}
 	body = toolTester(320, host.sheet.Body)
@@ -243,10 +243,10 @@ func TestAgentContextModeAvailability(t *testing.T) {
 		tc.agent.ID = "pi#work"
 		d.Agents.Data.tools.mode.Data = &library.CtxModeView{NodeOK: tc.nodeOK, Agents: []library.CtxModeAgent{{ID: "pi", On: true}, tc.agent}}
 		tt := toolTester(296, func(c *ui.Context) { d.agentTools(c, AgentInfo{ID: tc.agent.ID, Name: "Work"}) })
-		_, absent := tt.Find("Context Mode · " + tc.absent)
+		_, absent := tt.Find("Context Mode " + tc.absent)
 		found := tt.HasText(tc.want)
 		if tc.want == "启用" || tc.want == "停用" || tc.want == "更新" {
-			_, found = tt.Find("Context Mode · " + tc.want)
+			_, found = tt.Find("Context Mode " + tc.want)
 		}
 		if absent || !found {
 			t.Fatalf("%+v: %v", tc, tt.Texts())

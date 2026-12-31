@@ -1,17 +1,13 @@
 package resources
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"regexp"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/internal/skillscan"
-	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
 
@@ -23,36 +19,18 @@ func bundleText(s string) string {
 }
 
 func (d *Library) scanBundle(lib *ResourceLibrary, r Resource) {
-	d.Host.Prepare("本地扫描", func(ctx context.Context) (*core.Sheet, error) {
-		if err := bundleCurrent(ctx, lib); err != nil {
-			return nil, err
-		}
-		info, ok := lib.bundles[r.Name]
-		if !ok || info.pending || !simpleName(r.Name) {
-			return nil, core.ErrChanged
-		}
-		report, err := library.ScanPlugin(r.Name)
-		if err != nil || report == nil {
-			return nil, errors.New("无法扫描本机插件包，请检查安装文件并刷新资源库")
-		}
-		if err := bundleCurrent(ctx, lib); err != nil {
-			return nil, err
-		}
-		return &core.Sheet{Back: true, Title: "本地扫描 · " + r.Name, Body: func(c *ui.Context) {
-			bundleFindings(c, report)
-		}}, nil
-	})
+	d.scanResource(lib, lib.bundles[r.Name].kind, r.Name)
 }
 
 func bundleScanSummary(report *skillscan.Report) string {
 	if report.Off {
-		return "扫描已关闭"
+		return "内容检查已关闭"
 	}
 	if len(report.Findings) == 0 && report.More == 0 {
 		return "未发现警告或提示"
 	}
 	warns := report.Warns()
-	return fmt.Sprintf("%d 条警告 · %d 条提示", warns, len(report.Findings)-warns)
+	return fmt.Sprintf("%d 条警告  %d 条提示", warns, len(report.Findings)-warns)
 }
 
 var bundleFindingKinds = map[string]string{
@@ -65,7 +43,7 @@ func bundleFindings(c *ui.Context, report *skillscan.Report) {
 	if report == nil {
 		return
 	}
-	widgets.KeyValue(c, "扫描结果", bundleScanSummary(report))
+	widgets.KeyValue(c, "内容检查", bundleScanSummary(report))
 	if report.Off {
 		return
 	}
@@ -76,9 +54,9 @@ func bundleFindings(c *ui.Context, report *skillscan.Report) {
 			level = "警告"
 		}
 		kind := widgets.Fallback(bundleFindingKinds[f.Kind], bundleText(f.Kind))
-		label := level + " · " + kind
+		label := level + "  " + kind
 		if f.File != "" {
-			label += " · " + bundleText(filepath.Base(f.File))
+			label += "  " + bundleText(filepath.Base(f.File))
 		}
 		if f.Line > 0 {
 			label += fmt.Sprintf(" 第 %d 行", f.Line)

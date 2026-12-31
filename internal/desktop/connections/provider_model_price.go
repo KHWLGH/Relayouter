@@ -232,7 +232,7 @@ func (d *Manager) modelPrice(p ProviderInfo, m widgets.Item) {
 			}
 			fallback := "暂无计价"
 			if pr := info.fallback; pr != nil {
-				fallback = "输入 " + modelRate(pr.Input) + "  ·  输出 " + modelRate(pr.Output)
+				fallback = "输入 " + modelRate(pr.Input) + "，输出 " + modelRate(pr.Output)
 			}
 			widgets.KeyValue(c, "默认基础价", fallback)
 			if !restore {

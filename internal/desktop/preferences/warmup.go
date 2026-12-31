@@ -64,7 +64,8 @@ func (d *Editor) editWarmupTimes(f Preference) {
 		_, entries := warmupTimes(f.Key, &s)
 		original := *entries
 		text := strings.Join(original, "\n")
-		return &core.Sheet{Title: f.Title, Body: func(c *ui.Context) {
+		initial := text
+		return &core.Sheet{Title: f.Title, Dirty: func() bool { return text != initial }, Body: func(c *ui.Context) {
 			widgets.Paragraph(c, "按本机时间每天预热。每行填写一个时间，如 06:00 或 18:30。清空可取消定时预热。")
 			widgets.Area(c, "每日时间", &text, 148)
 			widgets.Button(c, "清空时间", false, func() { text = "" }).Disabled(text == "").MarginTop(12)

@@ -74,7 +74,7 @@ func (s *Switcher) Home(c *ui.Context, catalog *connections.AgentCatalog, manage
 		widgets.Heading(c, "切换模型")
 		s.status(c, "")
 		if len(ids) > 3 {
-			widgets.Tip(c, widgets.Action(c, "全部 Agent", s.All).Height(30).Gap(4), "查找 Agent   Ctrl+K").Children(func() {
+			widgets.Tip(c, widgets.TextAction(c, "全部 Agent", s.All).Height(30).Gap(4), "查找 Agent   Ctrl+K").Children(func() {
 				widgets.Label(c, "全部 "+widgets.Number(len(ids)), 13, widgets.Body)
 				widgets.Icon(c, "next", 14, widgets.Body)
 			})
@@ -86,7 +86,7 @@ func (s *Switcher) Home(c *ui.Context, catalog *connections.AgentCatalog, manage
 		if catalog != nil {
 			label = "前往 Agents 检查可用模型"
 		}
-		widgets.Action(c, label, manage).Height(32).FillWidth().Justify(ui.Start).Children(func() {
+		widgets.TextAction(c, label, manage).Height(32).FillWidth().Justify(ui.Start).Children(func() {
 			widgets.Label(c, label, 13, widgets.Body)
 		})
 		return
@@ -118,20 +118,20 @@ func (s *Switcher) row(c *ui.Context, a connections.AgentInfo, highlighted bool)
 	title := current(a, field)
 	effort, hasEffort := effortOf(a)
 	widgets.Row(c, 33).Gap(5).PaddingRight(6).Children(func() {
-		main := widgets.Flex(widgets.Action(c, "切换模型 "+a.ID, func() { s.Select(a.ID, field.ID) })).Height(30).Gap(7).PaddingX(4)
-		widgets.Tip(c, main, a.Name+"   ·   "+field.Name+"   ·   "+widgets.NameOf(a.Choices[field.ID], field.Note))
+		main := widgets.Flex(widgets.TextAction(c, "切换模型 "+a.ID, func() { s.Select(a.ID, field.ID) })).Height(30).Gap(7)
+		widgets.Tip(c, main, widgets.MagpieCaption(a.Name)+"  "+field.Name+"  "+widgets.NameOf(a.Choices[field.ID], field.Note))
 		if highlighted {
 			main.Background(widgets.Shade)
 		}
 		main.Children(func() {
 			widgets.Brand(c, a.ID, a.Icon, 17)
-			widgets.Label(c, a.Name, 13, widgets.Ink).MaxWidth(125).Shrink(0).FontWeight(600)
+			widgets.Label(c, widgets.MagpieCaption(a.Name), 13, widgets.Ink).MaxWidth(125).Shrink(0).FontWeight(600)
 			widgets.Flex(widgets.Label(c, title, 13, widgets.Body)).TextAlign(ui.End)
 			widgets.Icon(c, "switch", 14, widgets.Body)
 		})
 		if hasEffort && effort.ID != field.ID {
 			value := current(a, effort)
-			widgets.Tip(c, widgets.Action(c, "推理强度 "+a.ID, func() { s.Select(a.ID, effort.ID) }).Height(23).MinWidth(34).MaxWidth(62).PaddingX(6).Background(widgets.Soft), "推理强度   ·   "+value).Children(func() {
+			widgets.Tip(c, widgets.Action(c, "推理强度 "+a.ID, func() { s.Select(a.ID, effort.ID) }).Height(23).MinWidth(34).MaxWidth(62).PaddingX(6).Background(widgets.Soft), "推理强度 "+value).Children(func() {
 				widgets.Label(c, value, 12, widgets.Body)
 			})
 		}
@@ -328,7 +328,8 @@ func (s *Switcher) View(c *ui.Context, catalog *connections.AgentCatalog, blocke
 	}
 	widgets.Row(c, 40).Gap(7).Children(func() {
 		widgets.Quick(c, "prev", "返回", s.back)
-		widgets.Tip(c, widgets.Flex(widgets.Label(c, a.Name, 16, widgets.Ink)).FontWeight(700), a.Name)
+		title := widgets.MagpieCaption(a.Name)
+		widgets.Tip(c, widgets.Flex(widgets.Label(c, title, 16, widgets.Ink)).FontWeight(700), title)
 		state := "未接入"
 		if a.Connected {
 			state = "已接入"
@@ -339,7 +340,7 @@ func (s *Switcher) View(c *ui.Context, catalog *connections.AgentCatalog, blocke
 	widgets.Rule(c)
 	s.fields(c, a, field)
 	s.move(c, len(s.visible))
-	s.searchBox(c, fmt.Sprintf("搜索 %d 项 · 名称、ID 或供应商", len(options)), func() {
+	s.searchBox(c, fmt.Sprintf("在 %d 项中搜索名称、ID 或供应商", len(options)), func() {
 		// MyGo can deliver the final input and Enter before the next view.
 		s.filterOptions(catalog, field, options)
 		pick(s.cursor)
@@ -351,9 +352,9 @@ func (s *Switcher) View(c *ui.Context, catalog *connections.AgentCatalog, blocke
 			option := options[s.visible[i]]
 			title, source := optionName(option), optionSource(option)
 			active := option.Value == field.Note
-			tip := title + "   ·   " + widgets.Fallback(option.Ref, option.Value)
+			tip := title + "  " + widgets.Fallback(option.Ref, option.Value)
 			if option.Note != "" {
-				tip += "   ·   " + option.Note
+				tip += "  " + option.Note
 			}
 			b := widgets.Tip(c, widgets.Action(c, "使用 "+option.Value, func() { pick(i) }).FillWidth().Height(36).Gap(6).PaddingX(7).KeepFocus(), tip).Disabled(blocked != "")
 			if i == s.cursor {

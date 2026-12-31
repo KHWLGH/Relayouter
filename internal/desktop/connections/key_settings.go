@@ -100,7 +100,7 @@ func (t keyTarget) keyName() string {
 		}
 		name = fmt.Sprintf("密钥 %02d", i+1)
 	}
-	return name + " · " + t.key.Masked
+	return name + "  " + t.key.Masked
 }
 
 func (t keyTarget) heading(c *ui.Context, name string) {
@@ -127,6 +127,7 @@ func (d *Manager) keySettings(p ProviderInfo, k provider.KeyInfo, live *provider
 		options = append(options, target.accessSetting(supported, magpieapi.Local))
 	}
 	for _, option := range options {
+		option.sheet.Back = true
 		option.sheet.Success = d.Tell
 	}
 	return options

@@ -107,7 +107,7 @@ func TestSyncSavedPreviewConflict(t *testing.T) {
 		t.Fatal("preview did not compare the synthetic server safely")
 	}
 	tt = ui.NewTester(form.Body, 458, 800)
-	if !tt.HasText("冲突 · 服务器 → 本机") || !tt.HasText("theme") {
+	if !tt.HasText("冲突  服务器 → 本机") || !tt.HasText("theme") {
 		t.Fatal("replacement details missing", tt.Texts())
 	}
 	n := reads.Load()
@@ -157,7 +157,7 @@ func TestSyncPlanDetails(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, want := range []string{"fixture-8", "冲突 · 本机 → 服务器", "带入本机 2 条", "上传 1 条", "old-plugin"} {
+	for _, want := range []string{"fixture-8", "冲突  本机 → 服务器", "带入本机 2 条", "上传 1 条", "old-plugin"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %s", want)
 		}

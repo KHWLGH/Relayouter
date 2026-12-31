@@ -72,17 +72,17 @@ func TestMCPRequestsAndSheet(t *testing.T) {
 			t.Fatal("statistics did not include tools from the previous page")
 		}
 		click("按最近调用排序")
-		a, _ := panel.Find("查看调用 read · alpha")
-		b, _ := panel.Find("查看调用 read · beta")
+		a, _ := panel.Find("查看调用 read  alpha")
+		b, _ := panel.Find("查看调用 read  beta")
 		if b.Y >= a.Y || d.Page.Tools[0].Server != "alpha" {
 			t.Fatal("sort order incorrect or shared page mutated")
 		}
 		click("MCP 服务器")
 		click("选择MCP 服务器 beta")
-		if !panel.HasText("8 次调用") || panel.HasText("查看调用 read · alpha") {
+		if !panel.HasText("8 次调用") || panel.HasText("查看调用 read  alpha") {
 			t.Fatal("server filter did not isolate the correct tool")
 		}
-		click("查看失败 read · beta")
+		click("查看失败 read  beta")
 		want := d.Query
 		want.MCPServer, want.MCPTool, want.Outcome, want.Offset = "beta", "read", "failed", 0
 		if host.sheet != nil || host.query != want || d.Query != d.Page.Query {

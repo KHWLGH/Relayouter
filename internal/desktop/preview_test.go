@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -60,7 +61,7 @@ func fixture() *desktop {
 	group := provider.Group{ID: "group-1", Name: "默认路由", Routing: provider.Ordered, Affinity: provider.AffinitySession, Members: []string{"openai/gpt-5.4", "anthropic/claude-sonnet-4.6", "google/gemini-3.1-pro", "deepseek/deepseek-v4"}}
 	d.Providers.Data.Groups[group.ID] = group
 	d.Providers.Data.Stored = map[string]provider.Group{group.ID: group}
-	d.Providers.Data.GroupItems = []widgets.Item{{ID: group.ID, Name: group.Name, Note: "4 个成员   /   按顺序"}}
+	d.Providers.Data.GroupItems = []widgets.Item{{ID: group.ID, Name: group.Name, Note: "4 个成员，按顺序"}}
 	var recent []int
 	for i := 0; i < 60; i++ {
 		v := 200
@@ -73,7 +74,7 @@ func fixture() *desktop {
 	for i, name := range []string{"OpenAI", "Anthropic", "Google AI", "DeepSeek"} {
 		pid := []string{"openai", "anthropic", "google", "deepseek"}[i]
 		p.Providers = append(p.Providers, stats.Group{ID: pid, Metrics: p.Models[i].Metrics, Recent: recent})
-		d.Providers.Data.Items = append(d.Providers.Data.Items, widgets.Item{ID: pid, Name: name, Note: []string{"2 个密钥   /   可用", "1 个密钥   /   可用", "2 个密钥   /   可用", "1 个密钥   /   已停用"}[i]})
+		d.Providers.Data.Items = append(d.Providers.Data.Items, widgets.Item{ID: pid, Name: name, Note: []string{"2 把密钥", "1 把密钥", "2 把密钥", "已停用"}[i]})
 		info := connections.ProviderInfo{ID: pid, Name: name, Host: "api." + pid + ".com", Ready: true, BalanceQuery: true, OwnBalance: true, Keys: []provider.KeyInfo{
 			{ID: "first", Masked: "•••• 8F2A", Name: "Primary", Active: true, On: true, Weight: 1},
 			{ID: "second", Masked: "•••• 7C73", Name: "Backup", On: true, Weight: 1}}}
@@ -178,9 +179,9 @@ func fixture() *desktop {
 	lib.Categories["Claude 插件"] = []resources.Resource{{Name: "团队开发工具", Note: "1.4.2", Agents: []string{"Claude Code"}}}
 	lib.Categories["Pi 包"] = []resources.Resource{{Name: "项目笔记", Note: "2.1.0", Agents: []string{"pi"}}}
 	lib.Categories["MCP 服务"] = []resources.Resource{
-		{Name: "GitHub", Note: "http · 仓库与议题", Agents: []string{"Codex", "Claude Code"}},
-		{Name: "Notebook", Note: "http · 项目笔记", Agents: []string{"Claude Code"}},
-		{Name: "浏览器", Note: "stdio · 直连", Agents: []string{"Codex"}},
+		{Name: "GitHub", Note: "http，仓库与议题", Agents: []string{"Codex", "Claude Code"}},
+		{Name: "Notebook", Note: "http，项目笔记", Agents: []string{"Claude Code"}},
+		{Name: "浏览器", Note: "stdio，直连", Agents: []string{"Codex"}},
 	}
 	d.Shelf.Data = lib
 	d.Works.Data = &resources.ArtCollection{
@@ -217,7 +218,7 @@ func fixture() *desktop {
 	}
 	d.Live = true
 	d.Trace.Data = inspector.MergeTrace(nil, state)
-	d.Masks.Data = &inspector.MaskView{Items: []widgets.Item{{ID: "1", Name: "Claude Sonnet 4.6", Note: now.Format("01/02 15:04") + " · 替换 2 处"}}, Records: map[string]maskrec.Record{"1": {Model: "Claude Sonnet 4.6", Agent: "Claude Code", Provider: "anthropic", Time: now, Route: 801, Took: 2100, N: 2, Values: []maskrec.Value{{Kind: "EMAIL", By: "rule", Placeholder: "{EMAIL_1}", N: 2}}}}, Summary: maskrec.Summary{Requests: 326, N: 820, Blocked: 3, Warned: 1}}
+	d.Masks.Data = &inspector.MaskView{Items: []widgets.Item{{ID: "1", Name: "Claude Sonnet 4.6", Note: now.Format("01/02 15:04") + "，替换 2 处"}}, Records: map[string]maskrec.Record{"1": {Model: "Claude Sonnet 4.6", Agent: "Claude Code", Provider: "anthropic", Time: now, Route: 801, Took: 2100, N: 2, Values: []maskrec.Value{{Kind: "EMAIL", By: "rule", Placeholder: "{EMAIL_1}", N: 2}}}}, Summary: maskrec.Summary{Requests: 326, N: 820, Blocked: 3, Warned: 1}}
 	fixtureAnalysis(d, now)
 	return d
 }
@@ -419,6 +420,25 @@ func mixedQuotaFixture() *desktop {
 	}
 	d.QuotaDisplay = allowance.PrepareQuotaCards(d.Quotas)
 	return d
+}
+
+func saveUIPreview(t *testing.T, tt *ui.Tester, name string) {
+	t.Helper()
+	folder := os.Getenv("RELAYOUTER_PREVIEWS")
+	if folder == "" {
+		return
+	}
+	if err := os.MkdirAll(folder, 0700); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.Create(filepath.Join(folder, name+".png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if err := png.Encode(file, tt.Image()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestPreview(t *testing.T) {
@@ -639,7 +659,24 @@ func TestPreview(t *testing.T) {
 	d.ProviderTab = "可用模型"
 	render("models", defaultWidth, defaultHeight)
 	render("models-small", minWidth, minHeight)
+	cat := d.Providers.Data
+	originalProvider := cat.Sources["openai"]
+	long := originalProvider
+	long.Name = "华东研发团队的多模型推理服务"
+	long.Host = "inference.shanghai.production.example.com"
+	long.Keys = slices.Clone(originalProvider.Keys)
+	long.Keys[0].Name = "华东项目生产环境服务端主密钥"
+	long.Keys[1].Name = "BackupForDevelopmentAndIntegrationTests"
+	long.Models = slices.Clone(originalProvider.Models)
+	longID := "enterpriseinferencepreviewexperimental20261230extendedcontext"
+	long.Models[0] = widgets.Item{ID: longID, Name: longID, Note: "400K 上下文"}
+	long.AllModels = long.Models
+	long.Allowed = map[string]bool{longID: true}
+	cat.Items[0].Name, cat.Sources[originalProvider.ID] = long.Name, long
+	render("models-long-small", minWidth, minHeight)
 	d.ProviderTab = ""
+	render("providers-long-small", minWidth, minHeight)
+	cat.Items[0].Name, cat.Sources[originalProvider.ID] = originalProvider.Name, originalProvider
 	d.AddProvider()
 	render("edit-provider", defaultWidth, defaultHeight)
 	d.Dialog = nil
@@ -934,6 +971,15 @@ func TestPreview(t *testing.T) {
 	d.Section = "03-Providers"
 	d.Providers.Data = &connections.ProviderCatalog{}
 	render("providers-empty", defaultWidth, defaultHeight)
+	d.Section = "Agents"
+	d.Agents.Data = &connections.AgentCatalog{}
+	render("agents-empty", minWidth, minHeight)
+	d.Section = "01-Usage"
+	d.Quotas, d.Budgets.Data = nil, nil
+	render("usage-empty", minWidth, minHeight)
+	d.NoProviders = true
+	render("first-connection", minWidth, minHeight)
+	d.NoProviders = false
 	d.Section = "Artifacts"
 	d.Works.Data = &resources.ArtCollection{}
 	renderNight("works-empty-night")

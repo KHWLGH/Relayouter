@@ -43,10 +43,10 @@ func (p *UsagePicker) Field(c *ui.Context, kind, current, title string, multi bo
 	tip := title
 	if multi {
 		if n := strings.Count(current, usage.PickSep) + 1; n > 1 {
-			title = kind + " · " + strconv.Itoa(n)
+			title = kind + "（" + strconv.Itoa(n) + "）"
 			tip = strings.ReplaceAll(current, usage.PickSep, "、")
 		}
-		tip += "   ·   可多选"
+		tip += "（可多选）"
 	}
 	anchor := Tip(c, Flex(Action(c, key, func() {
 		if p.Key == key && p.Open {

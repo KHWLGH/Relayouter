@@ -79,6 +79,7 @@ func TestSkillGroupsEntryAndStalePreview(t *testing.T) {
 		c.SetTheme(widgets.WindowTheme)
 		ui.Column(c).Fill().PaddingX(12).PaddingTop(117).Children(func() { d.LibraryView(c, lib) })
 	}, 560, 420)
+	groupTestClick(t, page, "技能选项")
 	groupTestClick(t, page, "技能分组")
 	if h.sheet == nil || h.sheet.Title != "技能分组" {
 		t.Fatal("missing skill group panel")
@@ -87,7 +88,18 @@ func TestSkillGroupsEntryAndStalePreview(t *testing.T) {
 	if !list.HasText("Docs") || !list.HasText("Other") {
 		t.Fatal("page filter hid a group from the manager")
 	}
-	groupTestClick(t, list, "批量撤下")
+	for _, action := range []string{groupWithdraw, groupAssign} {
+		var count int
+		for _, label := range list.Texts() {
+			if label == action {
+				count++
+			}
+		}
+		if count != len(catalog.SkillGroups) {
+			t.Fatal("expected only group operations", action, list.Texts())
+		}
+	}
+	d.editSkillGroup(lib, "", groupWithdraw)
 	editor := groupTestView(h.sheet)
 	groupTestClick(t, editor, "选择技能 alpha")
 	groupTestClick(t, editor, "选择 offline")
@@ -200,7 +212,7 @@ func TestSkillGroupsBatchAssignments(t *testing.T) {
 	groupTestClick(t, view, "选择 test-b")
 	previewSkills(t, h)
 	text := strings.Join(groupTestView(h.sheet).Texts(), " ")
-	if !strings.Contains(text, "test-a · 1 个技能　beta（本机禁用）") || !strings.Contains(text, "test-b · 1 个技能　alpha") {
+	if !strings.Contains(text, "test-a  1 个技能　beta（本机禁用）") || !strings.Contains(text, "test-b  1 个技能　alpha") {
 		t.Fatal("preview should show only changed pairs", text)
 	}
 	h.submit("确认批量分配")
@@ -225,8 +237,7 @@ func TestSkillGroupsBatchAssignments(t *testing.T) {
 	previewSkills(t, h)
 	h.submit("确认批量撤下")
 	verify(map[string][]string{"alpha": {"test-b"}, "beta": {"test-b"}, "gamma": {"test-a"}})
-	d.skillGroups(groupTestCatalog(t))
-	groupTestClick(t, groupTestView(h.sheet), "批量分配")
+	d.editSkillGroup(groupTestCatalog(t), "", groupAssign)
 	view = groupTestView(h.sheet)
 	groupTestClick(t, view, "选择技能 alpha")
 	groupTestClick(t, view, "选择技能 delta")

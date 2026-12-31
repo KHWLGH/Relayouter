@@ -24,6 +24,8 @@ type trashRecord struct {
 	Parts      []trashPart
 	BundleKind string `json:",omitempty"`
 	Files      []trashFile
+	Icons      map[string][]byte `json:",omitempty"`
+	Detached   bool              `json:",omitempty"`
 	filename   string
 }
 
@@ -35,6 +37,7 @@ type trashPart struct {
 	Groups     []string
 	BridgeOn   bool
 	Inherited  []string
+	SignIn     json.RawMessage `json:",omitempty"`
 }
 
 // A bundle owns only entries still carrying its name. Its old lists may

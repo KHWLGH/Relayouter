@@ -36,7 +36,11 @@ func (k Caller) sharedGroup() string {
 func (d *Manager) gatewayKeyIdentity(c *ui.Context, k Caller) {
 	widgets.LinkRow(c, "应用名称", k.Name, func() {
 		d.Host.EditText("重命名网关密钥", "应用名称", k.Name, false, func(v string) error {
-			_, err := k.update("rename-key", access.Change{Name: v})
+			name, err := gatewayKeyName(v)
+			if err != nil {
+				return err
+			}
+			_, err = k.update("rename-key", access.Change{Name: name})
 			return err
 		})
 	})
@@ -44,7 +48,7 @@ func (d *Manager) gatewayKeyIdentity(c *ui.Context, k Caller) {
 		widgets.KeyValue(c, "有效期", k.Expires.Local().Format("2006-01-02 15:04"))
 	}
 	if parent, ok := d.issuerOf(k); ok {
-		widgets.LinkRow(c, "查看签发密钥", parent.Name+" · "+parent.Masked, func() { d.OpenGatewayKey(parent.ID) })
+		widgets.LinkRow(c, "查看签发密钥", parent.Name+"  "+parent.Masked, func() { d.OpenGatewayKey(parent.ID) })
 		if parent.ReadOnly {
 			widgets.Paragraph(c, "签发密钥为只读，这把临时密钥也只能读取信息。")
 		} else {
@@ -177,14 +181,17 @@ func (d *Manager) keyPermissions(c *ui.Context, k Caller) {
 func (d *Manager) gatewayGrant(c *ui.Context, k Caller, title, level, note, action string) {
 	options := []widgets.NamedValue{{Name: "关闭"}, {Value: access.AdminLocal, Name: "仅本机"}, {Value: access.AdminAny, Name: "含远程"}}
 	widgets.LinkRow(c, title, widgets.NameOf(options, level), func() {
-		d.Host.PromptSheet(&core.Sheet{Title: title, Body: func(c *ui.Context) {
-			widgets.KeyValue(c, k.Name, k.Masked)
+		selected := level
+		d.Host.PromptSheet(&core.Sheet{Title: title, Dirty: func() bool {
+			return selected != level
+		}, Body: func(c *ui.Context) {
+			k.formIdentity(c)
 			widgets.Paragraph(c, note)
-			widgets.NamedChoice(c, "授权范围", &level, options)
+			widgets.NamedChoice(c, "授权范围", &selected, options)
 		}, Apply: func(context.Context) (string, error) {
-			in := access.Change{Admin: level}
+			in := access.Change{Admin: selected}
 			if action == "library-key" {
-				in = access.Change{Library: level}
+				in = access.Change{Library: selected}
 			}
 			return k.update(action, in)
 		}})

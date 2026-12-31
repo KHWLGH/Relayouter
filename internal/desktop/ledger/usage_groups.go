@@ -102,7 +102,7 @@ func (d *Explorer) usageShare(c *ui.Context, p *stats.Page, height float32) {
 	}
 	metric := widgets.Fallback(d.Options.ShareMetric, "Token")
 	widgets.Row(c, trendHeaderHeight).Children(func() {
-		ui.ButtonBase(c.Key("占比维度")).Label("占比维度").Height(34).Gap(4).Cursor(ui.CursorPointer).PopoverMenuButton(func(m *ui.Menu) {
+		overviewButton(c, "占比维度", 34).Gap(4).PopoverMenuButton(func(m *ui.Menu) {
 			for _, list := range lists {
 				if len(list.items) > 0 && m.Item(list.name+"占比").Radio(list.name == kind).Chosen() {
 					d.Options.ShareKind = list.name
@@ -114,7 +114,7 @@ func (d *Explorer) usageShare(c *ui.Context, p *stats.Page, height float32) {
 			ui.Icon(c, widgets.DownIcon).Size(14, 14).TextColor(widgets.Body)
 		})
 		ui.Spacer(c)
-		ui.ButtonBase(c.Key("占比指标")).Label("占比指标").Height(34).Gap(3).Cursor(ui.CursorPointer).PopoverMenuButton(func(m *ui.Menu) {
+		overviewButton(c, "占比指标", 34).Gap(3).PopoverMenuButton(func(m *ui.Menu) {
 			for _, name := range []string{"Token", "费用", "请求"} {
 				if m.Item("按 " + name).Radio(name == metric).Chosen() {
 					d.Options.ShareMetric = name
@@ -173,6 +173,9 @@ func (d *Explorer) usageShare(c *ui.Context, p *stats.Page, height float32) {
 	if height < 156 {
 		limit = 3
 	}
+	rowHeight := height / float32(limit)
+	// Keep at least 3 DIP above the label and below the bar on short windows.
+	gap := min(7, rowHeight-20-6-2*3)
 	for i, r := range top[:min(limit, n)] {
 		g, amount := r.group, r.amount
 		title := d.groupName(kind, *g)
@@ -197,8 +200,8 @@ func (d *Explorer) usageShare(c *ui.Context, p *stats.Page, height float32) {
 		case "请求":
 			tip = widgets.Number(int(amount)) + " 次请求"
 		}
-		widgets.Tip(c, widgets.Action(c, kind+"占比 "+title, open).Height(height/float32(limit)).FillWidth(), title+"   ·   "+tip).Children(func() {
-			ui.Column(c).FillWidth().Gap(7).Children(func() {
+		widgets.Tip(c, widgets.TextAction(c, kind+"占比 "+title, open).Height(rowHeight).FillWidth(), title+"  "+tip).Children(func() {
+			ui.Column(c).FillWidth().Gap(gap).Children(func() {
 				widgets.Row(c, 20).Gap(8).Children(func() {
 					name := widgets.Flex(widgets.Label(c, title, 14, widgets.Ink))
 					if i == 0 {
@@ -388,7 +391,7 @@ func (d *Explorer) groupList(c *ui.Context, kind string, groups []stats.Group, t
 	}
 	if d.showHiddenAgents && len(hidden) > 0 {
 		widgets.Rule(c)
-		widgets.Row(c, 42).Children(func() { widgets.Label(c, "已隐藏 · 用量仍计入总数", 13, widgets.Body) })
+		widgets.Row(c, 42).Children(func() { widgets.Label(c, "已隐藏的项目仍计入总用量", 13, widgets.Body) })
 		for _, g := range hidden {
 			d.groupRow(c, kind, g, float64(value(g))/float64(tokens))
 		}
@@ -412,7 +415,7 @@ func (d *Explorer) groupName(kind string, g stats.Group) string {
 		if name := d.Host.AccountName(g.ID); name != "" {
 			return name
 		}
-		return g.Provider + " · " + widgets.OpaqueName(g.ID)
+		return g.Provider + "  " + widgets.OpaqueName(g.ID)
 	case "网关密钥":
 		if keys := d.KeyChoices.Data; keys != nil {
 			if title := widgets.NameOf(*keys, g.ID); title != "" && title != g.ID {
@@ -543,7 +546,7 @@ func (d *Explorer) groupRow(c *ui.Context, kind string, g stats.Group, portion f
 					details = append(details, "含 "+strings.Join(d.Clients.Counted[g.ID], "、"))
 				}
 				if kind == "模型" && g.Provider != "" {
-					details[0] = g.Provider + " · " + details[0]
+					details[0] = g.Provider + "  " + details[0]
 				}
 				if g.Errors > 0 {
 					details = append(details, widgets.Number(g.Errors)+" 次失败")
@@ -554,19 +557,19 @@ func (d *Explorer) groupRow(c *ui.Context, kind string, g stats.Group, portion f
 				if g.Retried > 0 {
 					details = append(details, widgets.Number(g.Retried)+" 次重试")
 				}
-				sub := strings.Join(details, " · ")
+				sub := strings.Join(details, "，")
 				tip := sub
 				if g.Own.Calls > 0 {
-					tip += fmt.Sprintf("\nMagpie 自身调用 %s  ·  %s Token  ·  %s", widgets.Pct(float64(g.Own.Calls)/float64(max(1, g.Calls))), widgets.Number(g.Own.Tokens), widgets.Money(g.Own.Cost, vendor, 4))
+					tip += fmt.Sprintf("\nMagpie 自身调用 %s，%s Token，%s", widgets.Pct(float64(g.Own.Calls)/float64(max(1, g.Calls))), widgets.Number(g.Own.Tokens), widgets.Money(g.Own.Cost, vendor, 4))
 				}
 				if g.Credited > 0 {
-					tip += fmt.Sprintf("\n%g 积分 · %d 次有读数", g.Credits, g.Credited)
+					tip += fmt.Sprintf("\n%g 积分，%d 次有读数", g.Credits, g.Credited)
 				}
 				if g.TTFT > 0 {
 					tip += "\n平均首字 " + widgets.Seconds(g.TTFT)
 				}
 				if g.P95 > 0 {
-					tip += " · P95 " + widgets.Seconds(g.P95)
+					tip += "，P95 " + widgets.Seconds(g.P95)
 				}
 				tip += performanceTip(g.Metrics)
 				if kind != "Agent" {
@@ -612,11 +615,11 @@ func (d *Explorer) groupRow(c *ui.Context, kind string, g stats.Group, portion f
 			}
 			ui.Column(c).Grow(1.3).MinWidth(0).Basis(0).Gap(groupLineGap).AlignItems(ui.End).Children(func() {
 				widgets.Label(c, widgets.ShortNum(d.CountTokens(g.Tokens, g.Input, g.Output)), 16, widgets.Ink).FontWeight(650).FixedLineHeight(groupValueHeight)
-				note := "入 " + widgets.ShortNum(g.Input) + " · 出 " + widgets.ShortNum(g.Output)
+				note := "入 " + widgets.ShortNum(g.Input) + "，出 " + widgets.ShortNum(g.Output)
 				if d.ContentWidth < 660 {
 					note = widgets.ShortNum(g.Input) + " / " + widgets.ShortNum(g.Output)
 				}
-				widgets.Tip(c, widgets.Label(c, note, 13, widgets.Body).FixedLineHeight(groupDetailHeight), fmt.Sprintf("输入 %s · 输出 %s · 缓存读取 %s · 写入 %s", widgets.Number(g.Input), widgets.Number(g.Output), widgets.Number(g.Read), widgets.Number(g.Write)))
+				widgets.Tip(c, widgets.Label(c, note, 13, widgets.Body).FixedLineHeight(groupDetailHeight), fmt.Sprintf("输入 %s  输出 %s  缓存读取 %s  写入 %s", widgets.Number(g.Input), widgets.Number(g.Output), widgets.Number(g.Read), widgets.Number(g.Write)))
 			})
 			ui.Column(c).Width(costWidth).Gap(groupLineGap).AlignItems(ui.End).Children(func() {
 				amount := widgets.Money(g.Cost, vendor, -1)
@@ -638,7 +641,7 @@ func (d *Explorer) groupRow(c *ui.Context, kind string, g stats.Group, portion f
 				}
 				tip := "平均首字 " + widgets.Seconds(g.TTFT)
 				if g.TPS > 0 {
-					tip += fmt.Sprintf(" · 速度 %.1f Tokens/s", g.TPS)
+					tip += fmt.Sprintf("，速度 %.1f Tokens/s", g.TPS)
 				}
 				value := widgets.Label(c, note, 13, widgets.Body).FixedLineHeight(groupDetailHeight)
 				if g.LowHit {
@@ -848,7 +851,7 @@ func (d *Explorer) showRecap(year int) {
 			widgets.KeyValue(c, "Token", widgets.Number(d.CountTokens(recap.AllTokens(), recap.Input, recap.Output)))
 			widgets.KeyValue(c, "估算费用", widgets.TrendLabel("预估费用", recap.Cost))
 			if v := recap.Busiest; v != nil {
-				widgets.KeyValue(c, "请求最多的一天", v.Date+" · "+widgets.Number(v.Calls)+" 次")
+				widgets.KeyValue(c, "请求最多的一天", v.Date+"  "+widgets.Number(v.Calls)+" 次")
 			}
 			lists := recap.RecapLists
 			if d.Options.WithCache {

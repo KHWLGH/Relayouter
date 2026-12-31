@@ -80,7 +80,7 @@ func (d *Library) skillRouting(lib *ResourceLibrary, saved *library.Library) {
 }
 
 func (d *Library) agentSkillHow(lib *ResourceLibrary, saved *library.Library, options []widgets.NamedValue, how string) {
-	choices := append([]widgets.NamedValue{{Name: "跟随默认 · " + widgets.NameOf(options, how)}}, options...)
+	choices := append([]widgets.NamedValue{{Name: "跟随默认  " + widgets.NameOf(options, how)}}, options...)
 	targets := lib.agentsFor("技能")
 	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "按 Agent 设置", Body: func(c *ui.Context) {
 		if len(targets) == 0 {

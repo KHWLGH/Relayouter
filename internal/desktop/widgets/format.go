@@ -35,7 +35,7 @@ func ContextAgentName(id string) string {
 		name = "Claude Desktop"
 	}
 	if wsl != "" {
-		name += " · " + wsl
+		name += "（" + wsl + "）"
 	}
 	return Display(name)
 }

@@ -68,7 +68,7 @@ func (u projectUse) note() string {
 	if u.configured() && u.Worktrees > 0 {
 		parts = append(parts, fmt.Sprintf("另有 %d 个工作树", u.Worktrees))
 	}
-	return widgets.Fallback(strings.Join(parts, " · "), "未分配")
+	return widgets.Fallback(strings.Join(parts, "  "), "未分配")
 }
 
 var projectKinds = []string{"技能", "MCP 服务", "子 Agent", "Hooks", "插件"}
@@ -296,6 +296,9 @@ func (d *Library) menuCounts(lib *ResourceLibrary) []widgets.Item {
 	}
 	menu = slices.Clone(menu)
 	for i, item := range menu {
+		if item.ID == ompKind {
+			continue
+		}
 		if item.ID == memoryKind {
 			if b := lib.memories.Data; b != nil {
 				menu[i].Note = widgets.Number(b.counts[d.selectedMemoryScope(b)])
@@ -349,18 +352,18 @@ func (lib *ResourceLibrary) indexAgents() {
 	}
 	slices.Sort(offline)
 	for _, id := range offline {
-		lib.scopeAgents = append(lib.scopeAgents, widgets.NamedValue{Value: id, Name: id + " · 未检测到"})
+		lib.scopeAgents = append(lib.scopeAgents, widgets.NamedValue{Value: id, Name: id + "（未检测到）"})
 	}
 }
 
-func (d *Library) scopeBar(c *ui.Context, lib *ResourceLibrary, kind string) {
+func (d *Library) scopeBar(c *ui.Context, lib *ResourceLibrary, kind string, shown []Resource) {
 	if lib.scopeAgents == nil {
 		lib.indexAgents()
 	}
 	agents := lib.scopeAgents
 	projects := []widgets.NamedValue{{Name: "全部项目"}}
 	for _, p := range lib.projects {
-		projects = append(projects, widgets.NamedValue{Value: p.Dir, Name: filepath.Base(p.Dir) + " · " + p.Dir})
+		projects = append(projects, widgets.NamedValue{Value: p.Dir, Name: filepath.Base(p.Dir) + "  " + p.Dir})
 	}
 	widgets.Row(c, 36).Gap(6).Children(func() {
 		widgets.Flex(widgets.PickValue(c, "按 Agent 筛选", "Agents", widgets.NameOf(agents, d.AgentFilter), d.AgentFilter, agents, func(id string) { d.AgentFilter = id }))
@@ -368,10 +371,28 @@ func (d *Library) scopeBar(c *ui.Context, lib *ResourceLibrary, kind string) {
 			widgets.Flex(widgets.PickValue(c, "按项目筛选", "项目", widgets.NameOf(projects, d.projectFilter), d.projectFilter, projects, func(dir string) { d.projectFilter = dir }))
 		}
 		if nativeKinds[kind] != "" {
-			widgets.Button(c, "来自插件", false, func() { d.nativeParts(lib, kind) })
+			open := func() { d.nativeParts(lib, kind) }
+			if d.DetailWidth() < 480 && supportsProjectFilter(kind) && len(projects) > 1 {
+				widgets.Quick(c, "插件", "来自插件", open)
+			} else {
+				widgets.Button(c, "来自插件", false, open)
+			}
 		}
 		if d.AgentFilter != "" || d.projectFilter != "" {
 			widgets.Quick(c, "close", "清除查看范围", func() { d.AgentFilter, d.projectFilter = "", "" })
+		}
+		if managedScanner(kind).all != nil {
+			check := func() { d.checkContent(lib, kind) }
+			if d.DetailWidth() < 560 {
+				widgets.Quick(c, "内容检查", "内容检查  整个分类", check)
+			} else {
+				widgets.Tip(c, widgets.Button(c, "内容检查", false, check), "检查整个分类")
+			}
+		}
+		if batchSupported(kind) && len(shown) > 0 {
+			widgets.Button(c, "多选", false, func() {
+				d.selection = &resourceSelection{key: d.listKey(kind), catalog: lib, checked: map[string]bool{}}
+			}).Disabled(d.Saving || d.Shelf.Busy)
 		}
 	})
 	widgets.Rule(c)
@@ -384,6 +405,12 @@ func (d *Library) rowNote(kind string, r Resource, quick []widgets.Item) string 
 	var parts []string
 	if r.disabled {
 		parts = append(parts, "已禁用")
+	} else if kind == "MCP 服务" && len(r.Agents)+len(r.projects) == 0 && d.projectFilter == "" {
+		parts = append(parts, "已启用，未分配")
+		if r.Note != "" {
+			parts = append(parts, r.Note)
+		}
+		return strings.Join(parts, "  ")
 	}
 	if r.external {
 		parts = append(parts, "外部链接")
@@ -398,7 +425,7 @@ func (d *Library) rowNote(kind string, r Resource, quick []widgets.Item) string 
 		if kind == "技能" && r.Note != "" {
 			parts = append(parts, r.Note)
 		}
-		return strings.Join(parts, " · ")
+		return strings.Join(parts, "  ")
 	}
 	if len(r.projects) > 0 {
 		parts = append(parts, fmt.Sprintf("%d 个项目", len(r.projects)))
@@ -414,7 +441,7 @@ func (d *Library) rowNote(kind string, r Resource, quick []widgets.Item) string 
 	} else if len(r.projects) == 0 || len(r.Agents) > 0 {
 		parts = append(parts, assignmentNote(kind, r, quick))
 	}
-	return strings.Join(parts, " · ")
+	return strings.Join(parts, "  ")
 }
 
 func (r Resource) rowHint(kind, note string) string {

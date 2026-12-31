@@ -88,9 +88,18 @@ func (p agentPreferences) compactText() string {
 		text = "模型默认窗口"
 	}
 	if !p.own {
-		text = "跟随全局 · " + text
+		text = "跟随全局（" + text + "）"
 	}
 	return text
+}
+
+func agentLink(c *ui.Context, name, value string, open func()) {
+	widgets.Tip(c, widgets.Action(c, name, open).FillWidth().Height(38).Gap(8), name+"\n"+value).Children(func() {
+		widgets.Label(c, name, 14, widgets.Ink).MaxWidthPercent(40)
+		widgets.Flex(widgets.Label(c, value, 13, widgets.Body)).TextAlign(ui.End).TruncateMiddle()
+		widgets.Icon(c, "next", 15, widgets.Body)
+	})
+	widgets.Rule(c)
 }
 
 func (d *Manager) agentContext(c *ui.Context, a AgentInfo) {
@@ -107,20 +116,20 @@ func (d *Manager) agentContext(c *ui.Context, a AgentInfo) {
 		count--
 	}
 	if count > 0 {
-		size += fmt.Sprintf(" · %d 个例外", count)
+		size += fmt.Sprintf("（%d 个例外）", count)
 	}
 	if len(a.Fields) > 0 || a.listsModels || len(p.windows) != 0 {
-		widgets.LinkRow(c, "上下文窗口", size, func() { d.editAgentWindows(a) })
+		agentLink(c, "上下文窗口", size, func() { d.editAgentWindows(a) })
 	} else {
 		widgets.KeyValue(c, "上下文窗口", "在 Agent 内设置")
 	}
 	if slices.Contains(settings.CompactAgents, kind) {
-		widgets.LinkRow(c, "长对话压缩", p.compactText(), func() { d.editAgentCompact(a) })
+		agentLink(c, "长对话压缩", p.compactText(), func() { d.editAgentCompact(a) })
 	}
 	if slices.Contains(settings.CompactPctAgents, kind) {
 		pct := percentText(p.percent)
-		widgets.LinkRow(c, "压缩触发比例", widgets.Fallback(pct, "Agent 默认"), func() {
-			d.Host.EditText(a.Name+" · 压缩触发比例", "窗口百分比（1–100，留空恢复默认）", pct, false, func(v string) error {
+		agentLink(c, "压缩触发比例", widgets.Fallback(pct, "Agent 默认"), func() {
+			d.Host.EditText(a.Name+" 的压缩触发比例", "窗口百分比（1–100，留空恢复默认）", pct, false, func(v string) error {
 				n, err := agentPercent(v)
 				if err != nil {
 					return err
@@ -139,9 +148,9 @@ func (d *Manager) agentContext(c *ui.Context, a AgentInfo) {
 	if kind == "codex" {
 		label := "关闭"
 		if p.async {
-			label = widgets.Fallback(percentText(p.asyncPercent), "开启 · 默认 65%")
+			label = widgets.Fallback(percentText(p.asyncPercent), "开启（默认 65%）")
 		}
-		widgets.LinkRow(c, "后台压缩", label, func() { d.editAgentAsync(a) })
+		agentLink(c, "后台压缩", label, func() { d.editAgentAsync(a) })
 		if p.held != "" {
 			widgets.Paragraph(c, "Codex 优先读取 config.toml 中的 "+p.held)
 		}
@@ -179,7 +188,7 @@ func newAgentWindows(a AgentInfo, entries []provider.Entry) *agentWindows {
 }
 
 func (d *Manager) editAgentWindows(a AgentInfo) {
-	title := a.Name + " · 上下文窗口"
+	title := a.Name + " 的上下文窗口"
 	d.Host.Prepare(title, func(ctx context.Context) (*core.Sheet, error) {
 		if err := provider.FileError(); err != nil {
 			return nil, err
@@ -231,7 +240,7 @@ func (e *agentWindows) save(ctx context.Context) (string, error) {
 		}
 		n, err := agentTokens(v)
 		if err != nil {
-			return "", fmt.Errorf("%s · %w", id, err)
+			return "", fmt.Errorf("%s 的窗口大小无效，%w", id, err)
 		}
 		next[id] = n
 	}
@@ -252,7 +261,7 @@ func (d *Manager) editAgentCompact(a AgentInfo) {
 	p := a.preferences
 	mode, at := p.mode(), widgets.ContextWindow(p.compact.At)
 	choices := []widgets.NamedValue{{Value: "", Name: "跟随全局"}, {Value: "at", Name: "指定阈值"}, {Value: "default", Name: "模型默认窗口"}, {Value: "full", Name: "完整窗口"}}
-	d.Host.PromptSheet(&core.Sheet{Title: a.Name + " · 长对话压缩", Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Title: a.Name + " 的长对话压缩", Body: func(c *ui.Context) {
 		widgets.NamedChoice(c, "压缩方式", &mode, choices)
 		if mode == "at" {
 			widgets.Input(c, "压缩阈值（Token）", widgets.ContextWindow(settings.WorkingWindow), &at)
@@ -292,7 +301,7 @@ func (d *Manager) editAgentCompact(a AgentInfo) {
 func (d *Manager) editAgentAsync(a AgentInfo) {
 	p := a.preferences
 	on, pct := p.async, percentText(p.asyncPercent)
-	d.Host.PromptSheet(&core.Sheet{Title: a.Name + " · 后台压缩", Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Title: a.Name + " 的后台压缩", Body: func(c *ui.Context) {
 		widgets.SwitchRow(c, "启用后台压缩", on, false, func(v bool) { on = v })
 		if on {
 			widgets.Input(c, "窗口百分比（1–100，留空恢复默认）", "65%", &pct)

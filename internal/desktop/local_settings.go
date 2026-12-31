@@ -33,7 +33,7 @@ func (d *desktop) LocalSetting(c *ui.Context, field preferences.Preference) {
 			err := mygo.App.SetOpenAtLogin(enabled)
 			d.refreshLoginItem()
 			if err != nil {
-				d.Tell("无法更新系统启动项 · " + err.Error())
+				d.Tell("无法更新系统启动项，" + err.Error())
 			} else if d.openAtLogin != enabled {
 				d.Tell("系统未应用启动项更改，请检查任务管理器中的启动应用")
 			}
@@ -44,6 +44,12 @@ func (d *desktop) LocalSetting(c *ui.Context, field preferences.Preference) {
 		d.localToggle(c, field.Title, &d.manualGateway)
 	case "allowCodexRestart":
 		d.codexRestartSetting(c, field.Title)
+	case "resourceSync":
+		widgets.SwitchRow(c, field.Title, !d.PauseResourceSync.Load(), false, func(enabled bool) {
+			d.PauseResourceSync.Store(!enabled)
+			d.SavePreferences()
+		})
+		ui.Text(c, "内置网关在 WSL 唤醒或工作树变化时同步全库分配，每天发布记忆摘要。").FontSize(13).TextColor(widgets.Body).FillWidth().MarginY(8).PaddingX(widgets.SettingInset)
 	case "refreshEvery":
 		widgets.SettingRow(c).Children(func() {
 			widgets.Flex(widgets.Label(c, field.Title, 14, widgets.Ink))

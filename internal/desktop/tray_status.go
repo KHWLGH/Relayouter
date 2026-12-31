@@ -81,7 +81,7 @@ func (d *desktop) QuotaChanged() {
 	if d.trayPanel != nil {
 		d.trayPanel.Invalidate()
 	}
-	tip, number := "Relayouter  ·  "+d.gatewayStatus(), ""
+	tip, number := "Relayouter  "+d.GatewayStatus(), ""
 	if len(d.TrayPrefs.Picks) > 0 {
 		cards := allowance.PickTrayCards(d.TrayCards(d.TrayPrefs.Hidden), d.TrayPrefs.Picks)
 		scope := "剩余"

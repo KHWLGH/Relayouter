@@ -79,7 +79,7 @@ func (d *Manager) agentToolRow(c *ui.Context, name, status, hint string, actions
 	narrow := d.DetailWidth() < 550
 	buttons := func() {
 		for _, action := range actions {
-			widgets.Button(c, action.label, false, action.open).Label(name + " · " + action.label).
+			widgets.Button(c, action.label, false, action.open).Label(name + " " + action.label).
 				Shrink(0).Disabled(d.Saving || d.Agents.Busy)
 		}
 	}
@@ -107,7 +107,7 @@ func toolStatus(on bool, version string) string {
 		status = "已启用"
 	}
 	if version != "" {
-		status += " · " + version
+		status += " " + version
 	}
 	return status
 }
@@ -147,7 +147,7 @@ func (d *Manager) toolConfirmation(a AgentInfo, name, verb, impact string, run f
 	}
 	s.Success = func(message string) {
 		if strings.Contains(message, "\n") {
-			d.Host.PromptSheet(toolMessage(name+" · 操作结果", message))
+			d.Host.PromptSheet(toolMessage(name+" 操作结果", message))
 		} else {
 			d.Tell(message)
 		}

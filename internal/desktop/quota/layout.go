@@ -368,7 +368,7 @@ func (d *Dashboard) spendRows(c *ui.Context, list []stats.Group) {
 	})
 	for _, v := range list {
 		widgets.Rule(c)
-		widgets.Action(c, "按量计费 "+v.ID, func() { q := d.Base(); q.Through = true; q.Provider = v.ID; d.Host.Requests(q) }).FillWidth().Height(58).Gap(14).Children(func() {
+		widgets.TextAction(c, "按量计费 "+v.ID, func() { q := d.Base(); q.Through = true; q.Provider = v.ID; d.Host.Requests(q) }).FillWidth().Height(58).Gap(14).Children(func() {
 			widgets.Flex(widgets.Label(c, v.ID, 15, widgets.Ink)).FontWeight(650)
 			widgets.Label(c, widgets.Number(v.Calls)+" 次请求", 14, widgets.Body)
 			widgets.Label(c, widgets.ShortNum(d.CountTokens(v.Tokens, v.Input, v.Output))+" Token", 14, widgets.Body).Width(128).TextAlign(ui.End)
@@ -407,5 +407,5 @@ func quotaStatus(q provider.SubscriptionQuota, now time.Time) string {
 	if q.Resets != nil && q.Resets.Count > 0 {
 		notes = append(notes, fmt.Sprintf("重置卡 × %d", q.Resets.Count))
 	}
-	return strings.Join(notes, " · ")
+	return strings.Join(notes, "，")
 }

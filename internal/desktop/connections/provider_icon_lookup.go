@@ -186,10 +186,10 @@ type providerIconOwner struct {
 }
 
 func (o *providerIconOwner) Close() error {
-	// Submitting temporarily removes the body. Apply owns the draft until
-	// the sheet becomes editable again, and can finish the same request.
-	if !o.sheet.Working {
-		o.draft.closePicker()
+	// Tabs, presets and child sheets can temporarily unmount the picker.
+	// Keep its input. During Save, Apply owns and finishes the lookup.
+	if !o.sheet.Working && o.draft.pending != nil {
+		o.draft.stopLookup()
 	}
 	return nil
 }

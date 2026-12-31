@@ -63,18 +63,22 @@ func (d *Library) bundleRow(row *ui.Context, lib *ResourceLibrary, kind string, 
 	}
 	note := status
 	if len(r.Agents) > 0 {
-		note += fmt.Sprintf(" · %d 个 Agent", len(r.Agents))
+		note += fmt.Sprintf("  %d 个 Agent", len(r.Agents))
 	}
 	if len(r.projects) > 0 {
-		note += fmt.Sprintf(" · %d 个项目", len(r.projects))
+		note += fmt.Sprintf("  %d 个项目", len(r.projects))
 	}
 	if len(r.Agents)+len(r.projects) == 0 {
-		note += " · 未分配"
+		note += "（未分配）"
 	}
 	if r.Note != "" {
-		note = bundleText(r.Note) + " · " + note
+		note = bundleText(r.Note) + "  " + note
 	}
 	widgets.Row(row, 64).PaddingRight(5).Gap(8).Children(func() {
+		if d.selection != nil {
+			d.selectionRow(row, kind, r)
+			return
+		}
 		widgets.Flex(widgets.Action(row, "查看"+kind+" "+r.Name, func() { d.bundleDetails(lib, r) })).Height(54).PaddingX(10).Gap(7).Justify(ui.Start).Children(func() {
 			if kind == claudeKind {
 				widgets.Brand(row, "claude", "", 19)
@@ -112,7 +116,7 @@ func (d *Library) bundleDetails(lib *ResourceLibrary, r Resource) {
 		}
 		widgets.LinkRow(c, "管理分配", "Agent 与项目", func() { d.manageResource(lib, "插件", r) })
 		if !info.pending {
-			widgets.LinkRow(c, "本地扫描", "查看已安装文件的扫描结果", func() { d.scanBundle(lib, r) })
+			widgets.LinkRow(c, "内容检查", "查看已安装文件的检查结果", func() { d.scanBundle(lib, r) })
 		}
 		if info.canUpdate {
 			widgets.LinkRow(c, "从来源更新", "保留当前分配和启停状态", func() { d.reviewBundle(lib, bundleChange{name: r.Name}) })
@@ -287,7 +291,7 @@ func bundleInstall(lib *ResourceLibrary, kind string, p *library.PluginProbe, na
 			return bundleChange{}, errors.New("插件包名称重复或已变更，请重新读取来源")
 		}
 		if bundleCommandsOnly(item) {
-			return bundleChange{}, fmt.Errorf("%s · %w", name, errBundleCommands)
+			return bundleChange{}, fmt.Errorf("%s  %w", name, errBundleCommands)
 		}
 		format := bundleCandidateKind(p, item)
 		known := format != otherBundleKind
@@ -337,10 +341,10 @@ func (item bundleCandidate) preview(c *ui.Context) {
 	if item.Remote {
 		widgets.Paragraph(c, "安装时将从市场指定的外部仓库下载组件。")
 	} else {
-		widgets.Paragraph(c, fmt.Sprintf("技能 %d · MCP 服务 %d · Hooks %d · 子 Agent %d · 命令 %d · Pi 扩展 %d", item.Skills, item.MCP, item.Hooks, item.Subagents, item.Commands, item.Extensions))
+		widgets.Paragraph(c, fmt.Sprintf("技能 %d  MCP 服务 %d  Hooks %d  子 Agent %d  命令 %d  Pi 扩展 %d", item.Skills, item.MCP, item.Hooks, item.Subagents, item.Commands, item.Extensions))
 	}
 	for _, part := range item.ClaudeOnly {
-		widgets.Paragraph(c, bundleText("仅 Claude Code · "+part.Kind+" · "+part.Name))
+		widgets.Paragraph(c, bundleText("仅 Claude Code  "+part.Kind+"  "+part.Name))
 	}
 	if len(item.Left) > 0 {
 		widgets.Paragraph(c, fmt.Sprintf("将跳过 %d 个无法接入的组件", len(item.Left)))
@@ -403,7 +407,7 @@ func (d *Library) bundleReview(lib *ResourceLibrary, change bundleChange) *core.
 			widgets.Paragraph(c, "将从已保存的来源更新插件包及其组件，保留启停状态和分配。")
 		} else {
 			if len(change.items) > 1 {
-				widgets.Paragraph(c, fmt.Sprintf("新装 %d 项 · 替换 %d 项", len(change.items)-replace, replace))
+				widgets.Paragraph(c, fmt.Sprintf("新装 %d 项，替换 %d 项", len(change.items)-replace, replace))
 			}
 			switch {
 			case replace == 0:
@@ -419,7 +423,7 @@ func (d *Library) bundleReview(lib *ResourceLibrary, change bundleChange) *core.
 			}
 		}
 		for _, h := range change.held {
-			widgets.SectionLabel(c, "新增警告 · "+h.Name)
+			widgets.SectionLabel(c, "新增警告  "+h.Name)
 			bundleFindings(c, h.Report)
 		}
 	}, Apply: func(ctx context.Context) (string, error) {
@@ -451,7 +455,7 @@ func (d *Library) bundleReview(lib *ResourceLibrary, change bundleChange) *core.
 		}
 		if installedKind != "" && (len(change.items) > 0 || installedKind != info.kind) {
 			d.OpenResourceKind(installedKind)
-			msg += " · " + installedKind
+			msg += "  " + installedKind
 		}
 		d.Tell(msg)
 	}}
@@ -541,7 +545,7 @@ func (change bundleChange) apply() (string, []library.HeldUpdate, error) {
 	case err != nil:
 		return "", nil, errors.New("未完成，请检查插件包来源、组件和本地文件")
 	case res != nil && (len(res.Skipped) > 0 || len(res.Problems) > 0):
-		message += fmt.Sprintf(" · 跳过 %d 项 · %d 个同步问题", len(res.Skipped), len(res.Problems))
+		message += fmt.Sprintf("，跳过 %d 项，遇到 %d 个同步问题", len(res.Skipped), len(res.Problems))
 	case change.tag == "" && res != nil && len(res.Current) == len(names):
 		message = "插件包已是最新"
 	}

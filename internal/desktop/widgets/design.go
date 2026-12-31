@@ -71,6 +71,7 @@ func LoadDesign() {
 		pi = Icons["其他扩展"]
 	}
 	Icons["Pi 包"] = pi
+	Icons["OMP 插件"] = Icons["其他扩展"]
 	Theme(false)
 }
 
@@ -127,6 +128,7 @@ var Icons = map[string]*ui.SVG{
 	"clock":          Symbol("M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6v6l4 2"),
 	"edit":           Symbol("M4 16 16 4l4 4L8 20H4z M13 7l4 4M13 20h8"),
 	"test":           Symbol("M3 12h5l3-8 4 16 2-8h4"),
+	"内容检查":           Symbol("M12 2l8 3v6c0 4-3 8-8 11-5-3-8-7-8-11V5z M8 11l3 3 5-6"),
 	"start":          Symbol("M6 4l14 8-14 8z"),
 	"stop":           Symbol("M5 5h14v14H5z"),
 	"plus":           Symbol("M12 4v16M4 12h16"),
@@ -213,7 +215,7 @@ func PaneGap(width float32) float32 {
 
 const (
 	OverviewQuotaHeader = 42
-	OverviewQuotaRow    = 52
+	OverviewQuotaRow    = 58
 	OverviewQuotaGap    = 12
 )
 

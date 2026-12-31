@@ -5,11 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"io"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/edit"
@@ -31,9 +30,16 @@ type ResourceLibrary struct {
 	scopeAgents []widgets.NamedValue
 	icons       map[string]string
 	hub         bool
+	remote      []string
+	omp         *library.OmpPlugins
+	canRegroup  bool
 	revision    [32]byte
 	dir         string
 	trashError  string
+	sourceIssue string
+	sources     []watchedSource
+	lastDigest  time.Time
+	changes     core.Dataset[sourceChanges]
 	memories    core.Dataset[memoryBook]
 	native      core.Dataset[NativeCatalog]
 }
@@ -53,6 +59,7 @@ type Resource struct {
 	written    int
 	subRules   int
 	external   bool
+	returnable bool
 	trash      *trashInfo
 }
 
@@ -62,25 +69,7 @@ func libraryBytes() ([]byte, error) {
 	return edit.Read(filepath.Join(settings.Dir(), "library.json"))
 }
 
-// Skill.Note is a personal annotation. For a local skill without one,
-// read just the SKILL.md header, without following an external skill link.
-func skillDescription(name string) string {
-	if !simpleName(name) {
-		return ""
-	}
-	path := filepath.Join(library.SkillPath(name), "SKILL.md")
-	if fi, err := os.Lstat(path); err != nil || !fi.Mode().IsRegular() {
-		return ""
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return ""
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, 64<<10))
-	if err != nil {
-		return ""
-	}
+func skillDescription(data []byte) string {
 	body := strings.ReplaceAll(string(edit.TrimBOM(data)), "\r\n", "\n")
 	rest, ok := strings.CutPrefix(body, "---\n")
 	if !ok {
@@ -142,6 +131,8 @@ func ReadLibrary(ctx context.Context) (*ResourceLibrary, error) {
 	out.readTargets(saved)
 	out.projects = saved.Projects
 	out.hub = saved.MCPHub
+	out.remote = slices.Clone(saved.RemoteAgents)
+	out.omp = library.ReadOmpPlugins()
 	add := func(kind string, row Resource) {
 		for _, id := range row.Agents {
 			if recorded(saved.Applied[id], kind, row.Name) {
@@ -182,8 +173,9 @@ func ReadLibrary(ctx context.Context) (*ResourceLibrary, error) {
 			return nil, err
 		}
 		r := Resource{Name: v.Name, Note: v.Note, Agents: v.Agents, disabled: v.OffHere, bundle: v.Bundle, group: groups[v.Name], external: linkedSkill(v.Name)}
-		if r.Note == "" && !r.external {
-			r.Note = skillDescription(v.Name)
+		r.returnable = v.Bundle == "" && v.Home != nil && (v.Home.Dir != "" || r.external && len(v.Home.Entries) > 0)
+		if v.Bundle == "" && v.Source == nil {
+			out.canRegroup = true
 		}
 		add("技能", r)
 	}
@@ -194,12 +186,15 @@ func ReadLibrary(ctx context.Context) (*ResourceLibrary, error) {
 		}
 		note := v.Transport
 		if v.Hub == library.HubDirect {
-			note += " · 直连"
+			note += "（直连）"
 		} else if saved.MCPHub {
-			note += " · Hub"
+			note += "（通过 Hub 连接）"
 		}
 		if v.Note != "" {
-			note += " · " + v.Note
+			if note != "" {
+				note += "，"
+			}
+			note += v.Note
 		}
 		add("MCP 服务", Resource{Name: v.Name, Note: note, Agents: agents, disabled: v.Hidden, bundle: v.Bundle,
 			mark: serverIcon(v), toolTerms: serverSearchTerms(v)})
@@ -229,13 +224,16 @@ func ReadLibrary(ctx context.Context) (*ResourceLibrary, error) {
 	for _, v := range saved.Projects {
 		add("项目", Resource{Name: filepath.Base(v.Dir), Note: v.Dir, Agents: projectAgents(v)})
 	}
-	normalizeSets(&saved.Instructions)
+	if err := out.watchSources(ctx, saved, false); err != nil {
+		return nil, err
+	}
 	for _, s := range saved.Instructions.Sets {
 		add("指令集", Resource{
 			Name: widgets.Fallback(s.Name, "默认指令集"), Note: s.ID, Agents: setAgents(s, saved.Instructions.Agents),
 			disabled: !s.On, subRules: len(s.Subs), external: s.File != "",
 		})
 	}
+	out.lastDigest = time.Now()
 	out.readTrash(ctx)
 	out.indexAgents()
 	for _, kind := range libraryKinds {
@@ -247,6 +245,11 @@ func ReadLibrary(ctx context.Context) (*ResourceLibrary, error) {
 			note = ""
 		}
 		out.Menu = append(out.Menu, widgets.Item{ID: kind, Name: kind, Note: note})
+		if kind == piKind && out.omp != nil {
+			if item, visible := ompMenuItem(out.omp, settings.Ref().AgentsHidden); visible {
+				out.Menu = append(out.Menu, item)
+			}
+		}
 	}
 	return out, ctx.Err()
 }
@@ -277,6 +280,7 @@ func (d *Library) reopen(lib *ResourceLibrary, title string, build func(context.
 }
 
 func (d *Library) OpenResourceKind(kind string) {
+	d.selection = nil
 	d.ResourceMenu.Selected, d.Sub = kind, kind
 	if !supportsProjectFilter(kind) {
 		d.projectFilter = ""
@@ -306,8 +310,13 @@ func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 		return
 	}
 	d.NativeCatalog(lib)
+	d.changeNotice(c, lib)
 	d.ResourceMenu.CategoryIcons = true
 	d.Split(c, &d.ResourceMenu, "资源类型", d.menuCounts(lib), d.OpenResourceKind, func(kind string) {
+		if kind == ompKind {
+			d.ompView(c, lib)
+			return
+		}
 		if kind == memoryKind {
 			d.memoryView(c, lib)
 			return
@@ -325,37 +334,29 @@ func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 		widgets.TitleRow(c, kind, summary, func() {
 			switch kind {
 			case "技能":
-				groups := func() { d.skillGroups(lib) }
-				manage := func() { d.OpenLibraryManager(lib, kind) }
-				label := "技能管理"
-				if d.DetailWidth() < 397 {
-					label = "管理"
-				}
-				widgets.Button(c, label, false, manage).Label("技能管理").Disabled(d.Saving || d.Shelf.Busy)
-				if d.DetailWidth() < 512 {
-					widgets.Quick(c, "folder", "技能分组", groups).Disabled(d.Saving || d.Shelf.Busy)
-				} else {
-					widgets.Button(c, "技能分组", false, groups).Disabled(d.Saving || d.Shelf.Busy)
-				}
-				if d.DetailWidth() < 464 {
-					widgets.Quick(c, "refresh", "检查更新", d.CheckSkillUpdates).Disabled(d.Saving || d.Shelf.Busy)
-				} else {
-					widgets.Button(c, "检查更新", false, d.CheckSkillUpdates).Disabled(d.Saving || d.Shelf.Busy)
-				}
-				if d.DetailWidth() < 368 {
-					widgets.Quick(c, "plus", "新建技能", func() { d.newSkill(lib) })
-				} else {
-					widgets.IconButton(c, "plus", "新建技能", false, func() { d.newSkill(lib) })
-				}
+				widgets.Button(c, "检查更新", false, d.CheckSkillUpdates).Disabled(d.Saving || d.Shelf.Busy)
 				install := "安装技能"
 				if d.projectFilter != "" {
 					install = "项目安装"
 				}
-				widgets.IconButton(c, "export", install, true, func() { d.OpenResourceImport(lib, kind) })
+				widgets.IconButton(c, "plus", install, true, func() { d.OpenResourceImport(lib, kind) })
+				widgets.MoreMenu(c, "技能选项", func(m *ui.Menu) {
+					if m.Item("新建技能").Chosen() {
+						d.newSkill(lib)
+					}
+					if m.Item("技能分组").Subtitle("整个资源库").Chosen() {
+						d.skillGroups(lib)
+					}
+					if m.Item("技能管理").Subtitle("整个资源库").Chosen() {
+						d.OpenLibraryManager(lib, kind)
+					}
+					if lib.canRegroup && m.Item("重新识别来源").Subtitle("整个资源库").Chosen() {
+						d.regroupSkills(lib)
+					}
+				}).Disabled(d.Saving || d.Shelf.Busy)
 			case "MCP 服务":
 				widgets.Button(c, "管理", false, func() { d.OpenLibraryManager(lib, kind) }).Label("MCP 管理")
-				widgets.Button(c, "MCP 市场", false, func() { d.OpenResourceMarket(lib, "MCP 服务") })
-				widgets.IconButton(c, "plus", "添加服务", true, func() { d.editServer("") })
+				widgets.IconButton(c, "plus", "添加服务", true, func() { d.addServer(lib) })
 			case "指令集":
 				widgets.IconButton(c, "plus", "新建指令集", false, d.newInstructionSet)
 				widgets.IconButton(c, "edit", "编辑共享指令", true, d.OpenSharedInstructions)
@@ -380,16 +381,13 @@ func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 		if kind == "子 Agent" {
 			hint = "搜索子 Agent、模型或说明"
 		}
-		d.resourceSearch(c, lib, kind, hint)
+		d.resourceSearch(c, lib, kind, hint, shown)
 		if len(shown) == 0 {
 			if d.filteredView() {
 				widgets.Empty(c, "暂无匹配的"+kind)
 				widgets.IconButton(c, "close", "清除筛选", false, func() { d.SetAgentFilter("") })
 			} else {
 				widgets.Empty(c, "暂无"+kind)
-				if kind == "技能" || kind == "MCP 服务" {
-					widgets.IconButton(c, "folder", "发现本机资源", false, d.Discover)
-				}
 			}
 			return
 		}
@@ -474,13 +472,17 @@ func (d *Library) resourceRow(c *ui.Context, lib *ResourceLibrary, kind string, 
 		quick = nil
 	}
 	open := func() { d.OpenResourceDetails(lib, kind, r) }
-	edit := open
-	if kind == "MCP 服务" {
-		edit = func() { d.editServer(r.Name) }
+	label := "编辑 " + r.Name
+	if kind == "MCP 服务" || kind == "项目" {
+		label = "打开 " + r.Name
 	}
 	c = c.Key(kind + "\x00" + r.Name + "\x00" + r.Note)
 	widgets.Row(c, 56).Gap(5).Children(func() {
-		item := widgets.Flex(widgets.Action(c, "打开 "+r.Name, open)).Height(49).Justify(ui.Start).PaddingX(10).Gap(10)
+		if d.selection != nil {
+			d.selectionRow(c, kind, r)
+			return
+		}
+		item := widgets.Flex(widgets.Action(c, label, open)).Height(49).Justify(ui.Start).PaddingX(10).Gap(10)
 		if d.ResourceQuery != "" && (strings.EqualFold(r.Name, d.ResourceQuery) || kind == "项目" && r.Note == d.ResourceQuery) {
 			item.Background(widgets.SelectedFill)
 		}
@@ -492,13 +494,13 @@ func (d *Library) resourceRow(c *ui.Context, lib *ResourceLibrary, kind string, 
 				widgets.Tip(c, widgets.Label(c, r.Name, 15, widgets.Ink).FontWeight(600), r.Name)
 				note := d.rowNote(kind, r, quick)
 				if kind == "子 Agent" {
-					note = widgets.Fallback(r.model, "由 Agent 选择") + " · " + note
+					note = widgets.Fallback(r.model, "模型由 Agent 选择") + "，" + note
 				}
 				if r.group != "" {
-					note = r.group + " · " + note
+					note = "分组「" + r.group + "」，" + note
 				}
 				if r.bundle != "" {
-					note = widgets.Fallback(lib.bundles[r.bundle].kind, "扩展") + "「" + r.bundle + "」 · " + note
+					note = widgets.Fallback(lib.bundles[r.bundle].kind, "扩展") + "「" + r.bundle + "」，" + note
 				}
 				widgets.Tip(c, widgets.Label(c, note, 13, widgets.Body), r.rowHint(kind, note))
 			})
@@ -507,18 +509,16 @@ func (d *Library) resourceRow(c *ui.Context, lib *ResourceLibrary, kind string, 
 			d.quickAssignment(c, kind, r, target, lib.icons[target.ID], lib.shared[kind][target.ID])
 		}
 		if kind == "MCP 服务" {
-			widgets.Quick(c, "test", "检查 "+r.Name, func() { d.checkServer(lib, r.Name) })
+			widgets.Quick(c, "test", "检查连接 "+r.Name, func() { d.checkServer(lib, r.Name) })
+			widgets.Quick(c, "edit", "编辑 "+r.Name, func() { d.editServer(r.Name) })
 		}
-		widgets.Quick(c, "edit", "编辑 "+r.Name, edit)
 		if assignResource[kind] != nil || kind == "指令集" {
 			widgets.Tip(c, widgets.IconAction(c, "路由组", "分配 "+r.Name, func() { d.manageResource(lib, kind, r) }), "管理 Agent 与项目分配").Disabled(d.Saving || d.Shelf.Busy)
 		}
-		if kind != "指令集" || r.Note != "default" {
-			label := "移入回收站 " + r.Name
-			if kind == "项目" {
-				label = "移除项目 " + r.Name
-			}
-			widgets.Quick(c, "trash", label, func() { d.confirmRemove(lib, kind, r) }).Disabled(d.Saving || d.Shelf.Busy)
+		if kind == "项目" {
+			widgets.Quick(c, "trash", "移除项目 "+r.Name, func() { d.confirmRemove(lib, kind, r) }).Disabled(d.Saving || d.Shelf.Busy)
+		} else {
+			d.resourceActions(c, lib, kind, r)
 		}
 	})
 	widgets.Rule(c)
@@ -552,22 +552,78 @@ func (d *Library) SyncLibrary() {
 	if lib == nil {
 		return
 	}
-	var report syncReport
-	d.Host.PromptSheet(&core.Sheet{Title: "同步资源分配", Submit: "同步", Body: func(c *ui.Context) {
-		widgets.Paragraph(c, "按整个资源库的当前分配同步本机 Agent 与项目，包括筛选范围外的资源。Magpie 在修改 Agent 配置前保留备份。")
-		widgets.KeyValue(c, "本机 Agent", widgets.Number(len(lib.Agents)))
-		widgets.KeyValue(c, "项目", widgets.Number(len(lib.projects)))
-	}, Apply: func(context.Context) (string, error) {
-		if _, err := lib.current(); err != nil {
-			return "", err
-		}
-		res, err := library.Sync()
+	d.Host.Prepare("同步资源分配", func(ctx context.Context) (*core.Sheet, error) {
+		reviewed, err := lib.sourceChanges(ctx)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
-		report = newSyncReport(res)
-		return "", nil
-	}, Success: func(string) { d.showSyncReport(report) }})
+		if reviewed.catalog {
+			return &core.Sheet{Title: "资源库配置有变化", Submit: "重新加载资源库", Body: func(c *ui.Context) {
+				widgets.Paragraph(c, "请重新加载资源库，核对最新的分配后再同步。")
+			}, SubmitLocal: func() {
+				d.Host.PromptSheet(nil)
+				d.reloadCatalog()
+			}}, nil
+		}
+		trees, err := worktreeChanges(ctx, lib.projects)
+		if err != nil {
+			return nil, err
+		}
+		var report syncReport
+		return &core.Sheet{Title: "同步资源分配", Submit: "同步", Body: func(c *ui.Context) {
+			widgets.Paragraph(c, "按整个资源库的当前分配同步本机 Agent 与项目，包括筛选范围外的资源。Magpie 在修改 Agent 配置前保留备份。")
+			widgets.KeyValue(c, "本机 Agent", widgets.Number(len(lib.Agents)))
+			widgets.KeyValue(c, "项目", widgets.Number(len(lib.projects)))
+			d.backgroundStatus(c)
+			if lib.sourceIssue != "" {
+				widgets.Paragraph(c, lib.sourceIssue+"，确认同步后将重新保存核对记录。")
+			}
+			if len(trees) > 0 {
+				widgets.SectionLabel(c, "关联工作树变化")
+				for _, tree := range trees {
+					action := "撤下"
+					if tree.add {
+						action = "跟随"
+					}
+					widgets.KeyValue(c, action, tree.path)
+				}
+			}
+			if len(reviewed.files) > 0 {
+				widgets.SectionLabel(c, "外部文件变化")
+				for _, source := range reviewed.files {
+					widgets.KeyValue(c, source.label, source.stamp.State)
+					widgets.Paragraph(c, source.path)
+				}
+			}
+			widgets.LinkRow(c, "重新检查", "更新文件和工作树预览", d.SyncLibrary)
+		}, Apply: func(ctx context.Context) (string, error) {
+			trashMu.Lock()
+			defer trashMu.Unlock()
+			if err := lib.checkSyncSources(ctx, reviewed); err != nil {
+				return "", err
+			}
+			current, err := worktreeChanges(ctx, lib.projects)
+			if err != nil {
+				return "", err
+			}
+			if !slices.Equal(current, trees) {
+				return "", core.ErrChanged
+			}
+			res, err := library.Sync()
+			if err != nil {
+				return "", err
+			}
+			report = newSyncReport(res)
+			if err := lib.acceptSources(reviewed.files); err != nil {
+				report.details = strings.TrimSpace(report.details + "\n" + core.ErrorText(err) + "，请重新核对资源文件。")
+			}
+			return "", nil
+		}, Success: func(string) {
+			d.observed.CompareAndSwap(lib, nil)
+			d.lastBackground.issues = nil
+			d.showSyncReport(report)
+		}}, nil
+	})
 }
 
 func (out *ResourceLibrary) readTargets(saved *library.Library) {
@@ -608,5 +664,11 @@ func (out *ResourceLibrary) readTargets(saved *library.Library) {
 		if library.GivesEnv(t.Agent) {
 			out.Targets["环境变量"] = append(out.Targets["环境变量"], agent)
 		}
+	}
+	for _, id := range saved.RemoteAgents {
+		if id == "" || slices.Contains(hidden, id) || slices.ContainsFunc(out.Agents, func(a widgets.Item) bool { return a.ID == id }) {
+			continue
+		}
+		out.Targets["MCP 服务"] = append(out.Targets["MCP 服务"], widgets.Item{ID: id, Name: id + "（远程）"})
 	}
 }

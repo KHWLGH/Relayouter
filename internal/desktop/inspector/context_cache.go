@@ -94,9 +94,9 @@ func cacheColumns(c *ui.Context, compact bool, stamp, model, total, read, write,
 }
 
 func (d *Inspector) cacheLink(c *ui.Context, session, label string, p stats.CacheReading) ui.Element {
-	tip := p.At.In(widgets.DisplayZone()).Format(time.DateTime) + "   ·   " + p.Model + "   ·   " + p.Provider + "\n总输入 " + widgets.Number(p.Total()) + " Token"
+	tip := p.At.In(widgets.DisplayZone()).Format(time.DateTime) + "  " + p.Model + "  " + p.Provider + "\n总输入 " + widgets.Number(p.Total()) + " Token"
 	if !p.Unknown {
-		tip += "   ·   读取 " + widgets.Number(p.Read) + "   ·   写入 " + widgets.Number(p.Write)
+		tip += "，读取 " + widgets.Number(p.Read) + "，写入 " + widgets.Number(p.Write)
 	}
 	return widgets.Tip(c, widgets.Action(c, label, func() {
 		at := p.At.UnixNano()
@@ -108,7 +108,7 @@ func (d *Inspector) cacheSummary(c *ui.Context, session string, s *stats.Session
 	rate, known := s.HitRate()
 	widgets.Row(c, 42).Gap(7).Children(func() {
 		widgets.Heading(c, "缓存诊断")
-		widgets.Tip(c, widgets.Flex(widgets.Label(c, "已报告 "+widgets.Number(s.Known)+" 次", 13, widgets.Body)), "全部历史 · 只统计有输入的请求")
+		widgets.Tip(c, widgets.Flex(widgets.Label(c, "已报告 "+widgets.Number(s.Known)+" 次", 13, widgets.Body)), "全部历史，只统计有输入的请求")
 		for _, v := range []struct {
 			name, measure string
 			count         int

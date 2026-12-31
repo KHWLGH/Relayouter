@@ -22,6 +22,16 @@ func Fallback(s, def string) string {
 	return s
 }
 
+// Magpie puts account, installation and pool qualifiers into display names.
+// Keep the original values for lookups, history and configuration writes.
+func MagpieCaption(text string) string {
+	name, detail, ok := strings.Cut(text, " · ")
+	if !ok {
+		return text
+	}
+	return name + "（" + strings.ReplaceAll(detail, " · ", "，") + "）"
+}
+
 type NamedValue struct{ Value, Name string }
 
 var ModelNameFormats = []NamedValue{

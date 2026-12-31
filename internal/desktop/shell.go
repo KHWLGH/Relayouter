@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,26 +21,66 @@ func (d *desktop) loadPreferences() {
 	d.Options.Lines = true
 	dir, err := os.UserConfigDir()
 	if err != nil {
+		d.unreadablePreferences()
 		return
 	}
 	d.prefFile = filepath.Join(dir, "Relayouter", "window.json")
 	data, err := os.ReadFile(d.prefFile)
-	var p core.Prefs
+	if errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	if err != nil {
+		d.unreadablePreferences()
+		return
+	}
+	p := &core.Prefs{}
 	// Earlier versions always persisted QuotaUsed. Keep that choice on upgrade.
 	p.Usage.QuotaBasisChosen = true
-	if err == nil && json.Unmarshal(data, &p) == nil {
-		d.LegacyNight = p.Night
-		d.quitOnClose, d.manualGateway = p.QuitOnClose, p.ManualGateway
-		d.allowCodexRestart = p.AllowCodexRestart
-		d.Options = p.Usage
-		d.ActivityListMode = d.Options.SessionList
-		if p.Usage.QuotaTable {
-			d.Options.QuotaModeChosen = true
-		}
-		d.preferTopNav = p.Compact && !p.ExpandRail
-		d.zoomPercent = validZoom(p.Zoom)
-		d.savedWidth, d.savedHeight = p.Width, p.Height
+	if json.Unmarshal(data, &p) != nil || p == nil {
+		d.recoverPreferences(data)
+		return
 	}
+	d.LegacyNight = p.Night
+	d.Updates.Options = p.Updates
+	d.quitOnClose, d.manualGateway = p.QuitOnClose, p.ManualGateway
+	d.allowCodexRestart = p.AllowCodexRestart
+	d.PauseResourceSync.Store(p.PauseResourceSync)
+	d.Options = p.Usage
+	d.ActivityListMode = d.Options.SessionList
+	if p.Usage.QuotaTable {
+		d.Options.QuotaModeChosen = true
+	}
+	d.preferTopNav = p.Compact && !p.ExpandRail
+	d.zoomPercent = validZoom(p.Zoom)
+	d.savedWidth, d.savedHeight = p.Width, p.Height
+}
+
+// A damaged profile may have explicitly opted out of both background jobs.
+// Never overwrite it unless we can first keep a byte-for-byte copy.
+func (d *desktop) unreadablePreferences() {
+	d.manualGateway = true
+	d.Updates.Options.Manual = true
+	d.PauseResourceSync.Store(true)
+	d.prefFile = ""
+	d.prefError = "无法读取本机偏好，本次修改仅临时生效。请检查配置目录权限后重启。"
+	d.Tell("本机偏好读取失败，已暂停网关自启和资源同步")
+}
+
+func (d *desktop) recoverPreferences(data []byte) {
+	path := d.prefFile
+	d.unreadablePreferences()
+	f, err := os.CreateTemp(filepath.Dir(path), "window.damaged-*.json")
+	if err != nil {
+		return
+	}
+	_, err = f.Write(data)
+	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
+		os.Remove(f.Name())
+		return
+	}
+	d.prefFile = path
+	d.recoveredFile = filepath.Base(f.Name())
+	d.SavePreferences()
 }
 
 func (d *desktop) SavePreferences() {
@@ -47,9 +88,11 @@ func (d *desktop) SavePreferences() {
 		return
 	}
 	data, err := json.Marshal(core.Prefs{
-		Night: d.LegacyNight, QuitOnClose: d.quitOnClose, ManualGateway: d.manualGateway,
+		Updates: d.Updates.Options,
+		Night:   d.LegacyNight, QuitOnClose: d.quitOnClose, ManualGateway: d.manualGateway,
 		AllowCodexRestart: d.allowCodexRestart, Compact: d.preferTopNav,
-		Zoom: d.zoomPercent, Width: d.savedWidth, Height: d.savedHeight, Usage: d.Options,
+		PauseResourceSync: d.PauseResourceSync.Load(),
+		Zoom:              d.zoomPercent, Width: d.savedWidth, Height: d.savedHeight, Usage: d.Options,
 	})
 	dir := filepath.Dir(d.prefFile)
 	if err == nil {
@@ -152,6 +195,7 @@ func (d *desktop) Navigate(to core.Location) {
 func (d *desktop) Arrive(to core.Location) {
 	d.HideKeyValues()
 	wasWatchingContext := d.watchingContext()
+	wasLibrary := d.Section == "Library"
 	if to.Section != "Sessions" || to.Sub != "" {
 		d.SessionRates = history.SessionSpeeds{}
 		d.CloseReaderSearch()
@@ -213,7 +257,7 @@ func (d *desktop) Arrive(to core.Location) {
 		d.ResourceQuery = to.ResourceQuery
 		d.ResourceMenu.Search = to.ResourceCategory
 	}
-	if wasWatchingContext != d.watchingContext() {
+	if wasWatchingContext != d.watchingContext() || wasLibrary != (d.Section == "Library") {
 		d.startMonitor(false)
 	}
 }
@@ -348,7 +392,7 @@ func (d *desktop) caption(c *ui.Context, sidebar float32) {
 		for i, item := range controls {
 			b := widgets.Action(c, item.label, item.run).Size(39, widgets.CaptionHeight).Radius(0)
 			if i == 2 && d.closeToTray() {
-				widgets.Tip(c, b, "隐藏到托盘   ·   Ctrl Q 退出")
+				widgets.Tip(c, b, "隐藏到托盘，Ctrl+Q 退出")
 			}
 			// Windows hit-tests this native child above MyGo's dialog layer.
 			// Withdraw it while an overlay owns input, including over Close.

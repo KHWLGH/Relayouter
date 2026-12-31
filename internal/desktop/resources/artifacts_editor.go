@@ -103,8 +103,8 @@ func (d *Library) artifactStorage(a *artifact.Artifact) {
 		return &core.Sheet{Title: "存储用量", Body: func(c *ui.Context) {
 			widgets.Heading(c, a.Title)
 			widgets.KeyValue(c, "全部版本", widgets.ByteLabel(stats.VersionsBytes))
-			widgets.KeyValue(c, fmt.Sprintf("本机数据 · %d 条", stats.DBDocs), widgets.ByteLabel(stats.DBBytes))
-			widgets.KeyValue(c, fmt.Sprintf("上传附件 · %d 个", stats.AssetFiles), widgets.ByteLabel(stats.AssetBytes))
+			widgets.KeyValue(c, fmt.Sprintf("本机数据（%d 条）", stats.DBDocs), widgets.ByteLabel(stats.DBBytes))
+			widgets.KeyValue(c, fmt.Sprintf("上传附件（%d 个）", stats.AssetFiles), widgets.ByteLabel(stats.AssetBytes))
 			widgets.Rule(c)
 			widgets.KeyValue(c, "合计", widgets.ByteLabel(stats.TotalBytes))
 			if stats.DBDocs > 0 {

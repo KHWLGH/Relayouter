@@ -26,7 +26,7 @@ func keyPlanChoices(p *provider.Provider, current string) []widgets.NamedValue {
 		for _, r := range preset.Regions {
 			one.KeyPlan = r.ID
 			if !one.PlansMixed() {
-				choices[0].Name = "跟随供应商 · " + r.Name
+				choices[0].Name = "跟随供应商 " + r.Name
 				continue
 			}
 			choices = append(choices, widgets.NamedValue{Value: r.ID, Name: r.Name})
@@ -44,6 +44,8 @@ func (t keyTarget) planSetting(choices []widgets.NamedValue, client magpieapi.Cl
 	plan := t.key.Plan
 	name := t.keyName()
 	s := &core.Sheet{Title: "套餐与地区", Submit: "保存套餐"}
+	s.Dirty = func() bool { return plan != t.key.Plan }
+	s.Dismiss = func() { plan = t.key.Plan }
 	s.Body = func(c *ui.Context) {
 		t.heading(c, name)
 		widgets.Rule(c)

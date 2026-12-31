@@ -49,6 +49,9 @@ func TestWarmOnlyIdleAccount(t *testing.T) {
 }
 
 func TestQuotaLegend(t *testing.T) {
+	if windowCaption("Beta · 5 hours") != "Beta（5 小时）" || windowCaption("Demo 7 days") != "Demo 7 days" {
+		t.Fatal("duration captions must preserve pool and model names")
+	}
 	now := time.Date(2026, 12, 1, 6, 0, 0, 0, time.Local)
 	line := provider.QuotaLine{Name: "5 小时"}
 	for i := range 10 {
@@ -58,8 +61,16 @@ func TestQuotaLegend(t *testing.T) {
 	}
 	remaining := quotaLegend(line, "")
 	if strings.Contains(remaining, "07:00") || !strings.Contains(remaining, "↻ 重置") || !strings.Contains(remaining, "重置时间  12/01 16:00") ||
-		!strings.HasPrefix(remaining, "5 小时  ·  剩余\n12/01 15:00   72.0%") || strings.Count(remaining, "\n") != 9 {
+		!strings.HasPrefix(remaining, "5 小时剩余额度\n12/01 15:00   72.0%") || strings.Count(remaining, "\n") != 9 {
 		t.Fatal(remaining)
+	}
+	window := provider.QuotaWindow{Pool: "Dev", Name: "5 小时"}
+	line.Name = window.LineName()
+	if !strings.HasPrefix(quotaLegend(line, ""), "Dev（5 小时）剩余额度") || line.Name != "Dev · 5 小时" {
+		t.Fatal("pooled quota labels must keep Magpie's original history key")
+	}
+	if balanceLabel("$1.00 · ¥2.00") != "$1.00，¥2.00" {
+		t.Fatal("multi-currency display lost a balance")
 	}
 }
 

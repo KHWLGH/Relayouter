@@ -51,6 +51,7 @@ type Runtime struct {
 	Expires       time.Time
 	Clients       usageClients
 	ProviderIcons map[string]string
+	NoProviders   bool
 	Picker        widgets.UsagePicker
 	Options       usagePreferences
 	Saving        bool

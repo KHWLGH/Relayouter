@@ -62,7 +62,7 @@ func groupVersionTitle(v provider.GroupVersion) string {
 	if v.Kind == "restored" {
 		kind = fmt.Sprintf("还原自 v%d", v.From)
 	}
-	return fmt.Sprintf("v%d   ·   %s   ·   %s", v.V, widgets.Fallback(kind, "已保存"), v.At.Local().Format("2006-01-02 15:04"))
+	return fmt.Sprintf("v%d  %s  %s", v.V, widgets.Fallback(kind, "已保存"), v.At.Local().Format("2006-01-02 15:04"))
 }
 
 // History can contain private notes, rule text, account and gateway key
@@ -80,7 +80,7 @@ func groupVersionSummary(g provider.Group) string {
 	if len(g.Match) > 0 {
 		members += fmt.Sprintf(" + %d 个模式", len(g.Match))
 	}
-	return fmt.Sprintf("%s · %s · %d 条规则 · %s", route, members, len(g.Rules), redact)
+	return fmt.Sprintf("%s，%s，%d 条规则，%s", route, members, len(g.Rules), redact)
 }
 
 func (d *Manager) restoreGroup(before groupSnapshot, versions []provider.GroupVersion, index int) *core.Sheet {

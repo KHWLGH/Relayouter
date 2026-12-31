@@ -8,7 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"html/template"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -96,7 +96,6 @@ func (c Client) pageAccess() (map[string]bool, error) {
 
 //go:embed plugin_page.html
 var wrapperHTML string
-var wrapper = template.Must(template.New("plugin").Parse(wrapperHTML))
 
 // Only the wrapper reports load state. A timeout can recover when a slow
 // document answers. A script or policy failure ends this document instead.
@@ -464,18 +463,26 @@ func (f *PluginFrame) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			frames += " " + f.serviceOrigin
 		}
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+f.nonce+"'; style-src 'unsafe-inline'; frame-src "+frames+"; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'")
-		src := (&url.URL{Path: f.page.URL}).EscapedPath()
-		var doc bytes.Buffer
-		err := wrapper.Execute(&doc, map[string]any{
-			"Nonce": f.nonce, "Src": src, "Dark": dark, "Visible": visible,
-			"Panel": f.page.Slot != "", "Context": f.context, "Action": f.TakeAction(), "Service": f.page.Service,
-			"Document": f.beginDocument(), "LocalService": f.serviceOrigin != "",
+		// Only the nonce goes into an attribute. Keep json.Marshal's HTML
+		// escaping so a name containing </script> stays inside the data.
+		// Using a fixed script also avoids template execution's method lookup.
+		initial, err := json.Marshal(map[string]any{
+			"src":          (&url.URL{Path: f.page.URL}).EscapedPath(),
+			"dark":         dark,
+			"visible":      visible,
+			"panel":        f.page.Slot != "",
+			"context":      f.context,
+			"action":       f.TakeAction(),
+			"service":      f.page.Service,
+			"document":     f.beginDocument(),
+			"localService": f.serviceOrigin != "",
 		})
 		if err != nil {
 			http.Error(w, "无法生成插件页面", http.StatusInternalServerError)
 			return
 		}
-		_, _ = doc.WriteTo(w)
+		page := strings.NewReplacer("{{.Nonce}}", html.EscapeString(f.nonce), "{{.Initial}}", string(initial))
+		_, _ = page.WriteString(w, wrapperHTML)
 	case (r.Method == "GET" || r.Method == "HEAD") && strings.HasPrefix(r.URL.Path, f.folder) && path.Clean(r.URL.Path) == r.URL.Path && !strings.ContainsRune(r.URL.Path, '\\'):
 		// WebView2 maps scheme://id/ to http://id.scheme.localhost/.
 		// Magpie uses this host in the sandbox's Content-Security-Policy.

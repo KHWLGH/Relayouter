@@ -38,7 +38,7 @@ func (d *Editor) maskRouteRow(c *ui.Context) {
 			widgets.KeyValue(c, maskRouteTitle, "正在刷新…")
 			return
 		case data.Issue != "":
-			widgets.LinkRow(c, maskRouteTitle, "读取失败 · 重试", refresh)
+			widgets.LinkRow(c, maskRouteTitle, "读取失败，点击重试", refresh)
 			return
 		case data.Data == nil && !data.Busy && d.Win != nil:
 			refresh()
@@ -53,7 +53,7 @@ func (d *Editor) maskRouteRow(c *ui.Context) {
 			target = v.summary()
 			providers = fmt.Sprintf("%d 家", len(v.providers))
 			if v.catalogIssue {
-				providers, showProviders = "读取失败 · 重试", refresh
+				providers, showProviders = "读取失败，点击重试", refresh
 			}
 		}
 		widgets.LinkRow(c, maskRouteTitle, target, d.editMaskRoute)

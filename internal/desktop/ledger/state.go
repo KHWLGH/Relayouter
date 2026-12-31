@@ -13,7 +13,9 @@ import (
 
 type Host interface {
 	AccountName(id string) string
+	AddProvider()
 	ChangeAfter(message string, apply func() error, after func())
+	ChooseLogin()
 	ChoosePeriod(period usage.Period, id string)
 	CurrentProviders() core.ProviderNames
 	InvalidateUsage()

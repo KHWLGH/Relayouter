@@ -398,14 +398,14 @@ func (ui *automation) checkSkillDependencies(previews string) {
 	if _, err := os.Lstat(library.SkillPath(dependency)); !os.IsNotExist(err) {
 		ui.t.Fatal("filtered import installed an unselected dependency", err)
 	}
-	ui.search(caller+" 依赖", "技能依赖 · "+caller)
+	ui.search(caller+" 依赖", "技能依赖 "+caller)
 	ui.find("添加缺失技能")
 	ui.snapshot(previews, "background-skill-dependencies.png")
 	ui.press(ui.find("添加缺失技能"))
 	ui.press(ui.find("确认添加缺失技能"))
 	waitUntil(ui.t, "dependency completion did not refresh", func() bool {
 		return slices.ContainsFunc(ui.nodes(), func(n uiNode) bool {
-			return strings.Contains(n.Label, dependency+" · 已有技能，分配齐全")
+			return strings.Contains(n.Label, dependency+" 已有技能，分配齐全")
 		})
 	})
 	ui.press(ui.find("关闭面板"))
@@ -423,6 +423,11 @@ func (ui *automation) checkSubagentEditor(previews string) {
 	ui.press(ui.find("选择 codex"))
 	ui.press(ui.find("选择模型"))
 	ui.find("选择模型 localtest/demo")
+	ui.press(ui.find("关闭面板"))
+	ui.find("继续编辑")
+	ui.snapshot(previews, "background-unsaved.png")
+	ui.press(ui.find("继续编辑"))
+	ui.find("选择模型 localtest/demo")
 	if ui.element("选择模型 sonnet") != "" {
 		ui.t.Fatal("Claude alias was offered to a Codex-only subagent")
 	}
@@ -434,7 +439,7 @@ func (ui *automation) checkSubagentEditor(previews string) {
 	ui.snapshot(previews, "background-subagent-editor.png")
 	ui.call("act", map[string]any{"id": ui.find("内容"), "action": "focus"}, nil)
 	ui.input("text", "说明影响范围并列出需要补充的测试。")
-	ui.press(ui.find("保存"))
+	ui.input("key", "Ctrl+S")
 	ui.find("编辑 " + name)
 	path := filepath.Join(os.Getenv("CODEX_HOME"), "agents", name+".toml")
 	if actual, ok := edit.GetTOMLTop(path, "model"); !ok || actual != "localtest/other" {
@@ -456,6 +461,7 @@ func (ui *automation) checkResourceTrash(previews string) {
 		ui.t.Fatal("skill fixture must be in the disposable profile")
 	}
 	ui.search("技能", "技能")
+	ui.press(ui.find("技能选项"))
 	ui.press(ui.find("新建技能"))
 	for _, field := range []struct{ label, value string }{{"技能名称", name}, {"说明", description}} {
 		ui.call("act", map[string]any{"id": ui.find(field.label), "action": "focus"}, nil)
@@ -468,7 +474,9 @@ func (ui *automation) checkResourceTrash(previews string) {
 		ui.t.Fatal("skill was not created in the isolated library", err)
 	}
 	ui.press(ui.find("取消"))
-	ui.press(ui.find("移入回收站 " + name))
+	ui.press(ui.find("资源操作 " + name))
+	ui.press(ui.find("移入回收站"))
+	ui.find("取消")
 	ui.press(ui.find("移入回收站"))
 	waitUntil(ui.t, "skill file did not leave the library", func() bool {
 		_, err := os.Stat(path)
@@ -847,7 +855,7 @@ func (ui *automation) element(label string) string {
 			continue
 		}
 		switch node.Role {
-		case "button", "menuButton", "textField", "switch":
+		case "button", "menuButton", "menuItem", "textField", "switch":
 			return node.ID
 		}
 	}

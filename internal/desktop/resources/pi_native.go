@@ -52,7 +52,7 @@ func piLabel(pi library.PiHere) string {
 		return redact.Scrub(pi.Name)
 	}
 	if pi.Name != "" && pi.Name != pi.ID {
-		return redact.Scrub(pi.Name + " · " + pi.ID)
+		return redact.Scrub(pi.Name + "  " + pi.ID)
 	}
 	return redact.Scrub(pi.ID)
 }
@@ -95,7 +95,7 @@ func (d *Library) piExtension(lib *ResourceLibrary, pi library.PiHere, x library
 	}
 	d.Host.PromptSheet(&core.Sheet{Title: "Pi 独立扩展", Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "实例", piLabel(pi))
-		widgets.Paragraph(c, name+" · "+note)
+		widgets.Paragraph(c, name+"  "+note)
 		if matches > 1 {
 			widgets.Paragraph(c, "扩展路径重复，请先在 Pi 设置中核对。")
 			return
@@ -124,7 +124,7 @@ func (d *Library) piExtension(lib *ResourceLibrary, pi library.PiHere, x library
 func (d *Library) piPackage(lib *ResourceLibrary, pi library.PiHere, pkg library.PiPackage, row nativePackage) {
 	d.Host.PromptSheet(&core.Sheet{Title: "Pi 原生包", Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "实例", piLabel(pi))
-		widgets.Paragraph(c, row.name+" · "+row.status(lib.projects))
+		widgets.Paragraph(c, row.name+"  "+row.status(lib.projects))
 		if n := pkg.Scan.Warns(); n > 0 {
 			widgets.Paragraph(c, fmt.Sprintf("包检查发现 %d 条警告，请核对来源。", n))
 		}
@@ -171,9 +171,9 @@ func (d *Library) piPackage(lib *ResourceLibrary, pi library.PiHere, pkg library
 			label := "在项目中启用"
 			switch row.assigned(project) {
 			case "on":
-				label = "管理分配 · 已启用"
+				label = "管理分配（已启用）"
 			case "off":
-				label = "管理分配 · 已暂停"
+				label = "管理分配（已暂停）"
 			}
 			piLink(c.Key(i), label, project.Dir, func() {
 				d.openPiProject(lib, project, row.source, []library.PiHere{pi})
@@ -236,7 +236,7 @@ func (d *Library) pickPi(lib *ResourceLibrary, item piTransfer, from string, cho
 					continue
 				}
 				if reason := item.conflict(pi); reason != "" {
-					widgets.Paragraph(c, piLabel(pi)+" · "+reason)
+					widgets.Paragraph(c, piLabel(pi)+"  "+reason)
 					continue
 				}
 				available = true

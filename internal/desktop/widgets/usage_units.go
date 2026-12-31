@@ -126,5 +126,5 @@ func CostDetails(usd float64, vendor string) string {
 			source += " 缓存"
 		}
 	}
-	return fmt.Sprintf("已计价 ¥%.5f · $%.5f\n1 USD ≈ %.4f CNY · %s", value, usd, u.Rate.CNYPerUSD, source)
+	return fmt.Sprintf("已计价 ¥%.5f（$%.5f）\n1 USD ≈ %.4f CNY  %s", value, usd, u.Rate.CNYPerUSD, source)
 }

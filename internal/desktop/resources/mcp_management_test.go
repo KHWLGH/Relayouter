@@ -123,17 +123,16 @@ func TestMCPBatchSelection(t *testing.T) {
 		{Name: "b", Transport: "stdio", Command: "fixture"},
 	}})
 	for _, enable := range []bool{false, true} {
-		d.hubSettings(readCatalog(t))
-		groupTestClick(t, editorView(h.sheet), "批量启停")
-		view := editorView(h.sheet)
+		lib := readCatalog(t)
+		action := batchDisable
 		if enable {
-			groupTestClick(t, view, "启用")
+			action = batchEnable
 		}
-		if _, err := h.sheet.Apply(t.Context()); err == nil {
+		if _, err := lib.planBatch(t.Context(), "MCP 服务", "", nil, action, nil); err == nil {
 			t.Fatal("accepted empty selection")
 		}
-		groupTestClick(t, view, "选择服务 a")
-		h.submit("应用")
+		d.previewBatch(lib, "MCP 服务", lib.Categories["MCP 服务"][:1], action, nil)
+		h.submit("确认" + action)
 		a, err := storedServer("a")
 		if err != nil || a.Hidden == enable || enable && !slices.Contains(a.Agents, "offline") || !enable && !slices.Contains(a.Paused, "offline") {
 			t.Fatal("lost assignment", err)

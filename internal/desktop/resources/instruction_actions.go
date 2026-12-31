@@ -49,7 +49,7 @@ func (d *Library) previewInstructions(v *library.InstructionsView, global []stri
 				widgets.SectionLabel(c, "相对链接")
 			}
 			for _, link := range out.Links {
-				widgets.Paragraph(c, widgets.Fallback(link.File, "正文")+" · "+link.From+" → "+link.To)
+				widgets.Paragraph(c, widgets.Fallback(link.File, "正文")+"  "+link.From+" → "+link.To)
 			}
 		}}, ctx.Err()
 	})
@@ -110,7 +110,13 @@ func (d *Library) importInstructions(v *library.InstructionsView, global []strin
 			if err != nil || sha256.Sum256(latest) != stamp {
 				return "", core.ErrChanged
 			}
-			return changeResult("已导入已有指令", libraryResult(library.ImportInstructionsInto(a.Agent, to, fresh)))
+			save := func() (*library.Result, error) {
+				return library.ImportInstructionsInto(a.Agent, to, fresh)
+			}
+			if to != "" {
+				return changeResult("已导入已有指令", libraryResult(saveSourceFiles(save, instructionPath(to))))
+			}
+			return changeResult("已导入已有指令", libraryResult(save()))
 		}, Success: d.Tell}, ctx.Err()
 	})
 }
@@ -124,7 +130,7 @@ func (d *Library) subruleAction(v *library.InstructionsView, global []string, se
 		}
 		order[index], order[index+delta] = order[index+delta], order[index]
 	}
-	d.Host.PromptSheet(&core.Sheet{Back: true, Title: action + " · 子规则", Submit: action, Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Back: true, Title: action + "子规则", Submit: action, Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "子规则", sub.Name)
 		switch action {
 		case "移动或改名":

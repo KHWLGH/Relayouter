@@ -77,7 +77,7 @@ func (d *Library) ownSheet(lib *ResourceLibrary, p *library.Project, project lib
 			}
 			note := row.Path
 			if row.Transport != "" {
-				note += " · " + row.Transport
+				note += "  " + row.Transport
 			}
 			rows = append(rows, widgets.Item{ID: section.title, Name: name, Note: note})
 		}
@@ -206,15 +206,74 @@ func (s projectSkill) apply(ctx context.Context, lib *ResourceLibrary, global bo
 	return changeResult("已接管项目技能", libraryResult(result, err))
 }
 
-func (d *Library) projectBatch(lib *ResourceLibrary, p *library.Project, done func(string)) {
+func (lib *ResourceLibrary) projectBatchKinds() []string {
 	var kinds []string
-	for _, kind := range []string{"技能", "子 Agent", "Hooks"} {
+	for _, kind := range []string{"技能", "MCP 服务", "子 Agent", "Hooks"} {
 		if len(lib.Categories[kind]) > 0 {
 			kinds = append(kinds, kind)
 		}
 	}
+	return kinds
+}
+
+// ProjectServer saves and syncs immediately. Validate all replacements
+// against the same project and commit them together before one sync.
+func (lib *ResourceLibrary) projectServers(ctx context.Context, dir string, changes map[string][]string) error {
+	trashMu.Lock()
+	defer trashMu.Unlock()
+	raw, err := lib.current()
+	if err != nil {
+		return err
+	}
+	saved, err := decodeLibrary(raw)
+	if err != nil {
+		return err
+	}
+	p, err := installProject(saved.Projects, dir)
+	if err != nil || p == nil || len(changes) == 0 {
+		return core.ErrChanged
+	}
+	servers := make(map[string]*library.Server, len(saved.MCP))
+	for _, s := range saved.MCP {
+		servers[s.Name] = s
+	}
+	for name, ids := range changes {
+		server := servers[name]
+		if server == nil {
+			return core.ErrChanged
+		}
+		if len(ids) == 0 {
+			delete(p.Servers, name)
+			continue
+		}
+		if err := checkInstallTargets(lib, "MCP 服务", dir, ids); err != nil {
+			return err
+		}
+		if err := checkProjectServer(p, name, server.Transport, ids); err != nil {
+			return err
+		}
+		if p.Servers == nil {
+			p.Servers = map[string][]string{}
+		}
+		p.Servers[name] = ids
+	}
+	next, err := patchLibrary(raw, map[string]any{"projects": saved.Projects})
+	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := lib.commit(next, nil, nil); err != nil {
+		return err
+	}
+	return syncCommitted("MCP 服务", "已保存项目分配")
+}
+
+func (d *Library) projectBatch(lib *ResourceLibrary, p *library.Project, done func(string)) {
+	kinds := lib.projectBatchKinds()
 	if len(kinds) == 0 {
-		d.Tell("资源库中暂无技能、子 Agent 或 Hooks")
+		d.Tell("暂无可批量分配的项目资源")
 		return
 	}
 	kind, query := kinds[0], ""
@@ -228,7 +287,7 @@ func (d *Library) projectBatch(lib *ResourceLibrary, p *library.Project, done fu
 			rows[i].Note = r.useIn(p.Dir).note()
 		}
 		selected = make([]bool, len(rows))
-		options = lib.resourceAssignments(kind, nil, true)
+		options = lib.projectChoices(kind, p.Dir, nil)
 	}
 	change(kind)
 	form := &core.Sheet{Back: true, Title: "批量分配", Submit: "核对分配"}
@@ -279,7 +338,7 @@ func (d *Library) projectBatch(lib *ResourceLibrary, p *library.Project, done fu
 				widgets.KeyValue(c, "同步工作树", fmt.Sprint(len(p.Trees)))
 			}
 			widgets.KeyValue(c, "新分配", widgets.Fallback(strings.Join(ids, "、"), "撤下项目直接分配"))
-			widgets.SectionLabel(c, fmt.Sprintf("%s · %d 项", kind, len(names)))
+			widgets.SectionLabel(c, fmt.Sprintf("%s  %d 项", kind, len(names)))
 			for _, name := range names {
 				widgets.KeyValue(c, name, projectAssignment(p, kind, name).note())
 			}
@@ -289,6 +348,12 @@ func (d *Library) projectBatch(lib *ResourceLibrary, p *library.Project, done fu
 			}
 			save := library.ProjectSkills
 			switch kind {
+			case "MCP 服务":
+				changes := make(map[string][]string, len(names))
+				for _, name := range names {
+					changes[name] = ids
+				}
+				return changeResult(fmt.Sprintf("已更新 %d 项项目分配", len(names)), lib.projectServers(ctx, p.Dir, changes))
 			case "子 Agent":
 				if err := lib.checkSubagentAssignment(names, ids); err != nil {
 					return "", err

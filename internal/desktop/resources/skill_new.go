@@ -29,13 +29,12 @@ func (lib *ResourceLibrary) skillUpdateReport(ctx context.Context, checks []skil
 	if err != nil {
 		return nil, err
 	}
-	report := &skillUpdateReport{lib: lib, batch: skillBatch{
-		action: skillUpdate,
-		note:   "勾选需要更新的技能。遇到本地改动或新增警告时，需逐项确认。",
-	}}
+	updates := skillBatch{action: skillUpdate, note: "勾选需要更新的技能。遇到本地改动或新增警告时，需逐项确认。"}
+	report := &skillUpdateReport{lib: lib, batch: updates, all: updates, checked: checks != nil}
 	if !slices.ContainsFunc(saved.Skills, func(s *library.Skill) bool {
 		return remoteSkill(s) || s.Source != nil && s.Source.Kind == "folder"
 	}) {
+		report.matchChecks(saved, nil, checks)
 		return report, nil
 	}
 	view, err := library.Glance(nil)
@@ -49,30 +48,18 @@ func (lib *ResourceLibrary) skillUpdateReport(ctx context.Context, checks []skil
 		return nil, core.ErrChanged
 	}
 	report.offers = view.NewSkills
-	if len(checks) > 0 {
-		report.matchChecks(saved, view.Skills, checks)
-	}
+	report.matchChecks(saved, view.Skills, checks)
 	return report, ctx.Err()
 }
 
-func (d *Library) openSkillOffers(lib *ResourceLibrary, batch skillBatch) {
-	title := widgets.Fallback(batch.action, "同仓库新增技能")
-	d.Host.Prepare(title, func(ctx context.Context) (*core.Sheet, error) {
-		report, err := lib.skillUpdateReport(ctx, nil)
+func (d *Library) openSkillOffers(lib *ResourceLibrary, _ skillBatch) {
+	checks := slices.Clone(d.skillChecks)
+	d.Host.Prepare("技能更新", func(ctx context.Context) (*core.Sheet, error) {
+		report, err := lib.skillUpdateReport(ctx, checks)
 		if err != nil {
 			return nil, err
 		}
-		offers := report.offers
-		if batch.action == skillUpdate {
-			return d.skillBatchSheet(lib, batch, automaticOffers(offers), lib.applyManagedSkills), nil
-		}
-		return &core.Sheet{Title: title, Back: true, Body: func(c *ui.Context) {
-			if len(offers) == 0 {
-				widgets.Empty(c, "上次检查没有待处理的新增技能")
-			}
-			d.skillOfferActions(c, lib, offers)
-			widgets.LinkRow(c, "检查更新", "重新检查仓库与已链接的目录", func() { d.skillUpdateList("", false) })
-		}}, nil
+		return d.skillUpdateSheet("", report), nil
 	})
 }
 
@@ -90,7 +77,7 @@ func (d *Library) skillOfferActions(c *ui.Context, lib *ResourceLibrary, offers 
 	if len(offers) == 0 {
 		return
 	}
-	widgets.SectionLabel(c, fmt.Sprintf("同仓库或目录新增 · %d 个技能", len(offers)))
+	widgets.SectionLabel(c, fmt.Sprintf("同仓库或目录新增  %d 个技能", len(offers)))
 	for _, batch := range []skillBatch{
 		{action: skillAddNew, note: "添加到资源库，沿用同一来源其他技能的 Agent 分配。"},
 		{action: skillIgnoreNew, note: "以后检查时跳过所选来源中的这些技能。"},
@@ -109,7 +96,7 @@ func skillOfferSource(n library.NewSkill) string {
 	case "git":
 		// Show the project, omitting URL credentials, parameters and local paths.
 		if u, err := url.Parse(n.Repo); err == nil && u.Hostname() != "" && u.Scheme != "file" {
-			label += " · " + u.Hostname() + strings.TrimSuffix(u.EscapedPath(), ".git")
+			label += "  " + u.Hostname() + strings.TrimSuffix(u.EscapedPath(), ".git")
 		}
 	case "github":
 		owner, repo, ok := strings.Cut(n.Repo, "/")
@@ -119,13 +106,13 @@ func skillOfferSource(n library.NewSkill) string {
 			label = "GitHub"
 		}
 	case "folder":
-		label = "本地目录 · " + filepath.Base(n.Repo)
+		label = "本地目录  " + filepath.Base(n.Repo)
 	}
 	if n.Ref != "" {
 		label += " @ " + n.Ref
 	}
 	if n.Path != "" {
-		label += " · " + n.Path
+		label += "  " + n.Path
 	}
 	return bundleText(label)
 }
@@ -139,7 +126,7 @@ func skillOfferRows(offers []library.NewSkill) []Resource {
 	for i, n := range offers {
 		name := n.Name
 		if count[name] > 1 {
-			name += fmt.Sprintf(" · 来源 %d", i+1)
+			name += fmt.Sprintf("  来源 %d", i+1)
 		}
 		row := Resource{Name: name, Note: skillOfferSource(n)}
 		if n.Scan != nil {
@@ -148,13 +135,13 @@ func skillOfferRows(offers []library.NewSkill) []Resource {
 			row.group = "可随更新添加"
 		}
 		if n.FrontmatterError != "" {
-			row.Note += " · 技能头信息有误"
+			row.Note += "  技能头信息有误"
 		}
 		if n.DisplayName != "" && n.DisplayName != n.Name {
-			row.Note += " · " + bundleText(n.DisplayName)
+			row.Note += "  " + bundleText(n.DisplayName)
 		}
 		if n.Description != "" {
-			row.Note += " · " + bundleText(n.Description)
+			row.Note += "  " + bundleText(n.Description)
 		}
 		rows[i] = row
 	}
@@ -216,11 +203,16 @@ func selectedOfferIDs(current, selected []library.NewSkill, withUpdates bool) ([
 // whole-folder additions. Standalone Add also handles partial folders.
 func (lib *ResourceLibrary) applySkillUpdates(ctx context.Context, action string, names []string, selected []library.NewSkill) (string, error) {
 	var ids []string
-	if len(selected) > 0 {
-		report, err := lib.skillUpdateReport(ctx, nil)
-		if err != nil {
-			return "", err
+	report, err := lib.skillUpdateReport(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	for _, name := range names {
+		if !slices.ContainsFunc(report.all.rows, func(row Resource) bool { return row.Name == name }) {
+			return "", core.ErrChanged
 		}
+	}
+	if len(selected) > 0 {
 		ids, err = selectedOfferIDs(report.offers, selected, action == skillUpdate)
 		if err != nil {
 			return "", err

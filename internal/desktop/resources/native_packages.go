@@ -63,7 +63,7 @@ func nativePiPackages(pi library.PiHere) []nativePackage {
 	for i, pkg := range pi.Packages {
 		name := piPackageLabel(pkg)
 		rows = append(rows, nativePackage{
-			source: pkg.Source, name: fmt.Sprintf("%d · %s", i+1, name), dir: pi.Dir, pi: pi.ID,
+			source: pkg.Source, name: fmt.Sprintf("%d  %s", i+1, name), dir: pi.Dir, pi: pi.ID,
 			on: pkg.On, missing: !pkg.Installed, filtered: pkg.Filtered, duplicate: counts[piPackageID(pkg)] > 1,
 		})
 	}
@@ -95,13 +95,13 @@ func (p nativePackage) status(projects []*library.Project) string {
 		}
 	} else {
 		if p.missing {
-			state += " · 待安装"
+			state += "（待安装）"
 		}
 		if p.duplicate {
-			return state + " · 来源重复，只读"
+			return state + "（来源重复，只读）"
 		}
 		if p.filtered {
-			state += " · 已筛选组件，使用 pi config 调整"
+			state += "，已筛选组件，使用 pi config 调整"
 		}
 	}
 	n := 0
@@ -111,7 +111,7 @@ func (p nativePackage) status(projects []*library.Project) string {
 		}
 	}
 	if n > 0 {
-		state += fmt.Sprintf(" · 已分配 %d 个项目", n)
+		state += fmt.Sprintf("  已分配 %d 个项目", n)
 	}
 	return state
 }
@@ -144,9 +144,9 @@ func (d *Library) nativePiRow(c *ui.Context, lib *ResourceLibrary, pi library.Pi
 	if extension != nil {
 		x := *extension
 		name := piSafeName(x.Name, "独立扩展")
-		note := "独立扩展 · " + widgets.EnabledText(x.On)
+		note := "独立扩展  " + widgets.EnabledText(x.On)
 		if x.Listed {
-			note += " · 设置中指定"
+			note += "  设置中指定"
 		}
 		nativeActionRow(c, piKind, name, note, func() { d.piExtension(lib, pi, x, name, note) })
 		return
@@ -161,17 +161,17 @@ func (d *Library) nativePiRow(c *ui.Context, lib *ResourceLibrary, pi library.Pi
 	case "local":
 		kind = "本地包"
 	}
-	note := kind + " · " + widgets.EnabledText(k.On)
+	note := kind + "  " + widgets.EnabledText(k.On)
 	if !k.Installed {
-		note += " · 待安装"
+		note += "（待安装）"
 	} else if version := piSafeName(k.Version, ""); version != "" {
-		note += " · " + version
+		note += "  " + version
 	}
 	if k.Filtered {
-		note += " · 已筛选组件"
+		note += "  已筛选组件"
 	}
 	if n := k.Scan.Warns(); n > 0 {
-		note += fmt.Sprintf(" · %d 条警告", n)
+		note += fmt.Sprintf("  %d 条警告", n)
 	}
 	nativeActionRow(c, piKind, piPackageLabel(k), note, func() {
 		for i, p := range nativePiPackages(pi) {
@@ -208,7 +208,7 @@ func (d *Library) nativePackageRow(c *ui.Context, lib *ResourceLibrary, p native
 }
 
 func (d *Library) confirmClaude(lib *ResourceLibrary, p nativePackage, project *library.Project, verb string) {
-	d.Host.PromptSheet(&core.Sheet{Back: true, Title: verb + " · Claude 插件", Submit: verb, Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Back: true, Title: verb + "  Claude 插件", Submit: verb, Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "Claude 插件", p.name)
 		widgets.Paragraph(c, project.Dir)
 		if !project.MainOnly {

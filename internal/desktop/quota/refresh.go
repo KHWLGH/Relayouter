@@ -68,6 +68,7 @@ func (d *Dashboard) InvalidateQuota() {
 	core.DiscardData(&d.Budgets)
 	core.DiscardData(&d.QuotaHistory)
 	d.Quotas = nil
+	d.NoProviders = false
 	d.QuotaDisplay = allowance.QuotaPresentation{}
 	d.QuotaReadAt = time.Time{}
 	d.offCheckins = nil
@@ -157,6 +158,7 @@ func (d *Dashboard) finishRefresh(one *provider.SubscriptionQuota, timedOut bool
 func (d *Dashboard) applyQuota(snapshot *allowance.Snapshot) {
 	d.QuotaReadAt = snapshot.ReadAt
 	d.ProviderIcons = snapshot.ProviderIcons
+	d.NoProviders = snapshot.NoProviders
 	d.warmAccounts = snapshot.WarmAccounts
 	d.Quotas, d.QuotaDisplay = snapshot.Cards, snapshot.Display
 	d.ReconcileResets(snapshot.Cards)

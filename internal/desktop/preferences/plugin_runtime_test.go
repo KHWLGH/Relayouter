@@ -193,7 +193,7 @@ func TestPluginServerControls(t *testing.T) {
 	if h.sheet == nil || h.sheet.Body == nil {
 		t.Fatal("missing plugin")
 	}
-	if err := ui.NewTester(h.sheet.Body, 460, 1200).Click("向 Agent 提供工具"); err != nil {
+	if err := ui.NewTester(h.sheet.Body, 460, 1200).Click("启用服务"); err != nil {
 		t.Fatal(err)
 	}
 	if h.sheet.Submit != "隐藏工具" {
@@ -207,6 +207,19 @@ func TestPluginServerControls(t *testing.T) {
 	}
 	if _, err := h.sheet.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
 		t.Fatal("stale plugin action", err)
+	}
+	writePluginJSON(t, filepath.Join(settings.Dir(), "library.json"), library.Library{MCP: []*library.Server{
+		{Plugin: "probe", Name: "probe-tools", Hidden: true, Transport: "http", URL: "https://example.invalid"},
+	}})
+	d.pluginInfo(installedExtension(e))
+	if err := ui.NewTester(h.sheet.Body, 460, 1200).Click("启用服务"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.sheet.Apply(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if scope := pluginServerScope(library.PluginServers()["probe"]); scope != "已启用，未分配" {
+		t.Fatalf("enabled service expanded its assignment: %q", scope)
 	}
 }
 
@@ -267,8 +280,8 @@ func TestPluginRuntimeReports(t *testing.T) {
 		want string
 	}{
 		{plugin.Loaded{Spec: probe}, "宿主已加载"},
-		{plugin.Loaded{Spec: probe, Error: "invalid export"}, "加载失败 · invalid export"},
-		{plugin.Loaded{Spec: probe, Ended: "process.exit(1)", Error: "refused"}, "尝试退出宿主 · process.exit(1)"},
+		{plugin.Loaded{Spec: probe, Error: "invalid export"}, "加载失败，invalid export"},
+		{plugin.Loaded{Spec: probe, Ended: "process.exit(1)", Error: "refused"}, "尝试退出宿主，process.exit(1)"},
 		{plugin.Loaded{Spec: probe, Crashed: true}, "宿主崩溃"},
 	} {
 		status, err := info.checkRuntime(t.Context(), func(context.Context) ([]plugin.Loaded, error) {
@@ -349,7 +362,7 @@ func TestPluginHookPageDiagnostics(t *testing.T) {
 		t.Fatal("manifest claims were treated as live permissions or activity", result, err)
 	}
 	states := map[string]plugin.GatewayState{dir: {Calls: 3, Failures: 1, LastOutcome: "timeout"}}
-	if got := pluginHookStatus(states, dir); got != "调用 3 次，失败 1 次 · 最近结果 超时" {
+	if got := pluginHookStatus(states, dir); got != "调用 3 次，失败 1 次，最近结果为超时" {
 		t.Fatal(got)
 	}
 	result, err = info.checkRuntime(t.Context(), func(context.Context) ([]plugin.Loaded, error) {

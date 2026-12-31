@@ -56,7 +56,8 @@ func (d *Manager) copyProvider(p ProviderInfo) {
 		notice := "已复制供应商"
 		sheet := &core.Sheet{Title: "复制供应商", Submit: "创建副本"}
 		sheet.Body = func(c *ui.Context) {
-			widgets.KeyValue(c, "来源", p.Name+" · "+p.DisplayHost())
+			widgets.KeyValue(c, "来源", p.Name)
+			widgets.KeyValue(c, "服务地址", p.DisplayHost())
 			widgets.Paragraph(c, "副本使用相同的接口地址、认证凭据和模型配置。创建后可独立编辑。")
 			widgets.Input(c, "副本名称", "显示名称", &name).Label("输入副本名称")
 			widgets.Input(c, "副本 ID", "小写字母、数字和短横线", &id).Label("输入副本 ID")

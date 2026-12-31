@@ -29,16 +29,12 @@ func (v *credentialList) Close() error {
 	return nil
 }
 
-// upstreamRow is called separately for each key. The toolbar owns the
-// list's lifetime; the window only passes its pointer to the sibling rows.
-func (d *Manager) keyListView(c *ui.Context, p ProviderInfo, i int) *credentialList {
-	slot := ui.Local(c.Root(), "upstream-key-rows", func() *credentialList { return nil })
-	if i != 0 && *slot != nil {
-		return *slot
-	}
+// The toolbar owns the list for the lifetime of this provider's pane.
+// Filtering can reset the scroller without unmounting the focused input.
+func (d *Manager) keyToolbar(c *ui.Context, p ProviderInfo) *credentialList {
 	toolbar := ui.Column(c.Key("上游密钥工具 " + p.ID)).FillWidth().Shrink(0)
 	v := ui.Local(toolbar, "list", func() credentialList { return credentialList{} })
-	*slot = v
+	d.activeKeys = v
 	if d.Providers.Data != v.catalog {
 		v.hide()
 		v.catalog, v.selected, v.checks = d.Providers.Data, nil, nil
@@ -62,15 +58,39 @@ func (d *Manager) keyListView(c *ui.Context, p ProviderInfo, i int) *credentialL
 	}
 	if len(p.Keys) < 2 {
 		v.query = ""
-		return v
+		v.selected = nil
 	}
 	toolbar.Children(func() {
-		widgets.Row(c, 42).Gap(6).Children(func() {
-			widgets.Flex(widgets.SearchField(c, "筛选密钥", &v.query, "筛选密钥")).Label("筛选密钥").OnChange(func() {
+		widgets.Row(c, 46).Gap(6).Children(func() {
+			busy := d.Saving || d.Providers.Busy
+			add := func() {
+				if len(p.Keys) > 1 && (d.credentialWidth() < 340 || v.query != "") {
+					widgets.Quick(c, "plus", "添加密钥", func() { d.addUpstreamKey(p) }).Disabled(busy)
+					return
+				}
+				widgets.IconButton(c, "plus", "添加密钥", false, func() { d.addUpstreamKey(p) }).Disabled(busy)
+			}
+			if len(p.Keys) < 2 {
+				count := "1 把密钥"
+				if len(p.Keys) == 0 {
+					count = "尚未添加密钥"
+				}
+				widgets.Flex(widgets.Label(c, count, 13, widgets.Body))
+				add()
+				return
+			}
+			reset := func() {
 				v.hide()
 				clear(v.selected)
-			})
-			busy := d.Saving || d.Providers.Busy
+			}
+			field := widgets.Flex(widgets.SearchField(c, "筛选密钥", &v.query, "筛选密钥")).Label("筛选密钥").OnChange(reset)
+			widgets.Tip(c, field, "按名称、末位字符、协议或状态查找")
+			if v.query != "" {
+				widgets.Quick(c, "close", "清除密钥筛选", func() {
+					v.query = ""
+					reset()
+				})
+			}
 			if v.selected != nil {
 				widgets.Button(c, "退出批量", false, func() {
 					v.hide()
@@ -78,12 +98,17 @@ func (d *Manager) keyListView(c *ui.Context, p ProviderInfo, i int) *credentialL
 				})
 				return
 			}
-			test := widgets.IconButton(c, "test", "逐把测试", false, func() { d.testUpstreamKeys(p, "", v) })
-			widgets.Tip(c, test, fmt.Sprintf("逐把测试已启用的 %d 把密钥", v.enabled)).Disabled(busy || v.enabled == 0)
-			widgets.Button(c, "批量管理", false, func() {
+			title, count := "逐把测试", v.enabled
+			if v.query != "" {
+				title, count = "测试匹配", len(v.testTargets(p, ""))
+			}
+			test := widgets.Button(c, title, false, func() { d.testUpstreamKeys(p, "", v) })
+			widgets.Tip(c, test, fmt.Sprintf("测试列表中已启用的 %d 把密钥", count)).Disabled(busy || count == 0)
+			widgets.Button(c, "批量", false, func() {
 				v.hide()
 				v.selected = map[string]bool{}
-			}).Disabled(busy)
+			}).Label("批量管理").Disabled(busy)
+			add()
 		})
 		if v.selected != nil {
 			d.keySelection(c, p, v)
@@ -91,6 +116,14 @@ func (d *Manager) keyListView(c *ui.Context, p ProviderInfo, i int) *credentialL
 		widgets.Rule(c)
 	})
 	return v
+}
+
+// Only the displayed copy carries the fallback name. Edits use the stored key.
+func keyForDisplay(k provider.KeyInfo, i int) provider.KeyInfo {
+	if k.Name == "" {
+		k.Name = fmt.Sprintf("密钥 %02d", i+1)
+	}
+	return k
 }
 
 func keyMatches(query string, k provider.KeyInfo, note string) bool {
@@ -124,9 +157,9 @@ func (v *credentialList) selectionRow(c *ui.Context, k provider.KeyInfo, name st
 
 func (d *Manager) keySelection(c *ui.Context, p ProviderInfo, v *credentialList) {
 	var selected []provider.KeyInfo
-	for _, k := range p.Keys {
+	for i, k := range p.Keys {
 		if v.selected[k.ID] {
-			if !keyMatches(v.query, k, v.keyStatus(p, k).summary) {
+			if !keyMatches(v.query, keyForDisplay(k, i), v.keyStatus(p, k).summary) {
 				delete(v.selected, k.ID)
 				v.hide()
 				continue
@@ -137,9 +170,9 @@ func (d *Manager) keySelection(c *ui.Context, p ProviderInfo, v *credentialList)
 	choose := func(include func(provider.KeyInfo, keyCheck) bool) {
 		v.hide()
 		clear(v.selected)
-		for _, k := range p.Keys {
+		for i, k := range p.Keys {
 			status := v.keyStatus(p, k)
-			if keyMatches(v.query, k, status.summary) && (include == nil || include(k, status)) {
+			if keyMatches(v.query, keyForDisplay(k, i), status.summary) && (include == nil || include(k, status)) {
 				v.selected[k.ID] = true
 			}
 		}

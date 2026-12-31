@@ -195,7 +195,7 @@ func (d *Inspector) contextProfile(c *ui.Context, a *ContextAgent, open, hasSess
 	}
 	sub := widgets.Number(a.Requests) + " 次请求"
 	if len(a.Clients) > 0 {
-		sub += "   ·   " + strings.Join(a.Clients, " / ")
+		sub += "，" + strings.Join(a.Clients, " / ")
 	}
 	filterSessions := func() {
 		d.contextAgent = a.Agent
@@ -232,7 +232,7 @@ func (d *Inspector) contextProfile(c *ui.Context, a *ContextAgent, open, hasSess
 					widgets.Tip(c, widgets.Label(c, sub, 13, widgets.Body), sub)
 				})
 				if len(tags) > 0 && !open && width >= 720 {
-					widgets.Tip(c, widgets.Label(c, strings.Join(tags[:min(2, len(tags))], "   ·   "), 13, widgets.Body), strings.Join(tags, "\n")).MaxWidth(183)
+					widgets.Tip(c, widgets.Label(c, strings.Join(tags[:min(2, len(tags))], "，"), 13, widgets.Body), strings.Join(tags, "\n")).MaxWidth(183)
 				}
 			})
 			if a.Sessions > 0 && hasSessions {
@@ -297,9 +297,9 @@ func (d *Inspector) contextProfile(c *ui.Context, a *ContextAgent, open, hasSess
 				models[i] = m[strings.LastIndex(m, "/")+1:]
 			}
 			widgets.Tip(c, widgets.Flex(widgets.Label(c, strings.Join(models, "   /   "), 14, widgets.Ink)), strings.Join(a.Models, "\n"))
-			facts := fmt.Sprintf("MCP %s   ·   压缩 %d 次   ·   失败 %d / %d", widgets.ShortNum(a.MCP), a.Compacts, a.Errors, a.Calls)
+			facts := fmt.Sprintf("MCP %s，压缩 %d 次，失败 %d / %d", widgets.ShortNum(a.MCP), a.Compacts, a.Errors, a.Calls)
 			if a.PeakFill > 0 {
-				facts = "峰值 " + widgets.Pct(a.PeakFill) + "   ·   " + facts
+				facts = "峰值 " + widgets.Pct(a.PeakFill) + "  " + facts
 			}
 			widgets.Tip(c, widgets.Label(c, facts, 13, widgets.Body), facts)
 		})
@@ -438,7 +438,7 @@ func (d *Inspector) contextSessions(c *ui.Context, list *contextResults, width f
 		title := widgets.Fallback(s.Title, string([]rune(s.Key)[:min(12, len([]rune(s.Key)))]))
 		note := widgets.ContextAgentName(s.Agent)
 		if s.Model != "" {
-			note += "   ·   " + s.Model[strings.LastIndex(s.Model, "/")+1:]
+			note += "  " + s.Model[strings.LastIndex(s.Model, "/")+1:]
 		}
 		requests := widgets.Number(s.Requests) + " 次请求"
 		compacts := ""
@@ -473,7 +473,7 @@ func (d *Inspector) contextSessions(c *ui.Context, list *contextResults, width f
 				widgets.Flex(ui.Column(c)).Gap(8).Children(func() {
 					widgets.Tip(c, widgets.Label(c, title, 15, widgets.Ink).FontWeight(650), title)
 					widgets.Row(c, 20).Gap(12).Children(func() {
-						widgets.Tip(c, widgets.Flex(widgets.Label(c, note, 13, widgets.Body)), widgets.ContextAgentName(s.Agent)+"   ·   "+s.Model)
+						widgets.Tip(c, widgets.Flex(widgets.Label(c, note, 13, widgets.Body)), widgets.ContextAgentName(s.Agent)+"  "+s.Model)
 						widgets.Tip(c, widgets.Label(c, widgets.SessionLast(s.Last), 13, widgets.Body).Shrink(0), s.Last.In(widgets.DisplayZone()).Format(time.DateTime))
 					})
 				})
@@ -482,7 +482,7 @@ func (d *Inspector) contextSessions(c *ui.Context, list *contextResults, width f
 			peak, caption := PeakPoint(s)
 			tip := "最高 " + widgets.Number(s.Peak) + " Token"
 			if peak.ID > 0 {
-				tip = "查看峰值请求 #" + RouteKey(peak.ID) + "   ·   " + widgets.Number(peak.Tokens) + " Token"
+				tip = "查看峰值请求 #" + RouteKey(peak.ID) + "  " + widgets.Number(peak.Tokens) + " Token"
 				if s.Requests > len(s.Points) {
 					tip += "\n仅计算最近 " + widgets.Number(len(s.Points)) + " 次请求，时段内最高 " + widgets.Number(s.Peak) + " Token"
 				}

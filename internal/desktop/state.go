@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"github.com/yetone/magpie/internal/usage"
+	"github.com/yetone/magpie/relayouter/internal/appupdate"
 	"github.com/yetone/magpie/relayouter/internal/backend"
 	"github.com/yetone/magpie/relayouter/internal/desktop/connections"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
@@ -31,9 +32,12 @@ type desktop struct {
 	resources.Library
 	appearance                           appearance
 	Dialog, loadingSheet                 *core.Sheet
+	discard                              leaveAction
+	quitAfterSave                        bool
 	cancelSheet                          context.CancelFunc
 	parents                              []sheetParent
 	originalCache                        string
+	updatedStart                         *appupdate.Previous
 	cache                                *stats.Cache
 	refreshPending                       bool
 	workerDone                           chan struct{}
@@ -62,6 +66,7 @@ type desktop struct {
 	commandState
 	prefFile         string
 	prefError        string
+	recoveredFile    string
 	savedWidth       int
 	savedHeight      int
 	preferTopNav     bool

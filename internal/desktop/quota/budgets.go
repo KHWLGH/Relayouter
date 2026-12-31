@@ -86,13 +86,13 @@ func (d *Dashboard) budgetRows(c *ui.Context) int {
 			if !d.Options.RevealAccounts {
 				key = widgets.OpaqueName(stats.SessionID("budget", cap.ID))
 			}
-			name += " · " + key
+			name += "（" + key + "）"
 		}
 		if d.Tab == "额度" && !widgets.Matches(d.QuotaQuery, name, cap.Provider) {
 			continue
 		}
 		if count == 0 {
-			widgets.Row(c, 50).Gap(columnGap).Children(func() {
+			widgets.Row(c, 50).PaddingLeft(8).Gap(columnGap).Children(func() {
 				widgets.Flex(widgets.Heading(c, "预算与密钥限额"))
 				widgets.Flex(widgets.Label(c, "已用 / 上限", 13, widgets.Body))
 				widgets.Label(c, "操作", 13, widgets.Body).Width(quotaActionsWidth).TextAlign(ui.Center)
@@ -107,11 +107,11 @@ func (d *Dashboard) budgetRows(c *ui.Context) int {
 			note = period + "密钥限额"
 		}
 		if cap.Held {
-			note += " · 已限制"
+			note += "（已限制）"
 		}
 		widgets.Row(c.Key(cap.ID), 70).Gap(quotaActionsWidth - 2*actionSize).Children(func() {
 			open := widgets.Action(c, "查看预算请求 "+cap.ID, func() { d.Host.Requests(cap.query(time.Now())) })
-			widgets.Flex(open).Height(70).Gap(columnGap).Children(func() {
+			widgets.Flex(open).Height(64).PaddingLeft(8).Gap(columnGap).Children(func() {
 				widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
 					widgets.Tip(c, widgets.Label(c, name, 15, widgets.Ink).FontWeight(640).TruncateMiddle(), name)
 					ui.Row(c).FillWidth().Wrap().GapX(8).GapY(2).Children(func() {

@@ -154,12 +154,12 @@ func (d *Library) installPi(lib *ResourceLibrary) {
 			for i, pkg := range results {
 				note := piSafeName(pkg.Version, "")
 				if pkg.Downloads > 0 {
-					note += fmt.Sprintf(" · 月下载 %d", pkg.Downloads)
+					note += fmt.Sprintf("  月下载 %d", pkg.Downloads)
 				}
 				if pkg.Description != "" {
-					note += " · " + redact.Scrub(strings.Join(strings.Fields(pkg.Description), " "))
+					note += "  " + redact.Scrub(strings.Join(strings.Fields(pkg.Description), " "))
 				}
-				piLink(c.Key(i), pkg.Name, strings.TrimPrefix(note, " · "), func() { d.installPiInto(lib, pkg) })
+				piLink(c.Key(i), pkg.Name, strings.TrimPrefix(note, "  "), func() { d.installPiInto(lib, pkg) })
 			}
 		}})
 	}})

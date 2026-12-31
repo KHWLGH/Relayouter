@@ -85,7 +85,7 @@ func (d *Browser) conversationMenu(m *ui.Menu, s sessions.Session, tags []string
 		d.EditLabels([]sessions.Session{s}, "")
 	}
 	for _, tag := range tags {
-		if m.Item("移除标签 · " + tag).Chosen() {
+		if m.Item("移除标签 " + tag).Chosen() {
 			d.EditLabels([]sessions.Session{s}, tag)
 		}
 	}

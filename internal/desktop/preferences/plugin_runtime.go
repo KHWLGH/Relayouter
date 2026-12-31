@@ -38,7 +38,7 @@ func pluginAdvisory(e plugin.Entry, flagged map[string]plugin.Malware) (string, 
 	if m, ok := flagged[e.Spec]; ok {
 		message := "此版本已被标记为恶意软件，请卸载或更新"
 		if m.ID != "" {
-			message += " · " + m.ID
+			message += "  " + m.ID
 		}
 		return core.ErrorText(errors.New(message)), true
 	}
@@ -54,7 +54,7 @@ func pluginLoadError(item plugin.Loaded) string {
 	case item.Ended != "":
 		problem = "加载时尝试退出宿主"
 		if !strings.Contains(item.Error, item.Ended) {
-			problem += " · " + item.Ended
+			problem += "，" + item.Ended
 		}
 	case item.Crashed:
 		problem = "加载时宿主崩溃，已跳过此插件"
@@ -64,7 +64,7 @@ func pluginLoadError(item plugin.Loaded) string {
 		return ""
 	}
 	if item.Error != "" {
-		problem += " · " + item.Error
+		problem += "，" + item.Error
 	}
 	return core.ErrorText(errors.New(problem))
 }
@@ -167,7 +167,7 @@ func pluginHookStatus(states map[string]plugin.GatewayState, spec string) string
 		"unauthorized": "未授权", "unavailable": "不可用", "invalid": "无效结果",
 		"timeout": "超时", "cancelled": "已取消", "error": "出错",
 	}[state.LastOutcome]
-	return fmt.Sprintf("调用 %d 次，失败 %d 次 · 最近结果 %s", state.Calls, state.Failures, widgets.Fallback(outcome, "未知"))
+	return fmt.Sprintf("调用 %d 次，失败 %d 次，最近结果为%s", state.Calls, state.Failures, widgets.Fallback(outcome, "未知"))
 }
 
 // Plugins returns the running host's original load results. Recheck the

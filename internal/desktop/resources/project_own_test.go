@@ -127,3 +127,80 @@ func TestProjectBatchSelection(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectResourceCreation(t *testing.T) {
+	for _, kind := range []string{"技能", "子 Agent", "Hooks"} {
+		t.Run(kind, func(t *testing.T) {
+			p := &library.Project{Dir: t.TempDir(), Copy: true}
+			d, h := editorFixture(t, &library.Library{Projects: []*library.Project{p}})
+			d.Section = "Library"
+			d.OpenResourceKind(kind)
+			d.projectFilter = p.Dir
+			d.Shelf.Data = readCatalog(t)
+			if kind == "技能" {
+				d.newSkill(d.Shelf.Data)
+			} else {
+				d.editResource(kind, "")
+			}
+			view := editorView(h.sheet)
+			if kind == "技能" {
+				enterEditorText(t, view, "技能名称", "project-role")
+			} else {
+				enterEditorText(t, view, "名称", "project-role")
+				label := "内容"
+				if kind == "Hooks" {
+					label = "触发时执行的命令"
+				}
+				enterEditorText(t, view, label, "example")
+			}
+			enterEditorText(t, view, "说明", "project assignment")
+			if _, err := h.sheet.Apply(t.Context()); err == nil {
+				t.Fatal("empty project selection accepted")
+			}
+			groupTestClick(t, view, "选择 claude")
+			h.submit(h.sheet.Submit)
+			row := onlyRow(t, readCatalog(t), kind)
+			if len(row.Agents) > 0 || !slices.Contains(row.useIn(p.Dir).Agents, "claude") {
+				t.Fatal("creation escaped the active project", d.Notice)
+			}
+		})
+	}
+}
+
+func TestProjectBatchMCP(t *testing.T) {
+	p := &library.Project{Dir: t.TempDir(), ServersOff: map[string][]string{"two": {"claude"}}}
+	other := &library.Project{Dir: t.TempDir()}
+	d, h := editorFixture(t, &library.Library{
+		Projects: []*library.Project{p, other},
+		MCP: []*library.Server{
+			{Name: "one", Transport: "stdio", Command: "one"},
+			{Name: "two", Transport: "stdio", Command: "two"},
+		},
+	})
+	lib := readCatalog(t)
+	d.project(lib, p)
+	clickAccount(t, h, "批量分配")
+	clickAccount(t, h, "选择 claude")
+	clickAccount(t, h, "选择MCP 服务 one")
+	clickAccount(t, h, "选择MCP 服务 two")
+	h.sheet.SubmitLocal()
+	if !strings.Contains(h.sheet.Issue, "项目内禁用") {
+		t.Fatal("project exception ignored", h.sheet.Issue)
+	}
+	opts := lib.projectChoices("MCP 服务", p.Dir, []string{"claude"})
+	ids := chosenAgents(opts)
+	if err := lib.projectServers(t.Context(), p.Dir, map[string][]string{"one": ids, "two": ids}); err == nil {
+		t.Fatal("batch accepted project exception")
+	}
+	if len(readCatalog(t).projects[0].Servers) != 0 {
+		t.Fatal("failed validation left a partial project change")
+	}
+	clickAccount(t, h, "选择MCP 服务 two")
+	h.sheet.SubmitLocal()
+	h.submit("应用到项目")
+	fresh := readCatalog(t)
+	if !slices.Contains(fresh.projects[0].Servers["one"], "claude") || len(fresh.projects[1].Servers) != 0 ||
+		!slices.Contains(fresh.projects[0].ServersOff["two"], "claude") || len(fresh.Categories["MCP 服务"][0].Agents) != 0 {
+		t.Fatal("incorrect project scope after MCP batch")
+	}
+}

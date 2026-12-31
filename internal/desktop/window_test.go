@@ -104,6 +104,118 @@ func TestNestedSheets(t *testing.T) {
 	}
 }
 
+func TestUnsavedSheetNavigation(t *testing.T) {
+	widgets.LoadDesign()
+	d := newDesktop()
+	d.Ctx = t.Context()
+	dirty, closed := true, 0
+	body := func(c *ui.Context) { widgets.Paragraph(c, "正文") }
+	form := &core.Sheet{Title: "编辑", Body: body, Dirty: func() bool { return dirty },
+		Apply:   func(context.Context) (string, error) { return "", nil },
+		Dismiss: func() { closed++ }, Issue: "先前的校验结果"}
+	d.PromptSheet(form)
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(widgets.WindowTheme)
+		if d.Dialog != nil {
+			d.renderDialog(c, 420)
+		}
+	}, 560, 420)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(label, err, tt.Texts())
+		}
+	}
+	click("取消")
+	if !tt.Focused("继续编辑") {
+		t.Fatal("discard must not be the default keyboard action")
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if !tt.HasText("继续编辑") || d.Dialog != form || closed != 0 {
+		t.Fatal("Escape discarded the editor")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if d.discard != 0 || !tt.HasText(form.Issue) || d.Dialog != form {
+		t.Fatal("Escape did not return from confirmation")
+	}
+	tt.ClickAt(12, 190)
+	tt.Frame()
+	click("继续编辑")
+	child := &core.Sheet{Title: "子面板", Back: true, Body: body, Apply: form.Apply}
+	d.PromptSheet(child)
+	tt.Frame()
+	click("保存")
+	if d.discard != submitChild || closed != 0 {
+		t.Fatal("child submission lost pending edits in parent")
+	}
+	click("继续编辑")
+	child.CommitsParent = true
+	if d.confirmDiscard(submitChild) {
+		t.Fatal("a review step would prompt to discard the draft it is saving")
+	}
+	child.CommitsParent = false
+	click("返回上一级")
+	if d.Dialog != form || d.discard != 0 {
+		t.Fatal("clean child prompted for parent edits")
+	}
+	d.PromptSheet(child)
+	tt.Frame()
+	click("关闭面板")
+	if d.discard != leaveAll || closed != 0 {
+		t.Fatal("close missed pending parent edits")
+	}
+	click("继续编辑")
+	if !d.confirmDiscard(leaveApp) {
+		t.Fatal("quit missed pending parent edits")
+	}
+	tt.Frame()
+	click("继续编辑")
+	click("关闭面板")
+	click("放弃修改")
+	if d.Dialog != nil || len(d.parents) != 0 || closed != 1 {
+		t.Fatal("discard did not release the stack exactly once")
+	}
+	dirty = false
+	d.PromptSheet(form)
+	tt.Frame()
+	click("取消")
+	if d.Dialog != nil || closed != 2 {
+		t.Fatal("clean form required confirmation")
+	}
+}
+
+func TestQuitDuringWriteOrFilePicker(t *testing.T) {
+	d := newDesktop()
+	d.Saving = true
+	if !d.deferQuit() || !d.quitAfterSave {
+		t.Fatal("quit interrupted an inline change")
+	}
+	d.finishSave(context.Canceled)
+	if d.Saving || d.quitAfterSave || d.deferQuit() {
+		t.Fatal("failed write kept a pending quit")
+	}
+
+	checked := false
+	d.PromptSheet(&core.Sheet{Dirty: func() bool {
+		checked = true
+		return true
+	}})
+	d.PromptSheet(&core.Sheet{Back: true, Working: true, Resume: true})
+	d.Saving = true
+	if !d.deferQuit() || !d.quitAfterSave || checked {
+		t.Fatal("quit read the parent draft during a child submission")
+	}
+	d.finishSave(context.Canceled)
+	// A picker can be busy without a write. Its parent still needs protection.
+	if !d.deferQuit() || d.quitAfterSave || !checked || d.discard != leaveApp {
+		t.Fatal("native picker waiting for a nonexistent save")
+	}
+}
+
 func TestReplaceLoadingSheet(t *testing.T) {
 	d := newDesktop()
 	d.Ctx, d.Win = t.Context(), &mygo.Window{}
@@ -603,6 +715,52 @@ func TestUsagePluginControls(t *testing.T) {
 	}
 }
 
+func TestDamagedWindowPreferences(t *testing.T) {
+	for _, raw := range []string{`{"ManualGateway":false,`, "null", `{"Zoom":"wrong"}`} {
+		root := t.TempDir()
+		t.Setenv("AppData", root)
+		t.Setenv("XDG_CONFIG_HOME", root)
+		dir := filepath.Join(root, "Relayouter")
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, "window.json")
+		if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		d := newDesktop()
+		d.loadPreferences()
+		if !d.manualGateway || !d.PauseResourceSync.Load() || d.recoveredFile == "" || d.prefError != "" {
+			t.Fatalf("lost background safeguards or recovery copy: %s", d.prefError)
+		}
+		d.setZoom(110)
+		reopened := newDesktop()
+		reopened.loadPreferences()
+		if !reopened.manualGateway || !reopened.PauseResourceSync.Load() || reopened.zoomPercent != 110 || reopened.recoveredFile != "" {
+			t.Fatal("repaired preferences did not survive restart")
+		}
+		if data, err := os.ReadFile(filepath.Join(dir, d.recoveredFile)); err != nil || string(data) != raw {
+			t.Fatal("lost original preferences", err)
+		}
+	}
+}
+
+func TestUnreadableWindowPreferences(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("AppData", root)
+	t.Setenv("XDG_CONFIG_HOME", root)
+	path := filepath.Join(root, "Relayouter", "window.json")
+	if err := os.MkdirAll(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	d := newDesktop()
+	d.loadPreferences()
+	d.setZoom(110)
+	if d.prefError == "" || d.prefFile != "" || !d.manualGateway || !d.PauseResourceSync.Load() {
+		t.Fatal("unreadable preferences should not be overwritten")
+	}
+}
+
 func TestWindowZoomAndNavigation(t *testing.T) {
 	widgets.LoadDesign()
 	dir := t.TempDir()
@@ -668,6 +826,28 @@ func TestWindowZoomAndNavigation(t *testing.T) {
 			t.Fatalf("wrong pointer target at %d%%", zoom)
 		}
 		clickOn(t, tt, "用量 概览")
+	}
+}
+
+func TestResourceSyncPreference(t *testing.T) {
+	widgets.LoadDesign()
+	dir := t.TempDir()
+	t.Setenv("AppData", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	d := fixture()
+	d.loadPreferences()
+	d.FindSetting("通用", "工作树")
+	tt := ui.NewTester(d.view, minWidth, minHeight)
+	if d.PauseResourceSync.Load() {
+		t.Fatal("default background sync paused")
+	}
+	for _, paused := range []bool{true, false} {
+		clickOn(t, tt, "资源库后台同步")
+		again := newDesktop()
+		again.loadPreferences()
+		if d.PauseResourceSync.Load() != paused || again.PauseResourceSync.Load() != paused {
+			t.Fatal("resource sync preference lost", paused)
+		}
 	}
 }
 
@@ -741,6 +921,40 @@ func TestTraySettingsAndPaging(t *testing.T) {
 	tt.Frame()
 	if d.trayPage != 0 || !tt.HasText(d.CardName(d.Quotas[0])) || tt.HasText(d.CardName(d.Quotas[1])) {
 		t.Fatal("removing pins did not return to the first page")
+	}
+}
+
+func TestTrayPanelBounds(t *testing.T) {
+	// A second display to the left of the primary one, with the icon
+	// inside the taskbar overflow instead of on the taskbar itself.
+	screen := mygo.Rectangle{X: -1920, Y: -80, Width: 1920, Height: 1080}
+	for _, test := range []struct {
+		work   mygo.Rectangle
+		anchor mygo.Point
+		x, y   int
+	}{
+		{mygo.Rectangle{X: -1920, Y: -80, Width: 1920, Height: 1032}, mygo.Point{X: -277, Y: 976}, -456, 546},
+		{mygo.Rectangle{X: -1920, Y: -32, Width: 1920, Height: 1032}, mygo.Point{X: -277, Y: -56}, -456, -26},
+		{mygo.Rectangle{X: -1872, Y: -80, Width: 1872, Height: 1080}, mygo.Point{X: -1896, Y: 724}, -1866, 524},
+		{mygo.Rectangle{X: -1920, Y: -80, Width: 1872, Height: 1080}, mygo.Point{X: -24, Y: 724}, -412, 524},
+	} {
+		d := mygo.Display{Bounds: screen, WorkArea: test.work, ScaleFactor: 1.5}
+		panel := trayPanelBounds(d, test.anchor, mygo.Rectangle{Width: trayWidth, Height: 400}, trayGap)
+		if panel.X != test.x || panel.Y != test.y {
+			t.Fatalf("work area %v, panel %v, expected %d,%d", test.work, panel, test.x, test.y)
+		}
+		panel = trayPanelBounds(d, mygo.Point{X: -277, Y: 724}, panel, trayGap)
+		if panel.X != test.work.X+trayGap && panel.X+panel.Width != test.work.X+test.work.Width-trayGap ||
+			panel.Y != test.work.Y+trayGap && panel.Y+panel.Height != test.work.Y+test.work.Height-trayGap {
+			t.Fatalf("overflow panel %v not anchored at a corner of %v", panel, test.work)
+		}
+	}
+	d := mygo.Display{Bounds: screen, WorkArea: screen}
+	for _, height := range []int{488, 367, 465, 238} {
+		p := trayPanelBounds(d, mygo.Point{X: -8, Y: 999}, mygo.Rectangle{Width: trayWidth, Height: height}, trayGap)
+		if p.X+p.Width != -trayGap || p.Y+p.Height != 1000-trayGap {
+			t.Fatalf("panel moved away from auto-hidden taskbar on resize: %v", p)
+		}
 	}
 }
 

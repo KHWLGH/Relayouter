@@ -12,6 +12,7 @@ import (
 type Snapshot struct {
 	ReadAt        time.Time
 	ProviderIcons map[string]string
+	NoProviders   bool
 	WarmAccounts  map[string][]string
 	Cards         []provider.SubscriptionQuota
 	Display       QuotaPresentation
@@ -50,6 +51,7 @@ func Load(ctx context.Context, previous []provider.SubscriptionQuota, ask bool, 
 	result := &Snapshot{
 		ReadAt: now, Cards: cards, Display: PrepareQuotaCards(cards),
 		ProviderIcons: make(map[string]string, len(providers)),
+		NoProviders:   len(providers) == 0 && len(cards) == 0 && provider.FileError() == nil,
 		WarmAccounts:  make(map[string][]string),
 		Settings:      settings.Load(), OffCheckins: provider.OffCheckins(),
 		Automatic: make(map[string]bool), TimedOut: timedOut,

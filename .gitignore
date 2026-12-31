@@ -1,4 +1,6 @@
 /dist/
+/relayouter_windows.syso
+mygo-update.key
 *.exe
 *.sqlite*
 *.test

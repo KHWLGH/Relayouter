@@ -100,14 +100,14 @@ func (d *Browser) sessionChart(c *ui.Context, x *sessionstats.SessionActivity) {
 			unit = "个会话日"
 		}
 		tip := []string{when + "    " + widgets.Number(d.sessionTokens(day.Tokens)) + " Token",
-			"输入 " + widgets.Number(day.Input) + "  ·  输出 " + widgets.Number(day.Output),
-			"缓存读取 " + widgets.Number(day.CacheRead) + "  ·  写入 " + widgets.Number(day.CacheWrite)}
+			"输入 " + widgets.Number(day.Input) + "，输出 " + widgets.Number(day.Output),
+			"缓存读取 " + widgets.Number(day.CacheRead) + "，写入 " + widgets.Number(day.CacheWrite)}
 		if day.Count > 0 || day.Messages > 0 {
-			tip = append(tip, widgets.Number(day.Count)+" "+unit+"  ·  "+widgets.Number(day.Messages)+" 条消息")
+			tip = append(tip, widgets.Number(day.Count)+" "+unit+"  "+widgets.Number(day.Messages)+" 条消息")
 		}
 		last := "费用 " + widgets.SessionCost(day.Cost, day.Unpriced)
 		if x.Filter.Model == "" {
-			last += "  ·  活跃 " + widgets.FormatDuration(day.Seconds)
+			last += "，活跃 " + widgets.FormatDuration(day.Seconds)
 		}
 		return strings.Join(append(tip, last), "\n")
 	}
@@ -158,7 +158,7 @@ func (d *Browser) sessionChart(c *ui.Context, x *sessionstats.SessionActivity) {
 	})
 	widgets.Row(c, 41).Gap(12).PaddingBottom(7).Children(func() {
 		if peak > 0 {
-			widgets.Label(c, "峰值  "+days[top].At.Format("01/02")+"   ·   "+show(peak), 13, widgets.Body)
+			widgets.Label(c, "峰值  "+days[top].At.Format("01/02")+"  "+show(peak), 13, widgets.Body)
 		}
 		ui.Spacer(c)
 		if metric == "tokens" {
@@ -212,7 +212,7 @@ func (d *Browser) activityCalendar(c *ui.Context, days []sessionstats.DayTotal, 
 			})
 		}
 		ui.Column(c).Width(143).Gap(13).Children(func() {
-			for _, item := range []widgets.NamedValue{{Value: fmt.Sprintf("%d / %d 天", active, n), Name: "活跃天数"}, {Value: fmt.Sprintf("%d 天", streak), Name: "最长连续"}, {Value: days[top].At.Format("01/02") + "  ·  " + peak, Name: "峰值"}} {
+			for _, item := range []widgets.NamedValue{{Value: fmt.Sprintf("%d / %d 天", active, n), Name: "活跃天数"}, {Value: fmt.Sprintf("%d 天", streak), Name: "最长连续"}, {Value: days[top].At.Format("01/02") + "  " + peak, Name: "峰值"}} {
 				if item.Name == "峰值" && values[top] == 0 {
 					continue
 				}
@@ -266,7 +266,7 @@ func (d *Browser) sessionAgentHours(c *ui.Context, x *sessionstats.SessionActivi
 		ui.Column(c).Width(137).Gap(6).Children(func() {
 			widgets.Label(c, "活跃会话", 14, widgets.Body)
 			widgets.Label(c, widgets.Number(x.Overview.Count), 36, widgets.Ink).LetterSpacing(-1).FontWeight(720)
-			widgets.Label(c, fmt.Sprintf("%d 个 Agent · %d 个项目", len(agents), x.Projects), 13, widgets.Body)
+			widgets.Label(c, fmt.Sprintf("%d 个 Agent %d 个项目", len(agents), x.Projects), 13, widgets.Body)
 		})
 		widgets.Flex(ui.Column(c)).Gap(6).Children(func() {
 			widgets.Row(c, 25).Children(func() {
@@ -330,7 +330,7 @@ func (d *Browser) sessionHours(c *ui.Context, x *sessionstats.SessionActivity) {
 	d.activityAnchor(widgets.Row(c, 59), "活跃时段").Children(func() {
 		widgets.Heading(c, "活跃时段")
 		ui.Spacer(c)
-		widgets.Label(c, fmt.Sprintf("最活跃  %s %02d:00  ·  %s", week[busiest/24], busiest%24, widgets.FormatDuration(peak)), 13, widgets.Body)
+		widgets.Label(c, fmt.Sprintf("最活跃  %s %02d:00，%s", week[busiest/24], busiest%24, widgets.FormatDuration(peak)), 13, widgets.Body)
 	})
 	b := ui.Box(c.Key("活跃热图")).FillWidth().Height(176).MarginBottom(15)
 	mx, my, hover := widgets.ChartPointer(c, b)
@@ -450,7 +450,7 @@ func (d *Browser) topSessions(c *ui.Context, x *sessionstats.SessionActivity) {
 			}
 			widgets.Flex(ui.Column(c)).Gap(5).Children(func() {
 				widgets.Tip(c, widgets.Label(c, title, 15, widgets.Ink).FontWeight(620), title)
-				widgets.Tip(c, widgets.Label(c, strings.Join(meta, "  ·  "), 13, widgets.Body), widgets.Fallback(s.Cwd, title))
+				widgets.Tip(c, widgets.Label(c, strings.Join(meta, "，"), 13, widgets.Body), widgets.Fallback(s.Cwd, title))
 			})
 			widgets.Label(c, value, 15, widgets.Ink).FontWeight(600).Width(135).TextAlign(ui.End)
 		})
@@ -535,10 +535,10 @@ func (d *Browser) sessionUsageDetails(c *ui.Context, s *sessionstats.LocalConver
 	if s.WSL != "" {
 		widgets.KeyValue(c, "WSL", s.WSL)
 	}
-	widgets.KeyValue(c, "整段会话", widgets.Number(d.sessionTokens(whole.Tokens))+" Token   ·   "+widgets.SessionCost(whole.Cost, whole.Unpriced > 0))
+	widgets.KeyValue(c, "整段会话", widgets.Number(d.sessionTokens(whole.Tokens))+" Token，"+widgets.SessionCost(whole.Cost, whole.Unpriced > 0))
 	if s.Whole != nil {
 		own := d.sessionTokens(s.Tokens)
-		widgets.KeyValue(c, "当前 Agent", widgets.Number(own)+" Token   ·   "+widgets.SessionCost(s.Cost, s.Unpriced > 0))
+		widgets.KeyValue(c, "当前 Agent", widgets.Number(own)+" Token，"+widgets.SessionCost(s.Cost, s.Unpriced > 0))
 		widgets.KeyValue(c, widgets.Number(whole.Subagents)+" 个子 Agent", widgets.Number(d.sessionTokens(whole.Tokens)-own)+" Token")
 	}
 	widgets.KeyValue(c, "输入 / 输出", widgets.Number(whole.Input)+" / "+widgets.Number(whole.Output))
@@ -548,17 +548,17 @@ func (d *Browser) sessionUsageDetails(c *ui.Context, s *sessionstats.LocalConver
 		if model.CacheRead+model.CacheWrite > 0 {
 			parts = append(parts, "缓存读写 "+widgets.ShortNum(model.CacheRead+model.CacheWrite))
 		}
-		widgets.KeyValue(c, widgets.Fallback(model.Model, "未命名模型"), strings.Join(append(parts, widgets.SessionCost(model.Cost, !model.Priced)), "  ·  "))
+		widgets.KeyValue(c, widgets.Fallback(model.Model, "未命名模型"), strings.Join(append(parts, widgets.SessionCost(model.Cost, !model.Priced)), "，"))
 	}
 	calls := 0
 	for _, via := range s.Via {
 		calls += via.Calls
-		note := fmt.Sprintf("%d 次 · %s Token", via.Calls, widgets.Number(via.Tokens))
+		note := fmt.Sprintf("%d 次，%s Token", via.Calls, widgets.Number(via.Tokens))
 		if via.Effort != "" {
-			note += " · " + via.Effort
+			note += "  " + via.Effort
 		}
 		if via.Credited > 0 {
-			note += fmt.Sprintf(" · %.2f 积分", via.Credits)
+			note += fmt.Sprintf("，%.2f 积分", via.Credits)
 		}
 		widgets.KeyValue(c, via.Provider+" / "+via.Model, note)
 	}
@@ -589,7 +589,7 @@ func (d *Browser) sessionWork(c *ui.Context, s *sessionstats.LocalConversation, 
 			for _, tool := range w.Tools {
 				parts = append(parts, tool.Name+" "+widgets.Number(tool.Calls))
 			}
-			widgets.KeyValue(c, "工具调用", strings.Join(parts, "   ·   "))
+			widgets.KeyValue(c, "工具调用", strings.Join(parts, "，"))
 		}
 	}
 }
@@ -634,7 +634,7 @@ func (d *Browser) sessionShape(c *ui.Context, x *sessionstats.SessionActivity) {
 func (d *Browser) sessionTools(c *ui.Context, x *sessionstats.SessionActivity) {
 	t := x.Overview.Tools
 	if t.Calls > 0 && d.sessionSection(c, "工具使用", func() {
-		widgets.Label(c, fmt.Sprintf("%d 次 · %d 个会话", t.Calls, t.Sessions), 13, widgets.Body)
+		widgets.Label(c, fmt.Sprintf("%d 次，%d 个会话", t.Calls, t.Sessions), 13, widgets.Body)
 		for i, k := range []string{"工具", "类别"} {
 			widgets.Segment(c, "按"+k, k, d.toolGroups == (i == 1), func() { d.toolGroups = i == 1 })
 		}
@@ -655,7 +655,7 @@ func (d *Browser) sessionTools(c *ui.Context, x *sessionstats.SessionActivity) {
 			}
 			widgets.Row(c, 42).Gap(15).Children(func() {
 				ui.Box(c).Size(9, 9).Background(toolShade(t.Categories, kind))
-				widgets.Tip(c, widgets.Flex(widgets.Label(c, name, 14, widgets.Ink)), name+"  ·  "+kind)
+				widgets.Tip(c, widgets.Flex(widgets.Label(c, name, 14, widgets.Ink)), name+"  "+kind)
 				widgets.Flex(ui.Column(c)).Children(func() { widgets.Meter(c, float64(v.Calls)/float64(peak), 6) })
 				widgets.Label(c, widgets.Number(v.Calls)+" 次", 14, widgets.Ink).Width(80).TextAlign(ui.End)
 				widgets.Label(c, widgets.Number(v.Sessions)+" 个会话", 13, widgets.Body).Width(105).TextAlign(ui.End)
@@ -669,7 +669,7 @@ func (d *Browser) sessionTools(c *ui.Context, x *sessionstats.SessionActivity) {
 	}
 	sk := x.Overview.Skills
 	if sk.Calls > 0 && d.sessionSection(c, "技能使用", func() {
-		widgets.Label(c, fmt.Sprintf("%d 次 · %d 个技能", sk.Calls, sk.Count), 13, widgets.Body)
+		widgets.Label(c, fmt.Sprintf("%d 次，%d 个技能", sk.Calls, sk.Count), 13, widgets.Body)
 	}) {
 		peak := 1
 		for _, v := range sk.Top {
@@ -716,12 +716,12 @@ func skillSummary(skill sessions.Skill, names map[string]string) (string, string
 	}
 	for _, p := range skill.Projects {
 		places = append(places, sessionstats.PlaceName(p.Name))
-		paths = append(paths, p.Name+"   ·   "+widgets.Number(p.Calls)+" 次")
+		paths = append(paths, p.Name+"  "+widgets.Number(p.Calls)+" 次")
 	}
 	if len(places) > 0 {
 		detail = append(detail, strings.Join(places, "、"))
 	}
-	note := strings.Join(detail, "  ·  ")
+	note := strings.Join(detail, "，")
 	return note, strings.Join(append([]string{note}, paths...), "\n")
 }
 
@@ -758,7 +758,7 @@ func toolWeeks(c *ui.Context, t sessions.ToolUse) {
 	at := -1
 	if over {
 		at = max(0, min(len(weeks)-1, int(mx/max(1, b.Bounds().W)*float32(len(weeks)))))
-		lines := []string{fmt.Sprintf("%s 当周  ·  %s 次工具调用", weeks[at].Start, widgets.Number(sum[at]))}
+		lines := []string{fmt.Sprintf("%s 当周，%s 次工具调用", weeks[at].Start, widgets.Number(sum[at]))}
 		for _, v := range t.Categories {
 			if n := weeks[at].Calls[v.Name]; n > 0 {
 				lines = append(lines, v.Name+"   "+widgets.Number(n)+" 次")

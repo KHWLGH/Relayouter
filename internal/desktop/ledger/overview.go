@@ -23,6 +23,10 @@ func (d *Explorer) Overview(c *ui.Context, width float32) {
 	}
 	if p.Sum.Calls == 0 && p.Sum.Tokens == 0 {
 		d.Banner(c, p)
+		if d.NoProviders && !d.Options.Through && len(p.Rows) == 0 && d.ReadError == "" && d.RefreshError == "" {
+			d.firstConnection(c)
+			return
+		}
 		d.Host.OverviewQuota(c, width)
 		widgets.Row(c, 88).Gap(10).Children(func() {
 			widgets.Flex(ui.Column(c)).Gap(8).Children(func() {
@@ -123,6 +127,32 @@ func (d *Explorer) Overview(c *ui.Context, width float32) {
 			d.showRecap(year)
 		})
 		widgets.Action(c, "清空统计", func() { d.clearUsage("", "") }).Padding(8).Children(func() { widgets.Label(c, "清空统计", 14, widgets.Body) })
+	})
+}
+
+func (d *Explorer) firstConnection(c *ui.Context) {
+	widgets.Heading(c, "接入第一个供应商").MarginTop(12)
+	ui.Text(c, "使用 API 密钥或登录订阅，然后在 Agents 中为客户端选择模型。").
+		FontSize(14).TextColor(widgets.Body).FillWidth().MarginTop(6)
+	widgets.Row(c, 60).Gap(10).Children(func() {
+		widgets.IconButton(c, "plus", "添加供应商", true, func() {
+			d.Host.Visit("03-Providers", "")
+			d.Host.AddProvider()
+		})
+		widgets.IconButton(c, "额度", "登录订阅", false, func() {
+			d.Host.Visit("03-Providers", "")
+			d.Host.ChooseLogin()
+		})
+		ui.Spacer(c)
+		widgets.Button(c, "从备份恢复", false, func() { d.Host.Visit("Advanced", "备份") })
+	})
+	widgets.Rule(c)
+	widgets.Row(c, 46).Gap(10).Children(func() {
+		widgets.Flex(widgets.Label(c, "已有本机会话？", 14, widgets.Body))
+		widgets.Button(c, "会话读取权限", false, func() { d.Host.Visit("Advanced", "会话权限") })
+		if d.Query.Period != usage.All {
+			widgets.Button(c, "查看全部历史", false, func() { d.Host.ChoosePeriod(usage.All, string(usage.All)) })
+		}
 	})
 }
 
@@ -281,13 +311,13 @@ func (d *Explorer) banner(c *ui.Context, p *stats.Page, width, h float32) {
 }
 
 func (d *Explorer) tokenDetails(c *ui.Context, m stats.Metrics) {
-	note := "输入 " + widgets.ShortNum(m.Input) + "  ·  输出 " + widgets.ShortNum(m.Output)
+	note := "输入 " + widgets.ShortNum(m.Input) + "，输出 " + widgets.ShortNum(m.Output)
 	if d.Options.WithCache {
-		note += "  ·  缓存 " + widgets.ShortNum(m.Read+m.Write)
+		note += "，缓存 " + widgets.ShortNum(m.Read+m.Write)
 	}
 	anchor := widgets.Tip(c, widgets.Action(c, "Token 明细", func() {
 		d.TokenDetailsOpen = !d.TokenDetailsOpen
-	}).Height(28).PaddingX(3).Gap(5).MinWidth(0), "查看精确用量、缓存写入和推理 Token")
+	}).Height(28).PaddingX(4).Gap(5).MinWidth(0), "查看精确用量、缓存写入和推理 Token")
 	anchor.Children(func() {
 		widgets.Label(c, note, 13, widgets.Body).MinWidth(0)
 		ui.Icon(c, widgets.DownIcon).Size(13, 13).Shrink(0).TextColor(widgets.Body)
@@ -321,8 +351,10 @@ func (d *Explorer) tokenDetails(c *ui.Context, m stats.Metrics) {
 			if v.title == "其中 1 小时写入" && v.amount == 0 {
 				continue
 			}
-			line := widgets.Row(c, 34).Shrink(1).MinHeight(20)
+			line := ui.Row(c).Height(34).AlignItems(ui.Center).Shrink(1).MinHeight(20)
 			if v.metric != "" {
+				// Extend the highlight into the popover padding to keep both columns aligned.
+				line.MarginX(-overviewInset).PaddingX(overviewInset).Radius(4)
 				widgets.Tip(c, line.Label("查看"+v.metric+"趋势").Cursor(ui.CursorPointer), "查看"+v.metric+"趋势").OnClick(func() {
 					d.TrendMetric = v.metric
 					d.TokenDetailsOpen = false
@@ -351,13 +383,13 @@ func (d *Explorer) tokenDetails(c *ui.Context, m stats.Metrics) {
 func performanceTip(m stats.Metrics) string {
 	tip := ""
 	if m.TPS > 0 {
-		tip += fmt.Sprintf("\n输出中位速度 %.1f Token/s  ·  实测 %d 次", m.TPS, m.Measured)
+		tip += fmt.Sprintf("\n输出中位速度 %.1f Token/s，实测 %d 次", m.TPS, m.Measured)
 	}
 	if m.FloorTPS > 0 {
-		tip += fmt.Sprintf("\n速度下限 ≥ %.1f Token/s  ·  估算 %d 次", m.FloorTPS, m.Estimated)
+		tip += fmt.Sprintf("\n速度下限 ≥ %.1f Token/s，估算 %d 次", m.FloorTPS, m.Estimated)
 	}
 	if m.UpBytes+m.DownBytes > 0 {
-		tip += "\n上行 " + widgets.ByteLabel(m.UpBytes) + "  ·  下行 " + widgets.ByteLabel(m.DownBytes)
+		tip += "\n上行 " + widgets.ByteLabel(m.UpBytes) + "，下行 " + widgets.ByteLabel(m.DownBytes)
 	}
 	return tip
 }
@@ -370,6 +402,27 @@ func (d *Explorer) openMetric(outcome, measure string) {
 	d.Host.Requests(q)
 }
 
+const (
+	overviewInset     = 8
+	summaryLinkInset  = 3
+	metricBarWidth    = 76
+	metricBarGap      = 5
+	trendHeaderHeight = 48
+)
+
+func overviewButton(c *ui.Context, label string, height float32) ui.Element {
+	b := ui.ButtonBase(c.Key(label)).Label(label).Height(height).PaddingX(overviewInset).Radius(4).Cursor(ui.CursorPointer)
+	if b.Hovered() {
+		b.Background(widgets.Shade)
+	}
+	return b
+}
+
+// Use the tile's padding and the gap between links for the smaller hit areas.
+func summaryLink(c *ui.Context, label string, click func()) ui.Element {
+	return widgets.Action(c, label, click).Height(21).MarginX(-summaryLinkInset).PaddingX(summaryLinkInset).Justify(ui.Start)
+}
+
 func (d *Explorer) requestLinks(c *ui.Context, m stats.Metrics, tip string) {
 	type link struct {
 		id, name, short string
@@ -380,7 +433,7 @@ func (d *Explorer) requestLinks(c *ui.Context, m stats.Metrics, tip string) {
 		{"retried", "重试成功", "重试", m.Retried},
 		{"canceled", "取消", "取消", m.Canceled},
 	}
-	widgets.Row(c, 21).Gap(8).Children(func() {
+	widgets.Row(c, 21).Gap(2 * summaryLinkInset).Children(func() {
 		n := 0
 		for _, l := range links {
 			if l.count <= 0 {
@@ -395,7 +448,8 @@ func (d *Explorer) requestLinks(c *ui.Context, m stats.Metrics, tip string) {
 			if l.id == "failed" {
 				help += "\n失败列表也包含重试后成功的请求"
 			}
-			widgets.Tip(c, widgets.Flex(widgets.Action(c, "查看"+l.name+"请求", func() { d.openMetric(l.id, "") })).Height(21).Justify(ui.Start), help+"\n"+tip).Children(func() {
+			link := summaryLink(c, "查看"+l.name+"请求", func() { d.openMetric(l.id, "") })
+			widgets.Tip(c, widgets.Flex(link), help+"\n"+tip).Children(func() {
 				widgets.Flex(widgets.Label(c, title, 13, widgets.Body))
 			})
 		}
@@ -426,25 +480,25 @@ func (d *Explorer) summary(c *ui.Context, p *stats.Page, width, height float32, 
 	if m.Calls > 0 && m.Cost == 0 && m.Unpriced == m.Calls {
 		cost = "—"
 	}
-	requestTip := fmt.Sprintf("%d 次失败 · %d 次重试成功 · %d 次取消", m.Errors, m.Retried, m.Canceled)
+	requestTip := fmt.Sprintf("%d 次失败，%d 次重试成功，%d 次取消", m.Errors, m.Retried, m.Canceled)
 	if m.Loops > 0 {
 		requestTip += fmt.Sprintf("\n其中 %d 次因回复循环而中止", m.Loops)
 	}
 	if m.Credited > 0 {
-		requestTip += fmt.Sprintf("\n%g 积分 · %d 次有读数", m.Credits, m.Credited)
+		requestTip += fmt.Sprintf("\n%g 积分，%d 次有读数", m.Credits, m.Credited)
 	}
 	if m.TTFT > 0 {
 		requestTip += "\n平均首字 " + widgets.Seconds(m.TTFT)
 	}
 	if m.P95 > 0 {
-		requestTip += "  ·  P95 " + widgets.Seconds(m.P95)
+		requestTip += "，P95 " + widgets.Seconds(m.P95)
 	}
 	requestTip += performanceTip(m)
 	type metricTile struct{ title, value, note, tip string }
 	items := []metricTile{
 		{"请求次数", widgets.Number(m.Calls), "查看请求记录", requestTip + "\n点击查看请求，右键选择状态"},
 		{"预估费用", cost, costNote, widgets.CostDetails(m.Cost, "")},
-		{"缓存读取", widgets.ShortNum(m.Read), cacheNote, "读取 " + widgets.Number(m.Read) + " · 写入 " + widgets.Number(m.Write) + " · 1 小时写入 " + widgets.Number(m.WriteHour)},
+		{"缓存读取", widgets.ShortNum(m.Read), cacheNote, "读取 " + widgets.Number(m.Read) + "，写入 " + widgets.Number(m.Write) + "，1 小时写入 " + widgets.Number(m.WriteHour)},
 		{"推理 Token", widgets.ShortNum(m.Reasoning), "计入输出", widgets.Number(m.Reasoning) + " Token，已包含在输出 Token 中"},
 	}
 	if m.HasCache {
@@ -462,12 +516,14 @@ func (d *Explorer) summary(c *ui.Context, p *stats.Page, width, height float32, 
 	gap := widgets.OverviewGap(width)
 	cellWidth := (width+gap)/float32(columns) - gap
 	cellHeight := height / float32(len(items)/columns)
+	valueWidth := cellWidth - 2*overviewInset
+	showBars := cellWidth >= 210 && len(p.Series) > 1
+	if showBars {
+		valueWidth -= metricBarWidth + metricBarGap
+	}
 	widgets.Row(c, height).GapX(gap).Wrap().Children(func() {
 		for _, v := range items {
-			item := ui.ButtonBase(c.Key(v.title + "趋势")).Label(v.title + "趋势").Cursor(ui.CursorPointer).Radius(4)
-			if item.Hovered() {
-				item.Background(widgets.Shade)
-			}
+			item := overviewButton(c, v.title+"趋势", cellHeight)
 			missing := v.title == "预估费用" && m.Unpriced > 0 && len(p.Models) > 0
 			toggle := func() {
 				if d.TrendMetric == v.title {
@@ -519,7 +575,7 @@ func (d *Explorer) summary(c *ui.Context, p *stats.Page, width, height float32, 
 			}
 			// Round down before wrapping. Grow shares the remaining fractional pixels.
 			item.Grow(1).Basis(float32(math.Floor(float64(cellWidth)))).MinWidth(0)
-			widgets.Tip(c, item.Height(cellHeight).Gap(5).Justify(ui.Start), v.tip).Children(func() {
+			widgets.CardTip(c, item.Gap(metricBarGap).Justify(ui.Start), v.tip).Children(func() {
 				widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 					widgets.Row(c, 20).Gap(5).Children(func() {
 						t := widgets.Label(c, v.title, 14, widgets.Body)
@@ -531,8 +587,13 @@ func (d *Explorer) summary(c *ui.Context, p *stats.Page, width, height float32, 
 						}
 					})
 					size := float32(23)
-					if cellWidth < 140 && len([]rune(v.value)) > 7 {
-						size = 21
+					if len([]rune(v.value)) > 7 {
+						w, _ := c.MeasureText(0, ui.Span{
+							Text: v.value, Font: widgets.Tokens.Font.En, Size: size, Weight: 680, LetterSpacing: -.8,
+						})
+						if w > valueWidth {
+							size = max(17, size*valueWidth/w)
+						}
 					}
 					widgets.Row(c, 29).Children(func() {
 						widgets.Tip(c, widgets.Label(c, v.value, size, widgets.Ink).FontWeight(680).LetterSpacing(-.8), v.value)
@@ -541,7 +602,8 @@ func (d *Explorer) summary(c *ui.Context, p *stats.Page, width, height float32, 
 					case v.title == "请求次数" && m.Errors+m.Retried+m.Canceled > 0:
 						d.requestLinks(c, m, requestTip)
 					case v.title == "缓存命中率" && m.Read > 0:
-						widgets.Tip(c, widgets.Action(c, "查看缓存读取请求", func() { d.openMetric("", "cache-read") }).Height(21).Gap(5).Justify(ui.Start), "查看读取缓存的请求，右键选择其他缓存条件").Children(func() {
+						link := summaryLink(c, "查看缓存读取请求", func() { d.openMetric("", "cache-read") })
+						widgets.Tip(c, link.Gap(5), "查看读取缓存的请求，右键选择其他缓存条件").Children(func() {
 							widgets.Label(c, v.note, 13, widgets.Body)
 							widgets.Icon(c, "next", 13, widgets.Body)
 						})
@@ -551,7 +613,7 @@ func (d *Explorer) summary(c *ui.Context, p *stats.Page, width, height float32, 
 						})
 					}
 				})
-				if cellWidth >= 210 && len(p.Series) > 1 {
+				if showBars {
 					d.metricBars(c, p.Series, v.title)
 				}
 			})
@@ -559,10 +621,8 @@ func (d *Explorer) summary(c *ui.Context, p *stats.Page, width, height float32, 
 	})
 }
 
-const trendHeaderHeight = 48
-
 func (d *Explorer) metricBars(c *ui.Context, series []stats.Point, metric string) {
-	ui.Box(c).Size(76, 34).Draw(func(p *ui.Painter, r ui.Rect) {
+	ui.Box(c).Size(metricBarWidth, 34).Draw(func(p *ui.Painter, r ui.Rect) {
 		// Reduce a long time series to at most one peak per visible bar.
 		n := min(20, len(series))
 		var bars [20]float64
@@ -591,7 +651,7 @@ func (d *Explorer) usageChart(c *ui.Context, p *stats.Page, height float32) {
 	metric := widgets.Fallback(d.TrendMetric, "Token")
 	stacked := !d.Options.Lines && metric == "Token"
 	widgets.Row(c, trendHeaderHeight).Gap(12).Children(func() {
-		ui.ButtonBase(c.Key("趋势指标")).Height(34).Gap(9).Label("趋势指标").Cursor(ui.CursorPointer).PopoverMenuButton(func(m *ui.Menu) {
+		overviewButton(c, "趋势指标", 34).Gap(9).PopoverMenuButton(func(m *ui.Menu) {
 			for _, name := range []string{"Token", "请求次数", "预估费用", "缓存读取", "推理 Token", "缓存命中率", "平均首字耗时", "输出速度", "上行流量", "下行流量"} {
 				if m.Item(name).Radio(metric == name).Chosen() {
 					d.TrendMetric = name
@@ -695,7 +755,7 @@ func (d *Explorer) stack(c *ui.Context, p *stats.Page, height float32) {
 	}
 	if hover && !v.At.After(p.Updated) {
 		total := d.CountTokens(v.Tokens, v.Input, v.Output)
-		widgets.Tip(c, b, fmt.Sprintf("%s  ·  %s Token  ·  %s 次请求\n输入 %s   输出 %s   缓存 %s   %s", v.At.Format("01/02 15:04"), widgets.Number(total), widgets.Number(v.Calls), widgets.Number(v.Input), widgets.Number(v.Output), widgets.Number(v.Read+v.Write), widgets.EstimatedCost(v.Cost, v.Unpriced > 0, "")))
+		widgets.Tip(c, b, fmt.Sprintf("%s，%s Token，%s 次请求\n输入 %s   输出 %s   缓存 %s   %s", v.At.Format("01/02 15:04"), widgets.Number(total), widgets.Number(v.Calls), widgets.Number(v.Input), widgets.Number(v.Output), widgets.Number(v.Read+v.Write), widgets.EstimatedCost(v.Cost, v.Unpriced > 0, "")))
 	}
 	b.Draw(func(paint *ui.Painter, r ui.Rect) {
 		left, base := r.X+56, r.Y+r.H-28

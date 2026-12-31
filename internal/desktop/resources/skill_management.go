@@ -51,10 +51,6 @@ func uniqueSkillNames(names []string) error {
 }
 
 func (d *Library) skillManagement(lib *ResourceLibrary) {
-	checks := make(map[string]skillCheck, len(d.skillChecks))
-	for _, v := range d.skillChecks {
-		checks[v.check.Name] = v
-	}
 	d.Host.Prepare("技能管理", func(ctx context.Context) (*core.Sheet, error) {
 		saved, err := lib.skillCatalog(ctx)
 		if err != nil {
@@ -67,39 +63,30 @@ func (d *Library) skillManagement(lib *ResourceLibrary) {
 				remote = append(remote, s.Name)
 			}
 		}
-		batches := managedSkillBatches(lib, saved, checks)
+		var gone skillBatch
+		for _, batch := range managedSkillBatches(lib, saved, nil) {
+			if batch.action == skillGone {
+				gone = batch
+			}
+		}
 		skip := assignments(lib.agentsFor("技能"), saved.FoundSkip)
 		skipped := len(saved.FoundSkip)
 		return &core.Sheet{Title: "技能管理", Body: func(c *ui.Context) {
-			widgets.LinkRow(c, "自动更新", fmt.Sprintf("%s · %d 个 GitHub / Git 技能", widgets.EnabledText(auto), len(remote)), func() {
+			widgets.LinkRow(c, "自动更新", fmt.Sprintf("%s  %d 个 GitHub / Git 技能", widgets.EnabledText(auto), len(remote)), func() {
 				d.autoUpdateSkills(lib, auto, remote)
 			})
 			widgets.LinkRow(c, "同步与路由", "分配方式、同名冲突与技能入口", func() { d.skillRouting(lib, saved) })
-			widgets.LinkRow(c, "同仓库新增技能", "查看上次检查发现的技能，选择添加或忽略", func() {
+			widgets.LinkRow(c, "技能更新", "检查版本、同仓库新增和来源已移除项", func() {
 				d.openSkillOffers(lib, skillBatch{})
 			})
-			widgets.LinkRow(c, "发现已有技能", "扫描本机 Agent 与共享目录", func() { d.discoverSkills(lib) })
-			if len(saved.Skills) > 0 {
-				widgets.LinkRow(c, "扫描所有技能", "查看本机扫描结果", func() { d.scanResources(lib, "技能") })
-			}
-			if len(skip) > 0 {
-				widgets.LinkRow(c, "扫描范围", fmt.Sprintf("已跳过 %d 个 Agent", skipped), func() { d.skillScanScope(lib, skip) })
-			}
-			if len(lib.Categories["技能"]) == 0 {
-				return
-			}
-			widgets.SectionLabel(c, "批量操作 · 整个资源库")
-			for _, action := range []string{groupAssign, groupWithdraw} {
-				widgets.LinkRow(c, action, "全局 Agent 分配", func() { d.editSkillGroup(lib, "", action) })
-			}
-			for _, batch := range batches {
-				widgets.LinkRow(c, batch.action, fmt.Sprintf("%d 个可选技能", len(batch.rows)), func() {
-					if batch.action == skillUpdate {
-						d.openSkillOffers(lib, batch)
-						return
-					}
-					d.Host.PromptSheet(d.skillBatchSheet(lib, batch, nil, lib.applyManagedSkills))
+			if len(gone.rows) > 0 {
+				widgets.LinkRow(c, skillGone, fmt.Sprintf("%d 个技能 将移入回收站", len(gone.rows)), func() {
+					d.Host.PromptSheet(d.skillBatchSheet(lib, gone, nil, lib.applyManagedSkills))
 				})
+			}
+			widgets.LinkRow(c, "发现本机资源", "筛选技能，导入、接管或处理同名副本", func() { d.discoverSkills(lib) })
+			if len(skip) > 0 {
+				widgets.LinkRow(c, "扫描范围", fmt.Sprintf("技能发现已跳过 %d 个 Agent", skipped), func() { d.skillScanScope(lib, skip) })
 			}
 		}}, nil
 	})
@@ -166,30 +153,18 @@ func (d *Library) skillBatchSheet(lib *ResourceLibrary, batch skillBatch, offers
 		}
 		if len(offers) > 0 {
 			if batch.action == skillUpdate {
-				widgets.SectionLabel(c, "可随更新添加 · 整组安装的目录")
+				widgets.SectionLabel(c, "可随更新添加  整组安装的目录")
 			}
 			resourcePicker(c.Key("new"), "新增技能", newRows, picked, &newQuery, true)
 		}
 	}
 	form.SubmitLocal = func() {
 		form.Issue = ""
-		var names, details []string
+		var chosen []Resource
 		for i, row := range batch.rows {
-			if !selected[i] {
-				continue
+			if selected[i] {
+				chosen = append(chosen, row)
 			}
-			names = append(names, row.Name)
-			line := row.Name
-			if row.group != "" {
-				line += " · " + row.group
-			}
-			if row.Note != "" {
-				line += "\n" + row.Note
-			}
-			if row.Agents != nil || len(row.projects) > 0 || row.disabled || row.external || row.bundle != "" {
-				line += "\n" + impact(row)
-			}
-			details = append(details, line)
 		}
 		var additions []library.NewSkill
 		for i, on := range picked {
@@ -197,48 +172,67 @@ func (d *Library) skillBatchSheet(lib *ResourceLibrary, batch skillBatch, offers
 				additions = append(additions, offers[i])
 			}
 		}
-		if len(names)+len(additions) == 0 {
+		if len(chosen)+len(additions) == 0 {
 			form.Issue = "请至少选择一个技能"
 			return
 		}
-		if err := uniqueSkillNames(names); err != nil {
-			form.Issue = err.Error()
-			return
-		}
-		action := batch.action
-		if action == skillUpdate && len(names) == 0 {
-			action = skillAddNew
-		}
-		d.Host.Prepare("操作预览", func(ctx context.Context) (*core.Sheet, error) {
-			if _, err := lib.current(); err != nil {
-				return nil, err
-			}
-			preview := &core.Sheet{Title: "操作预览", Back: true, Submit: "确认" + action}
-			if action == skillAddNew && slices.ContainsFunc(additions, func(n library.NewSkill) bool { return n.Scan != nil }) {
-				preview.Submit = "确认警告并添加"
-			}
-			preview.Body = func(c *ui.Context) {
-				if len(names) > 0 {
-					widgets.KeyValue(c, action, fmt.Sprintf("%d 个技能", len(names)))
-					widgets.Paragraph(c, batch.note)
-				}
-				if action != skillLeave && action != skillIgnoreNew {
-					widgets.Paragraph(c, syncScope("技能"))
-				}
-				for _, line := range details {
-					widgets.Rule(c)
-					widgets.Paragraph(c, line)
-				}
-				previewSkillOffers(c, additions, action == skillIgnoreNew)
-			}
-			preview.Apply = func(ctx context.Context) (string, error) {
-				return apply(ctx, action, names, additions...)
-			}
-			preview.Success = func(message string) { d.skillOperationDone(message, action) }
-			return preview, ctx.Err()
-		})
+		d.previewSkillBatch(lib, batch, chosen, additions, apply)
 	}
 	return form
+}
+
+func (d *Library) previewSkillBatch(lib *ResourceLibrary, batch skillBatch, chosen []Resource, additions []library.NewSkill,
+	apply func(context.Context, string, []string, ...library.NewSkill) (string, error)) {
+	var names, details []string
+	for _, row := range chosen {
+		names = append(names, row.Name)
+		line := row.Name
+		if row.group != "" {
+			line += "  " + row.group
+		}
+		if row.Note != "" {
+			line += "\n" + row.Note
+		}
+		if row.Agents != nil || len(row.projects) > 0 || row.disabled || row.external || row.bundle != "" {
+			line += "\n" + impact(row)
+		}
+		details = append(details, line)
+	}
+	action := batch.action
+	if action == skillUpdate && len(names) == 0 {
+		action = skillAddNew
+	}
+	d.Host.Prepare("操作预览", func(ctx context.Context) (*core.Sheet, error) {
+		if err := uniqueSkillNames(names); err != nil {
+			return nil, err
+		}
+		if _, err := lib.current(); err != nil {
+			return nil, err
+		}
+		preview := &core.Sheet{Title: "操作预览", Back: true, Submit: "确认" + action}
+		if action == skillAddNew && slices.ContainsFunc(additions, func(n library.NewSkill) bool { return n.Scan != nil }) {
+			preview.Submit = "确认警告并添加"
+		}
+		preview.Body = func(c *ui.Context) {
+			if len(names) > 0 {
+				widgets.KeyValue(c, action, fmt.Sprintf("%d 个技能", len(names)))
+				widgets.Paragraph(c, batch.note)
+			}
+			if action != skillLeave && action != skillIgnoreNew {
+				widgets.Paragraph(c, syncScope("技能"))
+			}
+			for _, line := range details {
+				widgets.Rule(c)
+				widgets.Paragraph(c, line)
+			}
+			previewSkillOffers(c, additions, action == skillIgnoreNew)
+		}
+		preview.Apply = func(ctx context.Context) (string, error) {
+			return apply(ctx, action, names, additions...)
+		}
+		preview.Success = func(message string) { d.skillOperationDone(message, action) }
+		return preview, ctx.Err()
+	})
 }
 
 func (d *Library) skillOperationDone(message, action string) {
@@ -250,7 +244,12 @@ func (d *Library) skillOperationDone(message, action string) {
 	d.Host.PromptSheet(&core.Sheet{Title: "技能操作结果", Body: func(c *ui.Context) {
 		widgets.Paragraph(c, message)
 		switch action {
-		case skillAddNew, skillIgnoreNew:
+		case skillRemoveFound:
+			widgets.KeyValue(c, "备份目录", library.BackupDir())
+			widgets.Paragraph(c, "按备份时间找到原 Agent 的 skills 目录，将所需文件夹复制回原位置。")
+		case skillTakeOver, skillLeave, skillHandOver, skillImport:
+			widgets.LinkRow(c, "重新发现技能", "核对剩余技能及处理失败的项目", func() { d.discover(nil, "skill", nil) })
+		case skillAddNew, skillIgnoreNew, skillGone:
 			widgets.LinkRow(c, "查看检查结果", "继续处理其他更新和新增技能", func() { d.skillUpdateList("", true) })
 		case skillUpdate, skillAutoEnable:
 			widgets.LinkRow(c, "检查更新", "逐项查看来源状态、改动和警告", d.CheckSkillUpdates)

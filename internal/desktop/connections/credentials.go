@@ -71,10 +71,16 @@ func currentKeyList(p ProviderInfo) error {
 	return nil
 }
 
-func (d *Manager) upstreamRow(c *ui.Context, p ProviderInfo, k provider.KeyInfo, i int) {
-	view := d.keyListView(c, p, i)
+func (d *Manager) upstreamRows(c *ui.Context, p ProviderInfo, view *credentialList) {
+	for i, k := range p.Keys {
+		d.upstreamRow(c.Key(k.ID), p, k, i, view)
+	}
+}
+
+func (d *Manager) upstreamRow(c *ui.Context, p ProviderInfo, k provider.KeyInfo, i int, view *credentialList) {
 	note := view.keyStatus(p, k).summary
-	if !keyMatches(view.query, k, note) {
+	display := keyForDisplay(k, i)
+	if !keyMatches(view.query, display, note) {
 		if view.read != nil && view.read.id == k.ID {
 			view.hide()
 		}
@@ -86,7 +92,7 @@ func (d *Manager) upstreamRow(c *ui.Context, p ProviderInfo, k provider.KeyInfo,
 		return
 	}
 	view.shown++
-	name := widgets.Fallback(k.Name, fmt.Sprintf("密钥 %02d", i+1))
+	name := display.Name
 	busy := d.Saving || d.Providers.Busy
 	canPause := p.canPauseKey(k)
 	keyID := stats.SessionID("provider", k.ID)
@@ -97,9 +103,21 @@ func (d *Manager) upstreamRow(c *ui.Context, p ProviderInfo, k provider.KeyInfo,
 	replace := func() { d.replaceKey(p, k) }
 	remove := func() { d.confirmKeyRemoval(p, k) }
 	menu := func(m *ui.Menu) {
+		if m.Item("测试密钥").Disabled(busy).Chosen() {
+			d.testUpstreamKeys(p, k.ID, view)
+		}
 		if m.Item("查看请求").Chosen() {
 			requests()
 		}
+		if k.On && !k.Active && m.Item("设为首选").Disabled(busy).Chosen() {
+			d.Host.Change("已设为首选密钥", func() error {
+				if _, err := currentKey(p, k); err != nil {
+					return err
+				}
+				return provider.UseKey(p.ID, k.ID)
+			})
+		}
+		m.Separator()
 		if m.Item("编辑密钥").Disabled(busy).Chosen() {
 			edit()
 		}
@@ -120,54 +138,42 @@ func (d *Manager) upstreamRow(c *ui.Context, p ProviderInfo, k provider.KeyInfo,
 		if p.showKeyBalance(k.ID) && m.Item("手动余额").Chosen() {
 			d.editKeyBalance(p, k)
 		}
+		m.Separator()
 		if m.Item("移除密钥").Disabled(busy || !canPause).Chosen() {
 			remove()
 		}
 	}
 	width := d.credentialWidth()
-	widgets.Row(c.Key(k.ID), 54).Gap(2).Children(func() {
+	ui.Row(c.Key(k.ID)).FillWidth().MinHeight(57).PaddingY(4).Shrink(0).AlignItems(ui.Center).Gap(4).Children(func() {
 		if view.selected != nil {
 			view.selectionRow(c, k, name)
 			return
 		}
 		widgets.Flex(widgets.Action(c, "编辑密钥 "+k.ID, edit)).PopoverMenu(menu).
-			Justify(ui.Start).Height(47).PaddingX(9).Children(func() {
-			widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
-				widgets.Tip(c, widgets.Label(c, name, 14, widgets.Ink).FontWeight(600), name)
-				widgets.Label(c, k.Masked, 12, widgets.Body).Font(widgets.Tokens.Font.Mo)
+			Justify(ui.Start).Padding(5, 7).Children(func() {
+			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
+				providerText(c, name, 14, 620, widgets.Ink)
+				ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
+					widgets.Label(c, k.Masked, 12, widgets.Body).Font(widgets.Tokens.Font.Mo).Shrink(0)
+					switch {
+					case k.Active:
+						widgets.Label(c, "首选", 12, widgets.Ink).FontWeight(600)
+					case !k.On && k.OffUntil == nil:
+						widgets.Label(c, "已停用", 12, widgets.Body)
+					}
+				})
 			})
 		})
-		if width >= 400 {
-			link := "请求记录"
-			if d.Page != nil {
-				if u, ok := d.Page.Keys[keyID]; ok {
-					link = widgets.Number(u.Calls) + " 次"
-				}
+		if width >= 440 && d.Page != nil {
+			if u, ok := d.Page.Keys[keyID]; ok {
+				count := widgets.Number(u.Calls) + " 次"
+				widgets.Tip(c, widgets.TextAction(c, "上游请求 "+k.ID, requests).Height(30).MaxWidth(92), "查看此密钥的请求，共"+count).Children(func() {
+					widgets.Label(c, count, 12, widgets.Body)
+				})
 			}
-			widgets.Tip(c, widgets.Action(c, "上游请求 "+k.ID, requests).Width(69).Height(30).Gap(4), "查看此密钥的请求").Children(func() {
-				widgets.Icon(c, "02-Requests", 14, widgets.Body)
-				widgets.Label(c, link, 12, widgets.Ink)
-			})
-		} else if width >= 335 {
-			widgets.Tip(c, widgets.IconAction(c, "02-Requests", "上游请求 "+k.ID, requests), "查看此密钥的请求")
 		}
 		d.keyAccessButtons(c, view, p, k)
-		widgets.Quick(c, "test", "测试密钥 "+name, func() { d.testUpstreamKeys(p, k.ID, view) }).Disabled(busy)
-		d.keyPriority(c, p, k)
-		if width >= 435 {
-			widgets.Quick(c, "switch", "替换密钥", replace).Disabled(busy)
-		}
-		if width >= 475 {
-			widgets.Quick(c, "edit", "编辑密钥", edit).Disabled(busy)
-			b := widgets.IconAction(c, "trash", "移除密钥 "+name, remove).Disabled(busy || !canPause)
-			if canPause {
-				widgets.Tip(c, b, "移除密钥 "+name)
-			} else {
-				widgets.Tip(c, b, lastKeyHint)
-			}
-		} else {
-			widgets.MoreMenu(c, "密钥管理 "+name, menu).Width(27)
-		}
+		widgets.MoreMenu(c, "密钥管理 "+name, menu)
 		tip := widgets.SwitchText(k.On) + "密钥"
 		if !canPause {
 			tip = lastKeyHint
@@ -182,34 +188,13 @@ func (d *Manager) upstreamRow(c *ui.Context, p ProviderInfo, k provider.KeyInfo,
 		})
 	})
 	view.showKey(c, k)
+	if k.OffUntil != nil {
+		widgets.Label(c, pauseStatus(k.OffUntil), 12, widgets.Body).PaddingX(7).MarginBottom(6)
+	}
 	if note != "" {
-		widgets.Tip(c, widgets.Label(c, note, 12, widgets.Body).FillWidth().PaddingX(4).MarginBottom(6), note)
+		widgets.Tip(c, ui.Text(c, note).FillWidth().PaddingX(7).MarginBottom(7).FontSize(12).TextColor(widgets.Body).LineHeight(1.4), note)
 	}
 	widgets.Rule(c)
-}
-
-func (d *Manager) keyPriority(c *ui.Context, p ProviderInfo, k provider.KeyInfo) {
-	switch {
-	case k.Active:
-		widgets.Label(c, "首选", 13, widgets.Ink).Width(56).TextAlign(ui.Center).FontWeight(650)
-	case k.On:
-		widgets.Action(c, "首选 "+k.ID, func() {
-			d.Host.Change("已设为首选密钥", func() error {
-				if _, err := currentKey(p, k); err != nil {
-					return err
-				}
-				return provider.UseKey(p.ID, k.ID)
-			})
-		}).Size(56, 32).Disabled(d.Saving || d.Providers.Busy).Children(func() { widgets.Label(c, "设为首选", 13, widgets.Ink) })
-	case k.OffUntil != nil:
-		until := k.OffUntil.Local()
-		widgets.Tip(c, ui.Column(c).Width(56).Gap(3), pauseStatus(k.OffUntil)).Children(func() {
-			widgets.Label(c, until.Format("01/02"), 12, widgets.Body).FillWidth().TextAlign(ui.Center)
-			widgets.Label(c, until.Format("15:04")+" 恢复", 12, widgets.Body).FillWidth().TextAlign(ui.Center)
-		})
-	default:
-		widgets.Label(c, "已停用", 13, widgets.Body).Width(56).TextAlign(ui.Center)
-	}
 }
 
 // Apply the three editable fields with one provider.Save. Magpie stores
@@ -270,20 +255,31 @@ func (d *Manager) keyDetailsSheet(p ProviderInfo, k provider.KeyInfo, live *prov
 	options := d.keySettings(p, k, live)
 	query := failedKeyQuery(p.ID, k.ID)
 	var history core.Dataset[stats.Page]
-	weight := "1"
-	if k.Weight != 0 {
-		weight = strconv.FormatFloat(k.Weight, 'f', -1, 64)
+	originalWeight := k.Weight
+	if originalWeight == 0 {
+		originalWeight = 1
 	}
-	originalWeight := weight
-	s := &core.Sheet{Title: "编辑上游密钥"}
+	weight := strconv.FormatFloat(originalWeight, 'f', -1, 64)
+	s := &core.Sheet{Title: "编辑上游密钥", Back: true}
+	s.Dirty = func() bool {
+		n, err := provider.ParseWeight(weight)
+		return err != nil || n != originalWeight || strings.TrimSpace(name) != strings.TrimSpace(k.Name) || proto != string(k.Protocol)
+	}
+	canLeave := func() bool {
+		if s.Dirty() {
+			s.Issue = "请先保存或还原名称、权重和协议的更改"
+			return false
+		}
+		s.Issue = ""
+		return true
+	}
 	s.Body = func(c *ui.Context) {
 		widgets.KeyValue(c, p.Name, k.Masked)
 		keySettingsRow(c, options, func(next *core.Sheet) {
-			if name != k.Name || weight != originalWeight || proto != string(k.Protocol) {
-				s.Issue = "请先保存或还原名称、权重和协议的更改"
-				return
+			if canLeave() {
+				next.Issue = ""
+				d.Host.PromptSheet(next)
 			}
-			d.Host.PromptSheet(next)
 		})
 		if k.OffUntil != nil {
 			widgets.KeyValue(c, "状态", pauseStatus(k.OffUntil))
@@ -312,7 +308,7 @@ func (d *Manager) keyDetailsSheet(p ProviderInfo, k provider.KeyInfo, live *prov
 			}
 		})
 		widgets.Rule(c)
-		d.keyFailureLink(c, query, &history)
+		d.keyFailureLink(c, query, &history, canLeave)
 		limit := "设置每日、每月或累计上限"
 		if value, ok := p.keyLimits[k.ID]; ok {
 			limit = limitLabel(value)
@@ -352,6 +348,9 @@ func (d *Manager) keyDetailsSheet(p ProviderInfo, k provider.KeyInfo, live *prov
 		return "", saveKeyDetails(p, k, name, weight, proto)
 	}
 	s.Opened = func() {
+		// The history is a one-shot read. Allow prepared child sheets to
+		// return here without loading it again.
+		s.Opened = nil
 		if index := d.Index; index != nil {
 			core.LoadData(d.Runtime, &history, false, func(ctx context.Context) (*stats.Page, error) {
 				return index.Read(ctx, query)

@@ -78,7 +78,7 @@ func TestSettingsLegacyChoices(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, f := range SettingsFields(settings.Load()) {
-		if f.Key == "noWhatsNew" || f.Key == "whatsNew" && f.Inline != settings.WhatsNewOff {
+		if f.Key == "noWhatsNew" || f.Key == "whatsNew" || f.Category == "Magpie" || f.Key == "updateChannel" {
 			t.Fatal("legacy release notes switch", f.Key, f.Inline)
 		}
 	}
@@ -118,7 +118,7 @@ func TestDedicatedSettingsSearch(t *testing.T) {
 	d := Editor{Runtime: &core.Runtime{ContentWidth: 530}}
 	for _, title := range []string{"来源地址限制", "局域网共享", "会话读取权限", "自定义规则", "请求归档", "测试脱敏", "脱敏记录"} {
 		d.settingsFilter = title
-		tt := ui.NewTester(func(c *ui.Context) { d.magpieSettings(c, &Configuration{}) }, 530, 330)
+		tt := ui.NewTester(func(c *ui.Context) { d.settingsView(c, &Configuration{}) }, 530, 330)
 		if _, ok := tt.Find(title); !ok {
 			t.Errorf("search missed %s", title)
 		}

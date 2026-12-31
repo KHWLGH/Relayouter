@@ -77,7 +77,7 @@ func TestSkillNewFolderChoices(t *testing.T) {
 		t.Fatal("accepted replay", err)
 	}
 	d.skillManagement(readCatalog(t))
-	groupTestClick(t, groupTestView(h.sheet), "同仓库新增技能")
+	groupTestClick(t, groupTestView(h.sheet), "技能更新")
 	groupTestClick(t, groupTestView(h.sheet), skillAddNew)
 	v = groupTestView(h.sheet)
 	if v.HasText("doc-d") {
@@ -123,6 +123,8 @@ func TestSkillNewWithNamedUpdates(t *testing.T) {
 	writeCatalog(t, saved)
 	lib := readCatalog(t)
 	d.skillManagement(lib)
+	groupTestClick(t, groupTestView(h.sheet), "技能更新")
+	groupTestClick(t, groupTestView(h.sheet), "更新范围 全部可重取")
 	groupTestClick(t, groupTestView(h.sheet), skillUpdate)
 	v = groupTestView(h.sheet)
 	groupTestClick(t, v, "选择技能 alpha")

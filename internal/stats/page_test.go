@@ -34,7 +34,7 @@ func TestPublication(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if lastStage != fmt.Sprintf("正在建立请求索引 · %d / %d", len(rows), len(rows)) {
+		if lastStage != fmt.Sprintf("正在建立请求索引  %d / %d", len(rows), len(rows)) {
 			t.Fatal("index progress missed inserted or unchanged rows")
 		}
 		q := Query{Period: usage.All, Offset: PageSize, Model: "m", Provider: "p"}

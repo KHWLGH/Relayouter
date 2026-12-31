@@ -185,7 +185,7 @@ func (d *Library) openSkillCopies(lib *ResourceLibrary, name string) {
 		if err != nil {
 			return nil, err
 		}
-		return &core.Sheet{Title: "同名副本 · " + name, Back: true, Body: func(c *ui.Context) {
+		return &core.Sheet{Title: "同名副本  " + name, Back: true, Body: func(c *ui.Context) {
 			if plan.blocked != "" {
 				widgets.Paragraph(c, plan.blocked)
 			}
@@ -206,9 +206,9 @@ func (d *Library) openSkillCopies(lib *ResourceLibrary, name string) {
 				widgets.Rule(row)
 				note := "与资源库相同"
 				if !f.Same {
-					note = "有差异 · " + copyTime(f.Changed)
+					note = "有差异  " + copyTime(f.Changed)
 					if f.Changed != "" && f.LibChanged > f.Changed {
-						note = "资源库较新 · " + copyTime(f.Changed)
+						note = "资源库较新  " + copyTime(f.Changed)
 					}
 				}
 				widgets.KeyValue(row, agents, note)
@@ -281,7 +281,7 @@ func skillDiffSheet(name, agents string, diff []library.FileDiff) *core.Sheet {
 		}
 		files = append(files, strings.TrimSuffix(text.String(), "\n"))
 	}
-	return &core.Sheet{Title: "副本差异 · " + name, Back: true, Body: func(c *ui.Context) {
+	return &core.Sheet{Title: "副本差异  " + name, Back: true, Body: func(c *ui.Context) {
 		widgets.Paragraph(c, "- 资源库版　+ "+agents+" 版")
 		if len(files) == 0 {
 			widgets.Empty(c, "文件内容相同")

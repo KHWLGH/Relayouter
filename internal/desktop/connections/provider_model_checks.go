@@ -53,7 +53,8 @@ func (d *Manager) testProviderModels(p ProviderInfo, ids []string) {
 	d.Host.PromptSheet(&core.Sheet{
 		Title: title, Submit: "发送测试",
 		Body: func(c *ui.Context) {
-			widgets.KeyValue(c, "供应商", p.Name+"  ·  "+p.DisplayHost())
+			widgets.KeyValue(c, "供应商", p.Name)
+			widgets.KeyValue(c, "服务地址", p.DisplayHost())
 			if len(models) != 0 {
 				widgets.Row(c, 44).Gap(12).Children(func() {
 					widgets.Label(c, "选择模型", 14, widgets.Body)
@@ -104,14 +105,14 @@ func checkedModel(r provider.Result) modelCheck {
 	default:
 		check.summary = "可用"
 		if r.Status != 0 {
-			check.summary += fmt.Sprintf(" · HTTP %d", r.Status)
+			check.summary += fmt.Sprintf("，HTTP %d", r.Status)
 		}
 	}
 	if r.Protocol != "" {
-		check.summary += " · " + string(r.Protocol)
+		check.summary += "，" + string(r.Protocol)
 	}
 	if r.Millis > 0 {
-		check.summary += " · " + widgets.Seconds(r.Millis)
+		check.summary += "，" + widgets.Seconds(r.Millis)
 	}
 	return check
 }
@@ -160,11 +161,11 @@ func (p ProviderInfo) checkModelsOn(ctx context.Context, ids []string, pick stri
 		switch {
 		case live.DecidesModel(id) && pick != "":
 			// System One is dispatched before the runtime reads TestOn.
-			skip(id, "跳过 · 决策接口不支持指定密钥")
+			skip(id, "已跳过，决策接口不支持指定密钥")
 		case live.Decides() && !live.AsksDecideModels() && live.DecidesModel(id):
-			skip(id, "跳过 · 决策接口不支持单独测试")
+			skip(id, "已跳过，决策接口不支持单独测试")
 		case disabled(live.ID, id) != "":
-			skip(id, "跳过 · 已在 Magpie 中禁用")
+			skip(id, "已跳过，已在 Magpie 中禁用")
 		default:
 			ask = append(ask, id)
 		}
@@ -179,7 +180,7 @@ func (p ProviderInfo) checkModelsOn(ctx context.Context, ids []string, pick stri
 		}
 		if run.Err() != nil {
 			for _, id := range group {
-				skip(id, "跳过 · 批量测试超时")
+				skip(id, "已跳过，批量测试超时")
 			}
 			continue
 		}
@@ -230,10 +231,10 @@ func probeModelGroup(ctx context.Context, tester modelTester, keys []widgets.Nam
 			case len(keys) > 1 && i > 0 && !results[0].OK && results[0].Status == 401:
 				// TestEveryKey copies a refused key's first 401 to the rest.
 				check.failed, check.skipped = false, true
-				check.summary = "跳过 · 此密钥首次认证失败 (HTTP 401)"
+				check.summary = "已跳过，此密钥首次认证失败 (HTTP 401)"
 			case ctx.Err() != nil && !r.OK && r.Status == 0:
 				check.failed, check.skipped = false, true
-				check.summary = "未完成 · 批量测试超时"
+				check.summary = "批量测试超时，未完成"
 			}
 			checks = append(checks, check)
 		}
@@ -305,7 +306,7 @@ func (d *Manager) modelCheckResults(p ProviderInfo, checks []modelCheck) *core.S
 			r := rows[i]
 			ui.Column(c.Key(r.key.Value + "/" + r.id)).FillWidth().Height(51).Justify(ui.Center).Gap(4).Children(func() {
 				widgets.Row(c, 20).Gap(8).Children(func() {
-					widgets.Tip(c, widgets.Flex(widgets.Label(c, r.id, 14, widgets.Ink)).FontWeight(600), r.id)
+					widgets.Tip(c, widgets.Flex(widgets.Label(c, r.id, 14, widgets.Ink)).FontWeight(600).TruncateMiddle(), r.id)
 					if r.key.Value != "" {
 						widgets.Tip(c, widgets.Label(c, r.key.Name, 13, widgets.Body).MaxWidth(180), r.key.Name)
 					}

@@ -33,7 +33,7 @@ func ruleSummary(r provider.Rule) string {
 			}
 		}
 	}
-	return strings.Join(conditions, " · ")
+	return strings.Join(conditions, "，")
 }
 
 func (d *Manager) groupRules(c *ui.Context, g provider.Group, members []string) {
@@ -200,14 +200,14 @@ func (d *Manager) EditRule(g provider.Group, members []string, index int) {
 				ui.Checkbox(c.Key("压缩"), &rule.Compact, "压缩上下文")
 			})
 		}
-		widgets.Input(c, "仅限 Agent", "例如 codex, claude · 留空匹配全部", &f.agents)
+		widgets.Input(c, "仅限 Agent", "例如 codex, claude，留空匹配全部", &f.agents)
 		widgets.Checked(c, "限定时段", &f.timed)
 		if f.timed {
 			ui.Row(c).FillWidth().Gap(10).Children(func() {
 				widgets.Flex(ui.Column(c)).Children(func() { widgets.Input(c, "开始时间", "09:00", &f.window.From) })
 				widgets.Flex(ui.Column(c)).Children(func() { widgets.Input(c, "结束时间", "18:00", &f.window.To) })
 			})
-			widgets.Input(c, "星期", "例如 mon, tue, wed · 留空匹配每天", &f.days)
+			widgets.Input(c, "星期", "例如 mon, tue, wed，留空匹配每天", &f.days)
 			widgets.Input(c, "时区", "系统时区", &f.window.Zone)
 		}
 		widgets.Area(c, "项目目录   /   每行一个，留空匹配全部", &f.folders, 68)

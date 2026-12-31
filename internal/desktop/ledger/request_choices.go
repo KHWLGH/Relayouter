@@ -41,7 +41,7 @@ func (d *Explorer) LoadRequestChoices(force bool) {
 			if name == "" || name == id {
 				name = "设备 " + widgets.OpaqueName(key)
 			} else if count[name] > 1 {
-				name += " · " + widgets.OpaqueName(key)
+				name += "  " + widgets.OpaqueName(key)
 			}
 			out.devices = append(out.devices, widgets.NamedValue{Value: key, Name: name})
 		}
@@ -94,7 +94,7 @@ func (d *Explorer) callerChoices(history []stats.Group, selected string) []widge
 	add := func(id string) {
 		if id != "" && !known[id] {
 			known[id] = true
-			out = append(out, widgets.NamedValue{Value: id, Name: "历史密钥 · " + widgets.OpaqueName(id)})
+			out = append(out, widgets.NamedValue{Value: id, Name: "历史密钥 " + widgets.OpaqueName(id)})
 		}
 	}
 	for _, g := range history {

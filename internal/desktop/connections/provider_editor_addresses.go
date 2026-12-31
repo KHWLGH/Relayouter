@@ -54,20 +54,32 @@ func (v *providerEditor) initialAPI() string {
 	return "chat"
 }
 
-func (a *providerAddress) input(c *ui.Context, v *providerEditor, form *core.Sheet) {
+func (a *providerAddress) input(c *ui.Context, v *providerEditor, form *core.Sheet, primary bool) {
 	c = c.Key(a.api)
 	if a.api == "decide" && v.preset != nil && strings.Contains(a.text, provider.WorkspaceID) {
 		providerField(c, "工作空间 ID", "密钥所属的百炼工作空间", &v.workspace).Password()
 		return
 	}
-	if !a.private && v.preset == nil && a.api == v.baseAPI {
+	if !a.private && a.api != "remote" && a.api != "vertex" {
 		widgets.Row(c, 42).Gap(8).Children(func() {
-			widgets.Label(c, "API 地址", 13, widgets.Body).Width(64)
+			if primary {
+				label := widgets.Label(c, "API 地址", 13, widgets.Body).Width(64)
+				if v.preset != nil {
+					widgets.Tip(c, label, a.title)
+				}
+			} else {
+				widgets.Label(c, a.title, 13, widgets.Body).Width(146)
+			}
 			in := widgets.Flex(providerInput(c, a.title, a.hint, &a.text))
-			if v.adding {
+			if !primary || v.preset != nil {
+				in.Label("输入" + a.title)
+			} else if v.adding {
 				in.OnPaste(func(text string) bool { return v.pasteSetup(form, text) })
 			}
 			a.maskInput(in, v)
+			if primary && v.preset == nil {
+				v.undoField(c, form)
+			}
 		})
 		return
 	}
@@ -144,8 +156,8 @@ func (v *providerEditor) mainAddress(c *ui.Context, form *core.Sheet) {
 		})
 	}
 	if len(v.fields) > 1 && v.preset == nil {
-		widgets.Row(c, 40).Gap(6).Children(func() {
-			widgets.Flex(widgets.Label(c, "主协议", 13, widgets.Body))
+		widgets.Row(c, 40).Gap(8).Children(func() {
+			widgets.Label(c, "主协议", 13, widgets.Body).Width(64)
 			widgets.ChoiceBar(c, "主协议", v.baseAPI, providerAPIs, false, v.chooseAPI)
 		})
 	}
@@ -154,8 +166,8 @@ func (v *providerEditor) mainAddress(c *ui.Context, form *core.Sheet) {
 	}
 	if v.localServer() {
 		initial := provider.AddressOf(primaryURL(addresses(v.before), v.baseAPI))
-		widgets.Row(c, 42).Gap(8).Children(func() {
-			widgets.Label(c, "服务器地址", 13, widgets.Body)
+		widgets.Row(c, 42).Gap(6).Children(func() {
+			widgets.Label(c, "服务器地址", 13, widgets.Body).Width(66)
 			in := widgets.Flex(providerInput(c, "输入服务器地址", initial, &v.server))
 			in.OnChange(func() { form.Issue = core.ErrorText(v.moveServer()) })
 			if strings.ContainsAny(v.server, "@?#") || v.privateOption(v.server) || containsCredential(v.before, v.server) {
@@ -170,9 +182,12 @@ func (v *providerEditor) mainAddress(c *ui.Context, form *core.Sheet) {
 		})
 		providerHint(c, "只需填写主机和端口。各协议沿用原路径，可在更多地址中单独调整。")
 	} else {
-		v.field(v.baseAPI).input(c, v, form)
+		main := v.field(v.baseAPI)
+		main.input(c, v, form, true)
+		if v.preset != nil || main.private {
+			v.undoField(c, form)
+		}
 	}
-	v.undoField(c, form)
 }
 
 func (v *providerEditor) moreAddresses(c *ui.Context, form *core.Sheet) {
@@ -183,21 +198,15 @@ func (v *providerEditor) moreAddresses(c *ui.Context, form *core.Sheet) {
 				widgets.Button(c, "从主地址补齐", false, func() {
 					form.Issue = core.ErrorText(v.completeAPIs())
 				})
+				v.undoField(c, form)
 			})
+		} else {
+			v.undoField(c, form)
 		}
-		v.undoField(c, form)
-		var extra []*providerAddress
 		for i := range v.fields {
 			if v.fields[i].api != v.baseAPI || v.localServer() {
-				extra = append(extra, &v.fields[i])
+				v.fields[i].input(c, v, form, false)
 			}
-		}
-		for pair := range slices.Chunk(extra, 2) {
-			ui.Row(c).FillWidth().Gap(10).Children(func() {
-				for _, field := range pair {
-					widgets.Flex(ui.Column(c)).Children(func() { field.input(c, v, form) })
-				}
-			})
 		}
 		providerChoice(c, "图片与视频格式", v.options.media, []widgets.NamedValue{
 			{Name: "自动"}, {Value: provider.MediaOpenAI, Name: "OpenAI"}, {Value: provider.MediaArk, Name: "火山方舟"},
@@ -282,8 +291,8 @@ func (v *providerEditor) regionField(c *ui.Context, form *core.Sheet) {
 	for _, r := range v.preset.Regions {
 		choices = append(choices, widgets.NamedValue{Value: r.ID, Name: r.Name})
 	}
-	widgets.Row(c, 38).MarginTop(5).Gap(10).Children(func() {
-		widgets.Label(c, "地区与套餐", 13, widgets.Body)
+	widgets.Row(c, 38).MarginTop(5).Gap(6).Children(func() {
+		widgets.Label(c, "地区与套餐", 13, widgets.Body).Width(66)
 		title := widgets.Fallback(widgets.NameOf(choices, current), "自定义地址")
 		widgets.Flex(widgets.PickValue(c, "地区与套餐", "switch", title, current, choices, func(id string) {
 			for _, region := range v.preset.Regions {
@@ -312,11 +321,12 @@ func (v *providerEditor) moveServer() error {
 	// A different host there moves the server, while a path is its own edit.
 	typed := provider.WithScheme(main.text, "http")
 	at := provider.AddressOf(typed)
-	direct := main.text != main.initial && typed != "" && (at != provider.AddressOf(main.initial) || strings.TrimRight(typed, "/") == at)
+	edited := main.text != main.initial && typed != ""
+	direct := edited && (at != provider.AddressOf(main.initial) || strings.TrimRight(typed, "/") == at)
 	if direct {
 		addr = typed
 	}
-	if !v.displayAddress(addr) {
+	if !v.displayAddress(addr) || edited && !v.displayAddress(typed) {
 		return errors.New("请填写不含凭据或查询参数的 HTTP 或 HTTPS 服务器地址")
 	}
 	p := *v.before
@@ -334,10 +344,15 @@ func (v *providerEditor) moveServer() error {
 	moved := addresses(&p)
 	for _, api := range serverAPIs {
 		f := v.field(api)
-		if !f.private && (f.text == f.initial || direct && f == main) {
+		if !f.private && (f.text == f.initial || edited && f == main) {
 			f.text = primaryURL(moved, api)
 			f.initial = f.text
 		}
+	}
+	// Keep an explicit path separate from the preset's reset value so it
+	// follows later server edits, including a retry after failed validation.
+	if path := strings.TrimPrefix(typed, at); edited && strings.Trim(path, "/") != "" {
+		main.text = provider.AddressOf(main.initial) + path
 	}
 	if direct {
 		v.server = provider.AddressOf(main.initial)

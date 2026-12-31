@@ -51,7 +51,7 @@ func (d *Manager) agentCtxMode(c *ui.Context, a AgentInfo, t ctxModeTarget, v *l
 	case !t.nodeOK:
 		hint = "需要 Node.js " + t.minimum + " 或更高版本。当前版本：" + widgets.Fallback(t.node, "未检测到") + "。"
 	case t.node != "":
-		status += " · Node.js " + t.node
+		status += "（Node.js " + t.node + "）"
 	}
 	var actions []agentToolAction
 	change := func(verb string) {
@@ -83,7 +83,7 @@ func (d *Manager) agentCtxMode(c *ui.Context, a AgentInfo, t ctxModeTarget, v *l
 }
 
 func (d *Manager) ctxModeUpdate(a AgentInfo, t ctxModeTarget, latest string) *core.Sheet {
-	const title = "Context Mode · 检查更新"
+	const title = "检查 Context Mode 更新"
 	if latest == "" {
 		return toolMessage(title, "无法获取 npm 发布版本，请检查网络后重试。")
 	}
@@ -136,6 +136,6 @@ func (d *Manager) ctxModeChange(a AgentInfo, t ctxModeTarget, verb, latest strin
 		if err != nil {
 			return "", err
 		}
-		return toolResult("Context Mode · "+verb+"完成", v.Backup, "", v.Restart), nil
+		return toolResult("Context Mode "+verb+"完成", v.Backup, "", v.Restart), nil
 	})
 }

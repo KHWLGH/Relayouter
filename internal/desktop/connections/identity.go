@@ -44,47 +44,67 @@ func (p ProviderInfo) DisplayHost() string {
 }
 
 func (d *Manager) providerIdentity(c *ui.Context, p ProviderInfo) {
+	ui.Row(c).FillWidth().MinHeight(66).PaddingY(6).Shrink(0).AlignItems(ui.Center).Gap(10).Children(func() {
+		widgets.Brand(c, p.ID, p.Icon, 36)
+		widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
+			providerText(c, p.Name, 19, 700, widgets.Ink)
+			providerText(c, p.DisplayHost(), 13, 400, widgets.Body)
+		})
+		ui.Row(c).Shrink(0).Gap(4).AlignItems(ui.Center).Children(func() {
+			d.providerControls(c, p)
+		})
+	})
+}
+
+func providerText(c *ui.Context, text string, size float32, weight int, color ui.Color) {
+	line := ui.Text(c, text).FillWidth().FontSize(size).FontWeight(weight).TextColor(color).LineHeight(1.25).MaxLines(2)
+	widgets.Tip(c, line, text)
+}
+
+func (d *Manager) providerControls(c *ui.Context, p ProviderInfo) {
 	busy := d.Saving || d.Providers.Busy
-	compact := d.DetailWidth() < 410
-	identityBar(c, p.ID, p.Icon, p.Name, p.DisplayHost(), func() {
-		d.Host.PluginActions(c, "provider", p.ID, p.Name)
-		button := func(icon, verb, title string, run func()) {
-			if compact {
-				icon = ""
+	width := d.DetailWidth()
+	d.Host.PluginActions(c, "provider", p.ID, p.Name)
+	button := func(icon, verb, title string, run func()) {
+		if width < 350 || icon == "mask" {
+			widgets.Quick(c, icon, title, run).Disabled(busy)
+			return
+		}
+		if width < 410 {
+			icon = ""
+		}
+		widgets.Tip(c, widgets.IconButton(c, icon, verb, false, run).Label(title), title).Disabled(busy)
+	}
+	button("edit", "编辑", "编辑配置", func() { d.editAddresses(p.ID) })
+	if p.login == "" {
+		widgets.MoreMenu(c, "供应商更多操作", func(m *ui.Menu) {
+			if m.Item("复制供应商").Chosen() {
+				d.copyProvider(p)
 			}
-			widgets.Tip(c, widgets.IconButton(c, icon, verb, false, run).Label(title), title).Disabled(busy)
-		}
-		button("edit", "编辑", "编辑配置", func() { d.editAddresses(p.ID) })
-		if p.login == "" {
-			widgets.MoreMenu(c, "供应商更多操作", func(m *ui.Menu) {
-				if m.Item("复制供应商").Chosen() {
-					d.copyProvider(p)
-				}
-				if m.Item("修改供应商 ID").Chosen() {
-					d.renameProvider(p)
-				}
-				m.Separator()
-				if m.Item("删除供应商").Chosen() {
-					d.confirmProviderDelete(p)
-				}
-			}).Disabled(busy)
-		} else {
-			button("mask", "隐藏", "隐藏订阅供应商", func() { d.confirmProviderDelete(p) })
-		}
-		tip := widgets.SwitchText(!p.off) + "供应商"
-		if p.offUntil != nil {
-			tip = pauseStatus(p.offUntil) + "，点击提前启用"
-		}
-		if !p.off || p.offUntil != nil {
-			widgets.Quick(c.Key(p.ID), "clock", "临时停用供应商", nil).Disabled(busy).PopoverMenuButton(d.pauseMenu(p.Name, func(pause time.Duration) error {
-				return p.setEnabled(false, pause)
-			}))
-		}
-		enabled := !p.off
-		widgets.Tip(c, widgets.Switch(c.Key("供应商开关"), &enabled).Label("启用供应商"), tip).Disabled(busy).OnChange(func() {
-			d.Host.Change("已"+widgets.SwitchText(!p.off)+p.Name, func() error {
-				return p.setEnabled(p.off, 0)
-			})
+			if m.Item("修改供应商 ID").Chosen() {
+				d.renameProvider(p)
+			}
+			m.Separator()
+			if m.Item("删除供应商").Chosen() {
+				d.confirmProviderDelete(p)
+			}
+		}).Disabled(busy)
+	} else {
+		button("mask", "隐藏", "隐藏订阅供应商", func() { d.confirmProviderDelete(p) })
+	}
+	tip := widgets.SwitchText(!p.off) + "供应商"
+	if p.offUntil != nil {
+		tip = pauseStatus(p.offUntil) + "，点击提前启用"
+	}
+	if !p.off || p.offUntil != nil {
+		widgets.Quick(c.Key(p.ID), "clock", "临时停用供应商", nil).Disabled(busy).PopoverMenuButton(d.pauseMenu(p.Name, func(pause time.Duration) error {
+			return p.setEnabled(false, pause)
+		}))
+	}
+	enabled := !p.off
+	widgets.Tip(c, widgets.Switch(c.Key("供应商开关"), &enabled).Label("启用供应商"), tip).Disabled(busy).OnChange(func() {
+		d.Host.Change("已"+widgets.SwitchText(!p.off)+p.Name, func() error {
+			return p.setEnabled(p.off, 0)
 		})
 	})
 }

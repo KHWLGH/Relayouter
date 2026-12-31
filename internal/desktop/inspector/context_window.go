@@ -66,7 +66,7 @@ func promptShares(c *ui.Context, shares map[string]float64) {
 			}
 		}
 	}
-	tip := strings.Join(notes, "   ·   ")
+	tip := strings.Join(notes, "，")
 	widgets.Tip(c, bar, tip).Draw(func(p *ui.Painter, r ui.Rect) {
 		x := r.X
 		for _, kind := range promptKinds {
@@ -113,9 +113,9 @@ type promptHighlight struct {
 }
 
 func partTip(p *gateway.Prompt, part gateway.PromptPart, index int) string {
-	title := widgets.Fallback(partNames[part.Kind], part.Kind) + "   ·   " + widgets.Number(part.Tokens) + " Token"
+	title := widgets.Fallback(partNames[part.Kind], part.Kind) + "  " + widgets.Number(part.Tokens) + " Token"
 	if part.Kind != "" && p.Tokens > 0 {
-		title += "   ·   占提示词 " + widgets.Pct(float64(part.Tokens)/float64(p.Tokens))
+		title += "，占提示词 " + widgets.Pct(float64(part.Tokens)/float64(p.Tokens))
 	}
 	lines := []string{title}
 	if index >= 0 && index < len(part.Items) {
@@ -238,9 +238,9 @@ func (d *Inspector) contextSpark(c *ui.Context, s *ContextSession, key string, w
 	i := max(0, min(len(s.Points)-1, int(math.Round(float64(relative)*float64(len(s.Points)-1)))))
 	pt := s.Points[i]
 	if hover {
-		note := fmt.Sprintf("第 %d 次请求   ·   %s Token", max(0, s.Requests-len(s.Points))+i+1, widgets.Number(pt.Tokens))
+		note := fmt.Sprintf("第 %d 次请求，%s Token", max(0, s.Requests-len(s.Points))+i+1, widgets.Number(pt.Tokens))
 		if pt.Window > 0 {
-			note += "   ·   " + widgets.Pct(float64(pt.Tokens)/float64(pt.Window))
+			note += "  " + widgets.Pct(float64(pt.Tokens)/float64(pt.Window))
 		}
 		widgets.Tip(c, b, note+"\n"+pt.Time.In(widgets.DisplayZone()).Format(time.DateTime)+"\n点击查看请求路由，右键查看上下文或回复")
 	}
@@ -286,12 +286,12 @@ func (d *Inspector) contextTimeline(c *ui.Context, s *ContextSession, id int64) 
 	at := min(n-1, max(0, int(mx/max(1, b.Bounds().W)*float32(n))))
 	point := pts[at]
 	if hover {
-		text := fmt.Sprintf("%s   ·   #%d\n%s Token", point.Time.In(widgets.DisplayZone()).Format(time.DateTime), point.ID, widgets.Number(point.Tokens))
+		text := fmt.Sprintf("%s，#%d\n%s Token", point.Time.In(widgets.DisplayZone()).Format(time.DateTime), point.ID, widgets.Number(point.Tokens))
 		if point.Window > 0 {
-			text += "   ·   " + widgets.Pct(float64(point.Tokens)/float64(point.Window))
+			text += "  " + widgets.Pct(float64(point.Tokens)/float64(point.Window))
 		}
 		if !point.CacheUnknown {
-			text += "   ·   读取 " + widgets.Number(point.Cache)
+			text += "，读取 " + widgets.Number(point.Cache)
 		}
 		if point.ID == id {
 			text += "\n点击查看本次请求的路由"
@@ -398,7 +398,7 @@ func (d *Inspector) contextPointMenu(b ui.Element, name string, s *ContextSessio
 			d.menuPoint, d.MenuPointKey = pt, name
 		}
 		pt := d.menuPoint
-		if m.Item("请求路由 · #" + RouteKey(pt.ID)).Chosen() {
+		if m.Item("请求路由 #" + RouteKey(pt.ID)).Chosen() {
 			d.OpenRoute(stats.Request{Route: pt.ID, At: pt.Time})
 		}
 		if m.Item("查看这一轮的上下文").Chosen() {
@@ -519,13 +519,13 @@ func (d *Inspector) promptWindow(c *ui.Context, r RequestPrompt, s *ContextSessi
 		if !p.Counted {
 			source = "按 Agent 发出的请求内容估算"
 		}
-		widgets.Tip(c, widgets.Flex(widgets.Label(c, amount+" Token", 14, widgets.Body)), amount+" Token   ·   "+source)
+		widgets.Tip(c, widgets.Flex(widgets.Label(c, amount+" Token", 14, widgets.Body)), amount+" Token，"+source)
 		total := r.Point.CacheTotal
 		if total == 0 {
 			total = r.Point.Tokens
 		}
 		if p.Counted && !r.Point.CacheUnknown && total > 0 {
-			widgets.Tip(c, widgets.Label(c, "已读缓存 "+widgets.ShortNum(r.Point.Cache), 14, widgets.Body), widgets.Number(r.Point.Cache)+" / "+widgets.Number(total)+" · 命中 "+usage.HitPct(float64(r.Point.Cache)/float64(total)))
+			widgets.Tip(c, widgets.Label(c, "已读缓存 "+widgets.ShortNum(r.Point.Cache), 14, widgets.Body), widgets.Number(r.Point.Cache)+" / "+widgets.Number(total)+"，命中 "+usage.HitPct(float64(r.Point.Cache)/float64(total)))
 		}
 		for i, name := range []string{"方格", "矩形图"} {
 			widgets.Segment(c, "上下文"+name, name, d.Options.ContextMap == (i == 1), func() { d.Options.ContextMap = i == 1; d.Host.SavePreferences() })
@@ -550,7 +550,7 @@ func (d *Inspector) promptWindow(c *ui.Context, r RequestPrompt, s *ContextSessi
 		if p.Held {
 			meta = append(meta, "含上游保留的历史")
 		}
-		note := strings.Join(meta, "   ·   ")
+		note := strings.Join(meta, "，")
 		widgets.Tip(c, widgets.Flex(widgets.Label(c, note, 13, widgets.Body)), note)
 	})
 	d.promptContents(c, r, &focus)

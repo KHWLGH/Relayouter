@@ -140,9 +140,9 @@ func catalogSessions(ctx context.Context, list []sessions.Session) (*Conversatio
 			continue
 		}
 		agent := widgets.Fallback(s.App, s.Agent)
-		note := widgets.ContextAgentName(agent) + "  ·  " + widgets.SessionLast(s.Last)
+		note := widgets.ContextAgentName(agent) + "  " + widgets.SessionLast(s.Last)
 		if s.Cwd != "" {
-			note += "  ·  " + sessionstats.PlaceName(s.Cwd)
+			note += "  " + sessionstats.PlaceName(s.Cwd)
 			if !folders[s.Cwd] {
 				folders[s.Cwd] = true
 				book.folders = append(book.folders, s.Cwd)
@@ -322,7 +322,7 @@ func (book *Conversations) IncludeLinked(extra *sessions.Session, id string) {
 	book.filter = ConversationFilter{}
 	book.selectionChecked = false
 	agent := widgets.Fallback(extra.App, extra.Agent)
-	note := widgets.ContextAgentName(agent) + "  ·  " + widgets.SessionLast(extra.Last)
+	note := widgets.ContextAgentName(agent) + "  " + widgets.SessionLast(extra.Last)
 	book.Items = append([]widgets.Item{{ID: id, Name: widgets.SessionName(*extra), Note: note}}, book.Items...)
 	if !slices.Contains(book.agents, agent) {
 		book.agents = append(book.agents, agent)
@@ -402,7 +402,7 @@ func (d *Browser) SessionView(c *ui.Context, book *Conversations) {
 			line += "   /   " + s.Models[0].Model
 		}
 		if tags := book.Tags[id]; len(tags) > 0 {
-			line += "   /   " + strings.Join(tags, " · ")
+			line += "   /   " + strings.Join(tags, "，")
 		}
 		widgets.TitleRow(c, widgets.SessionName(s), line, func() {
 			if id == d.ReadingID && d.Reader.Data != nil {
@@ -452,7 +452,7 @@ func (d *Browser) SessionView(c *ui.Context, book *Conversations) {
 		widgets.Rule(c)
 		widgets.Row(c, 40).Gap(7).Children(func() {
 			whole := s.Conversation()
-			widgets.Tip(c, widgets.Flex(widgets.TextAction(c, "会话用量详情", func() { d.sessionDetails(s, book.Tags[id]) })).Height(36).Gap(10).Justify(ui.Start), "会话详情   ·   "+widgets.Number(d.sessionTokens(whole.Tokens))+" Token").Children(func() {
+			widgets.Tip(c, widgets.Flex(widgets.TextAction(c, "会话用量详情", func() { d.sessionDetails(s, book.Tags[id]) })).Height(36).Gap(10).Justify(ui.Start), "会话详情 "+widgets.Number(d.sessionTokens(whole.Tokens))+" Token").Children(func() {
 				widgets.Icon(c, "details", 16, widgets.Body)
 				widgets.Label(c, widgets.ShortNum(d.sessionTokens(whole.Tokens))+" Token", 14, widgets.Ink)
 				widgets.Label(c, widgets.SessionCost(whole.Cost, whole.Unpriced > 0), 14, widgets.Body)

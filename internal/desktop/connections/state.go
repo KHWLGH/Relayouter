@@ -4,6 +4,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -50,9 +51,15 @@ type Manager struct {
 	requestedAgentTab         string
 	agentTarget               fieldTarget
 	keyMenu                   core.Collection
+	lastProviderSearch        string
+	filteredCatalog           *ProviderCatalog
+	filteredProviders         []widgets.Item
+	detailProvider            string
 	modelQuery                string
+	modelList                 modelList
 	accountQuery, accountJump string
 	focusModels               bool
+	activeKeys                *credentialList
 	keyVisibility             uint64
 }
 
@@ -60,6 +67,9 @@ type Manager struct {
 // when the user hides the window in the tray. Invalidate even pending reads.
 func (d *Manager) HideKeyValues() {
 	d.keyVisibility++
+	if d.activeKeys != nil {
+		d.activeKeys.hide()
+	}
 }
 
 func (d *Manager) ConnectionShortcuts(c *ui.Context) {

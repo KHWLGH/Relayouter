@@ -126,7 +126,7 @@ func (d *Manager) modelBatchMenu(menu *ui.Menu, p ProviderInfo, shown []widgets.
 func modelReviewList(c *ui.Context, ids []string) {
 	ui.List(c.Key("复核模型"), nil, len(ids), func(i int) {
 		widgets.Row(c, 30).Children(func() {
-			widgets.Tip(c, widgets.Flex(widgets.Label(c, ids[i], 14, widgets.Ink)), ids[i])
+			widgets.Tip(c, widgets.Flex(widgets.Label(c, ids[i], 14, widgets.Ink)).TruncateMiddle(), ids[i])
 		})
 	}).FillWidth().PaddingRight(widgets.ScrollGutter).Height(float32(min(len(ids), 5) * 30))
 }

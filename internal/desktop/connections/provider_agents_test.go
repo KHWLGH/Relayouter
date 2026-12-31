@@ -124,7 +124,7 @@ func TestAgentAccessAccountPrivacy(t *testing.T) {
 	}
 	keys := provider.Provider{Key: "first-key", KeyName: "Office", Keys: []provider.KeyAccount{{Key: "second-key", Name: "Office", Off: true}}}
 	options, _ := accessChoices(&keys, false)
-	if len(options) != 3 || options[1].Name == options[2].Name || !strings.HasSuffix(options[2].Name, "已停用") {
+	if len(options) != 3 || options[1].Name == strings.TrimSuffix(options[2].Name, "（已停用）") || !strings.HasSuffix(options[2].Name, "（已停用）") {
 		t.Fatal("identically named or paused keys cannot be distinguished")
 	}
 }

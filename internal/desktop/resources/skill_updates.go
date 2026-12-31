@@ -12,7 +12,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/library"
-	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
@@ -45,7 +44,7 @@ func skillVersion(s *library.Skill) [32]byte {
 
 func checkedSkill(s *library.Skill, c library.SkillCheck) skillCheck {
 	// Source URLs and git diagnostics can contain credentials.
-	c.URL, c.Error, c.Message = "", "", redact.Scrub(c.Message)
+	c.URL, c.Error, c.Message = "", "", bundleText(c.Message)
 	v := skillCheck{check: c, dir: library.Dir(), installed: s.Commit, version: skillVersion(s)}
 	switch {
 	case s.Bundle != "":
@@ -134,52 +133,70 @@ func checkSkillUpdates(ctx context.Context) ([]skillCheck, error) {
 func (d *Library) CheckSkillUpdates() { d.skillUpdateList("", d.skillChecks != nil) }
 
 type skillUpdateReport struct {
-	lib    *ResourceLibrary
-	checks []skillCheck
-	offers []library.NewSkill
-	batch  skillBatch
+	lib              *ResourceLibrary
+	checks           []skillCheck
+	offers           []library.NewSkill
+	batch, all, gone skillBatch
+	checked          bool
 }
 
-// The check result is cached across dialogs. As in Magpie's update
-// selection, edited versions and warnings need individual review.
+// Both list scopes start with the same retrievable sources. Never infer an
+// available update from a check of a different installation or revision.
 func (r *skillUpdateReport) matchChecks(saved *library.Library, skills []library.SkillView, checks []skillCheck) {
 	versions := make(map[string][32]byte)
 	for _, s := range saved.Skills {
-		if validSkillSource(s) {
+		if validSkillSource(s) && s.Bundle == "" && s.Gone == "" {
 			versions[s.Name] = skillVersion(s)
 		}
 	}
-	eligible := make(map[string]skillCheck)
+	current := make(map[string]skillCheck)
 	dir := library.Dir()
 	for _, v := range checks {
-		if v.dir != dir || versions[v.check.Name] != v.version {
-			continue
-		}
-		r.checks = append(r.checks, v)
-		if v.canUpdate() && v.check.Held == nil && !v.replace {
-			eligible[v.check.Name] = v
+		version, ok := versions[v.check.Name]
+		if ok && v.dir == dir && version == v.version {
+			current[v.check.Name] = v
 		}
 	}
+	review := make(map[string]bool)
 	for _, s := range skills {
 		if s.Edited || s.Gone != "" || s.Check != nil && s.Check.Held != nil {
-			delete(eligible, s.Name)
+			review[s.Name] = true
 		}
 	}
-	for _, row := range r.lib.Categories["技能"] {
-		if v, ok := eligible[row.Name]; ok && !row.external && row.bundle == "" {
-			row.Note = "来源版本 " + shortCommit(v.check.Commit)
-			r.batch.rows = append(r.batch.rows, row)
+	for _, batch := range managedSkillBatches(r.lib, saved, current) {
+		switch batch.action {
+		case skillGone:
+			r.gone = batch
+		case skillUpdate:
+			r.all = batch
+			r.all.rows = nil
+			r.batch = skillBatch{action: skillUpdate, note: "仅更新已检查到新版本的所选技能。本地改动或新增警告需逐项确认。"}
+			for _, row := range batch.rows {
+				if _, ok := versions[row.Name]; !ok {
+					continue
+				}
+				v, checked := current[row.Name]
+				if checked {
+					r.checks = append(r.checks, v)
+				}
+				if review[row.Name] || v.check.Held != nil || v.blocked != "" || v.replace || v.check.Status == "gone" {
+					continue
+				}
+				if v.canUpdate() {
+					if v.check.Commit != "" {
+						row.Note += "  来源版本 " + shortCommit(v.check.Commit)
+					}
+					r.batch.rows = append(r.batch.rows, row)
+				}
+				r.all.rows = append(r.all.rows, row)
+			}
 		}
 	}
 }
 
 func (d *Library) skillUpdateList(focus string, checked bool) {
-	if !checked {
-		d.Host.PromptSheet(d.skillUpdateSheet(focus, nil))
-		return
-	}
 	checks := slices.Clone(d.skillChecks)
-	d.Host.Prepare("检查技能更新", func(ctx context.Context) (*core.Sheet, error) {
+	d.Host.Prepare("技能更新", func(ctx context.Context) (*core.Sheet, error) {
 		lib, err := ReadLibrary(ctx)
 		if err != nil {
 			return nil, err
@@ -188,48 +205,80 @@ func (d *Library) skillUpdateList(focus string, checked bool) {
 		if err != nil {
 			return nil, err
 		}
-		return d.skillUpdateSheet("", report), ctx.Err()
+		report.checked = checked
+		return d.skillUpdateSheet(focus, report), ctx.Err()
 	})
 }
 
 func (d *Library) skillUpdateSheet(focus string, report *skillUpdateReport) *core.Sheet {
 	query, submit := "", "开始检查"
+	scope := "有更新"
 	var auto []library.NewSkill
 	if report != nil {
-		submit = "重新检查"
+		if report.checked {
+			submit = "重新检查"
+		}
 		auto = automaticOffers(report.offers)
 	}
 	var results []skillCheck
-	return &core.Sheet{Title: "检查技能更新", Back: true, Submit: submit, Body: func(c *ui.Context) {
-		if report == nil {
+	return &core.Sheet{Title: "技能更新", Back: true, Submit: submit, Body: func(c *ui.Context) {
+		if report == nil || !report.checked {
 			widgets.Paragraph(c, "检查 GitHub 和 Git 技能的版本，以及同仓库或已链接目录中的新增技能。检查后可选择更新、添加或忽略。")
+		}
+		if report == nil {
 			return
 		}
 		lib, batch := report.lib, report.batch
-		d.skillOfferActions(c, lib, report.offers)
+		widgets.ChoiceBar(c, "更新范围", scope, widgets.Values([]string{"有更新", "全部可重取"}), false, func(value string) { scope = value })
+		if scope == "全部可重取" {
+			batch = report.all
+		}
 		if len(batch.rows)+len(auto) > 0 {
-			note := fmt.Sprintf("%d 个更新 · %d 个可随更新添加", len(batch.rows), len(auto))
+			note := fmt.Sprintf("%d 个可选技能  %d 个可随更新添加", len(batch.rows), len(auto))
 			widgets.LinkRow(c, skillUpdate, note, func() {
 				d.Host.PromptSheet(d.skillBatchSheet(lib, batch, auto, lib.applyManagedSkills))
 			})
 		}
-		if len(report.checks) == 0 {
-			if len(report.offers) == 0 {
-				widgets.Empty(c, "没有可检查的远程技能或待处理的新增技能")
+		d.skillOfferActions(c, lib, report.offers)
+		if len(report.gone.rows) > 0 {
+			widgets.LinkRow(c, skillGone, fmt.Sprintf("%d 个技能，可保留本地版或移入回收站", len(report.gone.rows)), func() {
+				d.Host.PromptSheet(d.skillBatchSheet(lib, report.gone, nil, lib.applyManagedSkills))
+			})
+		}
+		var visible []skillCheck
+		for _, v := range report.checks {
+			if scope == "全部可重取" || v.check.Status == "update" {
+				visible = append(visible, v)
+			}
+		}
+		if len(visible) == 0 && len(batch.rows) == 0 {
+			if report.checked && len(report.offers) == 0 {
+				if scope == "有更新" && len(report.all.rows)+len(report.checks) > 0 {
+					widgets.Empty(c, "没有已确认的更新，可切换到全部可重取来源")
+				} else {
+					widgets.Empty(c, "没有可重取的技能来源")
+				}
 			}
 			return
 		}
 		widgets.SearchField(c, "筛选技能更新", &query, "搜索技能或检查状态").FillWidth()
-		for _, v := range report.checks {
+		shown := map[string]bool{}
+		for _, v := range visible {
 			e := v.check
+			shown[e.Name] = true
 			if !widgets.Matches(query, e.Name, v.status(), e.Message) {
 				continue
 			}
 			note := v.status()
 			if e.Message != "" {
-				note += " · " + e.Message
+				note += "  " + e.Message
 			}
 			widgets.LinkRow(c.Key(e.Name), e.Name, note, func() { d.showSkillUpdate(v) })
+		}
+		for _, row := range batch.rows {
+			if !shown[row.Name] && widgets.Matches(query, row.Name, row.Note) {
+				widgets.KeyValue(c, row.Name, "尚未检查  "+row.Note)
+			}
 		}
 	}, Apply: func(ctx context.Context) (string, error) {
 		var err error
@@ -271,7 +320,7 @@ func (v skillCheck) canUpdate() bool {
 
 func (d *Library) showSkillUpdate(v skillCheck) {
 	e := v.check
-	s := &core.Sheet{Title: "技能更新 · " + e.Name, Back: true, Body: func(c *ui.Context) {
+	s := &core.Sheet{Title: "技能更新  " + e.Name, Back: true, Body: func(c *ui.Context) {
 		widgets.Row(c, 38).Gap(8).Children(func() {
 			widgets.Button(c, "检查结果", false, d.CheckSkillUpdates)
 			widgets.Button(c, "导出本地版", false, func() { d.exportSkill(e.Name) })
@@ -302,12 +351,8 @@ func (d *Library) showSkillUpdate(v skillCheck) {
 			widgets.Paragraph(c, "更新会重新获取来源的最新版本，并同步使用这项技能的 Agent 和项目。")
 		}
 		if h := e.Held; h != nil {
-			widgets.SectionLabel(c, "新增扫描警告")
-			if h.Report != nil {
-				for _, f := range h.Report.Findings {
-					widgets.Paragraph(c, redact.Scrub(fmt.Sprintf("%s · %s 第 %d 行\n%s", f.Kind, f.File, f.Line, f.Text)))
-				}
-			}
+			widgets.SectionLabel(c, "新增警告")
+			bundleFindings(c, h.Report)
 			if !v.canUpdate() {
 				widgets.Paragraph(c, "警告报告不完整，已暂停更新。")
 			}
@@ -343,6 +388,8 @@ func (d *Library) showSkillUpdate(v skillCheck) {
 }
 
 func (v skillCheck) update(ctx context.Context) (string, *skillCheck, error) {
+	trashMu.Lock()
+	defer trashMu.Unlock()
 	name := v.check.Name
 	if !v.canUpdate() || !simpleName(name) || v.dir != library.Dir() || linkedSkill(name) {
 		return "", nil, core.ErrChanged

@@ -1,6 +1,7 @@
 package connections
 
 import (
+	"context"
 	"errors"
 	"maps"
 	"os"
@@ -35,6 +36,9 @@ func (h *agentPageHost) Visit(id, kind string)                             { h.i
 func (h *agentPageHost) Requests(q stats.Query)                            { h.query = q }
 func (h *agentPageHost) PromptSheet(s *core.Sheet)                         { h.sheet = s }
 func (h *agentPageHost) Change(_ string, change func() error)              { h.err = change() }
+func (h *agentPageHost) Prepare(_ string, read func(context.Context) (*core.Sheet, error)) {
+	h.sheet, h.err = read(context.Background())
+}
 
 func TestAgentRecentFailures(t *testing.T) {
 	widgets.LoadDesign()
@@ -203,7 +207,7 @@ func TestAgentQuickSwitchAndResources(t *testing.T) {
 		}
 		tt.Frame()
 	}
-	for _, label := range []string{"断开接入", "模型列表", "查看会话", "子 Agent 路由模型", "主模型"} {
+	for _, label := range []string{"断开接入", "模型列表", "查看会话", "主模型", "推理强度", "子 Agent 路由模型", "子 Agent 推理强度", "查看最近请求"} {
 		if rect, ok := tt.Find(label); !ok || rect.Y+rect.H > 303 || rect.X+rect.W > 536 {
 			t.Fatalf("control %s outside minimum window: %+v", label, rect)
 		}
@@ -240,8 +244,15 @@ func TestAgentQuickSwitchAndResources(t *testing.T) {
 		}
 	}
 	click("配置预览")
-	if !tt.HasText(a.path) || !tt.HasText("预览断开与恢复") {
-		t.Fatal("configuration preview is missing the source or restoration action")
+	if !tt.HasText(a.path) || !tt.HasText("重新应用") || tt.HasText("预览断开与恢复") {
+		t.Fatal("configuration preview lost its source, reapply action or duplicated disconnect")
+	}
+	if !tt.HasText("localtest/demo") || tt.HasText("配置路由") || tt.HasText("接入状态") {
+		t.Fatal("configuration preview lost the route or repeated the header and model", tt.Texts())
+	}
+	click("断开接入")
+	if host.err != nil || host.sheet == nil || !strings.HasPrefix(host.sheet.Title, "断开接入") {
+		t.Fatal("the header did not open the restoration preview", host.err)
 	}
 	click("高级设置")
 	if !tt.HasText("子 Agent 默认模型") || !tt.HasText("登录方式") {
@@ -261,6 +272,10 @@ func TestAgentQuickSwitchAndResources(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("暂无匹配的本机 Agent") {
 		t.Fatal("empty search retained a stale detail panel")
+	}
+	click("清除 Agent 搜索")
+	if !tt.Focused("搜索本机 Agent") || !tt.HasText("子 Agent 路由模型") || d.agentMenu.Selected != "codex" {
+		t.Fatal("clearing the search lost the selected Agent or search focus")
 	}
 	a.ID = "codex@wsl:Test"
 	d.Agents.Data.Agents[a.ID] = a
@@ -334,7 +349,7 @@ func TestAgentRouteEvidence(t *testing.T) {
 	if title, _ := agentRequestText(&stats.Request{Provider: "relay", Requested: "group/fast"}); title != "group/fast" {
 		t.Fatal("inferred a served model from the requested group", title)
 	}
-	if title, _ := agentRequestText(&stats.Request{Provider: "relay", Model: "alias", Wire: "vendor/variant"}); title != "relay · vendor/variant" {
+	if title, _ := agentRequestText(&stats.Request{Provider: "relay", Model: "alias", Wire: "vendor/variant"}); title != "vendor/variant（relay）" {
 		t.Fatal("lost the upstream model ID", title)
 	}
 	a.Fields = []widgets.Item{{ID: "effort", Note: "high"}}

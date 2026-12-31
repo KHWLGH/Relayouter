@@ -111,7 +111,7 @@ func (d *Manager) chooseProviderImage(sheet *core.Sheet, v *providerIconDraft) {
 	if d.Win == nil || sheet.Working {
 		return
 	}
-	v.closePicker()
+	v.stopLookup()
 	sheet.Working, sheet.Issue = true, ""
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
@@ -131,6 +131,7 @@ func (d *Manager) chooseProviderImage(sheet *core.Sheet, v *providerIconDraft) {
 			if err != nil {
 				sheet.Issue = core.ErrorText(err)
 			} else if img != nil {
+				v.closePicker()
 				v.replace(providerIconChoice{data: data, preview: img})
 			}
 		})
@@ -168,6 +169,8 @@ func (d *Manager) providerIconActions(c *ui.Context, sheet *core.Sheet, editor *
 		}
 	case name == "" || v.icon == "generic":
 		name = "默认图标"
+	case editor.preset != nil && v.icon == v.defaultIcon:
+		name = "预设图标"
 	}
 	widgets.Row(c, 48).Gap(6).Children(func() {
 		if v.preview != nil {
@@ -181,18 +184,16 @@ func (d *Manager) providerIconActions(c *ui.Context, sheet *core.Sheet, editor *
 		}
 		widgets.Flex(widgets.Label(c, name, 13, widgets.Ink)).FontWeight(600)
 		widgets.Segment(c, "提取图标", "提取图标", v.extract, func() {
-			open := !v.extract
-			v.closePicker()
-			v.extract = open
-			if open && v.from != "" && editor.validIconURL(v.from) {
+			v.stopLookup()
+			v.open, v.extract = false, !v.extract
+			if v.extract && v.address == "" && v.from != "" && editor.validIconURL(v.from) {
 				v.address = v.from
 			}
 			sheet.Issue = ""
 		})
 		widgets.Segment(c, "内置图标", "内置图标", v.open, func() {
-			open := !v.open
-			v.closePicker()
-			v.open = open
+			v.stopLookup()
+			v.open, v.extract = !v.open, false
 			sheet.Issue = ""
 			if v.open && v.choices == nil {
 				v.choices = magpieapi.ProviderIcons(provider.Presets())

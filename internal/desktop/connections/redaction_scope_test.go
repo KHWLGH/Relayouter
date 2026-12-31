@@ -87,7 +87,7 @@ func TestRedactionScopeChoices(t *testing.T) {
 		if off {
 			mode = "关闭"
 		}
-		if f.value != "" || widgets.NameOf(f.options, "") != "跟随全局 · "+mode {
+		if f.value != "" || widgets.NameOf(f.options, "") != "跟随全局（"+mode+"）" {
 			t.Fatal("agent follow label ignored the saved word-only policy")
 		}
 		if err := f.write(access.RedactOn); err != nil || access.AgentRedact("demo") != access.RedactOn {
@@ -104,7 +104,7 @@ func TestRedactionScopeChoices(t *testing.T) {
 			tt := ui.NewTester(func(c *ui.Context) {
 				ui.Column(c).FillWidth().Children(func() { d.gatewayRedactionChoice(c, k, on) })
 			}, 345, 285)
-			if k.Redact == "" && !tt.HasText("跟随网关 · "+mode) {
+			if k.Redact == "" && !tt.HasText("跟随网关（"+mode+"）") {
 				t.Fatal("gateway follow did not show the current default")
 			}
 			if err := tt.Click(widgets.NameOf(redactionOptions("跟随网关", on), k.Redact)); err != nil {
@@ -163,9 +163,9 @@ func TestRedactionScopeLayout(t *testing.T) {
 			tt.SetDark(dark)
 			tt.SetScale(size.scale)
 			tt.Frame()
-			for _, label := range []string{"跟随全局 · 关闭", "跟随 · 签发方开启"} {
+			for _, label := range []string{"跟随全局（关闭）", "跟随（签发方开启）"} {
 				r, ok := tt.Find(label)
-				if !ok || r.X < 200 || r.X+r.W > float32(size.w)-13 || r.Y+r.H > float32(size.h) {
+				if !ok || r.W < float32(len([]rune(label)))*13 || r.X < 200 || r.X+r.W > float32(size.w)-13 || r.Y+r.H > float32(size.h) {
 					t.Fatalf("%dx%d dark=%t clipped %q %v", size.w, size.h, dark, label, r)
 				}
 			}

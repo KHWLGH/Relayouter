@@ -40,13 +40,13 @@ func agentPreference(name string, options []widgets.NamedValue, read func() stri
 
 func (d *Manager) agentSetting(c *ui.Context, a AgentInfo, field agentSetting) {
 	if field.write != nil && field.options == nil {
-		widgets.LinkRow(c, field.name, widgets.Fallback(field.value, field.hint), func() {
-			d.Host.EditText(a.Name+" · "+field.name, field.name, field.value, false, field.write)
+		agentLink(c, field.name, widgets.Fallback(field.value, field.hint), func() {
+			d.Host.EditText(a.Name+" 的"+field.name, field.name, field.value, false, field.write)
 		})
 		return
 	}
 	widgets.Row(c, 39).Gap(8).Children(func() {
-		widgets.Tip(c, widgets.Label(c, field.name, 13, widgets.Body).Width(126), field.name)
+		widgets.Tip(c, widgets.Label(c, field.name, 13, widgets.Body).Width(112).MaxWidthPercent(40), field.name)
 		if field.write == nil {
 			widgets.Tip(c, widgets.Flex(widgets.Label(c, field.value, 13, widgets.Ink)), field.value)
 			return
@@ -128,9 +128,9 @@ const redactionPriority = "整条路由允许原文时直发。否则 Agent 或�
 func redactionOptions(follow string, enabled *bool) []widgets.NamedValue {
 	if enabled != nil {
 		if *enabled {
-			follow += " · 开启"
+			follow += "（开启）"
 		} else {
-			follow += " · 关闭"
+			follow += "（关闭）"
 		}
 	}
 	return []widgets.NamedValue{{Name: follow}, {Value: access.RedactOn, Name: "开启"}, {Value: access.RedactOff, Name: "关闭"}}
@@ -160,7 +160,7 @@ func (a AgentInfo) readAdvanced(ctx context.Context) (*[]agentSetting, error) {
 		if !f.Own || f.CLI || f.Wire || f.Setting == nil || f.Setting.Type != "text" || f.Get == nil || f.Set == nil {
 			continue
 		}
-		name := widgets.Fallback(f.Setting.Labels["zh"], widgets.Fallback(f.Label, f.Key))
+		name := widgets.MagpieCaption(widgets.Fallback(f.Setting.Labels["zh"], widgets.Fallback(f.Label, f.Key)))
 		value := f.Get()
 		rows = append(rows, agentSetting{name: name, value: value, hint: widgets.Fallback(f.Setting.DefaultText(), "默认"), write: func(v string) error {
 			current, err := a.liveAgent()
@@ -185,7 +185,7 @@ func (a AgentInfo) readAdvanced(ctx context.Context) (*[]agentSetting, error) {
 
 	if !a.noNames && (a.listsModels || len(a.Options) != 0) {
 		current := widgets.NameOf(widgets.ModelNameFormats, provider.SuffixMode())
-		modes := append([]widgets.NamedValue{{Name: "跟随全局 · " + current}}, widgets.ModelNameFormats...)
+		modes := append([]widgets.NamedValue{{Name: "跟随全局（" + current + "）"}}, widgets.ModelNameFormats...)
 		rows = append(rows, agentPreference("模型名称格式", modes, func() string { return provider.AgentSuffix(kind) },
 			func(v string) error { return provider.SetAgentSuffix(kind, v) }))
 	}

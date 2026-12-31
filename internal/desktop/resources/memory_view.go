@@ -60,12 +60,12 @@ func (d *Library) memoryView(c *ui.Context, lib *ResourceLibrary) {
 							title = strings.TrimSpace(title) + " …"
 						}
 						widgets.Label(row, title, 15, widgets.Ink).FontWeight(600)
-						note := widgets.NameOf(memoryKinds, m.Kind) + " · " + b.names[m.Scope]
+						note := widgets.NameOf(memoryKinds, m.Kind) + "  " + b.names[m.Scope]
 						if m.Pinned {
-							note = "置顶 · " + note
+							note = "置顶  " + note
 						}
 						if len(m.Tags) > 0 {
-							note += " · #" + strings.Join(m.Tags, " #")
+							note += "  #" + strings.Join(m.Tags, " #")
 						}
 						widgets.Tip(row, widgets.Label(row, note, 13, widgets.Body), note)
 					})
@@ -111,21 +111,18 @@ func (d *Library) memoryEditor(b *memoryBook, m *memory.Memory, scope string) *c
 		title, submit = "编辑记忆", "保存"
 		v = memoryDraft{text: m.Text, why: m.Why, tags: strings.Join(m.Tags, ", "), kind: m.Kind, scope: m.Scope}
 	}
-	var project *memory.Project
-	if key, ok := strings.CutPrefix(scope, "project:"); ok && b.names[scope] != "" {
-		project = &memory.Project{Key: key}
+	if m == nil && scope != "" {
+		v.scope = scope
 	}
-	scopePicked := false
-	return &core.Sheet{Title: title, Submit: submit, Body: func(c *ui.Context) {
+	initial := v
+	return &core.Sheet{Title: title, Submit: submit, Dirty: func() bool { return v != initial }, Body: func(c *ui.Context) {
 		widgets.Row(c, 34).Gap(8).Children(func() {
 			widgets.Flex(widgets.SelectValue(c, "记忆类型", v.kind, memoryKinds, func(kind string) {
 				v.kind = kind
-				if m == nil && !scopePicked {
-					v.scope = memory.DefaultScope(kind, project)
-				}
 			}))
-			widgets.Flex(widgets.PickValue(c, "适用范围", "项目", b.names[v.scope], v.scope, b.scopes, func(scope string) {
-				v.scope, scopePicked = scope, true
+			label := widgets.Fallback(b.names[v.scope], v.scope)
+			widgets.Flex(widgets.PickValue(c, "适用范围", "项目", label, v.scope, b.scopes, func(scope string) {
+				v.scope = scope
 			}))
 		})
 		widgets.Area(c, "记忆内容", &v.text, 115)
@@ -233,7 +230,8 @@ func (d *Library) confirmMemory(b *memoryBook, m *memory.Memory, verb, note stri
 func (d *Library) memoryDigest(b *memoryBook) {
 	s := &core.Sheet{Title: "指令摘要", Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "写入 Agent 指令", widgets.EnabledText(!b.digestOff))
-		widgets.Paragraph(c, "使用中的记忆按适用范围进入摘要，置顶内容优先。每次修改后 Magpie 自动发布摘要。")
+		widgets.Paragraph(c, "使用中的记忆按适用范围进入摘要，置顶内容优先。手动修改后立即发布，Agent 写入的记忆随后台同步每天发布。")
+		d.backgroundStatus(c)
 		if len(b.digestAgents) > 0 {
 			widgets.Paragraph(c, "指令分配　"+strings.Join(b.digestAgents, "、"))
 		}

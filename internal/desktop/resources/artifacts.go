@@ -167,7 +167,7 @@ func (d *Library) Artifacts(c *ui.Context, art *ArtCollection) {
 		}
 		meta := widgets.Fallback(a.Folder, "本机作品")
 		if art.shared[id] {
-			meta += "  ·  已分享"
+			meta += "  已分享"
 		}
 		widgets.TitleRow(c, a.Title, meta, func() {
 			widgets.Button(c, "编辑", false, func() { d.editArtifact(a) })
@@ -237,7 +237,7 @@ func (d *Library) Artifacts(c *ui.Context, art *ArtCollection) {
 					widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 						title := widgets.Fallback(v.Label, widgets.Fallback(v.Title, a.Title))
 						widgets.Tip(c, widgets.Label(c, title, 14, widgets.Ink).FontWeight(620), title)
-						widgets.Label(c, fmt.Sprintf("%d 个文件  ·  %s", len(v.Files)+1, widgets.ByteLabel(v.Size)), 12, widgets.Body)
+						widgets.Label(c, fmt.Sprintf("%d 个文件  %s", len(v.Files)+1, widgets.ByteLabel(v.Size)), 12, widgets.Body)
 					})
 					widgets.Label(c, v.At.Local().Format("01-02 15:04"), 13, widgets.Body)
 					widgets.Icon(c, "up", 16, widgets.Ink)

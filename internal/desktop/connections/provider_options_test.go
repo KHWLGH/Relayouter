@@ -16,6 +16,10 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/testenv"
 )
 
+func (d *Manager) providerSheet(presets []provider.PresetDef) *core.Sheet {
+	return d.newProviderSheet(presets, "")
+}
+
 func savedProviderOptions(t *testing.T, id string) *provider.Provider {
 	t.Helper()
 	p, err := provider.Find(id)

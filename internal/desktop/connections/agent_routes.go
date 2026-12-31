@@ -6,35 +6,55 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
+func agentRouteKind(o *agent.Option) string {
+	switch {
+	case o == nil:
+		return ""
+	case o.Direct != "" && !o.Via:
+		return "直连"
+	case agentGroup(o):
+		return "路由组"
+	case o.Ref != "" || o.Via:
+		return "网关"
+	}
+	return ""
+}
+
+func agentRoute(value string, o *agent.Option) string {
+	if value == "" {
+		return ""
+	}
+	kind := agentRouteKind(o)
+	if kind == "" {
+		return value
+	}
+	model := widgets.Fallback(o.Ref, value)
+	switch kind {
+	case "直连":
+		model = widgets.MagpieCaption(o.Direct) + " / " + value
+	case "路由组":
+		if o.Label != "" && o.Label != model {
+			model = widgets.MagpieCaption(o.Label) + "（" + model + "）"
+		}
+	}
+	return kind + "  " + model
+}
+
 func (a AgentInfo) configuredRoute() string {
 	f, o := a.configuredModel()
 	if f.ID == "" {
 		return "在 Agent 内选择模型"
 	}
-	model := widgets.Fallback(f.Note, "使用默认模型")
-	if o != nil && f.Note != "" {
-		switch {
-		case o.Direct != "" && !o.Via:
-			model = "直连 " + o.Direct + " · " + f.Note
-		case agentGroup(o):
-			model = "路由组 · " + widgets.Fallback(o.Label, o.Ref)
-			if o.Label != "" && o.Label != o.Ref {
-				model += " · " + o.Ref
-			}
-		case o.Ref != "":
-			model = "网关 · " + o.Ref
-		case o.Via:
-			model = "经网关 · " + f.Note
-		}
-	}
+	model := widgets.Fallback(agentRoute(f.Note, o), "使用默认模型")
 	if f.ID != "model" {
-		return f.Name + " · " + model
+		return f.Name + "  " + model
 	}
 	return model
 }
@@ -106,20 +126,20 @@ func agentRequestText(r *stats.Request) (string, string) {
 	if served == "" {
 		model = widgets.Fallback(r.Requested, r.Provider)
 	} else if r.Provider != "" && !strings.HasPrefix(served, r.Provider+"/") {
-		separator := "/"
 		if strings.Contains(served, "/") {
-			separator = " · "
+			model = served + "（" + r.Provider + "）"
+		} else {
+			model = r.Provider + "/" + served
 		}
-		model = r.Provider + separator + served
 	}
 	if r.Requested != "" && r.Requested != model && r.Requested != served {
 		model = r.Requested + " → " + model
 	}
 	model = widgets.Fallback(model, "模型未记录")
 	if r.Status != "" && r.Status != "成功" {
-		model = r.Status + " · " + model
+		model = r.Status + "  " + model
 	}
-	tip := []string{r.At.Format("2006-01-02 15:04:05") + " · " + r.Status}
+	tip := []string{strings.TrimSpace(r.At.Format("2006-01-02 15:04:05") + "  " + r.Status)}
 	for _, pair := range [][2]string{{"请求", r.Requested}, {"路由", r.Model}, {"供应商", r.Provider}, {"上游模型", r.Wire}, {"上游服务", r.Target}, {"应答", r.Served}, {"推理", r.Effort}} {
 		if pair[1] != "" {
 			tip = append(tip, pair[0]+"  "+pair[1])
@@ -131,17 +151,12 @@ func agentRequestText(r *stats.Request) (string, string) {
 	return model, strings.Join(tip, "\n")
 }
 
-func (d *Manager) agentRoutes(c *ui.Context, a AgentInfo) {
-	route := a.configuredRoute()
-	widgets.Row(c, 26).Gap(10).Children(func() {
-		widgets.Label(c, "配置路由", 12, widgets.Body)
-		widgets.Tip(c, widgets.Flex(widgets.Label(c, route, 13, widgets.Ink)).FontWeight(600), route)
-	})
-	row := widgets.Row(c, 25).Gap(10)
+func (d *Manager) agentRecentRequest(c *ui.Context, a AgentInfo) {
+	row := widgets.Row(c.Key("最近请求"), 30).Gap(8)
 	r, empty := d.agentRequest(row, a.ID)
 	row.Children(func() {
-		widgets.Label(c, "最近请求", 12, widgets.Body)
 		if r == nil {
+			widgets.Label(c, "最近请求", 13, widgets.Body)
 			widgets.Flex(widgets.Label(c, empty, 13, widgets.Body))
 			return
 		}
@@ -151,12 +166,18 @@ func (d *Manager) agentRoutes(c *ui.Context, a AgentInfo) {
 			q.Agent, q.Source, q.Computer, q.Route = a.ID, usage.SourceGateway, usage.ThisComputer, r.Route
 			d.Host.Requests(q)
 		}
-		widgets.Tip(c, widgets.Flex(widgets.TextAction(c, "查看最近请求", open)).Height(24).Gap(4), tip).Children(func() {
+		widgets.Tip(c, widgets.Action(c, "查看最近请求", open).FillWidth().Height(28).Gap(5), tip).Children(func() {
+			widgets.Label(c, "最近请求", 13, widgets.Body).MarginRight(3)
 			if r.Provider != "" {
 				widgets.Brand(c, r.Provider, d.ProviderIcons[r.Provider], 16)
 			}
-			widgets.Flex(widgets.Label(c, title, 13, widgets.Ink))
-			widgets.Label(c, r.At.Format("01-02 15:04"), 12, widgets.Body)
+			widgets.Flex(widgets.Label(c, title, 13, widgets.Ink)).TruncateMiddle()
+			stamp := r.At.Format("01-02 15:04")
+			now := c.Now().In(r.At.Location())
+			if r.At.Year() == now.Year() && r.At.YearDay() == now.YearDay() {
+				stamp = r.At.Format("15:04")
+			}
+			widgets.Label(c, stamp, 12, widgets.Body).Shrink(0)
 			widgets.Icon(c, "next", 13, widgets.Body)
 		})
 	})

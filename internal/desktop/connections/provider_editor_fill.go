@@ -26,10 +26,10 @@ func (v *providerEditor) rememberFill() {
 
 func (v *providerEditor) undoField(c *ui.Context, form *core.Sheet) {
 	if v.fill.undo != nil {
-		widgets.Button(c, "撤销地址填写", false, func() {
+		widgets.Tip(c, widgets.Button(c, "撤销", false, func() {
 			v.fill.undo()
 			v.fill.undo, form.Issue = nil, ""
-		}).MarginTop(6)
+		}).Label("撤销地址填写"), "撤销地址填写")
 	}
 }
 

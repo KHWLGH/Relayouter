@@ -15,8 +15,14 @@ type Host interface {
 	ClearContext()
 	EditGlobalFallbacks()
 	GatewayRecording()
+	GatewayStatus() string
 	SetAccountVisibility(reveal bool)
 	LocalSetting(c *ui.Context, f Preference)
+	SavePreferences()
+	RestartUpdated()
+	EditUpdateProxy()
+	IndexWorkerDone() <-chan struct{}
+	UpdateFinished()
 	TraySettings(c *ui.Context, width float32)
 	FetchTrayCards()
 	InvalidateUsage()
@@ -30,6 +36,7 @@ type Editor struct {
 	*core.Runtime
 	Host           Host
 	Settings       core.Dataset[Configuration]
+	Updates        UpdateState
 	maskReaders    core.Dataset[maskReaders]
 	Plugins        core.Dataset[Configuration]
 	PluginPages    core.Dataset[[]magpieapi.PluginPage]

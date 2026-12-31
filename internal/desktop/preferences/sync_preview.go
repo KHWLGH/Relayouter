@@ -118,7 +118,7 @@ func (p *backupPage) syncPlanSheet(s syncStatus, plan davsync.Plan) *core.Sheet 
 			drawSyncPart(c, part)
 		}
 		if m := plan.Memory; m != nil {
-			widgets.KeyValue(c, "合并记忆", fmt.Sprintf("带入本机 %d 条 · 上传 %d 条", m.In, m.Up))
+			widgets.KeyValue(c, "合并记忆", fmt.Sprintf("带入本机 %d 条，上传 %d 条", m.In, m.Up))
 		}
 		if plan.SignIns > 0 {
 			widgets.KeyValue(c, "本机登录状态", fmt.Sprintf("变更 %d 项", plan.SignIns))
@@ -185,7 +185,7 @@ func drawSyncPart(c *ui.Context, part davsync.PartPlan) {
 		direction = "未参与同步"
 	}
 	if part.Replaces {
-		direction = "冲突 · " + direction
+		direction = "冲突  " + direction
 	}
 	widgets.Rule(c)
 	widgets.KeyValue(c, syncPartName(part.Part), direction)

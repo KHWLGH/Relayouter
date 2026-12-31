@@ -14,24 +14,23 @@
 <iframe title="插件页面" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
 <output><span>正在打开插件…</span><button hidden>继续查看</button></output>
 <script nonce="{{.Nonce}}">
+  const nonce = document.currentScript.nonce
+  const initial = {{.Initial}}
   const frame = document.querySelector("iframe")
   const statusBox = document.querySelector("output")
   const dismiss = statusBox.querySelector("button")
   dismiss.onclick = () => { statusBox.hidden = true }
-  const entry = new URL({{.Src}}, location.href)
+  const entry = new URL(initial.src, location.href)
   const folder = new URL(".", entry)
-  const panel = {{.Panel}}
-  const context = {{.Context}} || {}
-  const service = {{.Service}}
-  const localService = {{.LocalService}}
-  let visible = {{.Visible}}
-  let dark = {{.Dark}}
+  const {panel, service, localService} = initial
+  const context = initial.context || {}
+  let {visible, dark} = initial
   let greeted = false
   let ready = false
   let failed = false
   let busy = false
   let busyUpdate = Promise.resolve()
-  const actions = [{{.Action}}].filter(Boolean)
+  const actions = [initial.action].filter(Boolean)
   document.body.classList.toggle("dark", dark)
 
   function theme() {
@@ -61,7 +60,7 @@
     flushActions()
   })
   function reportLoad(state, message) {
-    return post("/load", "application/json", JSON.stringify({document:{{.Document}}, state, message}))
+    return post("/load", "application/json", JSON.stringify({document:initial.document, state, message}))
   }
   const timeout = setTimeout(() => {
     if (ready || failed) return
@@ -109,7 +108,7 @@
   async function post(path, type, body) {
     const response = await fetch(path, {
       method:"POST",
-      headers:{"Content-Type":type, "X-Relayouter-Frame":{{.Nonce}}},
+      headers:{"Content-Type":type, "X-Relayouter-Frame":nonce},
       body
     })
     if (response.ok) return response.json()

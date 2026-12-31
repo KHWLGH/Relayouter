@@ -20,16 +20,36 @@ import (
 
 func (d *Library) newSkill(lib *ResourceLibrary) {
 	name, description := "", ""
-	options := lib.resourceAssignments("技能", nil, false)
-	d.Host.PromptSheet(&core.Sheet{Title: "新建技能", Submit: "创建", Body: func(c *ui.Context) {
+	dir := d.projectFilter
+	options := installTargets(lib, "技能", dir)
+	initial := chosenAgents(options)
+	d.Host.PromptSheet(&core.Sheet{Title: "新建技能", Submit: "创建", Dirty: func() bool {
+		return name != "" || description != "" || !slices.Equal(initial, chosenAgents(options))
+	}, Body: func(c *ui.Context) {
+		installScope(c, dir, chosenAgents(options))
 		widgets.Input(c, "技能名称", "例如 code-review", &name)
 		widgets.Area(c, "说明", &description, 165)
 		pickAgents(c, options)
-	}, Apply: func(context.Context) (string, error) {
+	}, Apply: func(ctx context.Context) (string, error) {
 		if strings.TrimSpace(name) == "" || strings.TrimSpace(description) == "" {
 			return "", fmt.Errorf("请填写技能名称和说明")
 		}
-		return changeResult("", libraryResult(library.CreateSkill(strings.TrimSpace(name), description, chosenAgents(options))))
+		ids := chosenAgents(options)
+		name = strings.TrimSpace(name)
+		create := func() (*library.Result, error) {
+			global := ids
+			if dir != "" {
+				global = []string{}
+			}
+			return library.CreateSkill(name, description, global)
+		}
+		if dir != "" {
+			return changeResult("", lib.createInProject(ctx, "技能", dir, name, ids, create))
+		}
+		if err := bundleCurrent(ctx, lib); err != nil {
+			return "", err
+		}
+		return changeResult("", libraryResult(create()))
 	}, Success: func(issue string) {
 		if issue != "" {
 			d.Tell(issue)
@@ -37,6 +57,47 @@ func (d *Library) newSkill(lib *ResourceLibrary) {
 		}
 		d.editSkill(strings.TrimSpace(name), "")
 	}})
+}
+
+func (lib *ResourceLibrary) createInProject(ctx context.Context, kind, dir, name string, ids []string, create func() (*library.Result, error)) error {
+	trashMu.Lock()
+	defer trashMu.Unlock()
+	if err := bundleCurrent(ctx, lib); err != nil {
+		return err
+	}
+	if err := checkInstallTargets(lib, kind, dir, ids); err != nil {
+		return err
+	}
+	p, err := installProject(lib.projects, dir)
+	if err != nil || p == nil {
+		return core.ErrChanged
+	}
+	if projectAssignment(p, kind, name).configured() {
+		return fmt.Errorf("项目已有同名分配或例外，请先核对")
+	}
+	res, err := create()
+	if err != nil {
+		if res != nil {
+			return committedIssue(kind + "已入库，请在项目中核对分配")
+		}
+		return err
+	}
+	first := libraryResult(res, nil)
+	switch kind {
+	case "技能":
+		res, err = library.ProjectSkill(dir, name, ids)
+	case "子 Agent":
+		res, err = library.ProjectSubagents(dir, []string{name}, ids)
+	case "Hooks":
+		res, err = library.ProjectHooks(dir, []string{name}, ids)
+	}
+	if err != nil {
+		return committedIssue(kind + "已入库，项目分配未完成。" + core.ErrorText(err))
+	}
+	if err := libraryResult(res, nil); err != nil {
+		return committedIssue(kind + "已入库。" + core.ErrorText(err))
+	}
+	return first
 }
 
 func (d *Library) editSkill(name, file string) {
@@ -58,13 +119,13 @@ func (d *Library) editSkill(name, file string) {
 		canUpdate := !external && skill.Bundle == "" && remoteSkill(skill)
 		original := strings.ReplaceAll(f.Text, "\r\n", "\n")
 		value := original
-		return &core.Sheet{Back: true, Title: name, Width: 815, Body: func(c *ui.Context) {
+		return &core.Sheet{Back: true, Title: name, Width: 815, Dirty: func() bool { return value != original }, Body: func(c *ui.Context) {
 			widgets.Row(c, 36).Gap(8).Children(func() {
 				if lib := d.Shelf.Data; lib != nil {
 					widgets.Button(c, "技能设置", false, func() { d.skillSettings(lib, name) }).Disabled(value != original)
 				}
 				if external {
-					widgets.Flex(widgets.Label(c, "外部链接 · 保存将修改来源文件", 13, widgets.Body))
+					widgets.Flex(widgets.Label(c, "外部链接，保存将修改来源文件", 13, widgets.Body))
 					return
 				}
 				widgets.IconButton(c, "export", "导出技能", false, func() { d.exportSkill(name) }).Disabled(value != original)
@@ -94,7 +155,13 @@ func (d *Library) editSkill(name, file string) {
 			if linkedSkill(name) != external {
 				return "", core.ErrChanged
 			}
-			return changeResult("已保存技能", libraryResult(library.SaveSkillFile(name, f.File, value, f.Text)))
+			save := func() (*library.Result, error) {
+				return library.SaveSkillFile(name, f.File, value, f.Text)
+			}
+			if strings.EqualFold(f.File, "SKILL.md") {
+				return changeResult("已保存技能", libraryResult(saveSourceFiles(save, skillSourcePath(name))))
+			}
+			return changeResult("已保存技能", libraryResult(save()))
 		}, Success: d.Tell}, nil
 	})
 }
@@ -107,6 +174,10 @@ func editorCopy[T any](items []*T, match func(*T) bool) (draft T) {
 	return draft
 }
 func (d *Library) editResource(kind, old string) {
+	lib, dir := d.Shelf.Data, d.projectFilter
+	if d.Section != "Library" || kind != "子 Agent" && kind != "Hooks" {
+		dir = ""
+	}
 	d.Host.Prepare(kind, func(context.Context) (*core.Sheet, error) {
 		saved, err := storedLibrary()
 		if err != nil {
@@ -119,7 +190,15 @@ func (d *Library) editResource(kind, old string) {
 		var name, description, content string
 		form := &core.Sheet{Title: title, Back: true, Success: d.Tell}
 		var fields func(*ui.Context)
+		var fieldsChanged func() bool
 		var save func() (*library.Result, error)
+		var projectOptions []assignment
+		if dir != "" && old == "" {
+			if lib == nil {
+				return nil, core.ErrChanged
+			}
+			projectOptions = installTargets(lib, kind, dir)
+		}
 		showCommand := old == ""
 		clearValue := false
 		switch kind {
@@ -134,6 +213,8 @@ func (d *Library) editResource(kind, old string) {
 			v := editorCopy(saved.Rules, func(r *library.Rule) bool { return r.Name == old })
 			name, content = v.Name, v.Body
 			paths := strings.Join(v.Paths, "\n")
+			original := paths
+			fieldsChanged = func() bool { return paths != original }
 			fields = func(c *ui.Context) {
 				widgets.Area(c, "路径匹配   /   每行一个，留空匹配全部", &paths, 112)
 			}
@@ -148,19 +229,32 @@ func (d *Library) editResource(kind, old string) {
 				return nil, core.ErrChanged
 			}
 			e := newSubagentEditor(saved, v, readSubagentModels())
+			if dir != "" && old == "" {
+				e.agents, e.projectOnly = projectOptions, true
+			}
 			name, description, content = v.Name, v.Description, v.Prompt
+			fieldsChanged = e.watchEdits()
 			fields = func(c *ui.Context) { e.fields(c, d, form) }
 			save = func() (*library.Result, error) {
 				next, err := e.build(name, description, content)
 				if err != nil {
 					return nil, err
 				}
-				return library.SaveSubagent(old, next)
+				// createInProject holds trashMu. New files get their first
+				// stamp on the next catalog load.
+				if old == "" || next.Bundle != "" {
+					return library.SaveSubagent(old, next)
+				}
+				return saveSourceFiles(func() (*library.Result, error) {
+					return library.SaveSubagent(old, next)
+				}, subagentPath(&next))
 			}
 		case "Hooks":
 			v := editorCopy(saved.Hooks, func(r *library.Hook) bool { return r.Name == old })
 			name, description, content = v.Name, v.Description, v.Command
 			hook := newHookSettings(v)
+			before := *hook
+			fieldsChanged = func() bool { return *hook != before }
 			fields = hook.body
 			save = func() (*library.Result, error) {
 				v.Name, v.Command, v.Description = name, content, description
@@ -189,7 +283,20 @@ func (d *Library) editResource(kind, old string) {
 		if name != old || save == nil {
 			return nil, core.ErrChanged
 		}
+		beforeDescription, beforeContent := description, content
+		initialAgents := chosenAgents(projectOptions)
+		form.Dirty = func() bool {
+			return name != old || description != beforeDescription || content != beforeContent || clearValue ||
+				!slices.Equal(initialAgents, chosenAgents(projectOptions)) || fieldsChanged != nil && fieldsChanged()
+		}
 		form.Body = func(c *ui.Context) {
+			if dir != "" {
+				if old == "" {
+					installScope(c, dir, chosenAgents(projectOptions))
+				} else {
+					widgets.Paragraph(c, "正在编辑资源库共享定义，更改对所有已分配的 Agent 和项目生效。")
+				}
+			}
 			widgets.Input(c, "名称", "", &name)
 			if kind == "环境变量" {
 				hint := "填写变量值"
@@ -206,6 +313,9 @@ func (d *Library) editResource(kind, old string) {
 			if fields != nil {
 				fields(c)
 			}
+			if dir != "" && old == "" && kind == "Hooks" {
+				pickAgents(c, projectOptions)
+			}
 			field := "内容"
 			if kind == "Hooks" {
 				field = "触发时执行的命令"
@@ -218,7 +328,7 @@ func (d *Library) editResource(kind, old string) {
 			}
 			widgets.Area(c, field, &content, 255)
 		}
-		form.Apply = func(context.Context) (string, error) {
+		form.Apply = func(ctx context.Context) (string, error) {
 			name = strings.TrimSpace(name)
 			if name == "" || kind != "环境变量" && strings.TrimSpace(content) == "" {
 				return "", fmt.Errorf("请填写名称和内容")
@@ -232,6 +342,9 @@ func (d *Library) editResource(kind, old string) {
 			}
 			if kind == "环境变量" && old == name && content == "" && !clearValue {
 				return "环境变量未修改", nil
+			}
+			if dir != "" && old == "" {
+				return changeResult("已添加到项目", lib.createInProject(ctx, kind, dir, name, chosenAgents(projectOptions), save))
 			}
 			return changeResult("已保存"+kind, libraryResult(save()))
 		}

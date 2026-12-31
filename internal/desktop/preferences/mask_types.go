@@ -65,7 +65,7 @@ func (d *Editor) editMaskCategories() {
 				if pack.Off {
 					continue
 				}
-				widgets.SectionLabel(c, "规则包 · "+widgets.Fallback(pack.Name.Pick("zh"), pack.ID))
+				widgets.SectionLabel(c, "规则包 "+widgets.Fallback(pack.Name.Pick("zh"), pack.ID))
 				if pack.Err() != nil {
 					widgets.Paragraph(c, "规则包不可用，个人信息脱敏可能拦截请求。请在插件中检查。")
 					continue

@@ -39,11 +39,11 @@ func mcpToolName(s string) string {
 }
 
 func mcpLabel(r stats.Request) string {
-	return mcpToolName(r.Requested) + " · " + mcpServerName(r.MCPServer)
+	return mcpToolName(r.Requested) + "  " + mcpServerName(r.MCPServer)
 }
 
 func (d *Explorer) mcpSummary(c *ui.Context, p *stats.Page) {
-	info := fmt.Sprintf("%s 次调用 · %s 次失败", widgets.Number(p.Total), widgets.Number(p.ToolFailures))
+	info := fmt.Sprintf("%s 次调用  %s 次失败", widgets.Number(p.Total), widgets.Number(p.ToolFailures))
 	open := func() { d.Host.PromptSheet(d.mcpSheet(p)) }
 	widgets.Tip(c, widgets.Action(c, mcpTitle, open), "按服务器与工具查看\n"+info).Height(28).PaddingX(7).Gap(6).Background(widgets.Soft).Children(func() {
 		widgets.Label(c, "工具统计", 13, widgets.Ink).FontWeight(650)
@@ -189,7 +189,7 @@ func (d *Explorer) mcpSheet(p *stats.Page) *core.Sheet {
 				update()
 			})).Disabled(p.Query.MCPTool != "")
 		})
-		info := fmt.Sprintf("%s 个工具  ·  %s 次调用  ·  %s 次失败", widgets.Number(len(visible)), widgets.Number(calls), widgets.Number(failures))
+		info := fmt.Sprintf("%s 个工具  %s 次调用  %s 次失败", widgets.Number(len(visible)), widgets.Number(calls), widgets.Number(failures))
 		widgets.Label(c, info, 13, widgets.Ink).MarginBottom(10)
 		widgets.Row(c, 29).PaddingX(6).Gap(8).Background(widgets.Soft).Children(func() {
 			widgets.Flex(widgets.Label(c, "工具 / 服务器", 12, widgets.Body))
@@ -231,7 +231,7 @@ func (d *Explorer) mcpSheet(p *stats.Page) *core.Sheet {
 func (d *Explorer) mcpToolRow(c *ui.Context, q stats.Query, t usage.ToolCalls) {
 	q.MCPServer, q.MCPTool = mcpPick(t.Server), mcpPick(t.Tool)
 	server, tool := mcpServerName(t.Server), mcpToolName(t.Tool)
-	name := tool + " · " + server
+	name := tool + "  " + server
 	last := t.Last.In(widgets.DisplayZone())
 	widgets.Row(c, 49).PaddingX(6).Gap(8).Children(func() {
 		widgets.Flex(widgets.TextAction(c, "查看调用 "+name, func() { d.mcpDrill(q, false) })).Height(46).Gap(8).Children(func() {

@@ -47,7 +47,7 @@ func (d *Dashboard) quotaPanelHeader(c *ui.Context, panel quotaPanel, width floa
 	open := !d.Options.FoldProviders[key]
 	name := widgets.Fallback(q.Name, q.Provider)
 	if q.From != "" {
-		name += " · " + q.From
+		name += "  " + q.From
 	}
 	active, failed := 0, 0
 	for _, row := range rows {
@@ -60,10 +60,10 @@ func (d *Dashboard) quotaPanelHeader(c *ui.Context, panel quotaPanel, width floa
 	}
 	note := fmt.Sprintf("%d 个账号", len(rows))
 	if active < len(rows) {
-		note += fmt.Sprintf("  ·  %d 个暂停", len(rows)-active)
+		note += fmt.Sprintf("，%d 个暂停", len(rows)-active)
 	}
 	if failed > 0 {
-		note += fmt.Sprintf("  ·  %d 个读取失败", failed)
+		note += fmt.Sprintf("，%d 个读取失败", failed)
 	}
 	widgets.Rule(c)
 	widgets.Action(c, "供应商额度 "+key, func() {

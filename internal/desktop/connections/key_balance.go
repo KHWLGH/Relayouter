@@ -158,7 +158,7 @@ func (d *Manager) editKeyBalance(p ProviderInfo, key provider.KeyInfo) {
 
 func (d *Manager) keyBalanceSheet(b *keyBalance) *core.Sheet {
 	v := b.draft()
-	s := &core.Sheet{Title: "手动余额", Submit: "保存", Transient: true}
+	s := &core.Sheet{Title: "手动余额", Submit: "保存", Transient: true, Back: true}
 	s.Success = d.balanceSaved(b.info.ID, false)
 	if b.available {
 		s.Apply = func(ctx context.Context) (string, error) { return v.save(ctx, b) }

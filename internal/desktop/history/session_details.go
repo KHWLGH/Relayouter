@@ -37,13 +37,13 @@ func (d *Browser) sessionDetails(s sessions.Session, tags []string) {
 			widgets.Rule(c)
 			source := widgets.ContextAgentName(widgets.Fallback(s.App, s.Agent))
 			if s.Gateway {
-				source += "   ·   网关记录"
+				source += "（网关记录）"
 			} else {
-				source += "   ·   本机会话"
+				source += "（本机会话）"
 			}
 			widgets.KeyValue(c, "来源", source)
 			if len(tags) > 0 {
-				widgets.KeyValue(c, "标签", strings.Join(tags, " · "))
+				widgets.KeyValue(c, "标签", strings.Join(tags, "，"))
 			}
 			info := detail.Data
 			if info == nil {

@@ -121,9 +121,12 @@ func (p *backupPage) configureWebDAV(s syncStatus) {
 			return nil, err
 		}
 		f := newWebDAVForm(cfg)
-		return &core.Sheet{Title: title, Submit: "仅保存配置", Transient: true, Body: func(c *ui.Context) {
+		initial := f
+		return &core.Sheet{Title: title, Submit: "仅保存配置", Transient: true, Dirty: func() bool {
+			return f != initial
+		}, Body: func(c *ui.Context) {
 			if s.webDAV {
-				widgets.KeyValue(c, s.mode, "保留原定时设置 · "+s.interval)
+				widgets.KeyValue(c, s.mode, "保留原定时设置 → "+s.interval)
 				widgets.Paragraph(c, "地址和用户名不变时，留空可沿用已有密码和口令。更换目标时请重新输入。")
 			} else {
 				widgets.Paragraph(c, "首次配置使用手动双向同步。保存后点击「同步预览」，核对差异并确认后才会同步。")

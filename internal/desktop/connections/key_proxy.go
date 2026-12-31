@@ -58,12 +58,14 @@ func (v *keyProxyDraft) providerLabel(proxy string) string {
 }
 
 func (v *keyProxyDraft) fields(c *ui.Context, s *core.Sheet, original, parent string) {
-	widgets.KeyValue(c, "供应商代理", parent)
-	widgets.Rule(c)
+	if parent != "" {
+		widgets.KeyValue(c, "供应商代理", parent)
+		widgets.Rule(c)
+	}
 	widgets.Row(c, 48).Gap(8).Children(func() {
 		widgets.Label(c, "连接方式", 14, widgets.Ink)
 		widgets.Flex(widgets.PickValue(c, "连接方式", "switch", v.label(v.mode), v.mode, v.choices, func(mode string) {
-			v.mode, v.custom, s.Issue = mode, providerValue{}, ""
+			v.mode, s.Issue = mode, ""
 		}))
 		if v.mode != original || v.custom.replace {
 			widgets.Button(c, "撤销", false, func() {
@@ -82,6 +84,47 @@ func (v *keyProxyDraft) fields(c *ui.Context, s *core.Sheet, original, parent st
 	}
 }
 
+// The named proxy list, groups and password handling are shared with
+// provider overrides. This machine's update route also applies to Magpie.
+func (d *Manager) EditUpdateProxy() {
+	d.Host.Prepare("更新代理", func(context.Context) (*core.Sheet, error) {
+		cur, err := settings.RefChecked()
+		if err != nil {
+			return nil, errors.New("无法读取更新代理")
+		}
+		o := newProviderOptions(&provider.Provider{})
+		v := keyProxyDraft{mode: proxyChoice(cur.UpdateProxy), choices: o.proxies, digests: o.proxyDigests}
+		original := v.mode
+		s := &core.Sheet{Title: "更新代理", Submit: "保存代理"}
+		s.Body = func(c *ui.Context) {
+			v.fields(c, s, original, "")
+			providerHint(c, "Relayouter 和 Magpie 共用本机更新代理。")
+		}
+		s.Dirty = func() bool { return v.mode != original || v.mode == "custom" && v.custom.text != "" }
+		s.Apply = func(ctx context.Context) (string, error) {
+			next, err := v.resolve(cur.UpdateProxy, cur.Proxy)
+			if err != nil {
+				return "", err
+			}
+			return "", settings.Edit(func(latest *settings.Settings) error {
+				if latest.UpdateProxy != cur.UpdateProxy || next == "" && latest.Proxy != cur.Proxy {
+					return core.ErrChanged
+				}
+				ref := widgets.Fallback(next, latest.Proxy)
+				if settings.IsProxyRef(ref) {
+					if digest, ok := proxyDigestIn(ref, latest.Proxies); !ok || digest != v.digests[ref] {
+						return core.ErrChanged
+					}
+				}
+				latest.UpdateProxy = next
+				return ctx.Err()
+			})
+		}
+		s.Dismiss = func() { v.custom = providerValue{} }
+		return s, nil
+	})
+}
+
 func (t keyTarget) proxySetting(p *provider.Provider, name string) keySetting {
 	v := newKeyProxyDraft(p, t.ref)
 	original, parent := v.mode, v.providerLabel(p.Proxy)
@@ -94,7 +137,10 @@ func (t keyTarget) proxySetting(p *provider.Provider, name string) keySetting {
 		v.fields(c, s, original, parent)
 		providerHint(c, "跟随供应商会移除此项的独立代理。模型单独指定的代理优先。")
 	}
-	s.Dismiss = func() { v.custom = providerValue{} }
+	s.Dirty = func() bool {
+		return v.mode != original || v.mode == "custom" && strings.TrimSpace(v.custom.text) != ""
+	}
+	s.Dismiss = func() { v.mode, v.custom = original, providerValue{} }
 	s.Apply = func(ctx context.Context) (string, error) { return t.saveProxy(ctx, v) }
 	return keySetting{summary: v.label(original), sheet: s}
 }

@@ -103,7 +103,7 @@ func ReadAgents(ctx context.Context) (*AgentCatalog, error) {
 	all := agent.All()
 	for _, a := range all {
 		if !a.Nested {
-			out.supported = append(out.supported, a.Name)
+			out.supported = append(out.supported, widgets.MagpieCaption(a.Name))
 		}
 	}
 	current := settings.Ref()
@@ -139,7 +139,7 @@ func ReadAgents(ctx context.Context) (*AgentCatalog, error) {
 			}
 			if f.Own && f.Set != nil && f.Setting != nil && f.Setting.Type == "text" {
 				name := widgets.Fallback(f.Setting.Labels["zh"], widgets.Fallback(f.Label, f.Key))
-				info.extraFields = append(info.extraFields, widgets.Item{ID: f.Key, Name: name})
+				info.extraFields = append(info.extraFields, widgets.Item{ID: f.Key, Name: widgets.MagpieCaption(name)})
 			}
 			if (f.Options == nil && f.Key != "model") || (f.Setting != nil && f.Setting.Type == "text") {
 				continue
@@ -157,7 +157,7 @@ func ReadAgents(ctx context.Context) (*AgentCatalog, error) {
 			if f.Setting != nil {
 				name = widgets.Fallback(f.Setting.Labels["zh"], name)
 			}
-			field := widgets.Item{ID: f.Key, Name: name, Note: v}
+			field := widgets.Item{ID: f.Key, Name: widgets.MagpieCaption(name), Note: v}
 			info.Fields = append(info.Fields, field)
 			out.AddTargets(a.ID, field, picks)
 		}
@@ -167,7 +167,7 @@ func ReadAgents(ctx context.Context) (*AgentCatalog, error) {
 		}
 		note := info.status()
 		if model, _ := info.configuredModel(); model.Note != "" {
-			note += " · " + model.Note
+			note += "  " + model.Note
 		}
 		out.Items = append(out.Items, widgets.Item{ID: a.ID, Name: a.Name, Note: note})
 		out.Agents[a.ID] = info
@@ -286,23 +286,23 @@ func agentChoices(options []agent.Option, names map[string]string) []widgets.Nam
 	out := make([]widgets.NamedValue, 0, len(options))
 	labels := make(map[string]bool, len(options))
 	for i, v := range options {
-		name := widgets.Fallback(v.Label, widgets.Fallback(v.Value, "默认"))
+		name := widgets.MagpieCaption(widgets.Fallback(v.Label, widgets.Fallback(v.Value, "默认")))
 		if translated := names[v.Value]; translated != "" {
-			name = translated
+			name = widgets.MagpieCaption(translated)
 		}
 		if v.Value == "" && v.Takes != "" {
-			name = "默认 · " + widgets.Fallback(names[v.Takes], v.Takes)
+			name = "默认（" + widgets.Fallback(names[v.Takes], v.Takes) + "）"
 		}
 		switch {
 		case v.Group == agent.RoutingGroups:
-			name = "路由组  /  " + name
+			name = "路由组 / " + name
 		case v.Group != "":
-			name = v.Group + "  /  " + name
+			name = widgets.MagpieCaption(v.Group) + " / " + name
 		case v.Direct != "" && !v.Via:
-			name = "直连 " + v.Direct + "  /  " + name
+			name = "直连 " + widgets.MagpieCaption(v.Direct) + " / " + name
 		}
 		if labels[name] {
-			name += fmt.Sprintf("  ·  %d", i+1)
+			name += fmt.Sprintf("（%d）", i+1)
 		}
 		labels[name] = true
 		out = append(out, widgets.NamedValue{Value: v.Value, Name: name})

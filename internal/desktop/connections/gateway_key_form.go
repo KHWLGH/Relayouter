@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
@@ -30,10 +31,32 @@ func (d *Manager) CreateKey() {
 	d.gatewayKeyForm(nil)
 }
 
+func (k Caller) formIdentity(c *ui.Context) {
+	widgets.Row(c, 36).Gap(10).Children(func() {
+		widgets.Tip(c, widgets.Flex(widgets.Label(c, k.Name, 14, widgets.Body)), k.Name)
+		widgets.Label(c, k.Masked, 14, widgets.Ink).Shrink(0)
+	})
+}
+
+func gatewayKeyName(raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	if name == "" || utf8.RuneCountInString(name) > 120 {
+		return "", errors.New("应用名称需为 1 至 120 个字符")
+	}
+	if strings.ContainsFunc(name, unicode.IsControl) {
+		return "", errors.New("应用名称不能包含控制字符")
+	}
+	return name, nil
+}
+
 func (d *Manager) gatewayKeyForm(rotate *Caller) {
 	view := d.Gate.Data
 	draft := gatewayKeyDraft{kind: gatewayNormal, group: d.gatewayGroup("")}
-	s := &core.Sheet{Title: "新建网关密钥", Submit: "创建密钥"}
+	s := &core.Sheet{Title: "新建网关密钥", Submit: "创建密钥", Back: true}
+	s.Dirty = func() bool {
+		return draft.secret != "" || strings.TrimSpace(draft.name) != "" ||
+			draft.kind != gatewayNormal || draft.group.choice != ""
+	}
 	if rotate != nil {
 		s.Title, s.Submit = "轮换密钥", "轮换密钥"
 	}
@@ -51,7 +74,7 @@ func (d *Manager) gatewayKeyForm(rotate *Caller) {
 			widgets.Input(c, "应用名称", "例如 CI Runner", &draft.name).Label("输入应用名称")
 			widgets.Choice(c, "密钥类型", &draft.kind, []string{gatewayNormal, gatewayReadOnly, gatewayBrowser})
 		} else {
-			widgets.KeyValue(c, rotate.Name, rotate.Masked)
+			rotate.formIdentity(c)
 			widgets.Paragraph(c, "更换后旧密钥随即失效，所有使用它的客户端都需要更新。")
 			if rotate.issued() {
 				widgets.Paragraph(c, "轮换仅更换密钥值，原有效期和签发限制继续生效。")
@@ -82,7 +105,7 @@ func (d *Manager) gatewayKeyForm(rotate *Caller) {
 		saved, err = draft.save(ctx, rotate)
 		return "", err
 	}
-	s.Dismiss = func() { draft = gatewayKeyDraft{} }
+	s.Dismiss = func() { draft = gatewayKeyDraft{kind: gatewayNormal} }
 	s.Success = func(string) {
 		if saved.ID != "" {
 			d.keyMenu = core.Collection{Selected: saved.ID}
@@ -103,15 +126,23 @@ func (d *Manager) gatewayKeyForm(rotate *Caller) {
 
 func (e *gatewayKeyDraft) save(ctx context.Context, rotate *Caller) (Caller, error) {
 	secret := strings.TrimSpace(e.secret)
+	if e.secret != "" {
+		if len(secret) < 8 || len(secret) > 256 || strings.ContainsFunc(secret, func(r rune) bool { return r < '!' || r > '~' }) {
+			return Caller{}, errors.New("已有密钥需为 8 至 256 个可见 ASCII 字符。自动生成请清空输入框")
+		}
+		if access.Managed(secret) {
+			return Caller{}, errors.New("已有密钥不能以 sk-magpie- 开头")
+		}
+	}
 	in := access.Change{Secret: secret, Upstream: e.allowUpstream && e.conflict != "" && e.conflict == secret}
 	var before []access.Key
 	var err error
 	if rotate == nil {
 		gatewayKeyMu.Lock()
 		defer gatewayKeyMu.Unlock()
-		in.Name = strings.TrimSpace(e.name)
-		if in.Name == "" || utf8.RuneCountInString(in.Name) > 120 {
-			return Caller{}, errors.New("应用名称需为 1 至 120 个字符")
+		in.Name, err = gatewayKeyName(e.name)
+		if err != nil {
+			return Caller{}, err
 		}
 		before, err = access.List()
 		if err != nil {
@@ -149,7 +180,7 @@ func (e *gatewayKeyDraft) save(ctx context.Context, rotate *Caller) (Caller, err
 		case err.Error() == "Another gateway key already has this key":
 			return Caller{}, errors.New("另一把网关密钥已使用此值")
 		case in.Secret != "":
-			return Caller{}, errors.New("导入失败，请检查配置写入权限。密钥需为 8 至 256 个可见 ASCII 字符，且不能以 sk-magpie- 开头")
+			return Caller{}, errors.New("导入失败，请检查配置写入权限")
 		default:
 			return Caller{}, errors.New("无法保存网关密钥，请刷新后重试")
 		}

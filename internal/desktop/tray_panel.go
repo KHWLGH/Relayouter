@@ -21,20 +21,17 @@ import (
 const (
 	trayWidth  = 358
 	trayHeight = 488
+	trayGap    = 6
 )
 
 // Only the e2e build sets this. MyGo can drive the flyout while it is hidden.
 var backgroundAutomation bool
 
-func (d *desktop) showTrayPanel() {
-	d.openPanel(false)
-}
-
 func (d *desktop) canOpenPanel() bool {
 	return d.Win != nil && (d.tray != nil || backgroundAutomation)
 }
 
-func (d *desktop) openPanel(models bool) {
+func (d *desktop) openPanel(models bool, click *mygo.Point) {
 	if d.quitting || !d.canOpenPanel() {
 		return
 	}
@@ -55,16 +52,31 @@ func (d *desktop) openPanel(models bool) {
 	}
 	d.trayCopiedUntil = time.Time{}
 	opts := mygo.FlyoutOptions{
-		Tray: d.tray, Placement: mygo.PlacementTopEnd, Gap: 6,
+		Tray: d.tray, Placement: mygo.PlacementTop, Gap: trayGap,
 		Width: trayWidth, Height: trayHeight, FitContent: true,
 		MinWidth: trayWidth, MaxWidth: trayWidth,
 		Shadow: true, Focusable: true, Hidden: true,
 		BackgroundColor: d.paperColor(), Content: ui.View(d.trayView),
 	}
-	// A flyout needs one owner. Keep the actual tray view and input
-	// handling without registering a test icon in the Windows taskbar.
+	var display mygo.Display
+	var anchor mygo.Point
 	if backgroundAutomation {
+		// Background tests have a hidden parent instead of a tray icon.
 		opts.Parent = d.Win
+	} else {
+		// Windows may move the icon as soon as the overflow popup loses
+		// focus. Capture the opening location before creating the flyout.
+		icon := d.tray.Bounds()
+		switch {
+		case click != nil && (click.X < icon.X || click.X >= icon.X+icon.Width || click.Y < icon.Y || click.Y >= icon.Y+icon.Height):
+			anchor = *click
+		case icon.Width > 0 && icon.Height > 0:
+			anchor = mygo.Point{X: icon.X + icon.Width/2, Y: icon.Y + icon.Height/2}
+		default:
+			anchor = mygo.Screen.CursorScreenPoint()
+		}
+		display = mygo.Screen.DisplayNearestPoint(anchor)
+		opts.MaxHeight = max(0, display.WorkArea.Height-2*trayGap)
 	}
 	panel := mygo.NewFlyout(opts)
 	d.trayPanel = panel
@@ -78,6 +90,17 @@ func (d *desktop) openPanel(models bool) {
 	})
 	d.readTrayAgents()
 	if !backgroundAutomation {
+		place := func() {
+			b := panel.Bounds()
+			if target := trayPanelBounds(display, anchor, b, trayGap); target != b {
+				panel.SetBounds(target)
+			}
+		}
+		place()
+		if !pinTrayPanel(panel, display, anchor) {
+			panel.OnResize(place)
+			panel.OnShow(place)
+		}
 		panel.Show()
 	}
 	d.readTrayToday()
@@ -100,6 +123,46 @@ func (d *desktop) openPanel(models bool) {
 			})
 		}()
 	}
+}
+
+func trayPanelBounds(display mygo.Display, anchor mygo.Point, panel mygo.Rectangle, gap int) mygo.Rectangle {
+	work, screen := display.WorkArea, display.Bounds
+	if work.Width <= 0 || work.Height <= 0 || panel.Width <= 0 || panel.Height <= 0 {
+		return panel
+	}
+	left, top := work.X-screen.X, work.Y-screen.Y
+	right := screen.X + screen.Width - work.X - work.Width
+	bottom := screen.Y + screen.Height - work.Y - work.Height
+	// An overflow icon disappears when the panel takes focus. Use the
+	// taskbar corner for it, and center only on icons on the bar itself.
+	xMax := work.X + work.Width - panel.Width
+	yMax := work.Y + work.Height - panel.Height
+	xGap := min(gap, max(0, (work.Width-panel.Width)/2))
+	yGap := min(gap, max(0, (work.Height-panel.Height)/2))
+	x, y := xMax-xGap, yMax-yGap
+	switch max(bottom, top, left, right) {
+	case bottom:
+		if anchor.Y >= work.Y+work.Height {
+			x = anchor.X - panel.Width/2
+		}
+	case top:
+		y = work.Y + yGap
+		if anchor.Y < work.Y {
+			x = anchor.X - panel.Width/2
+		}
+	case left:
+		x = work.X + xGap
+		if anchor.X < work.X {
+			y = anchor.Y - panel.Height/2
+		}
+	case right:
+		if anchor.X >= work.X+work.Width {
+			y = anchor.Y - panel.Height/2
+		}
+	}
+	panel.X = max(work.X+xGap, min(x, xMax-xGap))
+	panel.Y = max(work.Y+yGap, min(y, yMax-yGap))
+	return panel
 }
 
 func (d *desktop) readTrayAgents() {
@@ -193,7 +256,7 @@ func (d *desktop) trayView(c *ui.Context) {
 	ui.Scroll(c.Key("tray-scroll")).FillWidth().Background(widgets.Paper).Children(func() {
 		ui.Column(c).FillWidth().Shrink(0).PaddingX(16).PaddingY(8).Font(widgets.Tokens.Font.En).Children(func() {
 			if d.Agents.Issue != "" {
-				widgets.Tip(c, widgets.Action(c, "重新检测 Agent", d.readTrayAgents).FillWidth().Height(33), d.Agents.Issue).Children(func() {
+				widgets.Tip(c, widgets.TextAction(c, "重新检测 Agent", d.readTrayAgents).FillWidth().Height(33), d.Agents.Issue).Children(func() {
 					widgets.Label(c, "读取 Agent 失败，点击重试", 13, widgets.Body)
 				})
 			}
@@ -273,9 +336,9 @@ func (d *desktop) trayUsage(c *ui.Context) {
 		return
 	}
 	m := p.Sum
-	widgets.Action(c, "今日请求列表", d.fromTray(func() {
+	widgets.TextAction(c, "今日请求列表", d.fromTray(func() {
 		d.Requests(requests)
-	})).FillWidth().Height(60).PaddingBottom(8).Gap(10).Children(func() {
+	})).FillWidth().Height(60).Gap(10).Children(func() {
 		type metric struct{ title, value string }
 		metrics := []metric{
 			{"请求", widgets.Number(m.Calls)},
@@ -337,7 +400,7 @@ func (d *desktop) trayQuotas(c *ui.Context) {
 	start := d.trayPage * 3
 	for _, q := range cards[start:min(len(cards), start+3)] {
 		value, share, tip := d.trayReading(q)
-		widgets.Tip(c, widgets.TextAction(c, "托盘额度 "+allowance.CardID(q), d.fromTray(func() { d.OpenCard(q) })).FillWidth().Height(32).Gap(7), tip).Children(func() {
+		widgets.CardTip(c, widgets.TextAction(c, "托盘额度 "+allowance.CardID(q), d.fromTray(func() { d.OpenCard(q) })).FillWidth().Height(32).Gap(7), tip).Children(func() {
 			d.QuotaBrand(c, q, 17)
 			widgets.Flex(widgets.Label(c, d.TrayCardName(q), 13, widgets.Body)).TruncateMiddle()
 			if share < 0 {
@@ -362,7 +425,7 @@ func (d *desktop) trayGateway(c *ui.Context) {
 		widgets.Flex(widgets.TextAction(c, "网关详情", d.fromTray(func() { d.Visit("Gateway", "") }))).Height(44).Gap(9).Children(func() {
 			widgets.Icon(c, "Gateway", 17, widgets.Ink)
 			widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
-				widgets.Tip(c, widgets.Label(c, d.gatewayStatus(), 14, widgets.Ink).FontWeight(600), d.GatewayFailure)
+				widgets.Tip(c, widgets.Label(c, d.GatewayStatus(), 14, widgets.Ink).FontWeight(600), d.GatewayFailure)
 				widgets.Label(c, gateway.Addr(), 12, widgets.Body)
 			})
 		})

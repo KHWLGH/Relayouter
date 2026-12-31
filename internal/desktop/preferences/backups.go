@@ -61,7 +61,7 @@ func (p *backupPage) rows(c *ui.Context) {
 		widgets.Heading(c, "本机快照")
 		scope := "不含密钥"
 		if p.status.Data != nil && p.status.Data.auto.SignIns {
-			scope += " · 登录状态加密"
+			scope += "，登录状态加密"
 		}
 		widgets.Flex(widgets.Label(c, scope, 13, widgets.Body))
 		widgets.Button(c, "备份设置", false, p.editAutoBackup).Disabled(p.Saving)

@@ -181,20 +181,20 @@ func (x piProjectItem) status() string {
 	}
 	switch {
 	case x.own:
-		state += " · 项目自有"
+		state += "（项目自有）"
 	case x.adopted:
-		state += " · 已接管"
+		state += "（已接管）"
 	default:
-		state += " · 资源库分配"
+		state += "  资源库分配"
 	}
 	if x.pending {
-		state += " · 待同步"
+		state += "（待同步）"
 	}
 	if x.filtered {
-		state += " · 请用 pi config 调整筛选"
+		state += "，请用 pi config 调整筛选"
 	}
 	if x.duplicate {
-		state += " · 来源重复，只读"
+		state += "（来源重复，只读）"
 	}
 	return state
 }

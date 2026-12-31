@@ -59,7 +59,7 @@ func readMaskRoute(ctx context.Context, choices bool) (*maskRouteView, error) {
 		}
 		note := p.ID
 		if !p.On() {
-			note = "未启用 · " + note
+			note = "未启用，" + note
 		}
 		v.providers = append(v.providers, widgets.Item{ID: p.ID, Name: widgets.Fallback(p.Shown(), p.ID), Note: note})
 	}
@@ -84,7 +84,7 @@ func readMaskRoute(ctx context.Context, choices bool) (*maskRouteView, error) {
 			source = widgets.Fallback(e.Provider.Shown(), e.Provider.ID)
 		}
 		name := widgets.Fallback(provider.ShownName(s, e.ID, e.Name), e.ID)
-		v.models = append(v.models, widgets.NamedValue{Value: e.ID, Name: name + " · " + source})
+		v.models = append(v.models, widgets.NamedValue{Value: e.ID, Name: name + "  " + source})
 	}
 	return v, ctx.Err()
 }
@@ -95,11 +95,11 @@ func (v *maskRouteView) summary() string {
 	case id == "":
 		return "关闭"
 	case v.catalogIssue:
-		return "待核验 · " + id
+		return "待核验 " + id
 	case v.invalid:
-		return "已失效 · " + id
+		return "已失效 " + id
 	case v.unlisted:
-		return "目录外仍可改发 · " + id
+		return "目录外仍可改发，" + id
 	default:
 		return id
 	}

@@ -87,9 +87,9 @@ func (v *providerEditor) alternateFields(c *ui.Context, form *core.Sheet) {
 			widgets.Row(rc, 38).Gap(6).Children(func() {
 				name := row.original
 				if !v.displayAddress(name) {
-					name = title + " · 专用地址"
+					name = title + "专用地址"
 				}
-				widgets.Flex(widgets.Label(rc, name, 13, widgets.Body))
+				widgets.Tip(rc, widgets.Flex(widgets.Label(rc, name, 13, widgets.Body)).TruncateMiddle(), name)
 				row.actions(rc, title)
 			})
 			if !row.replace {

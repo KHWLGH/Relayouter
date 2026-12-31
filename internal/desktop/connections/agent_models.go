@@ -28,6 +28,7 @@ type agentModelList struct {
 	order, natural []int
 	moved, reset   bool
 	query          string
+	focusSearch    bool
 	filtered       []int
 	rows           ui.ListState
 }
@@ -190,7 +191,7 @@ func (l *agentModelList) save(ctx context.Context) (string, error) {
 }
 
 func (d *Manager) editAgentModels(a AgentInfo) {
-	title := "模型列表   /   " + a.Name
+	title := widgets.MagpieCaption(a.Name) + " 的模型列表"
 	d.Host.Prepare(title, func(ctx context.Context) (*core.Sheet, error) {
 		list, err := readAgentModels(ctx, a.listID)
 		if err != nil {
@@ -205,11 +206,18 @@ func (l *agentModelList) view(c *ui.Context) {
 	widgets.Row(c, 54).Gap(7).Children(func() {
 		search := widgets.Flex(widgets.SearchField(c, "搜索模型列表", &l.query, "搜索名称、ID、供应商或路由组")).Label("搜索模型列表")
 		search.OnChange(l.filter)
-		if c.Shortcut(ui.Cmd, ui.KeyF) {
+		if l.focusSearch || c.Shortcut(ui.Cmd, ui.KeyF) {
+			l.focusSearch = false
 			search.Focus()
 		}
 		if l.query != "" {
-			widgets.Quick(c, "close", "清除列表搜索", func() { l.query = ""; l.filter() })
+			clear := func() {
+				l.query = ""
+				l.filter()
+				l.focusSearch = true
+			}
+			search.OnShortcut(0, ui.KeyEscape, clear)
+			widgets.Quick(c, "close", "清除列表搜索", clear)
 		}
 		widgets.Tip(c, widgets.Button(c, "全选", false, func() { l.selectMatching(true) }), "选中搜索结果").Disabled(len(l.filtered) == 0)
 		widgets.Tip(c, widgets.Button(c, "全不选", false, func() { l.selectMatching(false) }), "取消选中搜索结果").Disabled(len(l.filtered) == 0)
@@ -247,23 +255,31 @@ func (l *agentModelList) view(c *ui.Context) {
 			}
 			on := m.selected && !m.locked
 			ui.Checkbox(c.Key("选中"), &on, "").Label("列出 " + m.ID).Disabled(m.locked).OnChange(func() { l.selectModel(m, on) })
+			name := widgets.MagpieCaption(m.Name)
+			tip := name
+			if name != m.ID {
+				tip += "\n" + m.ID
+			}
 			widgets.Tip(c, widgets.Flex(widgets.TextAction(c, "切换列表模型 "+m.ID, func() {
 				l.selectModel(m, !m.selected)
-			})).Height(45).Gap(7).Disabled(m.locked), m.ID).Children(func() {
+			})).Height(45).Gap(7).Disabled(m.locked), tip).Children(func() {
 				if m.provider != "" {
 					widgets.Brand(c, m.provider, m.icon, 21)
 				} else {
 					widgets.Icon(c, "路由组", 19, widgets.Body)
 				}
 				widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
-					widgets.Label(c, m.Name, 14, widgets.Ink).FontWeight(600)
-					widgets.Label(c, m.ID, 12, widgets.Body)
+					widgets.Label(c, name, 14, widgets.Ink).FontWeight(600).TruncateMiddle()
+					if name != m.ID {
+						widgets.Label(c, m.ID, 12, widgets.Body).TruncateMiddle()
+					}
 				})
-				source := m.Note
+				source := widgets.MagpieCaption(m.Note)
+				hint := source
 				if m.locked {
-					source = "已对所有 Agent 隐藏"
+					source, hint = "全局隐藏", "已对所有 Agent 隐藏"
 				}
-				widgets.Tip(c, widgets.Label(c, source, 13, widgets.Body).MaxWidth(153), source)
+				widgets.Tip(c, widgets.Label(c, source, 13, widgets.Body).MaxWidthPercent(35).TruncateMiddle(), hint)
 			})
 			widgets.Tip(c, widgets.IconAction(c, "up", "模型移到首位 "+m.ID, func() {
 				l.move(slices.Index(l.order, index), 0)

@@ -3,6 +3,7 @@ package connections
 import (
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"reflect"
 	"strconv"
@@ -90,7 +91,16 @@ func (d *Manager) gatewayKeyControls(c *ui.Context, k Caller) {
 }
 
 func (d *Manager) keyDetail(c *ui.Context, k Caller) {
-	widgets.TitleRow(c, k.Name, k.status()+" · "+k.Masked, func() { d.gatewayKeyControls(c, k) })
+	status := k.status() + "  " + k.Masked
+	if d.DetailWidth() < 520 {
+		widgets.Row(c, 32).Gap(8).Children(func() {
+			widgets.Tip(c, widgets.Flex(widgets.Label(c, k.Name, 18, widgets.Ink)).FontWeight(700), k.Name)
+			d.gatewayKeyControls(c, k)
+		})
+		widgets.Tip(c, widgets.Label(c, status, 13, widgets.Body).FillWidth().Shrink(0).MarginBottom(4), status)
+	} else {
+		widgets.TitleRow(c, k.Name, status, func() { d.gatewayKeyControls(c, k) })
+	}
 	gatewayKeyValue(c, k, nil)
 	widgets.Rule(c)
 	widgets.ScrollPage(c, k.ID, func() {
@@ -102,9 +112,12 @@ func (d *Manager) keyDetail(c *ui.Context, k Caller) {
 				{"今日", k.Spend.Today}, {"本月", k.Spend.Month}, {"累计", k.Spend.Total},
 			} {
 				widgets.Flex(ui.Column(c)).Gap(6).Children(func() {
-					widgets.Label(c, v.label+"   /   "+widgets.Number(v.spend.Calls)+" 次", 14, widgets.Body)
-					widgets.Label(c, fmt.Sprintf("$%.2f", v.spend.Cost), 23, widgets.Ink).FontWeight(600)
-					widgets.Label(c, fmt.Sprintf("%d Token", v.spend.Tokens), 13, widgets.Body)
+					calls := v.label + "   /   " + widgets.Number(v.spend.Calls) + " 次"
+					cost := fmt.Sprintf("$%.2f", v.spend.Cost)
+					tokens := fmt.Sprintf("%d Token", v.spend.Tokens)
+					widgets.Tip(c, widgets.Label(c, calls, 14, widgets.Body), calls)
+					widgets.Tip(c, widgets.Label(c, cost, 23, widgets.Ink).FontWeight(600), cost)
+					widgets.Tip(c, widgets.Label(c, tokens, 13, widgets.Body), tokens)
 				})
 			}
 		})
@@ -152,7 +165,8 @@ func (d *Manager) budgetLine(c *ui.Context, k Caller, st budget.Status, i int) {
 	widgets.Row(c, 54).Gap(12).Children(func() {
 		widgets.Label(c, widgets.NameOf(limitPeriods, st.Period), 16, widgets.Ink).FontWeight(650)
 		if !st.Reset.IsZero() {
-			widgets.Flex(widgets.Label(c, "下次重置   "+st.Reset.Local().Format("01/02 15:04"), 13, widgets.Body))
+			reset := "下次重置   " + st.Reset.Local().Format("01/02 15:04")
+			widgets.Tip(c, widgets.Flex(widgets.Label(c, reset, 13, widgets.Body)), reset)
 		} else {
 			ui.Spacer(c)
 		}
@@ -162,10 +176,9 @@ func (d *Manager) budgetLine(c *ui.Context, k Caller, st budget.Status, i int) {
 		widgets.Paragraph(c, "此限额的用量暂时无法读取")
 	}
 	bar := func(s string, ratio float64) {
-		widgets.Row(c, 39).Children(func() {
-			widgets.Label(c, s, 18, widgets.Ink)
-			ui.Spacer(c)
-			widgets.Label(c, widgets.Pct(ratio), 14, widgets.Body)
+		widgets.Row(c, 39).Gap(8).Children(func() {
+			widgets.Tip(c, widgets.Flex(widgets.Label(c, s, 18, widgets.Ink)), s)
+			widgets.Label(c, widgets.Pct(ratio), 14, widgets.Body).Shrink(0)
 		})
 		ui.Box(c).FillWidth().Height(12).MarginBottom(18).Background(widgets.Line).Children(func() {
 			ui.Box(c).WidthPercent(float32(100 * min(max(ratio, 0), 1))).FillHeight().Background(widgets.Ink)
@@ -183,72 +196,108 @@ func (d *Manager) budgetLine(c *ui.Context, k Caller, st budget.Status, i int) {
 	widgets.Rule(c)
 }
 
+type gatewayLimitDraft struct {
+	period, cost, tokens, models string
+	cycle, account, window, used string
+	cacheReads, remove           bool
+}
+
+func (draft gatewayLimitDraft) parse(before access.Limit) (*access.Limit, error) {
+	v := before
+	v.Period, v.CacheReads = draft.period, draft.cacheReads
+	var err error
+	v.Cost, err = strconv.ParseFloat(strings.TrimSpace(draft.cost), 64)
+	// Limit.Valid rounds to four decimal places before persistence.
+	if err != nil || v.Cost < 0 || math.IsNaN(v.Cost) || math.IsInf(v.Cost*1e4, 0) {
+		return nil, fmt.Errorf("金额上限需为有效的非负数")
+	}
+	v.Tokens, err = strconv.ParseInt(strings.TrimSpace(draft.tokens), 10, 64)
+	if err != nil || v.Tokens < 0 {
+		return nil, fmt.Errorf("Token 上限需为非负整数")
+	}
+	if v.Period != "month" {
+		v.Monthly = nil
+	}
+	v.UsedPct = 0
+	switch v.Period {
+	case "hours":
+		v.Hours, err = strconv.Atoi(strings.TrimSpace(draft.cycle))
+		if err != nil || v.Hours < 1 || v.Hours > access.MaxHours {
+			return nil, fmt.Errorf("循环间隔需为 1 至 %d 的整数小时", access.MaxHours)
+		}
+	case "days":
+		v.Days, err = strconv.Atoi(strings.TrimSpace(draft.cycle))
+		if err != nil || v.Days < 1 || v.Days > access.MaxDays {
+			return nil, fmt.Errorf("循环间隔需为 1 至 %d 的整数天", access.MaxDays)
+		}
+	case "account":
+		v.Account, v.AccountWindow = strings.TrimSpace(draft.account), strings.TrimSpace(draft.window)
+		provider, user, _ := strings.Cut(v.Account, "/")
+		if strings.TrimSpace(provider) == "" || strings.TrimSpace(user) == "" || v.AccountWindow == "" {
+			return nil, fmt.Errorf("请按供应商/账号格式填写账号，并填写账号窗口")
+		}
+		v.UsedPct, err = strconv.Atoi(strings.TrimSpace(draft.used))
+		if err != nil || v.UsedPct < 0 || v.UsedPct > 100 {
+			return nil, fmt.Errorf("使用百分比上限需为 0 至 100 的整数")
+		}
+	}
+	if !v.Limited() {
+		return nil, fmt.Errorf("请至少填写一项大于 0 的上限")
+	}
+	v.Models = widgets.SplitList(draft.models)
+	valid, err := v.Valid()
+	if err != nil {
+		return nil, fmt.Errorf("请检查模型范围，最多填写 %d 项，例如 openai/* 或 openai/gpt-5", access.MaxLimitModels)
+	}
+	return valid, nil
+}
+
 func (d *Manager) editLimit(k Caller, i int) {
 	limits := k.Limits()
 	before := access.Limit{Period: "month"}
 	if i < len(limits) {
 		before = *limits[i]
 	}
-	limit := before
-	cost := strconv.FormatFloat(limit.Cost, 'f', -1, 64)
-	tokens := strconv.FormatInt(limit.Tokens, 10)
-	models := strings.Join(limit.Models, "\n")
-	cycle := strconv.Itoa(max(1, limit.Days, limit.Hours))
-	used := strconv.Itoa(limit.UsedPct)
-	remove := false
-	d.Host.PromptSheet(&core.Sheet{Title: "调整限额   /   " + k.Name, Body: func(c *ui.Context) {
+	initial := gatewayLimitDraft{
+		period: before.Period, cacheReads: before.CacheReads,
+		cost: strconv.FormatFloat(before.Cost, 'f', -1, 64), tokens: strconv.FormatInt(before.Tokens, 10),
+		models: strings.Join(before.Models, "\n"), cycle: strconv.Itoa(max(1, before.Days, before.Hours)),
+		account: before.Account, window: before.AccountWindow, used: strconv.Itoa(before.UsedPct),
+	}
+	draft := initial
+	d.Host.PromptSheet(&core.Sheet{Title: "调整限额", Dirty: func() bool {
+		return draft != initial
+	}, Body: func(c *ui.Context) {
+		k.formIdentity(c)
 		k.sharedNote(c)
 		if i < len(limits) {
-			widgets.Checked(c, "移除此限额", &remove)
+			widgets.Checked(c, "移除此限额", &draft.remove)
 		}
-		if remove {
+		if draft.remove {
 			return
 		}
-		widgets.NamedChoice(c, "重置周期", &limit.Period, limitPeriods)
-		switch limit.Period {
+		widgets.NamedChoice(c, "重置周期", &draft.period, limitPeriods)
+		switch draft.period {
 		case "hours", "days":
-			widgets.Input(c, "循环间隔", "正整数", &cycle)
+			widgets.Input(c, "循环间隔", "正整数", &draft.cycle)
 		case "account":
-			widgets.Input(c, "账号", "供应商/账号", &limit.Account)
-			widgets.Input(c, "账号窗口", "例如 5h", &limit.AccountWindow)
-			widgets.Input(c, "使用百分比上限", "1 至 100，0 为不限制", &used)
+			widgets.Input(c, "账号", "供应商/账号", &draft.account)
+			widgets.Input(c, "账号窗口", "例如 5h", &draft.window)
+			widgets.Input(c, "使用百分比上限", "1 至 100，0 为不限制", &draft.used)
 		}
-		widgets.Input(c, "金额上限（USD）", "0 为不限", &cost)
-		widgets.Input(c, "Token 上限", "0 为不限", &tokens)
-		widgets.Checked(c, "计入缓存读取", &limit.CacheReads)
-		widgets.Area(c, "模型范围   /   留空为全部", &models, 98)
+		widgets.Input(c, "金额上限（USD）", "0 为不限", &draft.cost)
+		widgets.Input(c, "Token 上限", "0 为不限", &draft.tokens)
+		widgets.Checked(c, "计入缓存读取", &draft.cacheReads)
+		widgets.Area(c, "模型范围   /   留空为全部", &draft.models, 98)
 	}, Apply: func(context.Context) (string, error) {
 		change := access.Change{Index: &i}
-		if remove {
-			return k.update("limit-key", change)
+		if !draft.remove {
+			var err error
+			change.Limit, err = draft.parse(before)
+			if err != nil {
+				return "", err
+			}
 		}
-		var err error
-		v := limit
-		v.Cost, err = strconv.ParseFloat(strings.TrimSpace(cost), 64)
-		if err != nil {
-			return "", fmt.Errorf("金额格式有误")
-		}
-		v.Tokens, err = strconv.ParseInt(strings.TrimSpace(tokens), 10, 64)
-		if err != nil {
-			return "", fmt.Errorf("Token 上限需要填写整数")
-		}
-		v.Models = widgets.SplitList(models)
-		if v.Period != "month" {
-			v.Monthly = nil
-		}
-		v.UsedPct = 0
-		switch v.Period {
-		case "hours":
-			v.Hours, err = strconv.Atoi(cycle)
-		case "days":
-			v.Days, err = strconv.Atoi(cycle)
-		case "account":
-			v.UsedPct, err = strconv.Atoi(used)
-		}
-		if err != nil || !v.Limited() {
-			return "", fmt.Errorf("请填写有效的周期和至少一项正数上限")
-		}
-		change.Limit = &v
 		return k.update("limit-key", change)
 	}})
 }

@@ -4,14 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/plugin"
+	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
@@ -29,6 +33,7 @@ type pluginDetail struct {
 type pluginInfo struct {
 	installed                       *extension
 	server                          library.PluginServer
+	serverScope                     string
 	version, publisher, description string
 	window                          *plugin.WindowSpec
 	hosted                          bool
@@ -54,6 +59,9 @@ func readPluginInfo(name string, exact bool) (*pluginInfo, error) {
 		info.installed = &p
 		if exact && p.enabled {
 			info.server = library.PluginServers()[plugin.Name(p.id)]
+			if info.server.Name != "" {
+				info.serverScope = pluginServerScope(info.server)
+			}
 		}
 		info.version = plugin.Installed(e.Spec)
 		dir := plugin.Target(e.Spec)
@@ -262,12 +270,12 @@ func (i *pluginInfo) render(c *ui.Context) {
 		}
 		reads := widgets.Fallback(strings.Join(w.Reads, "、"), "无")
 		if !i.installed.enabled || i.installed.flagged {
-			reads = "页面已停用 · 声明 " + reads
+			reads = "页面已停用，声明 " + reads
 		}
 		pluginFact(c, "页面读取权限", reads)
 	}
 	if i.requestsSkills {
-		pluginFact(c, "工具权限声明", plugin.SkillsRead+" · 仅适用于宿主加载的工具")
+		pluginFact(c, "工具权限声明", plugin.SkillsRead+"，仅适用于宿主加载的工具")
 	}
 	if len(i.unsupported) > 0 {
 		pluginFact(c, "不支持的权限", strings.Join(i.unsupported, "、"))
@@ -347,26 +355,61 @@ func (detail *pluginDetail) installedBody(c *ui.Context, d *Editor) {
 			d.Host.PromptSheet(nil)
 			d.Host.Navigate(core.Location{Section: "Library", Sub: "MCP 服务", Tab: "概览", Query: d.Base(), ResourceQuery: server.Name})
 		})
-		widgets.SwitchRow(c, "向 Agent 提供工具", server.On, false, func(on bool) { d.pluginToolAccess(*p, server, on) })
+		widgets.SwitchRow(c, "启用服务", server.On, false, func(on bool) { d.pluginToolAccess(*p, server, info.serverScope, on) })
+		widgets.Paragraph(c, info.serverScope)
 	}
 	detail.actions(c, d, func() { d.editPluginOptions(*p) })
 	info.render(c)
 }
 
-func (d *Editor) pluginToolAccess(p extension, server library.PluginServer, on bool) {
+func pluginServerScope(server library.PluginServer) string {
+	data, err := edit.Read(filepath.Join(settings.Dir(), "library.json"))
+	var saved library.Library
+	if err != nil || json.Unmarshal(data, &saved) != nil {
+		return ""
+	}
+	for _, s := range saved.MCP {
+		if s == nil || s.Name != server.Name || s.Plugin != server.Plugin || s.Hidden == server.On {
+			continue
+		}
+		status, ids := "已启用", s.Agents
+		if s.Hidden {
+			status, ids = "已禁用", s.Paused
+		}
+		projects := 0
+		for _, p := range saved.Projects {
+			if p != nil && len(p.Servers[s.Name]) > 0 {
+				projects++
+			}
+		}
+		if len(ids)+projects == 0 {
+			return status + "，未分配"
+		}
+		if len(ids) > 0 {
+			status += "，全局 " + strings.Join(ids, "、")
+		}
+		if projects > 0 {
+			status += fmt.Sprintf("，%d 个项目", projects)
+		}
+		return status
+	}
+	return ""
+}
+
+func (d *Editor) pluginToolAccess(p extension, server library.PluginServer, scope string, on bool) {
 	verb, note := "隐藏工具", "从所有 Agent 和 MCP Hub 撤下此服务，保留插件及原分配。"
 	if on {
-		verb, note = "启用工具", "恢复原分配。若没有已保存的分配，将提供给使用 Hub 的 Agent 或所有可用的 Agent。"
+		verb, note = "启用工具", "恢复原分配。没有原分配时仅启用服务，可在「查看工具与分配」中选择 Agent。"
 	}
 	var partial bool
-	s := core.Confirmation(verb+" · "+server.Name, note, verb, func() error {
+	s := core.Confirmation(verb+"  "+server.Name, scope+"\n"+note, verb, func() error {
 		if _, err := p.entry(); err != nil {
 			return err
 		}
-		if library.PluginServers()[server.Plugin] != server {
+		if scope == "" || library.PluginServers()[server.Plugin] != server || pluginServerScope(server) != scope {
 			return core.ErrChanged
 		}
-		result, err := library.PluginServerOn(server.Plugin, on)
+		result, err := library.ServerOn(server.Name, on)
 		if err != nil {
 			return err
 		}
@@ -430,7 +473,7 @@ func (d *Editor) editPluginOptions(p extension) {
 		}
 		return &core.Sheet{Back: true, Title: "插件选项", Submit: "保存", Body: func(c *ui.Context) {
 			widgets.Paragraph(c, p.name)
-			widgets.Area(c, "JSON 对象 · 最多 1 MiB", &text, 180)
+			widgets.Area(c, "JSON 对象，最多 1 MiB", &text, 180)
 		}, Apply: func(context.Context) (string, error) {
 			return p.id, p.saveOptions(entry.Options, text)
 		}, Success: d.pluginChanged}, nil

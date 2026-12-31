@@ -67,11 +67,11 @@ func (d *Dashboard) trayWindowPicker(c *ui.Context, q provider.SubscriptionQuota
 	var names []string
 	for _, w := range choices {
 		if allowance.TrayWindowIndex(w, current) >= 0 {
-			names = append(names, w.LineName())
+			names = append(names, windowCaption(w.LineName()))
 		}
 	}
 	if len(names) > 0 {
-		title = strings.Join(names, " · ")
+		title = strings.Join(names, "，")
 	}
 	set := func(kinds []string) {
 		windows := maps.Clone(d.TrayPrefs.Windows)
@@ -87,14 +87,14 @@ func (d *Dashboard) trayWindowPicker(c *ui.Context, q provider.SubscriptionQuota
 	}
 	key := "托盘时间窗口 " + allowance.CardID(q)
 	widgets.Tip(c, ui.ButtonBase(c.Key(key)).Label(key).Cursor(ui.CursorPointer).Height(28).Width(148).Radius(6).Background(widgets.Soft).Gap(6).PaddingX(8).
-		Disabled(d.Saving), "同一供应商的账号共用时间窗口  ·  "+title).PopoverMenuButton(func(m *ui.Menu) {
+		Disabled(d.Saving), "同一供应商的账号共用时间窗口  "+title).PopoverMenuButton(func(m *ui.Menu) {
 		if m.Item("自动选择").Checked(len(names) == 0).Chosen() {
 			set(nil)
 		}
 		m.Separator()
 		for _, w := range choices {
 			i := allowance.TrayWindowIndex(w, current)
-			if m.Item(w.LineName()).Checked(i >= 0).Chosen() {
+			if m.Item(windowCaption(w.LineName())).Checked(i >= 0).Chosen() {
 				next := slices.Clone(current)
 				if i >= 0 {
 					next = slices.Delete(next, i, i+1)
@@ -159,7 +159,7 @@ func (d *Dashboard) trayProviders() *core.Sheet {
 			id, _, _ := strings.Cut(ref, "|")
 			// A missing pin can include the raw login after the separator.
 			widgets.Row(c.Key(ref), 44).Gap(8).Children(func() {
-				widgets.Flex(widgets.Label(c, fmt.Sprintf("%s · 第 %d 项暂不可用", id, i+1), 13, widgets.Body))
+				widgets.Flex(widgets.Label(c, fmt.Sprintf("%s  第 %d 项暂不可用", id, i+1), 13, widgets.Body))
 				widgets.Button(c, "取消固定", false, func() {
 					d.Host.SaveTray("trayUsages", picks, traySelection(picks, ref, false))
 				}).Disabled(d.Saving)
@@ -239,7 +239,7 @@ func (d *Dashboard) TrayCardName(q provider.SubscriptionQuota) string {
 	title := widgets.Fallback(q.Name, q.Provider)
 	account, shared := d.accountParts(q)
 	if shared != "" {
-		title += " · " + shared
+		title += "  " + shared
 	}
 	return accountTitle(title, account)
 }

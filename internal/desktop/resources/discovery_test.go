@@ -72,8 +72,8 @@ func TestDiscoveryProjectsOnlyUnmanagedMetadata(t *testing.T) {
 		{Name: "format", Path: private, Prompt: private, Description: private, Agents: []string{"a"}},
 	}}
 	scan := newDiscovery(view, probe)
-	if len(scan.items) != 4 {
-		t.Fatalf("expected four distinct unmanaged entries, got %d", len(scan.items))
+	if len(scan.items) != 6 {
+		t.Fatalf("expected unmanaged entries including skipped and mergeable hooks, got %d", len(scan.items))
 	}
 	for i, item := range scan.items {
 		if strings.Contains(item.title()+item.source+item.warning, private) {
@@ -83,7 +83,10 @@ func TestDiscoveryProjectsOnlyUnmanagedMetadata(t *testing.T) {
 	if !strings.Contains(scan.items[0].source, "Agent One") || !strings.Contains(scan.items[0].source, "相同副本 c") || !strings.Contains(scan.items[0].warning, "b") || !strings.Contains(scan.items[1].warning, "Agent One") {
 		t.Fatal("source or conflict lost")
 	}
-	if scan.items[2].key != "entry" || scan.items[3].key != private {
+	if scan.items[2].skip == "" || scan.items[3].joins != "existing" || !strings.Contains(scan.items[3].warning, "沿用已有 Hook，补分配") {
+		t.Fatal("missing hook skip reason or merge target")
+	}
+	if scan.items[4].key != "entry" || scan.items[5].key != private {
 		t.Fatal("hook or command imported by display label")
 	}
 }
@@ -127,7 +130,7 @@ func TestDiscoverySelectionAndConfirmation(t *testing.T) {
 	}
 	click("筛选发现")
 	tt.Type("ALPHA")
-	if tt.HasText("技能 · other") {
+	if tt.HasText("技能  other") {
 		t.Fatal("search missed source filter")
 	}
 	click("全选无提示项")
@@ -137,9 +140,9 @@ func TestDiscoverySelectionAndConfirmation(t *testing.T) {
 	click("筛选发现")
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Key(0, ui.KeyBackspace)
-	click("选择 MCP 服务 · demo beta")
-	click("选择 命令 · format alpha")
-	click("选择 命令 · format beta")
+	click("选择 MCP 服务  demo beta")
+	click("选择 命令  format alpha")
+	click("选择 命令  format beta")
 	if !tt.HasText("已选 3 / 5") {
 		t.Fatal("same-name command choice was not exclusive", tt.Texts())
 	}
@@ -213,6 +216,20 @@ func TestDiscoveryPartialResults(t *testing.T) {
 	}
 	if !strings.Contains(r.items[4], "已导入，同步写入受阻") {
 		t.Fatal("sync issue missing on the imported hook")
+	}
+	if len(r.failed) != 2 || r.failed[0].key != "second" || r.failed[1].key != "key1" {
+		t.Fatal("a retry would replay committed imports")
+	}
+	host := &recycleDialog{}
+	d := &Library{Host: host}
+	scan.items = picked
+	retry := d.discoverySelection(&scan, "", r.failed)
+	if !groupTestView(retry).HasText("已选 2 / 5") {
+		t.Fatal("incorrect retry selection")
+	}
+	retry.SubmitLocal()
+	if groupTestView(host.sheet).HasText("first") {
+		t.Fatal("committed item in retry preview")
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

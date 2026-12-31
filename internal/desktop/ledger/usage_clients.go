@@ -117,7 +117,7 @@ func (d *Explorer) otherClients(c *ui.Context, groups []stats.Group, total int) 
 		cost += g.Cost
 	}
 	widgets.Rule(c)
-	widgets.Tip(c, widgets.Action(c, "其他客户端", func() {
+	widgets.Tip(c, widgets.TextAction(c, "其他客户端", func() {
 		d.otherOpen = !d.otherOpen
 		d.otherLimit = 0
 	}).FillWidth().Height(60).Gap(12), "每项占比低于 1%，且已闲置三天或排在前二十名之后").Children(func() {
@@ -127,7 +127,7 @@ func (d *Explorer) otherClients(c *ui.Context, groups []stats.Group, total int) 
 			widgets.Icon(c, "next", 15, widgets.Body)
 		}
 		widgets.Heading(c, "其他")
-		widgets.Flex(widgets.Label(c, widgets.Number(len(groups))+" 个客户端 · "+widgets.Number(calls)+" 次请求", 14, widgets.Body))
+		widgets.Flex(widgets.Label(c, widgets.Number(len(groups))+" 个客户端，"+widgets.Number(calls)+" 次请求", 14, widgets.Body))
 		widgets.Label(c, widgets.Pct(float64(tokens)/float64(total)), 14, widgets.Body)
 		widgets.Label(c, widgets.ShortNum(tokens)+" Token", 15, widgets.Ink).Width(128).TextAlign(ui.End)
 		widgets.Label(c, widgets.TrendLabel("预估费用", cost), 15, widgets.Ink).Width(100).TextAlign(ui.End)

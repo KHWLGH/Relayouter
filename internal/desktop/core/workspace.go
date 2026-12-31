@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -75,7 +76,7 @@ func ErrorText(err error) string {
 func ShowData[T any](reload func(), c *ui.Context, target *Dataset[T], render func(*ui.Context, *T)) {
 	if target.Issue != "" {
 		widgets.Action(c, "重试", reload).FillWidth().Height(48).Background(widgets.Shade).Children(func() {
-			widgets.Label(c, target.Issue+"   ·   点击重试", 14, widgets.Ink)
+			widgets.Label(c, target.Issue+"，点击重试", 14, widgets.Ink)
 		})
 	}
 	if target.Busy && target.Data == nil {
@@ -88,6 +89,7 @@ func ShowData[T any](reload func(), c *ui.Context, target *Dataset[T], render fu
 
 type Collection struct {
 	Selected, Search string
+	SearchTip        string
 	FocusSearch      bool
 	CategoryIcons    bool
 	Mark             func(string) string
@@ -126,13 +128,48 @@ func (d *Runtime) Split(c *ui.Context, menu *Collection, title string, items []w
 
 func (d *Runtime) SplitFiltered(c *ui.Context, menu *Collection, title string, filter func(string) []widgets.Item, selectRow func(string), detail func(string)) {
 	d.splitPane(c, menu, title, d.CollectionWidth(), func() []widgets.Item {
-		menu.searchInput(c, title, "搜索"+title)
 		filtered := filter(menu.Search)
+		widgets.Row(c, 30).Gap(4).Children(func() {
+			field := widgets.Flex(menu.searchInput(c, title, "搜索"+title))
+			// Some directories open a new page on selection. Keep their
+			// navigation explicit while the search field is being edited.
+			if selectRow == nil {
+				index := slices.IndexFunc(filtered, func(item widgets.Item) bool { return item.ID == menu.Selected })
+				menu.SearchKeys(field, filtered, max(0, index), func(id string) { menu.Selected = id })
+			}
+			widgets.Tip(c, field, menu.SearchTip)
+			if menu.Search != "" && len(filtered) > 0 {
+				widgets.Quick(c, "close", "清除"+title+"搜索", menu.ClearSearch)
+			}
+		})
 		if menu.Search != "" && len(filtered) == 0 {
 			widgets.Empty(c, "暂无匹配的"+title)
 		}
 		return filtered
 	}, selectRow, detail)
+}
+
+func (m *Collection) ClearSearch() {
+	m.Search, m.Revealed = "", ""
+	m.FocusSearch = true
+	m.Lists.ScrollTo(0, ui.Start)
+}
+
+func (m *Collection) SearchKeys(field ui.Element, items []widgets.Item, index int, choose func(string)) {
+	if index > 0 {
+		field.OnShortcut(0, ui.KeyUp, func() { choose(items[index-1].ID) })
+	}
+	if index+1 < len(items) {
+		field.OnShortcut(0, ui.KeyDown, func() { choose(items[index+1].ID) })
+	}
+	if m.Search != "" {
+		field.OnShortcut(0, ui.KeyEscape, m.ClearSearch).OnSubmit(func() {
+			if len(items) != 0 {
+				choose(items[index].ID)
+				m.ClearSearch()
+			}
+		})
+	}
 }
 
 func (m *Collection) searchInput(c *ui.Context, title, hint string) ui.Element {
@@ -181,6 +218,10 @@ func (d *Runtime) splitPane(c *ui.Context, menu *Collection, title string, width
 				height := float32(49)
 				if menu.Mark != nil {
 					height = 54
+					nameWidth, _ := c.MeasureText(0, ui.Span{Text: e.Name, Size: 14, Weight: 650, Font: widgets.Tokens.Font.En})
+					if nameWidth > width-50-widgets.ScrollGutter {
+						height = 68
+					}
 				} else if menu.CategoryIcons {
 					height = 36
 				}
@@ -195,7 +236,6 @@ func (d *Runtime) splitPane(c *ui.Context, menu *Collection, title string, width
 				}
 				if menu.Mark != nil {
 					b.Gap(9).PaddingX(8)
-					e.Note = strings.ReplaceAll(e.Note, "   /   ", " · ")
 				}
 				b.Children(func() {
 					if active {
@@ -210,7 +250,12 @@ func (d *Runtime) splitPane(c *ui.Context, menu *Collection, title string, width
 						return
 					}
 					widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
-						widgets.Tip(c, widgets.Label(c, e.Name, 14, widgets.Ink).FontWeight(650), e.Name)
+						if menu.Mark != nil {
+							name := ui.Text(c, e.Name).FillWidth().FontSize(14).TextColor(widgets.Ink).FontWeight(650).LineHeight(1.25).MaxLines(2)
+							widgets.Tip(c, name, e.Name)
+						} else {
+							widgets.Tip(c, widgets.Label(c, e.Name, 14, widgets.Ink).FontWeight(650), e.Name)
+						}
 						if menu.Mark != nil || e.Note != "" {
 							widgets.Tip(c, widgets.Label(c, e.Note, 12, widgets.Body), e.Note)
 						}
@@ -246,14 +291,19 @@ type Sheet struct {
 	SubmitLocal          func()
 	Success              func(string)
 	Working              bool
-	Dismiss              func()
-	Opened               func()
-	Transient            bool
+	// Dirty reports unsaved user edits when leaving a form. Evaluated on
+	// the UI thread only, never while Apply is running.
+	Dirty     func() bool
+	Dismiss   func()
+	Opened    func()
+	Transient bool
 	// Next builds a confirmation or selection after a read-only Apply.
 	// The opener stays on the stack with its draft and scroll position.
 	Next func() *Sheet
 	// Back keeps the opener alive until this step is cancelled or committed.
 	Back bool
+	// CommitsParent marks a review step that saves its immediate parent's draft.
+	CommitsParent bool
 	// Resume returns to a still-valid parent after a successful submission.
 	Resume bool
 	Scroll ui.ScrollState

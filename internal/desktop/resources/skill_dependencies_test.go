@@ -110,7 +110,7 @@ func TestSkillDependenciesGlobal(t *testing.T) {
 	if err != nil || !slices.Equal(dependencySkill(t, saved, "other").Agents, []string{"offline", "test-a", "test-b"}) {
 		t.Fatal("lost existing assignments", err)
 	}
-	if v := editorView(h.sheet); v.HasText("补全分配") || v.HasText("添加缺失技能") || !v.HasText("other · 已有技能，分配齐全") {
+	if v := editorView(h.sheet); v.HasText("补全分配") || v.HasText("添加缺失技能") || !v.HasText("other 已有技能，分配齐全") {
 		t.Fatal("stale action after completing assignments", v.Texts())
 	}
 }
@@ -273,7 +273,7 @@ func TestSkillDependenciesCurrentCallsAndSource(t *testing.T) {
 	writeFixtureSkill(t, library.SkillPath("alpha"), "alpha", body)
 	d.OpenSkillDependencies(readCatalog(t), "alpha")
 	text := strings.Join(editorView(h.sheet).Texts(), " ")
-	for _, part := range []string{"beta · 本机已禁用", "delta · 同名技能来自其他位置", "gamma · offline", "new"} {
+	for _, part := range []string{"beta  本机已禁用", "delta  同名技能来自其他位置", "gamma  offline", "new"} {
 		if !strings.Contains(text, part) || strings.Contains(text, "old") {
 			t.Fatal("stale or cross-source dependency", text)
 		}

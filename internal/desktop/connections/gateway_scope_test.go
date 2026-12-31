@@ -225,11 +225,17 @@ func TestProviderKeyAccess(t *testing.T) {
 		if text.HasText(token) || text.HasText(p.Key) {
 			t.Fatal("secret appeared in authorization picker")
 		}
+		if h.sheet.Dirty == nil || h.sheet.Dirty() {
+			t.Fatal("initial key access should be clean")
+		}
 		if err := text.Click("授权 Demo"); err != nil {
 			t.Fatal(err)
 		}
+		if !h.sheet.Dirty() {
+			t.Fatal("authorization change could be lost on close")
+		}
 		h.sheet.SubmitLocal()
-		if h.sheet.Apply == nil {
+		if h.sheet.Apply == nil || !h.sheet.CommitsParent {
 			t.Fatal("missing confirmation", h.sheet.Issue)
 		}
 		return h.sheet

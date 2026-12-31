@@ -28,9 +28,17 @@ func (d *Manager) replaceKey(p ProviderInfo, k provider.KeyInfo) {
 
 func (d *Manager) keyEntry(p ProviderInfo, replace *provider.KeyInfo) {
 	draft := credentialDraft{mode: "单把添加"}
-	s := &core.Sheet{Title: "添加上游密钥   /   " + p.Name, Submit: "添加", Success: d.Tell}
+	var bulk string
+	s := &core.Sheet{Title: "添加上游密钥   /   " + p.Name, Submit: "添加", Success: d.Tell, Back: true}
 	if replace != nil {
 		s.Title, s.Submit = "替换密钥", "替换"
+	}
+	s.Dirty = func() bool {
+		value := strings.TrimSpace(draft.value)
+		if replace != nil {
+			return value != "" && provider.KeyID(value) != replace.ID
+		}
+		return value != "" || strings.TrimSpace(bulk) != "" || strings.TrimSpace(draft.name) != "" || draft.protocol != ""
 	}
 	s.Body = func(c *ui.Context) {
 		widgets.KeyValue(c, "发送到", p.DisplayHost())
@@ -41,12 +49,12 @@ func (d *Manager) keyEntry(p ProviderInfo, replace *provider.KeyInfo) {
 		}
 		widgets.Row(c, 44).Children(func() {
 			widgets.ChoiceBar(c, "添加方式", draft.mode, widgets.Values([]string{"单把添加", "批量粘贴"}), false, func(mode string) {
-				draft.mode, draft.value, s.Issue = mode, "", ""
+				draft.mode, s.Issue = mode, ""
 			})
 		})
 		if draft.mode == "批量粘贴" {
-			widgets.Label(c, fmt.Sprintf("已识别 %d 把密钥，自动跳过重复项", len(provider.SplitKeys(draft.value))), 13, widgets.Body).MarginBottom(8)
-			ui.TextArea(c.Key("批量 API Key"), &draft.value).Password().Label("批量 API Key").
+			widgets.Label(c, fmt.Sprintf("已识别 %d 把密钥，自动跳过重复项", len(provider.SplitKeys(bulk))), 13, widgets.Body).MarginBottom(8)
+			ui.TextArea(c.Key("批量 API Key"), &bulk).Password().Label("批量 API Key").
 				Placeholder("每行一把，也可用逗号、分号或空格分隔").FillWidth().Height(115).
 				Padding(10).Border(1, widgets.Line).Background(widgets.Soft).Radius(5)
 		} else {
@@ -56,9 +64,13 @@ func (d *Manager) keyEntry(p ProviderInfo, replace *provider.KeyInfo) {
 		widgets.NamedChoice(c, "协议", &draft.protocol, keyProtocols)
 	}
 	s.Apply = func(ctx context.Context) (string, error) {
-		return draft.save(ctx, magpieapi.Local, p, replace)
+		input := draft
+		if input.mode == "批量粘贴" {
+			input.value = bulk
+		}
+		return input.save(ctx, magpieapi.Local, p, replace)
 	}
-	s.Dismiss = func() { draft.value = "" }
+	s.Dismiss = func() { draft, bulk = credentialDraft{}, "" }
 	d.Host.PromptSheet(s)
 }
 

@@ -127,6 +127,11 @@ func TestProviderModelBatchCommit(t *testing.T) {
 	if !slices.Equal(p.picks, []string{"manual", "x", "y"}) || !p.Allowed["auto-a"] || d.modelQuery != "" {
 		t.Fatal("multi-ID addition lost the selection or search", p.picks, p.patterns)
 	}
+	d.modelQuery = p.ID + "/manual"
+	d.addModel(p)
+	if _, err := h.sheet.Apply(t.Context()); err == nil || !slices.Equal(read().picks, p.picks) {
+		t.Fatal("searching by gateway ID saved a duplicate upstream model")
+	}
 	d.confirmModelBatch(p, []string{"extra"}, true, 0)
 	pending := h.sheet
 	ctx, cancel := context.WithCancel(t.Context())
@@ -355,6 +360,35 @@ func TestProviderModelChecks(t *testing.T) {
 	}
 }
 
+func TestProviderModelNarrowRow(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
+	d := Manager{Runtime: &core.Runtime{Ctx: t.Context()}}
+	m := widgets.Item{ID: "vendor/" + strings.Repeat("long-model-", 14) + "202612", Note: "128k 上下文"}
+	m.Name = m.ID
+	p := ProviderInfo{ID: "local", Ready: true, Allowed: map[string]bool{m.ID: true}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(widgets.WindowTheme)
+		ui.Column(c).Fill().Children(func() {
+			d.providerModelRow(c, p, m, 296)
+		})
+	}, 296, 110)
+	row, ok := tt.Find("复制模型 " + m.ID)
+	if !ok || row.W < 160 || row.H > 80 {
+		t.Fatalf("long model ID pushed actions out of the viewport: %+v", row)
+	}
+	m.Name = "长上下文"
+	p.accountAdded = map[string]bool{m.ID: true}
+	tt.Frame()
+	if _, ok := tt.Find(m.ID); !ok || !tt.HasText(m.Name) || !tt.HasText("由账号或密钥单独添加") {
+		t.Fatal("a fixed model must show both its alias and its upstream ID")
+	}
+	clickModelControl(t, tt, "模型操作 "+m.ID)
+	if !tt.HasText("查看模型请求") {
+		t.Fatal("missing request action in the narrow menu")
+	}
+}
+
 func TestProviderModelLayout(t *testing.T) {
 	testenv.IsolateAccounts(t)
 	widgets.LoadDesign()
@@ -362,7 +396,7 @@ func TestProviderModelLayout(t *testing.T) {
 	p := ProviderInfo{ID: "local", Name: "合成供应商", Host: "localhost", Mode: "selected", Ready: true, Allowed: map[string]bool{}}
 	for i := range 1000 {
 		id := fmt.Sprintf("model-%04d", i)
-		m := widgets.Item{ID: id, Name: id, Note: "128k 上下文 · 8k 输出"}
+		m := widgets.Item{ID: id, Name: id, Note: "128k 上下文，8k 输出"}
 		p.AllModels = append(p.AllModels, m)
 		if i%2 == 0 {
 			p.Models = append(p.Models, m)
@@ -370,7 +404,7 @@ func TestProviderModelLayout(t *testing.T) {
 			p.Allowed[id] = true
 		}
 	}
-	for _, size := range [][2]int{{560, 420}, {660, 600}, {1280, 760}} {
+	for _, size := range [][2]int{{490, 420}, {560, 420}, {660, 600}, {1280, 760}} {
 		for _, dark := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%dx%d/dark=%t", size[0], size[1], dark), func(t *testing.T) {
 				widgets.Theme(dark)
@@ -392,6 +426,9 @@ func TestProviderModelLayout(t *testing.T) {
 				}, size[0], size[1])
 				if dark {
 					tt.SetScale(2)
+				}
+				if r, ok := tt.Find("添加"); !ok || r.W < 24 {
+					t.Fatalf("search hid the add action label: %+v", r)
 				}
 				for _, row := range [][]string{
 					{"模型查找", "清除模型搜索", "拉取模型", "模型批量操作", "添加模型"},

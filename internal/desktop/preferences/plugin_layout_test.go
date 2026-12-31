@@ -16,7 +16,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 )
 
-const longPluginTitle = "请求分析与自定义日志导出工具 · Request Inspector for Development Teams"
+const longPluginTitle = "请求分析与自定义日志导出工具（Request Inspector for Development Teams）"
 
 func pluginLayoutFixture(d *Editor) *Configuration {
 	d.PluginPages.Data = &[]magpieapi.PluginPage{

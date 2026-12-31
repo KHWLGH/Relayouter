@@ -35,11 +35,18 @@ func TestSkillManagementAutoUpdate(t *testing.T) {
 		c.SetTheme(widgets.WindowTheme)
 		ui.Column(c).Fill().PaddingX(12).PaddingTop(117).Children(func() { d.LibraryView(c, d.Shelf.Data) })
 	}, 560, 420)
+	groupTestClick(t, page, "技能选项")
 	groupTestClick(t, page, "技能管理")
 	if h.sheet == nil || h.sheet.Title != "技能管理" {
 		t.Fatal("missing skill management panel")
 	}
-	groupTestClick(t, groupTestView(h.sheet), "自动更新")
+	manager := groupTestView(h.sheet)
+	for _, duplicate := range []string{groupAssign, groupWithdraw, skillTrash, skillEnable, skillDisable, skillUpdate} {
+		if manager.HasText(duplicate) {
+			t.Fatal("duplicate whole-library operation", duplicate)
+		}
+	}
+	groupTestClick(t, manager, "自动更新")
 	stale := h.sheet
 	catalog.Skills[0].Note = "concurrent edit"
 	writeCatalog(t, catalog)
@@ -74,11 +81,25 @@ func previewSkills(t *testing.T, h *resourceDialog) {
 	}
 }
 
+func openManagedSkillBatch(t *testing.T, d *Library, lib *ResourceLibrary, action string) {
+	t.Helper()
+	saved, err := lib.skillCatalog(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, batch := range managedSkillBatches(lib, saved, nil) {
+		if batch.action == action {
+			d.Host.PromptSheet(d.skillBatchSheet(lib, batch, nil, lib.applyManagedSkills))
+			return
+		}
+	}
+	t.Fatal("missing batch", action)
+}
+
 func TestSkillManagementBatchPreview(t *testing.T) {
 	d, h, catalog := skillManagerFixture(t)
 	d.ResourceQuery = "only a page filter"
-	d.skillManagement(d.Shelf.Data)
-	groupTestClick(t, groupTestView(h.sheet), skillDisable)
+	openManagedSkillBatch(t, d, d.Shelf.Data, skillDisable)
 	if !h.sheet.Transient {
 		t.Fatal("selection must not refresh the shelf")
 	}
@@ -114,8 +135,7 @@ func TestSkillManagementBatchPreview(t *testing.T) {
 	if _, err := h.sheet.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
 		t.Fatal("stale preview accepted", err)
 	}
-	d.skillManagement(readCatalog(t))
-	groupTestClick(t, groupTestView(h.sheet), skillDisable)
+	openManagedSkillBatch(t, d, readCatalog(t), skillDisable)
 	v = groupTestView(h.sheet)
 	groupTestClick(t, v, "选择技能 alpha")
 	groupTestClick(t, v, "选择技能 gamma")
@@ -141,8 +161,7 @@ func TestSkillManagementBatchPreview(t *testing.T) {
 
 func TestSkillManagementTrashAndPartialFailure(t *testing.T) {
 	d, h, _ := skillManagerFixture(t)
-	d.skillManagement(d.Shelf.Data)
-	groupTestClick(t, groupTestView(h.sheet), skillTrash)
+	openManagedSkillBatch(t, d, d.Shelf.Data, skillTrash)
 	v := groupTestView(h.sheet)
 	groupTestClick(t, v, "选择技能 alpha")
 	groupTestClick(t, v, "选择技能 beta")
@@ -219,13 +238,17 @@ func TestSkillManagementValidationAndReport(t *testing.T) {
 	catalog.Skills[1].Bundle = "plugin"
 	catalog.Skills[2].Source.Path = "../outside"
 	catalog.Skills[3].Source = nil
-	catalog.Skills[0].Gone = "yesterday"
+	catalog.Skills[3].Gone = "yesterday"
 	writeCatalog(t, catalog)
 	lib = readCatalog(t)
 	d.skillChecks = []skillCheck{
 		checkedSkill(catalog.Skills[0], library.SkillCheck{Name: "alpha", Status: "update"}),
 	}
 	d.skillManagement(lib)
+	if !groupTestView(h.sheet).HasText(skillGone) {
+		t.Fatal("missing special cleanup in skill management")
+	}
+	groupTestClick(t, groupTestView(h.sheet), "技能更新")
 	groupTestClick(t, groupTestView(h.sheet), skillUpdate)
 	v := groupTestView(h.sheet)
 	if !v.HasText("alpha") || v.HasText("beta") || v.HasText("gamma") || v.HasText("delta") {
@@ -237,7 +260,7 @@ func TestSkillManagementValidationAndReport(t *testing.T) {
 	if !strings.Contains(preview, "上次检查 有更新") || strings.Contains(preview, private) {
 		t.Fatal("missing previous check or exposed source", preview)
 	}
-	if _, err := lib.applyManagedSkills(t.Context(), skillGone, []string{"delta"}); err == nil {
+	if _, err := lib.applyManagedSkills(t.Context(), skillGone, []string{"alpha"}); err == nil {
 		t.Fatal("allowed removing a present skill as gone")
 	}
 	catalog.Skills[0].Commit = "1234567890abcdef"
@@ -246,6 +269,8 @@ func TestSkillManagementValidationAndReport(t *testing.T) {
 		t.Fatal("accepted stale update", err)
 	}
 	d.skillManagement(readCatalog(t))
+	groupTestClick(t, groupTestView(h.sheet), "技能更新")
+	groupTestClick(t, groupTestView(h.sheet), "更新范围 全部可重取")
 	groupTestClick(t, groupTestView(h.sheet), skillUpdate)
 	if strings.Contains(strings.Join(groupTestView(h.sheet).Texts(), " "), "上次检查") {
 		t.Fatal("displayed check from a different installed version")
@@ -287,11 +312,11 @@ func TestSkillManagementDiscovery(t *testing.T) {
 	scan := func() {
 		t.Helper()
 		d.skillManagement(readCatalog(t))
-		groupTestClick(t, groupTestView(h.sheet), "发现已有技能")
+		groupTestClick(t, groupTestView(h.sheet), "发现本机资源")
 		h.submit("开始扫描")
 	}
 	d.skillManagement(d.Shelf.Data)
-	groupTestClick(t, groupTestView(h.sheet), "发现已有技能")
+	groupTestClick(t, groupTestView(h.sheet), "发现本机资源")
 	if _, err := d.Shelf.Data.current(); err != nil {
 		t.Fatal("opening management triggered discovery", err)
 	}
@@ -303,9 +328,8 @@ func TestSkillManagementDiscovery(t *testing.T) {
 	if !v.HasText("found") || v.HasText("manual") {
 		t.Fatal("wrong scan results", v.Texts())
 	}
+	groupTestClick(t, v, "选择 技能  found 新发现  共享目录")
 	groupTestClick(t, v, skillTakeOver)
-	groupTestClick(t, groupTestView(h.sheet), "选择技能 found")
-	previewSkills(t, h)
 	text := strings.Join(groupTestView(h.sheet).Texts(), " ")
 	if !strings.Contains(text, "共享目录") || strings.Contains(text, root) {
 		t.Fatal("missing source or exposed path", text)
@@ -324,22 +348,21 @@ func TestSkillManagementDiscovery(t *testing.T) {
 		t.Fatal("accepted changed source")
 	}
 	scan()
-	groupTestClick(t, groupTestView(h.sheet), skillLeave)
-	groupTestClick(t, groupTestView(h.sheet), "选择技能 later")
-	previewSkills(t, h)
+	v = groupTestView(h.sheet)
+	groupTestClick(t, v, "选择 技能  later 新发现  共享目录")
+	groupTestClick(t, v, skillLeave)
 	h.submit("确认" + skillLeave)
 	saved, err := storedLibrary()
 	if err != nil || !slices.Contains(saved.FoundLeft, "later") {
 		t.Fatal("lost leave decision", err)
 	}
 	scan()
-	groupTestClick(t, groupTestView(h.sheet), skillTakeOver)
 	v = groupTestView(h.sheet)
 	if !v.HasText("已留在原处") || !v.HasText("新发现") {
 		t.Fatal("missing prior decision", v.Texts())
 	}
-	groupTestClick(t, v, "选择技能 found")
-	previewSkills(t, h)
+	groupTestClick(t, v, "选择 技能  found 新发现  共享目录")
+	groupTestClick(t, v, skillTakeOver)
 	h.submit("确认" + skillTakeOver)
 	if _, err := os.Lstat(filepath.Join(shared, "found")); !os.IsNotExist(err) {
 		t.Fatal("shared source still present", err)
@@ -348,10 +371,9 @@ func TestSkillManagementDiscovery(t *testing.T) {
 		t.Fatal("missing skill after takeover", err)
 	}
 	scan()
-	groupTestClick(t, groupTestView(h.sheet), skillImport)
-	groupTestClick(t, groupTestView(h.sheet), "选择技能 later")
-	previewSkills(t, h)
-	h.submit("确认" + skillImport)
+	groupTestClick(t, groupTestView(h.sheet), "选择 技能  later 已留在原处  共享目录")
+	h.sheet.SubmitLocal()
+	h.submit("确认导入")
 	if !linkedSkill("later") {
 		t.Fatal("regular import should keep the shared folder")
 	}
@@ -379,6 +401,8 @@ func TestSkillManagementOfflineUpdate(t *testing.T) {
 	catalog.Skills[0].Source = &library.Source{Kind: "git", Repo: "file:///" + filepath.ToSlash(source)}
 	writeCatalog(t, catalog)
 	d.skillManagement(readCatalog(t))
+	groupTestClick(t, groupTestView(h.sheet), "技能更新")
+	groupTestClick(t, groupTestView(h.sheet), "更新范围 全部可重取")
 	groupTestClick(t, groupTestView(h.sheet), skillUpdate)
 	groupTestClick(t, groupTestView(h.sheet), "选择技能 alpha")
 	previewSkills(t, h)
@@ -411,11 +435,11 @@ func TestSkillManagementScanScopeAndBackup(t *testing.T) {
 	open := func() {
 		t.Helper()
 		d.skillManagement(readCatalog(t))
-		groupTestClick(t, groupTestView(h.sheet), "发现已有技能")
+		groupTestClick(t, groupTestView(h.sheet), "发现本机资源")
 		h.submit("开始扫描")
-		groupTestClick(t, groupTestView(h.sheet), skillRemoveFound)
-		groupTestClick(t, groupTestView(h.sheet), "选择技能 found-backup")
-		previewSkills(t, h)
+		v := groupTestView(h.sheet)
+		groupTestClick(t, v, "选择 技能  found-backup 新发现  共享目录")
+		groupTestClick(t, v, skillRemoveFound)
 	}
 	open()
 	saved.Skills[0].Note = "concurrent edit"

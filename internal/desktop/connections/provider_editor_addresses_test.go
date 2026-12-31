@@ -165,6 +165,24 @@ func TestProviderOptionsLocalSheet(t *testing.T) {
 	if q.Chat != "http://127.0.0.1:4332/v1" || q.Responses != q.Chat || q.Decide != q.Chat || q.Anthropic != "http://127.0.0.1:4332" {
 		t.Fatal("normal save missed one of the local APIs")
 	}
+	d.editAddresses(id)
+	tt.Frame()
+	click("更多地址")
+	changeModelField(t, tt, "输入OpenAI Chat", "127.0.0.1:4333/tenant/v1")
+	changeModelField(t, tt, "输入OpenAI Responses", "file:///invalid")
+	if _, err := h.sheet.Apply(t.Context()); err == nil || savedProviderOptions(t, id).Chat != q.Chat {
+		t.Fatal("an invalid secondary URL allowed a partial server move")
+	}
+	changeModelField(t, tt, "输入OpenAI Responses", "http://127.0.0.1:4333/v1")
+	click("基础设置")
+	typeServer("127.0.0.1:4334")
+	if _, err := h.sheet.Apply(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	q = savedProviderOptions(t, id)
+	if q.Chat != "http://127.0.0.1:4334/tenant/v1" || q.Responses != "http://127.0.0.1:4333/v1" || q.Anthropic != "http://127.0.0.1:4334" {
+		t.Fatal("editing the local host and primary path together lost a protocol path")
+	}
 }
 
 func TestProviderOptionsWorkspaceRegions(t *testing.T) {

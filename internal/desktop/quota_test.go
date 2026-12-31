@@ -51,7 +51,7 @@ func TestResetConfirmationAndReconciliation(t *testing.T) {
 	d.ConfirmReset(q)
 	tt.Frame()
 	clickOn(t, tt, "选择重置卡")
-	clickOn(t, tt, "第 2 张  ·  长期有效")
+	clickOn(t, tt, "第 2 张  长期有效")
 	form := d.Dialog
 	msg, err := form.Apply(t.Context())
 	if err != nil || !strings.Contains(msg, "核实") || !slices.Equal(received, []string{"b"}) {
@@ -194,7 +194,7 @@ func TestQuotaCycleNavigation(t *testing.T) {
 	}
 	clickOn(t, tt, "prev 额度周期 "+id)
 	past := d.QuotaPlot(card, time.Now())
-	if past.Picked != 1 || len(past.Lines) != 1 || past.Lines[0].Name != "每周" || !tt.HasText("历史周期 · 期末读数") {
+	if past.Picked != 1 || len(past.Lines) != 1 || past.Lines[0].Name != "每周" || !tt.HasText("历史周期的期末读数") {
 		t.Fatalf("wrong historical card: %d lines, picked %d", len(past.Lines), past.Picked)
 	}
 	d.QuotaScroll.Y = 57

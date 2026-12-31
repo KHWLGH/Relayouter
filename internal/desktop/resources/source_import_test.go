@@ -195,6 +195,39 @@ func TestScopedSkillSourceCollision(t *testing.T) {
 	}
 }
 
+func TestSourceProjectSkillException(t *testing.T) {
+	project := &library.Project{Dir: t.TempDir(), Copy: true}
+	d, h := editorFixture(t, &library.Library{Projects: []*library.Project{project}})
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	dir := t.TempDir()
+	writeFixtureSkill(t, dir, "review", "Original")
+	if err := libraryResult(library.InstallSkills(dir, []string{""}, []string{"claude"})); err != nil {
+		t.Fatal(err)
+	}
+	if err := libraryResult(library.ProjectSkillsOff(project.Dir, []string{"review"}, []string{"claude"})); err != nil {
+		t.Fatal(err)
+	}
+	lib := readCatalog(t)
+	d.projectFilter = project.Dir
+	d.OpenResourceImport(lib, "技能")
+	readSourceForm(t, h, dir)
+	clickAccount(t, h, "选择技能 review")
+	clickAccount(t, h, "选择 claude")
+	h.sheet.SubmitLocal()
+	if !strings.Contains(h.sheet.Issue, "项目内禁用") {
+		t.Fatal("source picker ignored project exception", h.sheet.Issue)
+	}
+	clickAccount(t, h, "选择 claude")
+	clickAccount(t, h, "选择 codex")
+	h.sheet.SubmitLocal()
+	h.submit("确认导入")
+	saved, err := storedLibrary()
+	if err != nil || !slices.Equal(saved.Projects[0].SkillsOff["review"], []string{"claude"}) ||
+		!slices.Equal(saved.Projects[0].Skills["review"], []string{"codex"}) {
+		t.Fatal("project reuse changed the exception", err)
+	}
+}
+
 func TestProjectMarketKeepsScope(t *testing.T) {
 	project := &library.Project{Dir: t.TempDir(), Copy: true}
 	d, h := editorFixture(t, &library.Library{Projects: []*library.Project{project}})

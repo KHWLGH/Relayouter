@@ -38,6 +38,7 @@ type Configuration struct {
 	allowCount    int
 	actionCount   int
 	providerIssue string
+	updateProxy   string
 }
 
 type permission struct {
@@ -76,6 +77,16 @@ func ReadSettings(ctx context.Context) (*Configuration, error) {
 		allowCount: len(s.RedactAllow), actionCount: len(s.RedactActions)}
 	v.allowed, v.allowEnv = gateway.AllowIPs()
 	v.Fields = SettingsFields(s)
+	switch {
+	case s.UpdateProxy == "":
+		v.updateProxy = "跟随全局设置"
+	case s.UpdateProxy == "direct":
+		v.updateProxy = "直连"
+	case settings.IsProxyRef(s.UpdateProxy):
+		v.updateProxy = "已保存代理"
+	default:
+		v.updateProxy = "自定义地址"
+	}
 	fontOptions()
 	if s.SessionReads != nil {
 		v.future = s.SessionReads.All
@@ -302,12 +313,12 @@ func (d *Editor) editPreference(field Preference) {
 		case settings.OTel:
 			telemetry = x
 		}
-		return &core.Sheet{Title: field.Title, Body: func(c *ui.Context) {
+		initial, initialTelemetry := text, telemetry
+		return &core.Sheet{Title: field.Title, Dirty: func() bool {
+			return initial != text || !reflect.DeepEqual(initialTelemetry, telemetry)
+		}, Body: func(c *ui.Context) {
 			if key == "timeZone" {
 				widgets.Paragraph(c, "填写时区名称，如 Asia/Shanghai、America/New_York 或 UTC。留空跟随系统。")
-			} else {
-				widgets.KeyValue(c, "Magpie", key)
-				widgets.Rule(c)
 			}
 			switch orig.(type) {
 			case []string:
@@ -353,7 +364,7 @@ func (d *Editor) editPreference(field Preference) {
 			}
 			return "", saveSetting(key, orig, value)
 		}, Success: func(string) {
-			d.Tell("已保存 Magpie 设置")
+			d.Tell("已保存" + field.Title)
 			if key == "timeZone" {
 				d.Host.InvalidateUsage()
 			}
@@ -363,7 +374,8 @@ func (d *Editor) editPreference(field Preference) {
 
 func (d *Editor) editAllowed(old []string) {
 	value := strings.Join(old, "\n")
-	d.Host.PromptSheet(&core.Sheet{Title: "来源地址限制", Body: func(c *ui.Context) {
+	initial := value
+	d.Host.PromptSheet(&core.Sheet{Title: "来源地址限制", Dirty: func() bool { return value != initial }, Body: func(c *ui.Context) {
 		widgets.Paragraph(c, "每行一个 IP 地址或 CIDR 网段。清空将允许所有来源地址通过此项检查。")
 		widgets.Area(c, "允许的来源", &value, 220)
 	}, Apply: func(context.Context) (string, error) {

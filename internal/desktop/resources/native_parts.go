@@ -25,9 +25,9 @@ func nativeComponents(plugins []library.NativePlugin, hidden []string, kind, age
 		if slices.Contains(hidden, p.Agent) || agent != "" && agent != p.Agent || project != "" && p.Project != project {
 			continue
 		}
-		origin := p.AgentName + " · " + p.Name
+		origin := p.AgentName + "  " + p.Name
 		if p.Project != "" {
-			origin += " · " + filepath.Base(p.Project)
+			origin += "  " + filepath.Base(p.Project)
 		}
 		for _, part := range p.Parts {
 			if part.Kind != nativeKinds[kind] {

@@ -7,6 +7,9 @@ import (
 //go:embed relayouter.png
 var Icon []byte
 
+//go:embed relayouter.ico
+var WindowsIcon []byte
+
 //go:embed overhead.png
 var Overhead []byte
 
@@ -18,3 +21,6 @@ var Mono []byte
 
 //go:embed Relayouter.tokens.json
 var Tokens []byte
+
+//go:embed releases.md
+var Releases string

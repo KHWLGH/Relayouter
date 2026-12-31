@@ -114,8 +114,8 @@ func (d *Dashboard) quotaCheckins(c *ui.Context) {
 	}
 	widgets.Row(c, 46).Gap(12).Children(func() {
 		if len(d.offCheckins) > 0 {
-			name := fmt.Sprintf("已停用的供应商 · %d 个账号", len(d.offCheckins))
-			widgets.Flex(widgets.Action(c, "停用账号签到", func() { d.showOffCheckins = !d.showOffCheckins })).Gap(5).Height(34).Children(func() {
+			name := fmt.Sprintf("已停用的供应商 %d 个账号", len(d.offCheckins))
+			widgets.Flex(widgets.TextAction(c, "停用账号签到", func() { d.showOffCheckins = !d.showOffCheckins })).Gap(5).Height(34).Children(func() {
 				if d.showOffCheckins {
 					ui.Icon(c, widgets.DownIcon).Size(15, 15).TextColor(widgets.Body)
 				} else {
@@ -160,7 +160,7 @@ func (d *Dashboard) quotaCheckin(c *ui.Context, q provider.SubscriptionQuota) {
 			say += fmt.Sprintf("  +%g", r.Credit)
 		}
 		if r.Streak > 0 {
-			say += fmt.Sprintf("  ·  连续 %d 天", r.Streak)
+			say += fmt.Sprintf("，连续 %d 天", r.Streak)
 		}
 	} else if q.CheckinOff || !d.checkinAuto[q.CheckinBy] {
 		say = "已关闭自动签到"
@@ -314,7 +314,7 @@ func (d *Dashboard) runCheckins(cards []provider.SubscriptionQuota) {
 			d.checking = false
 			d.checkProgress = ""
 			d.checkResults = completed
-			d.Tell(strings.Join(summary, " · "))
+			d.Tell(strings.Join(summary, "，"))
 			if len(d.pending) > 0 || d.queuedAll {
 				d.DrainQuotaRefresh()
 			} else {
@@ -438,7 +438,7 @@ func (d *Dashboard) ConfirmReset(q provider.SubscriptionQuota) {
 		if card.Until != nil {
 			until = card.Until.Local().Format("2006/01/02 15:04") + " 到期"
 		}
-		choices = append(choices, widgets.NamedValue{Value: card.ID, Name: fmt.Sprintf("第 %d 张  ·  %s", i+1, until)})
+		choices = append(choices, widgets.NamedValue{Value: card.ID, Name: fmt.Sprintf("第 %d 张  %s", i+1, until)})
 	}
 	if len(choices) == 0 && len(q.Resets.Each) > 0 {
 		d.Tell("请先刷新该账号的重置卡")
@@ -447,7 +447,7 @@ func (d *Dashboard) ConfirmReset(q provider.SubscriptionQuota) {
 	if len(choices) == 0 {
 		label := "最先到期的一张"
 		if q.Resets.Until != nil {
-			label += "  ·  " + q.Resets.Until.Local().Format("2006/01/02 15:04") + " 到期"
+			label += "  " + q.Resets.Until.Local().Format("2006/01/02 15:04") + " 到期"
 		}
 		choices = []widgets.NamedValue{{Value: "", Name: label}}
 	}

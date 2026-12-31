@@ -151,7 +151,7 @@ func (d *desktop) usagePage(c *ui.Context, width float32) {
 			widgets.Action(c, "重试读取账本", d.retryLedger).Height(38).PaddingX(12).Gap(12).FillWidth().Background(widgets.Shade).Children(func() {
 				widgets.Tip(c, widgets.Flex(widgets.Label(c, msg, 14, widgets.Ink)), msg)
 				if width >= 690 && d.Page != nil && d.Page.Query == d.Query {
-					widgets.Label(c, "显示上次成功读取的数据 · "+d.Page.Updated.Local().Format("01/02 15:04"), 13, widgets.Body)
+					widgets.Label(c, "上次成功读取于 "+d.Page.Updated.Local().Format("01/02 15:04"), 13, widgets.Body)
 				}
 				widgets.Icon(c, "refresh", 16, widgets.Body)
 			})

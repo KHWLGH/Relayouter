@@ -52,7 +52,7 @@ func (d *Library) shareArtifact(a *artifact.Artifact) {
 			if s.address == "" {
 				widgets.LinkRow(c, "发布最新版本", s.site, func() { d.publishArtifact(a, s) })
 			} else {
-				widgets.LinkRow(c, fmt.Sprintf("复制链接 · v%d", s.version), s.address, func() { d.CopyText(s.address) })
+				widgets.LinkRow(c, fmt.Sprintf("复制 v%d 链接", s.version), s.address, func() { d.CopyText(s.address) })
 				if v := a.Latest(); v != nil && v.N != s.version {
 					widgets.LinkRow(c, "更新分享", fmt.Sprintf("发布到 v%d", v.N), func() { d.publishArtifact(a, s) })
 				}
@@ -129,7 +129,7 @@ func (d *Library) lanActions(c *ui.Context, a *artifact.Artifact, lan artifact.L
 		title, note, change = "停止局域网分享", "现有局域网链接将失效", artifact.UnshareLAN
 	}
 	widgets.LinkRow(c, title, note, func() {
-		d.confirmShare(a, title, "「"+a.Title+"」  ·  "+note, title, func(context.Context) (string, error) {
+		d.confirmShare(a, title, "「"+a.Title+"」  "+note, title, func(context.Context) (string, error) {
 			live, err := artifact.LANShared(a.ID)
 			if err != nil {
 				return "", err
@@ -187,7 +187,7 @@ func (d *Library) shareAccess(a *artifact.Artifact, s publicShare) {
 			if state.Access == "invited" {
 				scope = "仅受邀者"
 			}
-			widgets.LinkRow(c, "访问范围", scope+" · "+widgets.NameOf(shareRoles, state.DefaultRole), func() {
+			widgets.LinkRow(c, "访问范围", scope+"  "+widgets.NameOf(shareRoles, state.DefaultRole), func() {
 				d.editAccess(a, s, state)
 			})
 			widgets.LinkRow(c, "添加邀请", "邮箱或一次性邀请链接", func() { d.inviteMember(a, s) })
@@ -201,7 +201,7 @@ func (d *Library) shareAccess(a *artifact.Artifact, s publicShare) {
 				widgets.SectionLabel(c, "已邀请")
 				for _, item := range state.ACL {
 					name := widgets.Fallback(item.Label, item.Subject)
-					widgets.LinkRow(c.Key(item.Subject), name, widgets.NameOf(shareRoles, item.Role)+" · 移除", func() {
+					widgets.LinkRow(c.Key(item.Subject), name, widgets.NameOf(shareRoles, item.Role)+"  移除", func() {
 						form := core.Confirmation("移除成员", "移除「"+name+"」对这份作品的访问权限。", "移除", nil)
 						form.Apply = func(ctx context.Context) (string, error) {
 							_, err := artifact.SetShareAccess(ctx, a.ID, artifact.ShareAccessPatch{Remove: item.Subject})
@@ -214,7 +214,7 @@ func (d *Library) shareAccess(a *artifact.Artifact, s publicShare) {
 			if len(state.Links) > 0 {
 				widgets.SectionLabel(c, "有效邀请链接")
 				for _, link := range state.Links {
-					label := fmt.Sprintf("%s · 已用 %d/%d", widgets.NameOf(shareRoles, link.Role), link.Uses, link.MaxUses)
+					label := fmt.Sprintf("%s  已用 %d/%d", widgets.NameOf(shareRoles, link.Role), link.Uses, link.MaxUses)
 					widgets.LinkRow(c.Key(link.ID), label, "撤销邀请链接", func() {
 						form := core.Confirmation("撤销邀请链接", label+"\n"+link.ID, "撤销", nil)
 						form.Apply = func(ctx context.Context) (string, error) {

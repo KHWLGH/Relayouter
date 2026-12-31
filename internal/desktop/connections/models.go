@@ -47,7 +47,7 @@ func modelTargets(ctx context.Context, allowed func(string) bool) ([]widgets.Nam
 		}
 		item := catalogItem(entry)
 		items[item.ID] = item
-		name := item.ID + "   ·   " + item.Note
+		name := item.ID + "（" + item.Note + "）"
 		if item.Name != item.ID && item.Name != entry.Model {
 			name += "   " + item.Name
 		}
@@ -106,9 +106,9 @@ func (p *ProviderInfo) readModels(source *provider.Provider, cfg *settings.Setti
 		if choice := strings.TrimSpace(cfg.ModelProxies[ref]); choice != "" {
 			switch choice {
 			case "direct":
-				detail = append(detail, "模型代理 · 直连")
+				detail = append(detail, "模型直连")
 			case provider.ModelProxyGlobal:
-				detail = append(detail, "模型代理 · 跟随全局")
+				detail = append(detail, "使用全局代理")
 			default:
 				detail = append(detail, "独立模型代理")
 			}
@@ -152,7 +152,7 @@ func (p *ProviderInfo) readModels(source *provider.Provider, cfg *settings.Setti
 		if m.Name != "" && m.Name != m.ID && m.Name != name {
 			detail = append(detail, m.Name)
 		}
-		return widgets.Item{ID: m.ID, Name: name, Note: strings.Join(detail, " · ")}
+		return widgets.Item{ID: m.ID, Name: name, Note: strings.Join(detail, "，")}
 	}
 	p.AllModels = make([]widgets.Item, 0, len(available))
 	listed := make(map[string]int, len(available))
@@ -230,6 +230,9 @@ func saveSelection(p ProviderInfo, mode string, ids, patterns []string) error {
 
 // An explicitly empty selection must not silently restore all models.
 func (p ProviderInfo) saveModels(ctx context.Context, mode string, ids, patterns []string) error {
+	// SavePicks rewrites the provider, including its endpoints and keys.
+	keySettingsMu.Lock()
+	defer keySettingsMu.Unlock()
 	current, err := p.currentModels(ctx)
 	if err != nil {
 		return err
@@ -395,12 +398,11 @@ func (d *Manager) providerModels(c *ui.Context, p ProviderInfo) {
 	}
 	busy := d.Saving || d.Providers.Busy
 	toolbar := widgets.Row(c.Key(p.ID), 45).Gap(5)
-	list := ui.Local(toolbar, "模型列表", func() modelList { return modelList{} })
+	list := &d.modelList
 	toolbar.Children(func() {
 		hint := fmt.Sprintf("搜索 %d 个模型", len(p.AllModels))
 		search := widgets.Tip(c, widgets.Flex(widgets.SearchField(c, "模型查找", &d.modelQuery, hint)).Label("模型查找"), "搜索模型   Ctrl F")
 		if d.focusModels {
-			list.filter = ""
 			search.Focus()
 			d.focusModels = false
 		}
@@ -415,11 +417,11 @@ func (d *Manager) providerModels(c *ui.Context, p ProviderInfo) {
 		widgets.Button(c, "批量", false, nil).Label("模型批量操作").Disabled(busy).PopoverMenuButton(func(menu *ui.Menu) {
 			d.modelBatchMenu(menu, p, list.rows(p, d.modelQuery), list.filter)
 		})
-		if width < 330 || d.modelQuery != "" {
-			widgets.Quick(c, "plus", "添加模型", func() { d.addModel(p) }).Disabled(busy)
-		} else {
-			widgets.IconButton(c, "plus", "添加", true, func() { d.addModel(p) }).Label("添加模型").Disabled(busy)
+		icon := "plus"
+		if width < 330 {
+			icon = ""
 		}
+		widgets.IconButton(c, icon, "添加", true, func() { d.addModel(p) }).Label("添加模型").Disabled(busy)
 	})
 	widgets.Row(c, 38).Gap(5).Children(func() {
 		choose := func(mode string) {
@@ -429,32 +431,48 @@ func (d *Manager) providerModels(c *ui.Context, p ProviderInfo) {
 			}
 			d.changeModelMode(p, mode)
 		}
-		if width < 485 {
-			widgets.SelectValue(c, "模型范围", p.Mode, modelModes, choose).Width(102).Disabled(busy)
+		count := fmt.Sprintf("已选 %d / %d", len(p.Models), len(p.AllModels))
+		countTip := count + "，点击切换仅看已选模型"
+		if width < 345 {
+			count = fmt.Sprintf("已选 %d", len(p.Models))
+		}
+		countWidth, _ := c.MeasureText(0, ui.Span{Text: count, Size: 13, Font: c.Theme().Font, Weight: 650})
+		const pickerWidth = 96
+		// Reserve the filter, three gaps and the count button's padding.
+		if !widgets.FitsChoices(c, modelModes, width-pickerWidth-15-countWidth-16) {
+			widgets.SelectValue(c, "模型范围", p.Mode, modelModes, choose).Width(pickerWidth).Disabled(busy)
 		} else {
 			widgets.Tip(c, widgets.ChoiceBar(c, "模型范围", p.Mode, modelModes, busy, choose),
 				"默认使用 Magpie 推荐范围，选择「仅统计」停用全部模型")
 		}
 		ui.Spacer(c)
 		widgets.PickValue(c, "模型筛选", "sort", widgets.NameOf(modelFilters, list.filter), list.filter, modelFilters,
-			func(next string) { list.filter = next }).Width(102)
-		count := fmt.Sprintf("%d / %d", len(p.Models), len(p.AllModels))
+			func(next string) { list.filter = next }).Width(pickerWidth)
 		widgets.Tip(c, widgets.Segment(c, "仅看已选模型", count, list.filter == "on", func() {
 			if list.filter == "on" {
 				list.filter = ""
 			} else {
 				list.filter = "on"
 			}
-		}), "已选 / 总数，点击切换仅看已选模型")
+		}), countTip)
 	})
 	widgets.Rule(c)
 	shown := list.rows(p, d.modelQuery)
 	if len(shown) == 0 {
-		message := "没有匹配的模型"
 		if len(p.AllModels) == 0 {
-			message = "暂无模型，可按 ID 添加"
+			widgets.Empty(c, "暂无模型，可按 ID 添加")
+			return
 		}
-		widgets.Empty(c, message)
+		if list.filter == "" {
+			widgets.Empty(c, "没有匹配的模型")
+			return
+		}
+		widgets.Flex(ui.Column(c)).FillWidth().Center().Gap(8).Children(func() {
+			widgets.Label(c, "没有匹配的模型", 15, widgets.Body)
+			widgets.Button(c, "清除搜索和筛选", false, func() {
+				d.modelQuery, list.filter = "", ""
+			})
+		})
 		return
 	}
 	listKey := p.ID + "/" + list.filter + "/" + d.modelQuery
@@ -541,7 +559,7 @@ func (d *Manager) providerModelRow(c *ui.Context, p ProviderInfo, m widgets.Item
 			}
 		}
 	}
-	widgets.Row(c, 48).Gap(4).PaddingX(3).Children(func() {
+	ui.Row(c).FillWidth().MinHeight(52).Shrink(0).AlignItems(ui.Center).Gap(4).Padding(3, 2).Children(func() {
 		checked := on
 		ui.Checkbox(c.Key(m.ID), &checked, "").Label("提供 " + m.ID).
 			Disabled(busy || fixed || !on && p.noAPI[m.ID]).OnChange(func() {
@@ -553,31 +571,35 @@ func (d *Manager) providerModelRow(c *ui.Context, p ProviderInfo, m widgets.Item
 			note = "由账号或密钥单独添加"
 		case !on && p.noAPI[m.ID]:
 			note = "缺少对应 API 地址"
-		case m.Name != m.ID:
-			note = m.ID
 		case p.matched[m.ID]:
 			note = "自动匹配"
+		case m.Name != m.ID:
+			note = ""
 		}
-		copyModel := widgets.Flex(widgets.TextAction(c, "复制模型 "+m.ID, func() { d.CopyText(m.ID) })).PopoverMenu(menu).Height(44)
-		widgets.Tip(c, copyModel, strings.TrimSpace("复制 "+m.ID+"   "+m.Note)).Children(func() {
+		hint := "复制 " + m.ID
+		if m.Name != m.ID {
+			hint += "\n" + m.Name
+		}
+		copyModel := widgets.Flex(widgets.TextAction(c, "复制模型 "+m.ID, func() { d.CopyText(m.ID) })).PopoverMenu(menu).PaddingY(5)
+		widgets.Tip(c, copyModel, strings.TrimSpace(hint+"\n"+m.Note)).Children(func() {
 			widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
-				widgets.Label(c, m.Name, 14, widgets.Ink).FontWeight(600)
+				ui.Text(c, m.Name).FillWidth().FontSize(14).FontWeight(600).LineHeight(1.27).TextColor(widgets.Ink).MaxLines(2).TruncateMiddle()
+				if m.Name != m.ID {
+					widgets.Label(c, m.ID, 12, widgets.Body).FillWidth().TruncateMiddle()
+				}
 				if note != "" && note != m.Name {
-					widgets.Tip(c, widgets.Label(c, note, 12, widgets.Body), note)
+					providerText(c, note, 12, 400, widgets.Body)
 				}
 			})
 		})
-		if width >= 490 {
-			widgets.Quick(c, "copy", "复制网关模型 ID", func() { d.CopyText(ref) })
-		}
 		if p.Ready && on {
 			d.assignModel(c, ref)
 		}
+		if width >= 490 {
+			widgets.Quick(c, "copy", "复制网关模型 ID", func() { d.CopyText(ref) })
+		}
 		if width >= 350 {
 			widgets.Quick(c, "02-Requests", "查看模型请求", requests)
-		}
-		if width >= 400 {
-			widgets.Quick(c, "edit", "设置模型别名", func() { d.modelAlias(p, m) }).Disabled(busy || !on)
 		}
 		widgets.Quick(c, "test", "测试此模型", func() {
 			d.testProviderModels(p, []string{m.ID})
@@ -587,8 +609,19 @@ func (d *Manager) providerModelRow(c *ui.Context, p ProviderInfo, m widgets.Item
 }
 
 func (d *Manager) addModel(p ProviderInfo) {
-	input := d.modelQuery
-	d.Host.PromptSheet(&core.Sheet{Title: "添加模型", Submit: "添加模型", Body: func(c *ui.Context) {
+	initial := strings.TrimSpace(d.modelQuery)
+	// Search also accepts gateway references. Prefer a literal upstream
+	// ID when the vendor itself uses the provider's namespace.
+	if id, ok := strings.CutPrefix(initial, p.ID+"/"); ok {
+		known := func(id string) bool {
+			return slices.ContainsFunc(p.AllModels, func(m widgets.Item) bool { return m.ID == id })
+		}
+		if known(id) && !known(initial) {
+			initial = id
+		}
+	}
+	input := initial
+	d.Host.PromptSheet(&core.Sheet{Title: "添加模型", Submit: "添加模型", Dirty: func() bool { return input != initial }, Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "供应商", p.Name)
 		widgets.Area(c, "上游模型 ID   /   每行一个或以逗号分隔", &input, 105)
 		widgets.Paragraph(c, "添加后使用自选范围，保留当前模型和自动匹配条件。")
@@ -633,7 +666,10 @@ func (d *Manager) editModelSelection(p ProviderInfo, matches []widgets.Item) {
 		return out
 	}
 	candidates := selectable(matches)
-	d.Host.PromptSheet(&core.Sheet{Title: "批量编辑模型", Body: func(c *ui.Context) {
+	initialIDs, initialPatterns := ids, patterns
+	d.Host.PromptSheet(&core.Sheet{Title: "批量编辑模型", Dirty: func() bool {
+		return ids != initialIDs || patterns != initialPatterns
+	}, Body: func(c *ui.Context) {
 		widgets.Paragraph(c, "每行填写一个模型 ID 或匹配条件。全部清空后仅保留用量监控。")
 		widgets.Row(c, 36).Gap(8).Children(func() {
 			widgets.Button(c, "填入全部", false, func() { ids = strings.Join(selectable(p.AllModels), "\n") })

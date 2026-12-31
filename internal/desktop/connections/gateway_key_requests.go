@@ -49,7 +49,7 @@ func (d *Manager) gatewayRequestSettings(c *ui.Context, k Caller) {
 		if k.NoQueue {
 			mode = "超出拒绝"
 		}
-		requests = fmt.Sprintf("%d 个 · %s", k.MaxConcurrency, mode)
+		requests = fmt.Sprintf("%d 个，%s", k.MaxConcurrency, mode)
 	}
 	widgets.LinkRow(c, "并发限制", requests, func() {
 		d.editKeyNumber(k, "concurrency-key", "同时进行的请求数", k.MaxConcurrency, access.MaxKeyConcurrency,
@@ -129,7 +129,7 @@ func (d *Manager) gatewayRedaction(c *ui.Context, k Caller) {
 	panel.Children(func() {
 		switch {
 		case data.Issue != "":
-			widgets.LinkRow(c, "请求脱敏", "默认值读取失败 · 重试", reload)
+			widgets.LinkRow(c, "请求脱敏", "重试读取默认值", reload)
 		case data.Busy:
 			widgets.KeyValue(c, "请求脱敏", "正在读取…")
 		default:
@@ -143,7 +143,7 @@ func (d *Manager) gatewayRedactionChoice(c *ui.Context, k Caller, enabled *bool)
 	hint := redactionPriority
 	if k.Issuer != "" {
 		if d.Gate.Data != nil && d.Gate.Data.Callers[k.Issuer].Redact == access.RedactOn {
-			options[0].Name = "跟随 · 签发方开启"
+			options[0].Name = "跟随（签发方开启）"
 			hint = "签发密钥已开启脱敏，临时密钥关闭时仍受此约束。" + hint
 		} else {
 			hint += "签发密钥开启脱敏时，临时密钥也随之开启。"
@@ -173,8 +173,11 @@ func (d *Manager) setGatewaySetting(k Caller, action string, in access.Change) {
 }
 
 func (d *Manager) editKeyNumber(k Caller, action, title string, current, maximum int, help string) {
-	count, skip := strconv.Itoa(current), k.NoQueue
-	d.Host.PromptSheet(&core.Sheet{Title: title, Body: func(c *ui.Context) {
+	initial := strconv.Itoa(current)
+	count, skip := initial, k.NoQueue
+	d.Host.PromptSheet(&core.Sheet{Title: title, Dirty: func() bool {
+		return strings.TrimSpace(count) != initial || skip != k.NoQueue
+	}, Body: func(c *ui.Context) {
 		k.sharedNote(c)
 		widgets.Paragraph(c, help)
 		widgets.Input(c, title, fmt.Sprintf("0 至 %d", maximum), &count).Label("输入" + title)
@@ -202,7 +205,9 @@ func (d *Manager) editKeyNumber(k Caller, action, title string, current, maximum
 func (d *Manager) editGatewayEffort(k Caller) {
 	low, high := k.EffortMin, k.EffortMax
 	levels := append([]widgets.NamedValue{{Name: "不限"}}, widgets.Values(catalog.EffortRank[1:])...)
-	d.Host.PromptSheet(&core.Sheet{Title: "推理强度", Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Title: "推理强度", Dirty: func() bool {
+		return low != k.EffortMin || high != k.EffortMax
+	}, Body: func(c *ui.Context) {
 		k.sharedNote(c)
 		widgets.Paragraph(c, "超出范围的请求会调整到最近的边界。上下限相同时使用固定强度。")
 		ui.Row(c).FillWidth().Gap(12).Children(func() {

@@ -45,10 +45,10 @@ func managedSkillBatches(lib *ResourceLibrary, saved *library.Library, checks ma
 			if batch.action == skillUpdate {
 				row.Note = s.Source.Kind
 				if s.Commit != "" {
-					row.Note += " · 本机版本 " + shortCommit(s.Commit)
+					row.Note += "  本机版本 " + shortCommit(s.Commit)
 				}
 				if v, ok := checks[s.Name]; ok && v.dir == dir && v.version == skillVersion(s) {
-					row.Note += " · 上次检查 " + v.status()
+					row.Note += "  上次检查 " + v.status()
 				}
 			}
 			batch.rows = append(batch.rows, row)

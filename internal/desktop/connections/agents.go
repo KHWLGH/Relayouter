@@ -31,9 +31,20 @@ func (d *Manager) OpenAgentField(id, tab, field string) {
 
 func (d *Manager) AgentView(c *ui.Context, catalog *AgentCatalog) {
 	if len(catalog.Items) == 0 {
-		widgets.Empty(c, "尚未检测到本机 Agent")
-		widgets.Paragraph(c, strings.Join(catalog.supported, "    /    "))
-		widgets.Button(c, "重新检测", false, d.Host.Reload)
+		widgets.EmptyPage(c).Children(func() {
+			widgets.EmptyScene(c, widgets.Platform, "尚未检测到本机 Agent")
+			widgets.Row(c, 38).Gap(10).Justify(ui.Center).Children(func() {
+				if len(catalog.supported) > 0 {
+					widgets.Button(c, "支持的客户端", false, func() {
+						d.Host.PromptSheet(&core.Sheet{Title: "支持的客户端", Body: func(c *ui.Context) {
+							widgets.Paragraph(c, strings.Join(catalog.supported, "、"))
+						}})
+					})
+				}
+				widgets.Button(c, "手动接入网关", false, d.ConnectGuide)
+				widgets.IconButton(c, "refresh", "重新检测", true, d.Host.Reload).Disabled(d.Agents.Busy)
+			})
+		})
 		return
 	}
 	widgets.Flex(ui.Row(c.Key("本机 Agent"))).FillWidth().MinHeight(0).AlignItems(ui.Stretch).Gap(widgets.PaneGap(d.ContentWidth)).Children(func() {
@@ -41,6 +52,7 @@ func (d *Manager) AgentView(c *ui.Context, catalog *AgentCatalog) {
 		if a, ok := catalog.Agents[id]; ok {
 			widgets.Flex(ui.Column(c.Key(id))).Children(func() {
 				d.agentHeader(c, catalog, a)
+				a.Name = widgets.MagpieCaption(a.Name)
 				d.agentDetail(c, a)
 			})
 		} else {
@@ -54,17 +66,21 @@ func (d *Manager) AgentView(c *ui.Context, catalog *AgentCatalog) {
 func (d *Manager) agentHeader(c *ui.Context, catalog *AgentCatalog, a AgentInfo) {
 	width := d.DetailWidth()
 	busy := d.Saving || d.Agents.Busy
-	wire := "接入网关"
-	if a.Connected {
-		wire = "断开接入"
+	name, status := widgets.MagpieCaption(a.Name), a.status()
+	brandSize, actionGap := float32(31), float32(4)
+	if width < 380 {
+		brandSize, actionGap = 25, 2
+		if base, profile, ok := strings.Cut(a.Name, " · "); ok {
+			name, status = base, status+"  "+widgets.MagpieCaption(profile)
+		}
 	}
-	widgets.Row(c, 52).Gap(7).Children(func() {
-		widgets.Brand(c, a.ID, widgets.Fallback(d.Clients.Icons[a.ID], a.Icon), 31)
+	widgets.Row(c, 48).Gap(6).Children(func() {
+		widgets.Brand(c, a.ID, widgets.Fallback(d.Clients.Icons[a.ID], a.Icon), brandSize)
 		widgets.Flex(ui.Column(c)).Gap(2).Children(func() {
-			widgets.Tip(c, widgets.Label(c, a.Name, 16, widgets.Ink).FontWeight(680), a.Name)
-			widgets.Tip(c, widgets.Label(c, a.status(), 12, widgets.Body), a.status())
+			widgets.Tip(c, widgets.Label(c, name, 16, widgets.Ink).FontWeight(680).TruncateMiddle(), widgets.MagpieCaption(a.Name)+"\n"+a.ID)
+			widgets.Tip(c, widgets.Label(c, status, 12, widgets.Body).TruncateMiddle(), status)
 		})
-		ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(4).Children(func() {
+		ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(actionGap).Children(func() {
 			d.Host.PluginActions(c, "agent", a.ID, a.Name)
 			if len(a.Options) != 0 && (len(catalog.Quick) == 0 || catalog.Quick[0] != a.ID) {
 				tip := "移到 Agent 列表和托盘首位"
@@ -73,14 +89,24 @@ func (d *Manager) agentHeader(c *ui.Context, catalog *AgentCatalog, a AgentInfo)
 				}
 				widgets.Quick(c, "up", tip, func() {
 					d.agentMenu.Revealed = ""
-					d.Host.Change(a.Name+" 已移到首位", a.moveFirst)
+					d.Host.Change(widgets.MagpieCaption(a.Name)+" 已移到首位", a.moveFirst)
 				}).Disabled(busy)
 			}
-			identityAction(c, width < 493, "model", "模型列表", func() { d.editAgentModels(a) }).Disabled(busy)
-			identityAction(c, width < 410 && a.Connected, "03-Providers", wire, func() { d.wireAgent(a) }).Disabled(busy)
+			identityAction(c, width < 510, "model", "模型列表", func() { d.editAgentModels(a) }).Disabled(busy)
+			wire := func() { d.wireAgent(a) }
+			if a.Connected {
+				const tip = "断开接入前预览配置恢复内容"
+				if width < 380 {
+					widgets.Tip(c, widgets.IconAction(c, "wire-break", "断开接入", wire), tip).Disabled(busy)
+				} else {
+					widgets.Tip(c, widgets.IconButton(c, "wire-break", "断开接入", false, wire), tip).Disabled(busy)
+				}
+			} else {
+				identityAction(c, width < 380, "03-Providers", "接入网关", wire).Disabled(busy)
+			}
 			if !d.DisabledPages.Sessions {
 				open := func() { d.Host.OpenAgentHistory(a.ID) }
-				if width < 330 {
+				if width < 440 {
 					widgets.Quick(c, "Sessions", "查看会话", open)
 				} else {
 					widgets.IconButton(c, "Sessions", "查看会话", true, open)
@@ -88,11 +114,12 @@ func (d *Manager) agentHeader(c *ui.Context, catalog *AgentCatalog, a AgentInfo)
 			}
 		})
 	})
-	widgets.Row(c, 38).Gap(4).Children(func() {
+	widgets.Row(c, 34).Gap(4).Children(func() {
 		link := func(icon, name string, open func()) {
-			b := widgets.Flex(widgets.Action(c, name, open)).Height(28).Gap(4)
+			textWidth, _ := c.MeasureText(0, ui.Span{Text: name, Font: c.Theme().Font, Size: 13})
+			b := widgets.Action(c, name, open).Basis(textWidth).Grow(1).Height(28).Gap(4)
 			b.Children(func() {
-				if width >= 395 || name == "技能" || name == "网关" {
+				if width >= 395 {
 					widgets.Icon(c, icon, 14, widgets.Body)
 				}
 				widgets.Label(c, name, 13, widgets.Ink)
@@ -118,7 +145,10 @@ func (d *Manager) agentDetail(c *ui.Context, a AgentInfo) {
 	}
 	tabs.Children(func() {
 		for _, name := range []string{"快捷切换", "上下文与压缩", "高级设置", "配置预览"} {
-			widgets.TabControl(c, name, name, *tab == name, func() { *tab = name; d.agentTarget = fieldTarget{} })
+			button := widgets.TabControl(c, name, name, *tab == name, func() { *tab = name; d.agentTarget = fieldTarget{} })
+			if width < 315 {
+				button.PaddingX(3)
+			}
 		}
 	})
 	widgets.Rule(c)
@@ -154,12 +184,20 @@ func (d *Manager) agentDetail(c *ui.Context, a AgentInfo) {
 
 func (d *Manager) agentSettings(c *ui.Context, a AgentInfo, fields []widgets.Item, width float32) {
 	widgets.ScrollPage(c, "agent-settings", func() {
-		d.agentRoutes(c, a)
+		model, _ := a.configuredModel()
+		if !slices.ContainsFunc(fields, func(f widgets.Item) bool { return f.ID == model.ID }) {
+			route := a.configuredRoute()
+			widgets.Row(c, 36).Gap(10).Children(func() {
+				widgets.Label(c, "配置路由", 13, widgets.Body)
+				widgets.Tip(c, widgets.Flex(widgets.Label(c, route, 14, widgets.Ink)).FontWeight(600).TruncateMiddle(), route)
+			})
+		}
 		d.agentFields(c, a, fields, width)
 		if !a.Connected && len(a.Options["model"]) > 0 {
 			widgets.Label(c, "选择网关模型会自动接入此 Agent。", 13, widgets.Body).MarginBottom(6)
 		}
 		d.agentSpeed(c, a)
+		d.agentRecentRequest(c, a)
 		d.showUsage(c, a.ID, true, width)
 	})
 }
@@ -168,61 +206,95 @@ func (d *Manager) agentModels(c *ui.Context, a AgentInfo, field widgets.Item) {
 	options := a.Choices[field.ID]
 	header := widgets.Row(c, 49).Gap(8)
 	d.agentTarget.reveal(c, field.Name, header)
-	search := ui.Local(header, a.ID, func() string { return "" })
+	menu := ui.Local(header, a.ID, func() core.Collection { return core.Collection{} })
 	header.Children(func() {
 		widgets.Icon(c, "model", 16, widgets.Body)
 		widgets.Heading(c, field.Name)
-		widgets.Flex(widgets.SearchField(c, "查找 Agent 模型", search, fmt.Sprintf("搜索 %d 个模型", len(options))))
+		search := widgets.Flex(widgets.SearchField(c, "查找 Agent 模型", &menu.Search, fmt.Sprintf("搜索 %d 个模型", len(options)))).Label("查找 Agent 模型")
+		if menu.FocusSearch {
+			menu.FocusSearch = false
+			search.Focus()
+		}
+		search.OnChange(func() {
+			menu.Lists.ScrollTo(0, ui.Start)
+			menu.Revealed = ""
+		})
+		if menu.Search != "" {
+			clear := func() {
+				menu.Search = ""
+				menu.FocusSearch = true
+				menu.Lists.ScrollTo(0, ui.Start)
+			}
+			search.OnShortcut(0, ui.KeyEscape, clear)
+			widgets.Quick(c, "close", "清除 Agent 模型搜索", clear)
+		}
 	})
+	optionAt := func(i int) *agent.Option {
+		choices := a.Options[field.ID]
+		if i < len(choices) && choices[i].Value == options[i].Value {
+			return &choices[i]
+		}
+		return a.selectedOption(widgets.Item{ID: field.ID, Note: options[i].Value})
+	}
 	var filtered []int
 	count := len(options)
-	if *search != "" {
-		for i, o := range options {
-			if widgets.Matches(*search, o.Value, o.Name) {
+	if menu.Search != "" {
+		for i, entry := range options {
+			var ref string
+			if option := optionAt(i); option != nil {
+				ref = option.Ref
+			}
+			if widgets.Matches(menu.Search, entry.Value, entry.Name, ref) {
 				filtered = append(filtered, i)
 			}
 		}
 		count = len(filtered)
+	} else if menu.Revealed != field.Note {
+		current := slices.IndexFunc(options, func(o widgets.NamedValue) bool { return field.Note == o.Value })
+		menu.Lists.ScrollIntoView(max(0, current))
+		menu.Revealed = field.Note
 	}
 	if count == 0 {
 		widgets.Empty(c, "没有匹配的模型")
 		return
 	}
-	widgets.List(c.Key(*search), nil, count, func(i int) {
+	widgets.List(c.Key(menu.Search), &menu.Lists, count, func(i int) {
 		if filtered != nil {
 			i = filtered[i]
 		}
 		entry := options[i]
 		sub := entry.Value
-		var o *agent.Option
-		if choices := a.Options[field.ID]; i < len(choices) && choices[i].Value == entry.Value {
-			o = &choices[i]
-		} else {
-			o = a.selectedOption(widgets.Item{ID: field.ID, Note: entry.Value})
-		}
+		o := optionAt(i)
 		var window string
 		if o != nil {
 			sub = widgets.Fallback(o.Ref, sub)
 			window = widgets.ContextWindow(o.Context)
-			if o.Direct != "" && !o.Via {
-				sub = "直连 " + o.Direct + " · " + sub
+			if o.Direct != "" && !o.Via && !strings.HasPrefix(entry.Name, "直连 ") {
+				sub = agentRoute(entry.Value, o)
 			}
+		}
+		tip := entry.Name
+		if sub != "" && sub != entry.Name {
+			tip += "\n" + sub
+		}
+		if agentModelShowsRef(entry.Name, sub) {
+			sub = ""
 		}
 		active := entry.Value == field.Note
 		row := widgets.Tip(c, widgets.Action(c, "使用模型 "+entry.Name, func() {
 			if !active {
 				d.applyChoice(a, field, entry.Value)
 			}
-		}).FillWidth().Height(46).Gap(8).PaddingX(9), entry.Name+"\n"+sub).Disabled(d.Saving || d.Agents.Busy)
+		}).FillWidth().Height(46).Gap(8).PaddingX(9), tip).Disabled(d.Saving || d.Agents.Busy)
 		if active {
 			row.Background(widgets.Shade)
 		}
 		row.Children(func() {
 			d.agentModelBrand(c, o, 23)
 			widgets.Flex(ui.Column(c)).Gap(2).Children(func() {
-				widgets.Label(c, entry.Name, 14, widgets.Ink).FontWeight(600)
-				if sub != "" && sub != entry.Name {
-					widgets.Label(c, sub, 12, widgets.Body)
+				widgets.Label(c, entry.Name, 14, widgets.Ink).FontWeight(600).TruncateMiddle()
+				if sub != "" {
+					widgets.Label(c, sub, 12, widgets.Body).TruncateMiddle()
 				}
 			})
 			if window != "" {
@@ -251,20 +323,27 @@ func (d *Manager) showUsage(c *ui.Context, id string, byAgent bool, width float3
 			groups = d.Page.Providers
 		}
 	}
-	widgets.Row(c, 45).Gap(8).Children(func() {
+	headerHeight, valuesHeight := float32(45), float32(70)
+	if width < 480 {
+		headerHeight, valuesHeight = 36, 46
+		if !byAgent {
+			headerHeight = 48
+		}
+	}
+	widgets.Row(c, headerHeight).Gap(8).Children(func() {
 		widgets.Heading(c, widgets.Periods[q.Period]+"用量")
 		ui.Spacer(c)
 		if byAgent {
 			widgets.IconButton(c, "02-Requests", "查看请求", false, func() { d.Host.Requests(q) })
 		} else {
-			widgets.Quick(c, "额度", "查看供应商额度", func() { d.Host.OpenProviderQuota(id) })
+			d.providerUsageActions(c, id)
 		}
 	})
 	for _, g := range groups {
 		if g.ID != id {
 			continue
 		}
-		widgets.Row(c, 70).Gap(8).Children(func() {
+		widgets.Row(c, valuesHeight).Gap(8).Children(func() {
 			values := [][2]string{{"请求次数", widgets.Number(g.Calls)}, {"Token", widgets.ShortNum(g.Tokens)}, {"估算费用", widgets.Money(g.Cost, g.Provider, -1)}}
 			if width >= 480 {
 				values = append(values, [2]string{"平均首字", widgets.Seconds(g.TTFT)}, [2]string{"首字 P95", widgets.Seconds(g.P95)})
@@ -327,30 +406,66 @@ func (a AgentInfo) SettingsFields() (quick, advanced []widgets.Item) {
 }
 
 func (d *Manager) agentFields(c *ui.Context, a AgentInfo, all []widgets.Item, width float32) {
+	if width < 520 || len(all) == 1 {
+		// Share a label column so that model names can use the rest of the pane.
+		labelWidth := float32(72)
+		for _, f := range all {
+			w, _ := c.MeasureText(0, ui.Span{Text: f.Name, Size: 13, Font: c.Theme().Font})
+			labelWidth = max(labelWidth, w+2)
+		}
+		labelWidth = min(labelWidth, width*.42)
+		for _, f := range all {
+			row := widgets.Row(c.Key(f.ID), 36).Gap(8)
+			d.agentTarget.reveal(c, f.Name, row)
+			row.Children(func() {
+				agentFieldLabel(c, a, f).Width(labelWidth)
+				widgets.Flex(ui.Column(c)).Children(func() {
+					d.agentFieldControl(c, a, f, width-labelWidth-8)
+				})
+			})
+		}
+		return
+	}
 	for n := 0; n < len(all); n += 2 {
 		fields := all[n:min(n+2, len(all))]
 		widgets.Row(c, 56).Gap(10).Children(func() {
 			for _, f := range fields {
-				options := a.Choices[f.ID]
 				group := widgets.Flex(ui.Column(c.Key(f.ID))).Gap(5)
 				d.agentTarget.reveal(c, f.Name, group)
 				group.Children(func() {
-					widgets.Label(c, f.Name, 13, widgets.Body)
-					if len(options) == 0 {
-						widgets.Label(c, widgets.Fallback(f.Note, "暂无可选项"), 14, widgets.Ink)
-						return
-					}
-					choose := func(value string) { d.applyChoice(a, f, value) }
-					busy := d.Saving || d.Agents.Busy
-					available := (width+10)/float32(len(fields)) - 10
-					if !strings.Contains(f.Name, "模型") && widgets.FitsChoices(c, options, available) {
-						widgets.ChoiceBar(c, f.Name, f.Note, options, busy, choose).AlignSelf(ui.Start)
-					} else {
-						d.agentSelect(c, f.Name, f.Note, options, a.selectedOption(f), choose).FillWidth().Disabled(busy)
-					}
+					agentFieldLabel(c, a, f).FillWidth()
+					d.agentFieldControl(c, a, f, (width+10)/float32(len(fields))-10)
 				})
 			}
 		})
+	}
+}
+
+func agentFieldLabel(c *ui.Context, a AgentInfo, f widgets.Item) ui.Element {
+	return ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+		widgets.Tip(c, widgets.Label(c, f.Name, 13, widgets.Ink).MinWidth(0), f.Name)
+		if f.ID == "model" && f.Note != "" {
+			o := a.selectedOption(f)
+			if kind := agentRouteKind(o); kind != "" && !strings.HasPrefix(widgets.NameOf(a.Choices[f.ID], f.Note), kind) {
+				widgets.Tip(c, widgets.Label(c, kind, 12, widgets.Body), agentRoute(f.Note, o))
+			}
+		}
+	})
+}
+
+func (d *Manager) agentFieldControl(c *ui.Context, a AgentInfo, f widgets.Item, available float32) {
+	options := a.Choices[f.ID]
+	if len(options) == 0 {
+		value := widgets.Fallback(f.Note, "暂无可选项")
+		widgets.Tip(c, widgets.Label(c, value, 14, widgets.Ink).TruncateMiddle(), value)
+		return
+	}
+	choose := func(value string) { d.applyChoice(a, f, value) }
+	busy := d.Saving || d.Agents.Busy
+	if !strings.Contains(f.Name, "模型") && widgets.FitsChoices(c, options, available) {
+		widgets.ChoiceBar(c, f.Name, f.Note, options, busy, choose).AlignSelf(ui.Start)
+	} else {
+		d.agentSelect(c, f.Name, f.Note, options, a.selectedOption(f), choose).FillWidth().Disabled(busy)
 	}
 }
 
@@ -367,11 +482,17 @@ func (d *Manager) assignModel(c *ui.Context, ref string) {
 	}
 	targets := cat.targets[ref]
 	busy := d.Saving || d.Agents.Busy || d.Providers.Busy
+	// Keep the adjacent model name readable in both split and full-width rows.
+	size := func(button ui.Element, title string) {
+		width, _ := c.MeasureText(0, ui.Span{Text: title, Size: 13, Font: c.Theme().Font})
+		button.Width(width + 38).MaxWidthPercent(36)
+	}
 	apply := func(t modelTarget) {
-		if t.field.Note != t.value {
+		if d.Agents.Data == cat && !d.Saving && !d.Agents.Busy && !d.Providers.Busy && t.field.Note != t.value {
 			d.applyChoice(cat.Agents[t.agentID], t.field, t.value)
 		}
 	}
+	key := "设为主模型 " + ref
 	if len(targets) == 1 {
 		t := targets[0]
 		a := cat.Agents[t.agentID]
@@ -382,13 +503,15 @@ func (d *Manager) assignModel(c *ui.Context, ref string) {
 		} else if !a.Connected {
 			title = "接入 " + a.Name
 		}
-		widgets.Tip(c, widgets.Action(c, "设为主模型 "+ref, func() { apply(t) }).Height(28).MaxWidth(105).Gap(5).PaddingX(6), title+"   ·   "+ref).Disabled(busy || active).Children(func() {
+		button := widgets.Action(c, key, func() { apply(t) }).Height(28).Gap(5).PaddingX(6).Disabled(busy || active)
+		size(button, title)
+		widgets.Tip(c, button, title+"\n"+ref).Children(func() {
 			if active {
 				widgets.Icon(c, "ok", 14, widgets.Body)
 			} else {
 				widgets.Brand(c, a.ID, widgets.Fallback(d.Clients.Icons[a.ID], a.Icon), 16)
 			}
-			widgets.Label(c, title, 13, widgets.Ink)
+			widgets.Flex(widgets.Label(c, title, 13, widgets.Ink)).TruncateMiddle()
 		})
 		return
 	}
@@ -401,7 +524,7 @@ func (d *Manager) assignModel(c *ui.Context, ref string) {
 			using = append(using, name)
 			name += "   ✓"
 		} else if !a.Connected {
-			name += "   · 接入并使用"
+			name += "（接入并使用）"
 		}
 		options = append(options, widgets.NamedValue{Value: target.agentID, Name: name})
 	}
@@ -409,14 +532,19 @@ func (d *Manager) assignModel(c *ui.Context, ref string) {
 	if len(using) > 0 {
 		title = strings.Join(using, "、")
 	}
-	widgets.PickValue(c, "设为主模型 "+ref, "Agents", title, "", options, func(id string) {
-		for _, t := range targets {
-			if t.agentID == id {
-				apply(t)
-				return
+	// The menu caches its options while open. Retire it on catalog replacement.
+	box := ui.Column(c.Key(agentPickerKey{key, cat})).Shrink(0)
+	size(box, title)
+	box.Children(func() {
+		widgets.PickValue(c, key, "Agents", title, "", options, func(id string) {
+			for _, t := range targets {
+				if t.agentID == id {
+					apply(t)
+					return
+				}
 			}
-		}
-	}).Width(106).Disabled(busy)
+		}).FillWidth().Disabled(busy)
+	})
 }
 
 func (d *Manager) recentStrip(c *ui.Context, recent []int, q stats.Query) {

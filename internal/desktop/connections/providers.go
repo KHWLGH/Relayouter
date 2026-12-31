@@ -100,7 +100,10 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 		if info.login != "" {
 			count = fmt.Sprintf("%d 个账号", len(info.accounts))
 		}
-		note := count + "   /   " + status
+		note := count
+		if status != "可用" {
+			note = status
+		}
 		if info.offUntil != nil {
 			note = pauseStatus(info.offUntil)
 		}
@@ -125,20 +128,31 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 		if g.Disabled {
 			note = "已停用"
 		}
-		out.GroupItems = append(out.GroupItems, widgets.Item{ID: g.ID, Name: widgets.Fallback(g.Name, g.ID), Note: fmt.Sprintf("%d 个成员   /   %s", len(g.Members), note)})
+		out.GroupItems = append(out.GroupItems, widgets.Item{ID: g.ID, Name: widgets.Fallback(g.Name, g.ID), Note: fmt.Sprintf("%d 个成员，%s", len(g.Members), note)})
 	}
 	return out, nil
 }
 
 func (cat *ProviderCatalog) filterProviders(query string) []widgets.Item {
-	if strings.TrimSpace(query) == "" {
+	words := strings.Fields(query)
+	if len(words) == 0 {
 		return cat.Items
 	}
 	var filtered []widgets.Item
 	for _, item := range cat.Items {
 		p := cat.Sources[item.ID]
-		if widgets.Matches(query, item.ID, item.Name, item.Note, p.DisplayHost()) ||
-			slices.ContainsFunc(p.Models, func(m widgets.Item) bool { return widgets.Matches(query, m.ID, m.Name) }) {
+		host := p.DisplayHost()
+		match := true
+		for _, word := range words {
+			match = widgets.Matches(word, item.ID, item.Name, item.Note, host) ||
+				p.Ready && !p.off && widgets.Matches(word, "可用") ||
+				slices.ContainsFunc(p.Keys, func(key provider.KeyInfo) bool { return widgets.Matches(word, key.Name, key.Masked) }) ||
+				slices.ContainsFunc(p.Models, func(m widgets.Item) bool { return widgets.Matches(word, m.ID, m.Name) })
+			if !match {
+				break
+			}
+		}
+		if match {
 			filtered = append(filtered, item)
 		}
 	}
@@ -159,11 +173,23 @@ func (d *Manager) OpenProviderAccount(id, user string) {
 func (d *Manager) selectAccount(id, user string) {
 	d.ProviderMenu = core.Collection{Selected: id}
 	d.ProviderTab = ""
-	d.modelQuery, d.accountQuery = "", ""
+	d.resetProviderDetail(id)
 	d.accountJump = stats.AccountID(id, user)
 }
 
+func (d *Manager) resetProviderDetail(id string) {
+	d.detailProvider = id
+	d.modelQuery, d.accountQuery, d.accountJump = "", "", ""
+	d.modelList = modelList{}
+	d.focusModels = false
+}
+
 const parallelModelsWidth = 736
+
+func (d *Manager) ProviderActions(c *ui.Context) {
+	widgets.IconButton(c, "额度", "登录订阅", false, d.ChooseLogin)
+	widgets.Tip(c, widgets.IconButton(c, "plus", "添加供应商", true, d.AddProvider).Disabled(d.Providers.Data == nil), "添加供应商   Ctrl N")
+}
 
 func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 	if d.Sub == "路由组" {
@@ -172,21 +198,45 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 	}
 	if len(cat.Items) == 0 {
 		widgets.EmptyPage(c).Children(func() {
-			widgets.EmptyScene(c, widgets.LooseWires, "从预设选择供应商，或接入自定义 API 地址")
-			ui.Row(c).Gap(10).Children(func() {
-				widgets.Button(c, "添加第一家供应商", true, d.AddProvider)
-				widgets.Button(c, "代理管理", false, d.ManageProxies).Disabled(d.Saving || d.Providers.Busy)
-			})
+			widgets.EmptyScene(c, widgets.LooseWires, "登录已有订阅，或用 API 密钥接入供应商")
+			widgets.Row(c, 38).Gap(10).Justify(ui.Center).Children(func() { d.ProviderActions(c) })
 		})
 		return
 	}
-	d.ProviderMenu.Mark = func(id string) string { return cat.Sources[id].Icon }
-	d.SplitFiltered(c, &d.ProviderMenu, "供应商", cat.filterProviders, func(string) {
-		d.modelQuery, d.accountQuery, d.accountJump = "", "", ""
-	}, func(id string) {
+	menu := &d.ProviderMenu
+	menu.SearchTip = "搜索供应商、域名、密钥名或模型\n↑ ↓ 切换，Enter 确认，Esc 清除"
+	menu.Mark = func(id string) string { return cat.Sources[id].Icon }
+	d.SplitFiltered(c, menu, "供应商", func(query string) []widgets.Item {
+		if d.lastProviderSearch != query {
+			menu.Revealed = ""
+			menu.Lists.ScrollTo(0, ui.Start)
+		}
+		if query != d.lastProviderSearch || cat != d.filteredCatalog {
+			d.lastProviderSearch, d.filteredCatalog = query, cat
+			d.filteredProviders = cat.filterProviders(query)
+		}
+		return d.filteredProviders
+	}, nil, func(id string) {
 		p, ok := cat.Sources[id]
 		if !ok {
+			if menu.Search != "" {
+				widgets.Flex(ui.Column(c)).FillWidth().Center().Children(func() {
+					widgets.Button(c, "清除供应商搜索", false, menu.ClearSearch)
+				})
+			}
 			return
+		}
+		// Filtering can display another provider without selecting a directory row.
+		if d.detailProvider == "" {
+			d.detailProvider = id
+		} else if d.detailProvider != id {
+			d.resetProviderDetail(id)
+		}
+		if d.focusModels {
+			d.modelList.filter = ""
+		}
+		if len(p.accounts) <= 4 {
+			d.accountQuery = ""
 		}
 		d.providerIdentity(c, p)
 		credentials := "上游密钥"
@@ -211,7 +261,9 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 					widgets.Row(c, 39).Gap(7).Children(func() {
 						widgets.Icon(c, "model", 16, widgets.Ink)
 						widgets.Heading(c, "可用模型")
-						widgets.Label(c, fmt.Sprintf("%d / %d", len(p.Models), len(p.AllModels)), 13, widgets.Body)
+						if d.modelQuery != "" || d.modelList.filter != "" {
+							widgets.Label(c, fmt.Sprintf("匹配 %d 个", len(d.modelList.rows(p, d.modelQuery))), 13, widgets.Body)
+						}
 					})
 					widgets.Rule(c)
 					d.providerModels(c, p)
@@ -220,9 +272,9 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 			return
 		}
 		models := d.ProviderTab == "可用模型"
-		widgets.Row(c, 42).Gap(5).Children(func() {
-			widgets.Segment(c, credentials, credentials, !models, func() { d.ProviderTab = "" })
-			widgets.Segment(c, "可用模型", fmt.Sprintf("可用模型 %d", len(p.Models)), models, func() { d.ProviderTab = "可用模型" })
+		widgets.Row(c, 38).Gap(6).Children(func() {
+			providerTab(c, credentials, !models, func() { d.ProviderTab = "" })
+			providerTab(c, "可用模型", models, func() { d.ProviderTab = "可用模型" })
 			ui.Spacer(c)
 			d.providerRequests(c, p)
 		})
@@ -235,19 +287,39 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 	})
 }
 
-func (d *Manager) providerRequests(c *ui.Context, p ProviderInfo) {
-	widgets.Tip(c, widgets.TextAction(c, "测试模型", func() { d.testProviderModels(p, nil) }).Height(30).Gap(5).MarginRight(7), "选择模型和密钥发送测试请求").
-		Disabled(d.Saving || d.Providers.Busy || !p.Ready || len(p.Models) == 0).Children(func() {
-		widgets.Icon(c, "test", 15, widgets.Body)
-		if d.credentialWidth() >= 350 {
-			widgets.Label(c, "测试模型", 13, widgets.Ink)
+func providerTab(c *ui.Context, name string, active bool, choose func()) {
+	widgets.TextAction(c, name, choose).Height(32).Children(func() {
+		if active {
+			widgets.Label(c, name, 14, widgets.Ink).FontWeight(680)
+			ui.Box(c).Absolute().Left(7).Right(7).Bottom(-3).Height(2).Background(widgets.Ink)
+		} else {
+			widgets.Label(c, name, 14, widgets.Body)
 		}
 	})
-	widgets.TextAction(c, "供应商请求记录", func() {
+}
+
+func (d *Manager) providerRequests(c *ui.Context, p ProviderInfo) {
+	test := func() { d.testProviderModels(p, nil) }
+	requests := func() {
 		d.Host.Requests(stats.Query{Period: d.Query.Period, Provider: p.ID})
-	}).Height(30).Gap(5).Children(func() {
-		widgets.Icon(c, "02-Requests", 15, widgets.Body)
-		widgets.Label(c, "请求记录", 13, widgets.Ink)
+	}
+	disabled := d.Saving || d.Providers.Busy || !p.Ready || len(p.Models) == 0
+	width := d.credentialWidth()
+	widgets.Tip(c, widgets.TextAction(c, "测试模型", test).Height(28).Gap(5), "选择模型和密钥发送测试请求").Disabled(disabled).Children(func() {
+		if width >= 388 {
+			widgets.Icon(c, "test", 15, widgets.Body)
+		}
+		widgets.Label(c, "测试模型", 13, widgets.Ink)
+	})
+	widgets.Tip(c, widgets.TextAction(c, "供应商请求记录", requests).Height(28).Gap(5), "查看此供应商的请求记录").Children(func() {
+		if width >= 388 {
+			widgets.Icon(c, "02-Requests", 15, widgets.Body)
+		}
+		if width < 340 {
+			widgets.Label(c, "请求", 13, widgets.Ink)
+		} else {
+			widgets.Label(c, "请求记录", 13, widgets.Ink)
+		}
 	})
 }
 
@@ -260,96 +332,99 @@ func (d *Manager) credentialWidth() float32 {
 
 func (d *Manager) providerRule(c *ui.Context, icon, title, summary, tip string, edit func()) {
 	widgets.Tip(c, widgets.Action(c, title, edit).
-		FillWidth().Height(45).PaddingX(9).Gap(8).Disabled(d.Saving || d.Providers.Busy), tip).Children(func() {
+		FillWidth().MinHeight(39).Padding(6, 8).Gap(8).Disabled(d.Saving || d.Providers.Busy), tip).Children(func() {
 		widgets.Icon(c, icon, 15, widgets.Body)
-		widgets.Label(c, title, 14, widgets.Ink)
-		widgets.Flex(widgets.Label(c, summary, 13, widgets.Body)).TextAlign(ui.End)
+		widgets.Label(c, title, 14, widgets.Ink).Shrink(0)
+		widgets.Flex(ui.Text(c, summary)).FontSize(13).TextColor(widgets.Body).LineHeight(1.3).TextAlign(ui.End)
 		widgets.Icon(c, "next", 15, widgets.Body)
 	})
 }
 
 func (d *Manager) credentials(c *ui.Context, p ProviderInfo, credentials string) {
-	if p.login != "" {
-		widgets.Row(c, 46).Gap(7).Children(func() {
-			if len(p.accounts) > 4 {
-				widgets.Tip(c, widgets.Flex(widgets.SearchField(c, "查找订阅账号", &d.accountQuery, "查找账号")), "查找账号、别名或套餐")
-			} else {
-				widgets.Flex(widgets.Label(c, fmt.Sprintf("%d 个账号", len(p.accounts)), 14, widgets.Body))
-			}
-			d.Host.AccountVisibility(c)
-			widgets.Button(c, "账号额度", false, func() { d.Host.OpenProviderQuota(p.ID) })
-			widgets.IconButton(c, "plus", "登录账号", false, func() { d.startSignIn(p.signIn("")) })
-		})
-		widgets.Rule(c)
+	var keys *credentialList
+	query := d.accountQuery
+	if p.IsSubscription() {
+		d.accountToolbar(c, p)
+	} else {
+		keys = d.keyToolbar(c, p)
+		query = keys.query
 	}
-	widgets.ScrollPage(c, credentials, func() {
-		if p.login == "" {
-			widgets.Row(c, 46).Gap(8).Children(func() {
-				widgets.Flex(widgets.Label(c, fmt.Sprintf("共 %d 把密钥", len(p.Keys)), 14, widgets.Body))
-				edit := func() { d.EditSpendLimit(p.ID, "", "", false) }
-				tip := "供应商预算 · 金额与 Token"
-				if p.budgetCount > 0 {
-					tip = fmt.Sprintf("供应商预算 · 已设置 %d 项", p.budgetCount)
-				}
-				if d.credentialWidth() < 345 {
-					widgets.Tip(c, widgets.IconAction(c, "01-Usage", "预算", edit), tip).Disabled(d.Saving)
-				} else {
-					widgets.Tip(c, widgets.IconButton(c, "01-Usage", "预算", false, edit), tip).Disabled(d.Saving)
-				}
-				if p.BalanceQuery {
-					widgets.IconButton(c, "额度", "余额查询", false, func() { d.editBalanceQuery(p) }).Disabled(d.Saving)
-				}
-				widgets.IconButton(c, "plus", "添加密钥", true, func() { d.addUpstreamKey(p) })
-			})
-			widgets.Rule(c)
-		} else {
+	widgets.ScrollPage(c, credentials+query, func() {
+		if p.IsSubscription() {
 			d.accountRows(c, p)
+		} else {
+			d.upstreamRows(c, p, keys)
+			if keys.selected != nil {
+				return
+			}
 		}
-		for i, k := range p.Keys {
-			d.upstreamRow(c.Key(k.ID), p, k, i)
-		}
-		widgets.Row(c, 53).Gap(6).Children(func() {
-			widgets.Label(c, "路由策略", 14, widgets.Body)
-			ui.Spacer(c)
-			choose := func(strategy string) {
-				d.Host.Change("已更新路由策略", func() error {
-					live, err := provider.Find(p.ID)
-					if err != nil {
-						return err
-					}
-					if live.Routing != p.routing {
-						return core.ErrChanged
-					}
-					return provider.SetRouting(p.ID, strategy)
-				})
-			}
-			busy := d.Saving || d.Providers.Busy
-			quick := widgets.Routes[:3]
-			if d.credentialWidth() >= 350 {
-				widgets.ChoiceBar(c, "路由策略", p.routing, quick, busy, choose)
-			} else {
-				quick = nil
-			}
-			title := widgets.RouteLabel(p.routing)
-			if slices.ContainsFunc(quick, func(o widgets.NamedValue) bool { return o.Value == p.routing }) {
-				title = "更多"
-			}
-			width := float32(125)
-			if len(quick) != 0 {
-				width = min(width, d.credentialWidth()-238)
-			}
-			widgets.PickValue(c, "其他路由策略", "路由组", title, p.routing, widgets.Routes[:10], choose).Width(width).Disabled(busy)
-		})
-		widgets.Rule(c)
-		d.providerRule(c, "switch", "代理管理", "命名代理与代理组", "管理所有供应商共用的代理和故障切换组", d.ManageProxies)
-		widgets.Rule(c)
-		d.providerRule(c, "网关密钥", "网关密钥授权", "查看与调整", "选择可调用此供应商的网关密钥", func() { d.ProviderKeyAccess(p) })
-		widgets.Rule(c)
-		d.agentAccessRow(c, p)
-		widgets.Rule(c)
-		d.fallbackRow(c, p)
-		widgets.Rule(c)
+		d.providerRouting(c, p)
 		d.showUsage(c, p.ID, false, d.credentialWidth())
+	})
+}
+
+func (d *Manager) providerUsageActions(c *ui.Context, id string) {
+	if d.Providers.Data != nil {
+		p := d.Providers.Data.Sources[id]
+		if p.IsSubscription() {
+			return
+		}
+		tip := "设置金额和 Token 预算"
+		if p.budgetCount > 0 {
+			tip = fmt.Sprintf("已设置 %d 项预算", p.budgetCount)
+		}
+		widgets.Tip(c, widgets.Button(c, "预算", false, func() {
+			d.EditSpendLimit(id, "", "", false)
+		}), tip).Disabled(d.Saving)
+		if p.BalanceQuery {
+			widgets.Button(c, "余额查询", false, func() { d.editBalanceQuery(p) }).Disabled(d.Saving)
+		}
+	}
+	widgets.Quick(c, "额度", "查看供应商额度", func() { d.Host.OpenProviderQuota(id) })
+}
+
+func (d *Manager) accountToolbar(c *ui.Context, p ProviderInfo) {
+	widgets.Row(c, 46).Gap(6).Children(func() {
+		if len(p.accounts) > 4 {
+			field := widgets.Flex(widgets.SearchField(c, "查找订阅账号", &d.accountQuery, "查找账号")).Label("查找订阅账号")
+			widgets.Tip(c, field, "查找账号、别名或套餐")
+			if d.accountQuery != "" {
+				widgets.Quick(c, "close", "清除账号搜索", func() { d.accountQuery = "" })
+			}
+		} else {
+			widgets.Flex(widgets.Label(c, fmt.Sprintf("%d 个账号", len(p.accounts)), 14, widgets.Body))
+		}
+		d.Host.AccountVisibility(c)
+		identityAction(c, d.credentialWidth() < 400 || d.accountQuery != "", "额度", "账号额度", func() { d.Host.OpenProviderQuota(p.ID) })
+		widgets.IconButton(c, "plus", "登录账号", true, func() { d.startSignIn(p.signIn("")) })
+	})
+	widgets.Rule(c)
+}
+
+func (d *Manager) providerRouting(c *ui.Context, p ProviderInfo) {
+	choose := func(strategy string) {
+		d.Host.Change("已更新路由策略", func() error {
+			live, err := provider.Find(p.ID)
+			if err != nil {
+				return err
+			}
+			if live.Routing != p.routing {
+				return core.ErrChanged
+			}
+			return provider.SetRouting(p.ID, strategy)
+		})
+	}
+	widgets.Row(c, 50).Gap(8).Children(func() {
+		widgets.Heading(c, "路由与权限")
+		ui.Spacer(c)
+		widgets.SelectValue(c, "路由策略", p.routing, widgets.Routes[:10], choose).
+			Width(min(186, d.credentialWidth()-105)).Disabled(d.Saving || d.Providers.Busy)
+	})
+	ui.Column(c).FillWidth().Shrink(0).Background(widgets.Soft).Radius(7).Padding(2, 4).Children(func() {
+		d.agentAccessRow(c, p)
+		d.fallbackRow(c, p)
+		d.providerRule(c, "网关密钥", "网关密钥授权", "", "选择可调用此供应商的网关密钥", func() { d.ProviderKeyAccess(p) })
+		d.providerRule(c, "switch", "代理管理", "供所有供应商使用", "管理命名代理和故障切换组", d.ManageProxies)
 	})
 }
 

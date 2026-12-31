@@ -163,6 +163,66 @@ func TestSkillUpdateReview(t *testing.T) {
 	}
 }
 
+func TestSkillConflictBatchReview(t *testing.T) {
+	a, b := "conflict-one", "conflict-two"
+	d, h := editorFixture(t, &library.Library{Skills: []*library.Skill{
+		{Name: a, Agents: []string{"claude"}},
+		{Name: b, Agents: []string{"claude"}},
+	}})
+	root := appdir.ClaudeDir()
+	for _, file := range []string{"claude.exe", "settings.json"} {
+		if err := edit.WritePrivate(filepath.Join(root, file), []byte("{}")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var agentDir string
+	for _, target := range library.Targets() {
+		if target.Agent != nil && target.Agent.ID == "claude" {
+			agentDir = target.Skills
+		}
+	}
+	if rel, err := filepath.Rel(root, agentDir); err != nil || !filepath.IsLocal(rel) {
+		t.Fatal("fixture not isolated")
+	}
+	for _, name := range []string{a, b} {
+		if err := edit.WritePrivate(filepath.Join(agentDir, name, "SKILL.md"), []byte("own")); err != nil {
+			t.Fatal(err)
+		}
+		if err := edit.WritePrivate(filepath.Join(library.SkillPath(name), "SKILL.md"), []byte("managed")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.Shelf.Data = readCatalog(t)
+	d.SyncLibrary()
+	h.submit("同步")
+	clickAccount(t, h, "批量处理冲突")
+	clickAccount(t, h, "全选匹配")
+	h.sheet.SubmitLocal()
+	path := filepath.Join(agentDir, b, "SKILL.md")
+	if err := edit.WritePrivate(path, []byte("updated")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.sheet.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("accepted changed files", err)
+	}
+	for _, s := range readCatalog(t).Categories["技能"] {
+		if !slices.Contains(s.Agents, "claude") {
+			t.Fatal("changed first agent before completing checks")
+		}
+	}
+	h.back(t)
+	h.back(t)
+	clickAccount(t, h, "批量处理冲突")
+	clickAccount(t, h, "全选匹配")
+	h.sheet.SubmitLocal()
+	h.submit("确认处理")
+	for _, s := range readCatalog(t).Categories["技能"] {
+		if slices.Contains(s.Agents, "claude") {
+			t.Fatal("did not withdraw assignment", s.Name)
+		}
+	}
+}
+
 func TestSkillOwnConflict(t *testing.T) {
 	for _, useLibrary := range []bool{false, true} {
 		t.Run(map[bool]string{false: "keep-agent", true: "use-library"}[useLibrary], func(t *testing.T) {
@@ -202,7 +262,7 @@ func TestSkillOwnConflict(t *testing.T) {
 				t.Fatal("sync report missing")
 			}
 			tt := ui.NewTester(h.sheet.Body, 460, 380)
-			if err := tt.Click("claude · " + name); err != nil {
+			if err := tt.Click("claude  " + name); err != nil {
 				t.Fatal("no action on own conflict", err)
 			}
 			if h.sheet.Title != "处理技能冲突" {

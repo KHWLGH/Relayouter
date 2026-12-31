@@ -126,6 +126,7 @@ func (d *Manager) authorization(parent context.Context, target signInTarget, ini
 	form := &core.Sheet{Title: "登录 " + target.name, Dismiss: cancel}
 	var st provider.SignInState
 	var callback string
+	form.Dirty = func() bool { return st.PasteKey && strings.TrimSpace(callback) != "" }
 	sending := false
 	present := func(next provider.SignInState) {
 		if !d.Host.Showing(form) || ctx.Err() != nil {
@@ -229,9 +230,9 @@ func (d *Manager) authorization(parent context.Context, target signInTarget, ini
 		}
 		if target.id == "codex" && !target.plugin && (st.CallbackBlocked != "" || st.State == "failed") {
 			alternate, label := target, "改用设备码"
-			alternate.site, alternate.name = provider.CodexDeviceSite, "Codex · 设备码"
+			alternate.site, alternate.name = provider.CodexDeviceSite, "Codex 设备码登录"
 			if target.site == provider.CodexDeviceSite {
-				alternate.site, alternate.name, label = "", "Codex · ChatGPT", "改用浏览器回调"
+				alternate.site, alternate.name, label = "", "Codex（ChatGPT）", "改用浏览器回调"
 			}
 			widgets.Button(c, label, false, func() { d.startSignIn(alternate) }).MarginTop(12).Disabled(sending)
 		}
@@ -301,7 +302,7 @@ func (d *Manager) signedIn(target signInTarget, st provider.SignInState) {
 		message = "登录了另一个账号，原账号仍需授权"
 	}
 	if st.Error != "" {
-		message += "   ·   " + st.Error
+		message += "，" + st.Error
 	}
 	d.Tell(message)
 	d.Host.InvalidateRelated()

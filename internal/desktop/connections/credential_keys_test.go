@@ -43,6 +43,42 @@ func credentialFixture(t *testing.T, base string) ProviderInfo {
 	return catalog.Sources[p.ID]
 }
 
+func TestUpstreamKeyFilteredRequests(t *testing.T) {
+	var first, finance, unexpected atomic.Int32
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Header.Get("Authorization") {
+		case "Bearer synthetic-first-0000":
+			first.Add(1)
+		case "Bearer synthetic-finance-0000":
+			finance.Add(1)
+		default:
+			unexpected.Add(1)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": "ok"}}}})
+	}))
+	defer up.Close()
+	p := credentialFixture(t, up.URL)
+	live, err := p.requestTarget()
+	if err != nil {
+		t.Fatal(err)
+	}
+	live.Keys = append(live.Keys, provider.KeyAccount{Name: "Finance", Key: "synthetic-finance-0000", Protocol: provider.Chat})
+	if err := provider.Save(*live); err != nil {
+		t.Fatal(err)
+	}
+	cat, err := ReadProviders(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p = cat.Sources[p.ID]
+	view := credentialList{query: "fi"}
+	checks, err := checkUpstreamKeys(t.Context(), magpieapi.Local, p, view.testTargets(p, ""), "sample")
+	if err != nil || len(checks) != 2 || first.Load() != 1 || finance.Load() != 1 || unexpected.Load() != 0 {
+		t.Fatal("filtered tests reached the wrong upstream keys", first.Load(), finance.Load(), unexpected.Load(), err)
+	}
+}
+
 func TestUpstreamKeyPinnedAndEvery(t *testing.T) {
 	var paused atomic.Int32
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -261,7 +297,7 @@ func TestUpstreamKeyNavigation(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(widgets.WindowTheme)
 		ui.Column(c).Fill().Children(func() { d.ProviderView(c, d.Providers.Data) })
-		view = *ui.Local(c.Root(), "upstream-key-rows", func() *credentialList { return nil })
+		view = d.activeKeys
 	}, 1140, 600)
 	tt.SetWindowActive(true)
 	tt.SetFocused(true)
@@ -344,10 +380,8 @@ func TestUpstreamKeyRemasking(t *testing.T) {
 		c.SetTheme(widgets.WindowTheme)
 		if open {
 			ui.Column(c).Fill().Children(func() {
-				for i, k := range p.Keys {
-					d.upstreamRow(c.Key(k.ID), p, k, i)
-				}
-				view = *ui.Local(c.Root(), "upstream-key-rows", func() *credentialList { return nil })
+				view = d.keyToolbar(c, p)
+				d.upstreamRows(c, p, view)
 			})
 		}
 	}, 324, 420)
@@ -470,7 +504,7 @@ func TestUpstreamKeyStatusOrder(t *testing.T) {
 	if got := v.keyStatus(p, second); !got.failed || !strings.Contains(got.summary, "401") || strings.Contains(got.summary, "synthetic") {
 		t.Fatal("missing or unsafe failed test summary")
 	}
-	v.issues = map[string]string{p.ID + "#" + first.ID: "请求受限 · 暂停至 12:00"}
+	v.issues = map[string]string{p.ID + "#" + first.ID: "请求受限，暂停至 12:00"}
 	if got := v.keyStatus(p, first); !got.failed || !strings.Contains(got.summary, "暂停") {
 		t.Fatal("a successful test hid an active pause")
 	}
@@ -502,10 +536,8 @@ func TestUpstreamKeyBatchSelection(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(widgets.WindowTheme)
 		ui.Column(c).Fill().Children(func() {
-			for i, k := range p.Keys {
-				d.upstreamRow(c.Key(k.ID), p, k, i)
-			}
-			view = *ui.Local(c.Root(), "upstream-key-rows", func() *credentialList { return nil })
+			view = d.keyToolbar(c, p)
+			d.upstreamRows(c, p, view)
 		})
 	}, 299, 420)
 	click := func(label string) {

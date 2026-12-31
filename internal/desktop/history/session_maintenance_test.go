@@ -69,7 +69,7 @@ func TestLowTokenSelection(t *testing.T) {
 	if err := tt.Click("按 Token 选择会话"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.Click("低于 10k Token · 1 个会话"); err != nil {
+	if err := tt.Click("低于 10k Token  1 个会话"); err != nil {
 		t.Fatal(err)
 	}
 	if len(d.BookSelection) != 1 || !d.BookSelection["small"] || d.selectionAnchor != "" || d.smallPick.limit != 10000 {

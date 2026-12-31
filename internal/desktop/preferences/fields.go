@@ -32,6 +32,11 @@ var fontOptions = sync.OnceValue(func() map[string][]widgets.NamedValue {
 	return map[string][]widgets.NamedValue{"uiFont": uiFonts, "codeFont": codeFonts}
 })
 
+var resourceSyncField = Preference{
+	Key: "resourceSync", Category: "通用", Title: "资源库后台同步", local: true,
+	aliases: "WSL 补同步 Git 工作树 记忆摘要 自动发布 worktree",
+}
+
 func localFields() []Preference {
 	return []Preference{
 		{Key: "windowZoom", Category: "通用", Title: "界面缩放", local: true, aliases: "窗口大小 放大 缩小 恢复默认窗口 本机偏好 字号 zoom font size"},
@@ -54,19 +59,18 @@ func SettingsFields(s settings.Settings) []Preference {
 		Preference{Key: "accountDiscovery", Category: "隐私与安全", Title: "发现订阅账号", Inline: !settings.AccountDiscoveryOffIn(&s),
 			aliases: "订阅账户发现 订阅账号发现 登录状态 备份登录状态 noAccountDiscovery MAGPIE_NO_ACCOUNTS"},
 	)
-	var original []Preference
+	// Only expose settings with a Relayouter control. Other clients can add
+	// keys to settingsapi.Keys independently of this desktop.
 	for _, key := range settingsapi.Keys {
-		switch key {
-		case "trayUsage", "trayUsages", "trayWindows", "hideRequestText", "keepAwakeDisplay",
-			"codexWarmAt", "claudeWarmAt", "gatewayKeepDays", "gatewayKeepMB", "noWhatsNew":
+		meta, supported := SettingLabels[key]
+		if !supported {
 			continue
 		}
 		raw, ok := settingsapi.Value(s, key)
 		if !ok {
 			continue
 		}
-		meta := SettingLabels[key]
-		f := Preference{Key: key, Category: meta.Category, Title: widgets.Fallback(meta.Title, key)}
+		f := Preference{Key: key, Category: meta.Category, Title: meta.Title}
 		switch key {
 		case "theme":
 			f.aliases = "深色模式 暗色模式 夜间模式 浅色模式 黑暗模式 外观 皮肤 dark light darkmode"
@@ -76,9 +80,6 @@ func SettingsFields(s settings.Settings) []Preference {
 			f.aliases = "备用模型 搜索引擎 联网搜索 备选 搜索顺序"
 		case "contrast":
 			f.aliases = "高对比度 标准对比度 无障碍 看不清"
-		case "whatsNew":
-			raw = s.WhatsNewWhen()
-			f.aliases = "隐藏版本说明 noWhatsNew"
 		case settings.ClockCodexWarm, settings.ClockClaudeWarm:
 			f.aliases = "多次预热时间 定时预热"
 			f.Value = warmupLabel(raw.([]string))
@@ -121,14 +122,10 @@ func SettingsFields(s settings.Settings) []Preference {
 				f.Value = preferenceValue(key, raw)
 			}
 		}
-		if f.Category == "Magpie" || f.Category == "" {
-			f.Category = "Magpie"
-			original = append(original, f)
-			continue
-		}
 		fields = append(fields, f)
 	}
-	return append(fields, original...)
+	// Keep the appearance controls together above the background task description.
+	return append(fields, resourceSyncField)
 }
 
 func (d *Editor) SettingsSearch(c *ui.Context) {
@@ -281,12 +278,8 @@ func settingOptions(key string) []widgets.NamedValue {
 		switch key {
 		case "theme":
 			label = map[string]string{"light": "浅色", "dark": "深色", "system": "跟随系统"}[value]
-		case "lang":
-			label = map[string]string{"system": "跟随系统", "en": "English", "zh": "简体中文", "zh-TW": "繁體中文", "ja": "日本語", "de": "Deutsch", "ko": "한국어"}[value]
 		case "tray":
 			label = map[string]string{"panel": "快速面板", "window": "主窗口"}[value]
-		case "whatsNew":
-			label = map[string]string{settings.WhatsNewOff: "关闭", settings.WhatsNewBefore: "更新前", settings.WhatsNewAfter: "更新后"}[value]
 		case "currency", "totalCurrency", "trayCurrency":
 			label = map[string]string{"usd": "美元", "cny": "人民币", settings.CurrencyByProvider: "跟随供应商"}[value]
 		case "dayStart":

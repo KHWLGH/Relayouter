@@ -18,42 +18,65 @@ import (
 type subagentModel struct {
 	id, name, source, brand, icon string
 	window                        string
+	codex                         bool
 	efforts                       []string
 }
 
 type subagentModels struct {
-	options []subagentModel
-	byID    map[string]subagentModel
-	gateway string
+	options         []subagentModel
+	byID            map[string]subagentModel
+	gateway         string
+	codexProviders  map[string]bool
+	openCode        map[string]map[string]bool
+	projectOpenCode map[string]bool
 }
 
 func readSubagentModels() subagentModels {
 	defer provider.Hold()()
-	return subagentChoices(provider.CodexSubagentPicks(), provider.CodexSubagentModel(), settings.Ref())
+	models := subagentChoices(provider.CodexSubagentPicks(), provider.CodexSubagentModel(), settings.Ref())
+	for _, p := range provider.All() {
+		models.codexProviders[p.ID] = true
+		if p.Name != "" {
+			models.codexProviders[strings.ToLower(p.Name)] = true
+		}
+	}
+	for _, m := range provider.ClaudeCodeModels() {
+		if claudeModelID(m.ID) {
+			models.add(subagentModel{id: m.ID, name: cmp.Or(m.Name, m.ID), source: "Claude Code", brand: "claude",
+				efforts: m.Efforts, window: widgets.ContextWindow(m.Context)})
+		}
+	}
+	models.readOpenCode()
+	return models
 }
 
 func subagentChoices(entries []provider.Entry, gateway string, set *settings.Settings) subagentModels {
-	list := subagentModels{byID: make(map[string]subagentModel), gateway: gateway}
-	add := func(m subagentModel) {
-		if _, ok := list.byID[m.id]; !ok {
-			list.byID[m.id] = m
-			list.options = append(list.options, m)
-		}
-	}
-	add(subagentModel{name: "由 Agent 选择", source: "清除指定的模型"})
+	list := subagentModels{byID: make(map[string]subagentModel), gateway: gateway,
+		codexProviders: map[string]bool{"group": true, "codex": true}, openCode: make(map[string]map[string]bool)}
+	list.add(subagentModel{name: "由 Agent 选择", source: "清除指定的模型"})
 	for _, entry := range entries {
-		m := subagentModel{id: entry.ID, name: cmp.Or(entry.Shown(set), entry.ID), efforts: entry.Efforts, window: widgets.ContextWindow(entry.Context)}
+		m := subagentModel{codex: true, id: entry.ID, name: cmp.Or(entry.Shown(set), entry.ID), efforts: entry.Efforts, window: widgets.ContextWindow(entry.Context)}
 		if entry.Group != "" || strings.HasPrefix(entry.ID, provider.GroupPrefix) {
 			m.source = "路由组"
 		} else if p := entry.Provider; p != nil {
 			m.source, m.brand, m.icon = cmp.Or(p.Shown(), p.ID), p.ID, p.Icon
 		}
-		add(m)
+		if pid, _, ok := strings.Cut(m.id, "/"); ok {
+			list.codexProviders[strings.ToLower(pid)] = true
+		}
+		list.add(m)
 	}
 	for _, id := range []string{"sonnet", "opus", "haiku", "fable", "inherit"} {
-		add(subagentModel{id: id, name: id, source: "Claude Code", brand: "claude"})
+		list.add(subagentModel{id: id, name: id, source: "Claude Code", brand: "claude"})
 	}
 	return list
+}
+
+func (models *subagentModels) add(m subagentModel) {
+	if _, ok := models.byID[m.id]; !ok {
+		models.byID[m.id] = m
+		models.options = append(models.options, m)
+	}
 }
 
 // Older imports can still have the model in their YAML header.
@@ -80,7 +103,8 @@ func subagentProjectAgents(saved *library.Library, s library.Subagent) []string 
 			ids = append(ids, p.Plugins[s.Bundle]...)
 		}
 	}
-	return ids
+	slices.Sort(ids)
+	return slices.Compact(ids)
 }
 
 func claudeModelID(id string) bool {
@@ -105,9 +129,6 @@ func (models subagentModels) checkEffort(name, id, effort string) error {
 // An existing definition can also reach Codex via the assignment panel,
 // without ever passing through the subagent editor.
 func (lib *ResourceLibrary) checkSubagentAssignment(names, ids []string) error {
-	if !hasCodex(ids) {
-		return nil
-	}
 	data, err := lib.current()
 	if err != nil {
 		return err
@@ -119,7 +140,10 @@ func (lib *ResourceLibrary) checkSubagentAssignment(names, ids []string) error {
 	models := readSubagentModels()
 	for _, s := range saved.Subagents {
 		if slices.Contains(names, s.Name) {
-			if err := models.checkEffort(s.Name, subagentModelID(*s), s.Effort); err != nil {
+			if err := checkSubagentEdit(saved, *s, *s); err != nil {
+				return err
+			}
+			if err := models.checkTargets(s.Name, subagentModelID(*s), s.Effort, ids); err != nil {
 				return err
 			}
 		}
@@ -139,20 +163,22 @@ func (m subagentModel) mark(c *ui.Context) {
 }
 
 func (models subagentModels) choicesFor(current string, agents []string) []subagentModel {
-	claude := includesAgent(agents, "claude")
-	codex := hasCodex(agents)
-	openCode := includesAgent(agents, "opencode")
 	choices := models.options
-	if claude || codex || openCode {
-		// Keep a previously selected model visible when targets change.
+	if len(agents) > 0 {
+		// Keep the saved choice visible when no current target writes it.
 		choices = slices.DeleteFunc(slices.Clone(choices), func(m subagentModel) bool {
 			if m.id == "" || m.id == current {
 				return false
 			}
-			if claudeModelID(m.id) {
-				return !claude
+			for _, target := range agents {
+				if base, _, _ := strings.Cut(target, "@"); base == "codex" && !m.codex {
+					continue
+				}
+				if models.writtenModel(target, m.id, false) != "" {
+					return false
+				}
 			}
-			return !codex && !(openCode && strings.Contains(m.id, "/"))
+			return true
 		})
 	}
 	if _, known := models.byID[current]; !known {
@@ -222,7 +248,7 @@ func (models subagentModels) picker(current string, agents []string, pick func(s
 			m := shown[i]
 			note := m.source
 			if m.id != m.name && m.id != "" {
-				note = strings.TrimPrefix(note+" · "+m.id, " · ")
+				note = strings.TrimPrefix(note+"  "+m.id, "  ")
 			}
 			key := "选择模型 " + m.id
 			if m.id == "" {

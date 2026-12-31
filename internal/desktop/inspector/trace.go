@@ -116,7 +116,7 @@ func (d *Inspector) contextTracePage(c *ui.Context, v *TraceView) {
 		})
 		widgets.Row(c, 48).Gap(9).Children(func() {
 			widgets.Flex(widgets.Label(c, widgets.Fallback(r.Origin, "客户端")+"  →  "+widgets.Fallback(r.group, "Magpie")+"  →  "+widgets.Fallback(r.Provider, "上游"), 14, widgets.Ink))
-			widgets.Label(c, "首字 "+widgets.Seconds(r.Ttft)+"   ·   总耗时 "+widgets.Seconds(r.Millis), 13, widgets.Body)
+			widgets.Label(c, "首字 "+widgets.Seconds(r.Ttft)+"，总耗时 "+widgets.Seconds(r.Millis), 13, widgets.Body)
 		})
 		d.traceMaskLink(c, r)
 		d.traceModel(c, r)
@@ -197,7 +197,7 @@ func (d *Inspector) TracePage(c *ui.Context, v *TraceView) {
 							widgets.Tip(c, widgets.Label(c, title, 14, col).MinWidth(0).FontWeight(600), title)
 						})
 						if i == 2 && r.served != "" && !r.swapped {
-							widgets.Tip(c, widgets.Label(c, r.served, 12, widgets.Body).FillWidth().TextAlign(ui.Center), "上游返回模型   ·   "+r.served)
+							widgets.Tip(c, widgets.Label(c, r.served, 12, widgets.Body).FillWidth().TextAlign(ui.Center), "上游返回模型 "+r.served)
 						}
 					})
 				}
@@ -303,7 +303,7 @@ func (d *Inspector) traceActions(c *ui.Context, r *TraceRow) {
 			}
 		}
 		if r.quotaProvider != "" {
-			widgets.Tip(c, widgets.IconAction(c, "额度", "查看受限供应商额度", func() { d.Host.OpenProviderQuota(r.quotaProvider) }), "查看额度   ·   "+r.quotaProvider)
+			widgets.Tip(c, widgets.IconAction(c, "额度", "查看受限供应商额度", func() { d.Host.OpenProviderQuota(r.quotaProvider) }), "查看额度 "+r.quotaProvider)
 		}
 	})
 }
@@ -383,7 +383,7 @@ func (d *Inspector) traceToolbar(c *ui.Context, v *TraceView) {
 			}
 			if item.Value == "masked" {
 				tip := fmt.Sprintf("已载入 %s 条路由，其中 %s 条有脱敏记录", widgets.Number(len(v.items)), widgets.Number(n))
-				widgets.Tip(c, tab, strings.TrimSpace(tip+"\n"+strings.Join(v.maskTotals.labels(), "   ·   ")))
+				widgets.Tip(c, tab, strings.TrimSpace(tip+"\n"+strings.Join(v.maskTotals.labels(), "，")))
 			}
 		}
 		if picking {

@@ -143,12 +143,13 @@ func (d *desktop) view(c *ui.Context) {
 		})
 		d.overlays(c, h)
 	})
+	d.TrackResourceReview(d.Dialog != nil)
 }
 
 func (d *desktop) ledgerAction() (func(), string, string) {
-	refresh, tip, glyph := d.Refresh, "刷新本机账本   ·   右键设置自动刷新", "refresh"
+	refresh, tip, glyph := d.Refresh, "刷新本机账本，右键设置自动刷新", "refresh"
 	if d.Refreshing {
-		refresh, tip, glyph = d.cancelIndex, d.refreshStage+" · 点击取消", ""
+		refresh, tip, glyph = d.cancelIndex, d.refreshStage+"，点击取消", ""
 	} else if d.RefreshError != "" || d.ReadError != "" {
 		refresh, tip = d.retryLedger, widgets.Fallback(d.ReadError, d.RefreshError)
 	} else if d.Page != nil && !d.Page.Updated.IsZero() {
@@ -171,6 +172,9 @@ func (d *desktop) navButton(c *ui.Context, v entry, icon, vertical bool) ui.Elem
 		b.Background(widgets.Rail.Mix(widgets.Ink, .07))
 	}
 	return b.Children(func() {
+		if v.sub == "Magpie 设置" && d.Updates.Badge() {
+			ui.Box(c).Absolute().Top(4).Right(3).Size(6, 6).Radius(3).Background(ui.Hex("#de653b")).IgnoreInput(true)
+		}
 		var layout ui.Element
 		symbol, size := float32(16), float32(13)
 		if vertical {

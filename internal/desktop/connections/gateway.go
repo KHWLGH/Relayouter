@@ -86,16 +86,16 @@ func (k Caller) menuItem() widgets.Item {
 		kind = gatewayReadOnly
 	}
 	if k.issued() {
-		kind = "临时 · " + kind
+		kind = "临时" + kind
 	}
 	item := widgets.Item{ID: k.ID, Name: k.Name, Note: kind}
 	// At minimum width the list is 152 px. Keep the disabled state and
 	// type ahead of either user-supplied label, both of which may elide.
 	if k.Off || k.expired() || k.issuerIssue != "" {
-		item.Name = k.status() + " · " + k.Name
+		item.Name = k.status() + "  " + k.Name
 	}
 	if extra := widgets.Fallback(k.sharedGroup(), k.Masked); extra != "" {
-		item.Note += " · " + extra
+		item.Note += "  " + extra
 	}
 	return item
 }
@@ -316,10 +316,10 @@ func (d *Manager) gatewaySummary(c *ui.Context, g *GatewayView) {
 				details = "接入地址   " + g.Address
 			}
 			if g.Served.Version != "" {
-				details += "   ·   Magpie " + g.Served.Version
+				details += "    Magpie " + g.Served.Version
 			}
 			if g.Served.Pid > 0 {
-				details += "   ·   PID " + strconv.Itoa(g.Served.Pid)
+				details += "    PID " + strconv.Itoa(g.Served.Pid)
 			}
 			widgets.Tip(c, widgets.Label(c, details, 12, widgets.Body), details)
 		})
@@ -444,13 +444,23 @@ func budgetUsage(c *ui.Context, k Caller) {
 }
 
 func (d *Manager) ConnectGuide() {
-	g := d.Gate.Data
-	if g == nil {
+	if d.Gate.Data != nil && !d.Gate.Stale && !d.Gate.Busy && d.Gate.Issue == "" {
+		d.Host.PromptSheet(d.connectGuide(d.Gate.Data))
 		return
 	}
+	d.Host.Prepare("接入说明", func(ctx context.Context) (*core.Sheet, error) {
+		g, err := ReadGateway(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return d.connectGuide(g), ctx.Err()
+	})
+}
+
+func (d *Manager) connectGuide(g *GatewayView) *core.Sheet {
 	addresses := g.baseChoices()
 	selected := *g
-	d.Host.PromptSheet(&core.Sheet{Title: "接入说明", Body: func(c *ui.Context) {
+	return &core.Sheet{Title: "接入说明", Body: func(c *ui.Context) {
 		widgets.Paragraph(c, "在客户端填写对应的基础地址和网关密钥。点击地址即可复制。")
 		if g.Listening != "" {
 			widgets.KeyValue(c, "监听地址", g.Listening)
@@ -473,7 +483,9 @@ func (d *Manager) ConnectGuide() {
 		widgets.SectionLabel(c, "客户端配置")
 		widgets.LinkRow(c, "接入示例", "选择协议和模型，复制 PowerShell 请求", func() { d.gatewayExamples(g, selected.Url) })
 		widgets.LinkRow(c, "接入 MCP Hub", "Cursor、VS Code", d.Host.OpenHubClients)
-		widgets.LinkRow(c, "接入 Agent", "配置本机 Agent", func() { d.Host.PromptSheet(nil); d.Host.Visit("Agents", "") })
+		if d.Section != "Agents" {
+			widgets.LinkRow(c, "接入 Agent", "配置本机 Agent", func() { d.Host.PromptSheet(nil); d.Host.Visit("Agents", "") })
+		}
 		widgets.LinkRow(c, "管理密钥", "创建、轮换与限额", func() { d.Host.PromptSheet(nil); d.Host.Visit("Gateway", "网关密钥") })
-	}})
+	}}
 }

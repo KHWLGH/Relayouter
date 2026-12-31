@@ -216,7 +216,7 @@ func (d *Explorer) requestCanvas(c *ui.Context, plot *stats.RequestPlot, metric 
 			for _, series := range d.Ranking.groups {
 				if part, ok := series.Points[idx]; ok {
 					vendor := widgets.RankedVendor(plot.Spec.Query.Provider, series.Key)
-					tip += "\n" + d.rankTitle(series.Key) + "  ·  " + BinLabel(part, metric, vendor)
+					tip += "\n" + d.rankTitle(series.Key) + "  " + BinLabel(part, metric, vendor)
 					n++
 					if n == 5 {
 						break
@@ -244,12 +244,12 @@ func (d *Explorer) requestCanvas(c *ui.Context, plot *stats.RequestPlot, metric 
 }
 
 func BinTip(b stats.Bin, vendor string) string {
-	tip := fmt.Sprintf("%s Token  ·  %s 次请求  ·  %s", widgets.Number(b.Tokens), widgets.Number(b.Calls), widgets.EstimatedCost(b.Cost, b.Unpriced > 0, vendor))
+	tip := fmt.Sprintf("%s Token，%s 次请求，%s", widgets.Number(b.Tokens), widgets.Number(b.Calls), widgets.EstimatedCost(b.Cost, b.Unpriced > 0, vendor))
 	if b.Unpriced > 0 {
-		tip += fmt.Sprintf("  ·  %d 次未计价", b.Unpriced)
+		tip += fmt.Sprintf("，%d 次未计价", b.Unpriced)
 	}
 	if b.Timed > 0 {
-		tip += fmt.Sprintf("\n平均首字 %s  ·  %d 次", widgets.Seconds(b.TTFT), b.Timed)
+		tip += fmt.Sprintf("\n平均首字 %s，%d 次", widgets.Seconds(b.TTFT), b.Timed)
 	}
 	return tip + performanceTip(stats.Metrics{TPS: b.TPS, Measured: b.Measured, UpBytes: b.UpBytes, DownBytes: b.DownBytes})
 }

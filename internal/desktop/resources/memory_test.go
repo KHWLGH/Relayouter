@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/memory"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
@@ -193,6 +194,33 @@ func TestMemoryScopesAndReview(t *testing.T) {
 	}
 }
 
+func TestMemoryCreationUsesSelectedScope(t *testing.T) {
+	dir := t.TempDir()
+	d, h := editorFixture(t, &library.Library{Projects: []*library.Project{{Dir: dir}}})
+	d.Shelf.Data = readCatalog(t)
+	d.OpenResourceKind(memoryKind)
+	d.SetResourceFilters(dir, "")
+	d.NewMemory()
+	view := editorView(h.sheet)
+	if h.sheet.Dirty() {
+		t.Fatal("new memory already modified")
+	}
+	enterEditorText(t, view, "记忆内容", "only for this project")
+	if !h.sheet.Dirty() {
+		t.Fatal("missed draft")
+	}
+	h.submit("记住")
+	scope := memory.ScopeOf(memory.ProjectOf(dir))
+	d.SetAgentFilter("demo@wsl:Ubuntu")
+	d.NewMemory()
+	enterEditorText(t, editorView(h.sheet), "记忆内容", "only for this agent")
+	h.submit("记住")
+	b := readBook(t, d.Shelf.Data)
+	if b.counts[memory.Global] != 0 || b.counts[scope] != 1 || b.counts["agent:demo"] != 1 {
+		t.Fatal("memory scope did not follow the filter", b.counts)
+	}
+}
+
 func TestMemoryMinimumSize(t *testing.T) {
 	isolateResources(t)
 	widgets.LoadDesign()
@@ -210,7 +238,7 @@ func TestMemoryMinimumSize(t *testing.T) {
 		c.SetTheme(widgets.WindowTheme)
 		ui.Column(c).Fill().PaddingX(12).PaddingTop(117).Children(func() { d.LibraryView(c, lib) })
 	}, 560, 420)
-	for _, label := range []string{"检查更新", "新建技能", "安装技能", "选择 记忆", "新建记忆", "记忆详情 " + m.ID, "编辑记忆 " + m.ID, "归档", "记忆状态 待审核", "记忆状态 已归档"} {
+	for _, label := range []string{"检查更新", "技能选项", "新建技能", "安装技能", "选择 记忆", "新建记忆", "记忆详情 " + m.ID, "编辑记忆 " + m.ID, "归档", "记忆状态 待审核", "记忆状态 已归档"} {
 		r, ok := tt.Find(label)
 		if !ok || r.X < 0 || r.Y < 117 || r.X+r.W > 560 || r.Y+r.H > 420 {
 			t.Fatalf("%s outside viewport: %v %v", label, ok, r)

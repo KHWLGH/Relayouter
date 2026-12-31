@@ -83,8 +83,10 @@ func (g gatewayGroup) resolve(keys []access.Key) (string, error) {
 
 func (d *Manager) editGatewayGroup(k Caller) {
 	group := d.gatewayGroup(k.Group)
-	d.Host.PromptSheet(&core.Sheet{Title: "密钥组", Body: func(c *ui.Context) {
-		widgets.KeyValue(c, k.Name, k.Masked)
+	d.Host.PromptSheet(&core.Sheet{Title: "密钥组", Dirty: func() bool {
+		return group.choice != k.Group
+	}, Body: func(c *ui.Context) {
+		k.formIdentity(c)
 		group.view(c, k.Group)
 	}, Apply: func(context.Context) (string, error) {
 		if group.choice == k.Group {

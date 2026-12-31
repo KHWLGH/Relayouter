@@ -138,7 +138,7 @@ func (p *dependencyPlan) addScope(dir string, agents []string, deps []skillDepen
 	inherit := dir == "" && p.agent == ""
 	for _, dep := range deps {
 		if dep.blocked != "" {
-			scope.notes = append(scope.notes, dep.Name+" · "+dep.blocked)
+			scope.notes = append(scope.notes, dep.Name+"  "+dep.blocked)
 			if dep.have == nil {
 				inherit = false
 			}
@@ -159,12 +159,12 @@ func (p *dependencyPlan) addScope(dir string, agents []string, deps []skillDepen
 			}
 		}
 		if len(off) > 0 {
-			scope.notes = append(scope.notes, dep.Name+" · 项目内禁用 "+strings.Join(off, "、"))
+			scope.notes = append(scope.notes, dep.Name+" 项目内禁用 "+strings.Join(off, "、"))
 		}
 		if len(lacks) > 0 {
 			scope.changes = append(scope.changes, dependencyChange{give: dep.Name, agents: lacks, keep: use.Agents})
 		} else if len(off) == 0 {
-			scope.notes = append(scope.notes, dep.Name+" · 已有技能，分配齐全")
+			scope.notes = append(scope.notes, dep.Name+" 已有技能，分配齐全")
 		}
 	}
 	if len(add) > 0 {
@@ -212,7 +212,7 @@ func (d *Library) dependencySheet(ctx context.Context, lib *ResourceLibrary, req
 				widgets.Paragraph(key, note)
 			}
 			for _, change := range scope.changes {
-				widgets.LinkRow(key.Key(change.names()), change.verb(), change.names()+" · "+change.targets(), func() {
+				widgets.LinkRow(key.Key(change.names()), change.verb(), change.names()+"  "+change.targets(), func() {
 					d.previewDependency(lib, dependencyPreview{plan: p, dir: scope.dir, change: change})
 				})
 			}

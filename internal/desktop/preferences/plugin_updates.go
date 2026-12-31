@@ -41,9 +41,9 @@ func pluginVersionStatus(check plugin.VersionCheck) string {
 		}
 		return version + " → " + widgets.Fallback(check.Latest, check.Head)
 	case "current":
-		return "已是最新版本 · " + version
+		return "已是最新版本 " + version
 	case "pinned":
-		return "已固定提交 · " + version
+		return "已固定提交 " + version
 	case "folder":
 		return "本机目录"
 	case "git":
@@ -57,7 +57,7 @@ func pluginVersionStatus(check plugin.VersionCheck) string {
 		case "missing":
 			return "未在来源中找到此插件"
 		}
-		return "检查失败 · " + widgets.Fallback(core.ErrorText(errors.New(check.Error)), "请稍后重试")
+		return "检查失败，" + widgets.Fallback(core.ErrorText(errors.New(check.Error)), "请稍后重试")
 	}
 }
 

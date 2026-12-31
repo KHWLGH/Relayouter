@@ -1,6 +1,7 @@
 package preferences
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -103,4 +104,53 @@ func TestPluginHostRetry(t *testing.T) {
 	if cachedPluginRuntime().lastErrors[spec] != "" {
 		t.Fatal("a recovered host still reports the old error")
 	}
+}
+
+// Exercise the real runtime and the status shown in plugin details with a
+// local fixture. Magpie downloads its pinned Bun into this isolated profile.
+func TestPluginBunGateway(t *testing.T) {
+	if os.Getenv("RELAYOUTER_BUN_TEST") != "1" {
+		t.Skip("requires Bun in a temporary profile")
+	}
+	isolatedPluginEditor(t)
+	t.Chdir(t.TempDir())
+	t.Setenv("MAGPIE_ADDR", "127.0.0.1:3456")
+	t.Setenv("MAGPIE_BUN", "")
+	t.Setenv("BUN_INSTALL_CACHE_DIR", t.TempDir())
+	writePluginFixture(t, catalog.CachePath(), "{}")
+	ctx, cancel := context.WithTimeout(t.Context(), 110*time.Second)
+	defer cancel()
+	if _, err := plugin.Bun(ctx); err != nil {
+		t.Fatal(err)
+	}
+	spec := t.TempDir()
+	writePluginFixture(t, filepath.Join(spec, "package.json"), `{"name":"runtime-check","magpie":{"hooks":"hook.ts","page":{"file":"index.html"}}}`)
+	writePluginFixture(t, filepath.Join(spec, "index.html"), "<p>Runtime check</p>")
+	writePluginFixture(t, filepath.Join(spec, "hook.ts"), `export function onRequest(body){ return {...body, note:"from-relayouter"} }`)
+	writePluginJSON(t, plugin.ListPath(), plugin.List{Plugins: []plugin.Entry{{Spec: spec}}})
+	was := plugin.ListInBackground(false)
+	t.Cleanup(func() { plugin.ListInBackground(was) })
+	t.Cleanup(plugin.Settle)
+	t.Cleanup(plugin.EndHosts)
+	info, err := readPluginInfo(spec, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := info.inspectRuntime(ctx, false)
+	if err != nil || report.failed {
+		t.Fatal("host check", report, err)
+	}
+	run := plugin.GatewayBegin(ctx, []byte(`{"model":"test","messages":[]}`), plugin.GatewayContext{Agent: "codex", Model: "test", Origin: "local"})
+	if run == nil {
+		t.Fatal("gateway hook missing")
+	}
+	defer run.Close()
+	if !bytes.Contains(run.Body, []byte("from-relayouter")) {
+		t.Fatal("hook did not run")
+	}
+	report, err = info.inspectRuntime(ctx, false)
+	if err != nil || report.failed || !strings.Contains(report.hooks, "调用 1 次") {
+		t.Fatal("no hook activity", report, err)
+	}
+	t.Log(report.hooks)
 }

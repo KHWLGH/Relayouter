@@ -46,7 +46,7 @@ func newSyncReport(res *library.Result) syncReport {
 		case p.Unfit:
 			reason = "此 Agent 不支持"
 		}
-		lines = append(lines, strings.Join([]string{p.Agent, p.What, reason}, " · "))
+		lines = append(lines, strings.Join([]string{p.Agent, p.What, reason}, "  "))
 	}
 	if res.Backup != "" {
 		lines = append(lines, "本次备份　"+res.Backup)
@@ -67,12 +67,15 @@ func (d *Library) showSyncReport(report syncReport) {
 		widgets.Paragraph(c, report.summary)
 		if len(report.conflicts) > 0 {
 			widgets.SectionLabel(c, "同名技能冲突")
+			if len(report.conflicts) > 1 && report.catalog != nil {
+				widgets.LinkRow(c, "批量处理冲突", "选择 Agent 与技能，核对文件差异", func() { d.batchConflicts(report) })
+			}
 			for _, item := range report.conflicts {
 				if report.catalog == nil {
-					widgets.KeyValue(c, item.name, item.agent+" · 请重新同步")
+					widgets.KeyValue(c, item.name, item.agent+"，请重新同步")
 					continue
 				}
-				widgets.LinkRow(c, item.agent+" · "+item.name, "处理冲突", func() {
+				widgets.LinkRow(c, item.agent+"  "+item.name, "处理冲突", func() {
 					d.openSkillConflict(report.catalog, item)
 				})
 			}
@@ -137,25 +140,112 @@ func (lib *ResourceLibrary) skillConflictPlan(ctx context.Context, item skillCon
 }
 
 func (lib *ResourceLibrary) resolveSkill(ctx context.Context, plan skillResolution, useLibrary bool) (*library.Result, error) {
+	return lib.resolveConflicts(ctx, []skillResolution{plan}, useLibrary)
+}
+
+func (lib *ResourceLibrary) resolveConflicts(ctx context.Context, plans []skillResolution, useLibrary bool) (*library.Result, error) {
 	trashMu.Lock()
 	defer trashMu.Unlock()
-	fresh, err := lib.skillConflictPlan(ctx, plan.skillConflict)
-	if err != nil {
-		return nil, err
+	own := map[string][]string{}
+	for _, plan := range plans {
+		fresh, err := lib.skillConflictPlan(ctx, plan.skillConflict)
+		if err != nil {
+			return nil, err
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if !reflect.DeepEqual(fresh, plan) || useLibrary && plan.path == "" {
+			return nil, core.ErrChanged
+		}
+		own[plan.agent] = append(own[plan.agent], plan.name)
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
+	if len(own) == 1 {
+		for agent, names := range own {
+			if useLibrary {
+				return library.UseLibrarySkills(names, agent)
+			}
+			return library.KeepAgentSkills(names, agent)
+		}
 	}
-	if !reflect.DeepEqual(fresh, plan) {
-		return nil, core.ErrChanged
-	}
-	if !useLibrary {
-		return library.KeepAgentSkill(plan.name, plan.agent)
-	}
-	if plan.path == "" {
-		return nil, core.ErrChanged
-	}
-	return library.UseLibrarySkill(plan.name, plan.agent)
+	return library.SettleOwnSkills(own, useLibrary)
+}
+
+func (d *Library) batchConflicts(report syncReport) {
+	d.Host.Prepare("批量处理冲突", func(ctx context.Context) (*core.Sheet, error) {
+		var plans []skillResolution
+		var rows []Resource
+		for _, item := range report.conflicts {
+			if slices.ContainsFunc(plans, func(p skillResolution) bool {
+				return p.name == item.name && (p.agent == item.agent || slices.Contains(p.shared, item.agent))
+			}) {
+				continue
+			}
+			p, err := report.catalog.skillConflictPlan(ctx, item)
+			if err != nil {
+				return nil, err
+			}
+			plans = append(plans, p)
+			note := "仅可保留 Agent 版"
+			if p.path != "" {
+				note = fmt.Sprintf("%d 个文件有差异", len(p.diff))
+			}
+			if len(p.shared) > 0 {
+				note += " 共用目录 " + strings.Join(p.shared, "、")
+			}
+			rows = append(rows, Resource{Name: item.agent + "  " + item.name, Note: note})
+		}
+		choice, query := "own", ""
+		selected := make([]bool, len(rows))
+		form := &core.Sheet{Back: true, Title: "批量处理冲突", Submit: "核对冲突", Transient: true}
+		form.Body = func(c *ui.Context) {
+			widgets.ChoiceBar(c, "冲突处理", choice, []widgets.NamedValue{{Value: "own", Name: "保留 Agent 版"}, {Value: "library", Name: "使用资源库版"}}, false, func(id string) { choice = id })
+			resourcePicker(c, "冲突", rows, selected, &query, true)
+		}
+		form.SubmitLocal = func() {
+			useLibrary := choice == "library"
+			var chosen []skillResolution
+			for i, p := range plans {
+				if !selected[i] {
+					continue
+				}
+				if useLibrary && p.path == "" {
+					form.Issue = rows[i].Name + " 无法安全替换，请取消选择或保留 Agent 版"
+					return
+				}
+				chosen = append(chosen, p)
+			}
+			if len(chosen) == 0 {
+				form.Issue = "请先选择冲突项"
+				return
+			}
+			form.Issue = ""
+			var next syncReport
+			d.Host.PromptSheet(&core.Sheet{Title: "核对冲突", Back: true, Submit: "确认处理", Body: func(c *ui.Context) {
+				if useLibrary {
+					widgets.Paragraph(c, "先备份 Agent 同名目录，再写入资源库版。共用目录的 Agent 也将使用新版本。")
+				} else {
+					widgets.Paragraph(c, "保留各 Agent 原文件，撤下对应的资源库分配，包括共用同一目录的 Agent。")
+				}
+				for _, p := range chosen {
+					title := strings.Join(append([]string{p.agent}, p.shared...), "、") + "  " + p.name
+					if p.path == "" {
+						widgets.KeyValue(c, p.name, p.agent)
+						continue
+					}
+					widgets.LinkRow(c, title, fmt.Sprintf("查看差异  %d 个文件", len(p.diff)), func() { d.Host.PromptSheet(skillDiffSheet(p.name, p.agent, p.diff)) })
+				}
+			}, Apply: func(ctx context.Context) (string, error) {
+				res, err := report.catalog.resolveConflicts(ctx, chosen, useLibrary)
+				if err != nil {
+					return "", err
+				}
+				next = newSyncReport(res)
+				return "", nil
+			}, Success: func(string) { d.skillChecks = nil; d.showSyncReport(next) }})
+		}
+		return form, nil
+	})
 }
 
 func (d *Library) skillConflictSheet(lib *ResourceLibrary, plan skillResolution) *core.Sheet {

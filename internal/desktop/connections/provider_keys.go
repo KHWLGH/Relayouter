@@ -135,6 +135,11 @@ func (d *Manager) providerKeySheet(p ProviderInfo, v *providerKeyView) *core.She
 	}
 	query := ""
 	s := &core.Sheet{Title: "网关密钥授权", Submit: "核对更改"}
+	s.Dirty = func() bool {
+		return slices.ContainsFunc(v.keys, func(k access.ProviderKey) bool {
+			return selected[k.ID] != (k.Reach != access.ReachNone)
+		})
+	}
 	s.Body = func(c *ui.Context) {
 		widgets.KeyValue(c, "供应商", p.Name)
 		if len(v.keys) == 0 {
@@ -151,32 +156,40 @@ func (d *Manager) providerKeySheet(p ProviderInfo, v *providerKeyView) *core.She
 			count++
 			note := map[string]string{access.ReachAll: "所有供应商", access.ReachWhole: "全部模型", access.ReachSome: "部分模型", access.ReachNone: "未直接授权"}[k.Reach]
 			if k.Off {
-				note += " · 已停用"
+				note += "（已停用）"
 			}
 			if group != "" {
-				note += " · 组 " + group
+				note += "，所属组 " + group
 			}
 			if k.Only {
-				note += " · 唯一来源"
+				note += "（唯一来源）"
 			}
 			row := c.Key(k.ID)
-			widgets.Row(row, 54).Gap(8).PaddingX(6).Children(func() {
+			ui.Row(row).FillWidth().MinHeight(54).Shrink(0).AlignItems(ui.Center).Gap(8).Padding(7, 6).Children(func() {
 				on := selected[k.ID]
 				ui.Checkbox(row, &on, "").Label("授权 " + k.Name).Disabled(k.Only).OnChange(func() {
+					s.Issue = ""
 					for _, peer := range v.keys {
 						if peer.ID == k.ID || group != "" && v.sets[peer.ID] == group {
 							selected[peer.ID] = on
 						}
 					}
 				})
-				catalogLabel(row, widgets.Item{ID: k.ID, Name: k.Name, Note: note})
+				widgets.Flex(ui.Column(row)).Gap(4).Children(func() {
+					providerText(row, k.Name, 14, 600, widgets.Ink)
+					ui.Text(row, note).FillWidth().FontSize(12).LineHeight(1.35).TextColor(widgets.Body)
+				})
 				widgets.Button(row, "查看密钥", false, func() {
+					if s.Dirty() {
+						s.Issue = "请先应用或还原授权更改，再查看密钥"
+						return
+					}
 					d.Host.PromptSheet(nil)
 					d.OpenGatewayKey(k.ID)
 				}).Label("查看密钥 " + k.Name)
 			})
 			if len(k.Via) > 0 {
-				providerHint(c, "还可能通过路由组或匹配规则访问 · "+strings.Join(k.Via, "、"))
+				providerHint(c, "还可能通过路由组或匹配规则访问以下来源 "+strings.Join(k.Via, "、"))
 			}
 			widgets.Rule(c)
 		}
@@ -192,10 +205,10 @@ func (d *Manager) providerKeySheet(p ProviderInfo, v *providerKeyView) *core.She
 			}
 			if selected[k.ID] {
 				add = append(add, k.ID)
-				details = append(details, "授权全部模型 · "+k.Name)
+				details = append(details, "授权全部模型 "+k.Name)
 			} else {
 				remove = append(remove, k.ID)
-				note := "撤下直接授权 · " + k.Name
+				note := "撤下直接授权 " + k.Name
 				if k.Reach == access.ReachAll {
 					note += "（改为只允许当前其余供应商及不关联的路由组）"
 				}
@@ -210,8 +223,8 @@ func (d *Manager) providerKeySheet(p ProviderInfo, v *providerKeyView) *core.She
 			return
 		}
 		s.Issue = ""
-		d.Host.PromptSheet(&core.Sheet{Back: true, Title: "核对密钥授权", Submit: "应用更改", Body: func(c *ui.Context) {
-			widgets.Paragraph(c, p.Name+" · 修改将同步至同组密钥。撤下授权也会移除直接选定的该供应商账号。")
+		d.Host.PromptSheet(&core.Sheet{Back: true, CommitsParent: true, Title: "核对密钥授权", Submit: "应用更改", Body: func(c *ui.Context) {
+			widgets.Paragraph(c, p.Name+" 的修改将同步至同组密钥。撤下授权也会移除直接选定的该供应商账号。")
 			for _, text := range details {
 				widgets.Paragraph(c, text)
 			}

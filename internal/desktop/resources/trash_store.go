@@ -274,12 +274,29 @@ func discardRecord(dir, record string) error {
 func (lib *ResourceLibrary) remove(kind string, r Resource) error {
 	trashMu.Lock()
 	defer trashMu.Unlock()
+	if kind == "项目" {
+		if _, err := lib.current(); err != nil {
+			return err
+		}
+		return libraryResult(library.RemoveProject(r.Note, true))
+	}
+	cursor := &ResourceLibrary{dir: lib.dir, revision: lib.revision}
+	err := cursor.recycleOne(kind, r)
+	var issue committedIssue
+	if err == nil || errors.As(err, &issue) {
+		if syncErr := syncCommitted(kind, "已移入回收站"); syncErr != nil {
+			return syncErr
+		}
+	}
+	return err
+}
+
+// Called with trashMu held on a private cursor. Advance to exactly the
+// bytes we wrote, never a competing writer's version between two items.
+func (lib *ResourceLibrary) recycleOne(kind string, r Resource) error {
 	raw, err := lib.current()
 	if err != nil {
 		return err
-	}
-	if kind == "项目" {
-		return libraryResult(library.RemoveProject(r.Note, true))
 	}
 	saved, err := decodeLibrary(raw)
 	if err != nil {
@@ -293,26 +310,12 @@ func (lib *ResourceLibrary) remove(kind string, r Resource) error {
 	if err := e.inspectFiles(); err != nil {
 		return err
 	}
-	dir, err := e.store()
-	if err != nil {
-		return fmt.Errorf("无法写入本机回收站。%w", err)
-	}
-	moves, err := e.moves(dir, false)
-	if err == nil {
-		err = lib.commit(next, moves, nil)
-	}
-	if err != nil {
-		// A failed rollback can leave the only copy of a folder here.
-		if entries, readErr := os.ReadDir(dir); readErr == nil && len(entries) == 1 && entries[0].Name() == pendingFile {
-			err = errors.Join(err, discardRecord(dir, pendingFile))
-		}
+	dir := filepath.Join(trashDir(), e.ID)
+	if err := e.commitChange(lib, next, false); err != nil {
 		return err
 	}
-	sealErr := moveExclusive(filepath.Join(dir, pendingFile), filepath.Join(dir, recordFile))
-	if err := syncCommitted(kind, "已移入回收站"); err != nil {
-		return err
-	}
-	if sealErr != nil {
+	lib.revision = sha256.Sum256(next)
+	if err := moveExclusive(filepath.Join(dir, pendingFile), filepath.Join(dir, recordFile)); err != nil {
 		return committedIssue("资源已移入回收站，记录仍处于待确认状态，可恢复")
 	}
 	return nil
@@ -346,11 +349,7 @@ func (lib *ResourceLibrary) restore(r Resource, withProjects bool) error {
 		}
 	}
 	dir := filepath.Join(trashDir(), e.ID)
-	moves, err := e.moves(dir, true)
-	if err != nil {
-		return err
-	}
-	if err := lib.commit(next, moves, e); err != nil {
+	if err := e.commitChange(lib, next, true); err != nil {
 		return err
 	}
 	syncErr := syncCommitted(e.Parts[0].Kind, "已恢复")
@@ -382,6 +381,11 @@ func (lib *ResourceLibrary) purge(r Resource) error {
 	}
 	if e.filename != purgingFile {
 		if err := moveExclusive(filepath.Join(dir, e.filename), filepath.Join(dir, purgingFile)); err != nil {
+			return err
+		}
+	}
+	if !e.Detached && slices.ContainsFunc(e.Parts, func(p trashPart) bool { return p.Kind == "MCP 服务" }) {
+		if err := lib.purgeLegacySignIns(e); err != nil {
 			return err
 		}
 	}

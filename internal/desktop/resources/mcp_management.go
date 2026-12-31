@@ -85,7 +85,7 @@ func (d *Library) serverSheet(ctx context.Context, lib *ResourceLibrary, r Resou
 	if err != nil {
 		return nil, err
 	}
-	toolNote := fmt.Sprintf("%d 项已禁用 · %d 个工具有默认值", len(s.DisabledTools), len(s.ToolDefaults))
+	toolNote := fmt.Sprintf("%d 项已禁用  %d 个工具有默认值", len(s.DisabledTools), len(s.ToolDefaults))
 	if len(s.DisabledTools)+len(s.ToolDefaults) == 0 {
 		toolNote = "读取工具列表，设置权限和默认值"
 	}
@@ -100,7 +100,7 @@ func (d *Library) serverSheet(ctx context.Context, lib *ResourceLibrary, r Resou
 		if s.Remote() && s.Plugin == "" && s.Bridge == "" {
 			note := fmt.Sprintf("%d 个附加账号", len(s.Accounts))
 			if s.Transport == "http" {
-				note = "OAuth · " + note
+				note = "OAuth  " + note
 			}
 			widgets.LinkRow(c, "登录与账号", note, func() { d.serverAccounts(lib, s.Name) })
 		}
@@ -147,6 +147,17 @@ func (d *Library) hubSettings(lib *ResourceLibrary) {
 	d.Host.PromptSheet(d.hubSheet(lib))
 }
 
+func (d *Library) remoteClient(lib *ResourceLibrary, id string, done func(string)) {
+	var names []string
+	for _, row := range lib.Categories["MCP 服务"] {
+		if !row.disabled && slices.Contains(row.Agents, id) {
+			names = append(names, row.Name)
+		}
+	}
+	note := "移除 " + id + " 的远程连接记录，撤下仅供远程使用的服务分配。本机同名 Agent 的分配保留。下次连接会按新客户端重新登记，可能重新获得所有已启用的 Hub 服务。\n当前分配　" + widgets.Fallback(strings.Join(names, "、"), "无")
+	d.confirmMCP(lib, "移除远程 Agent", note, done, func() (*library.Result, error) { return library.ForgetRemote(id) })
+}
+
 func (d *Library) hubSheet(lib *ResourceLibrary) *core.Sheet {
 	noTrack := !settings.Ref().MCPTelemetry
 	done := d.reopen(lib, "MCP 管理", func(_ context.Context, fresh *ResourceLibrary) (*core.Sheet, error) { return d.hubSheet(fresh), nil })
@@ -175,12 +186,16 @@ func (d *Library) hubSheet(lib *ResourceLibrary) *core.Sheet {
 		})
 		widgets.LinkRow(c, "Hub 工具与说明", "工具列表、代码模式与本机标识", d.OpenHubOptions)
 		widgets.LinkRow(c, "接入 MCP Hub", "Cursor、VS Code", d.OpenHubClients)
+		if len(lib.remote) > 0 {
+			widgets.SectionLabel(c, "远程 Agent")
+			for _, id := range lib.remote {
+				widgets.LinkRow(c, id, "查看分配与移除记录", func() { d.remoteClient(lib, id, done) })
+			}
+		}
 		if len(lib.Categories["MCP 服务"]) > 0 {
 			widgets.SectionLabel(c, "批量操作")
 			widgets.LinkRow(c, "生成项目配置", "按 Agent 格式复制所选 MCP 服务", func() { d.OpenServerConfig(lib) })
 			widgets.LinkRow(c, "检查连接", "选择服务，查看连接状态与工具", func() { d.serverBatch(lib, "检查连接") })
-			widgets.LinkRow(c, "批量启停", "恢复或暂停服务分配", func() { d.serverBatch(lib, "批量启停") })
-			widgets.LinkRow(c, "扫描所有服务", "检查配置和本地程序", func() { d.scanResources(lib, "MCP 服务") })
 		}
 	}}
 }
@@ -240,7 +255,7 @@ func newServerOptions(s *library.Server) serverOptions {
 
 func (o *serverOptions) body(c *ui.Context) {
 	widgets.Input(c, "备注", "服务用途", &o.note)
-	widgets.SectionLabel(c, "超时（秒） · 0 使用默认值")
+	widgets.SectionLabel(c, "超时（秒），填 0 使用默认值")
 	widgets.Row(c, 84).Gap(10).Children(func() {
 		widgets.Flex(ui.Column(c)).Children(func() { widgets.Input(c, "启动", "0", &o.startup) })
 		widgets.Flex(ui.Column(c)).Children(func() { widgets.Input(c, "工具调用", "0", &o.call) })

@@ -5,13 +5,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
 
 func (d *desktop) EditText(title, field, value string, private bool, save func(string) error) {
-	d.PromptSheet(&core.Sheet{Title: title, Body: func(c *ui.Context) {
+	initial := value
+	d.PromptSheet(&core.Sheet{Title: title, Dirty: func() bool { return value != initial }, Body: func(c *ui.Context) {
 		e := widgets.Input(c, field, "", &value)
 		if private {
 			e.Password()
@@ -42,6 +44,92 @@ func (d *desktop) clearParents() {
 	d.parents = nil
 }
 
+type leaveAction int
+
+const (
+	leaveOne leaveAction = iota + 1
+	leaveAll
+	leaveApp
+	submitChild
+)
+
+// Back only discards the top form. Closing the stack or quitting can also
+// lose a draft behind a picker, preview or pending read.
+func (d *desktop) confirmDiscard(action leaveAction) bool {
+	s := d.Dialog
+	if s == nil || s.Working && d.Saving {
+		return false
+	}
+	dirty := action != submitChild && s.Dirty != nil && s.Dirty()
+	if !dirty && action != leaveOne {
+		parents := d.parents
+		if action == submitChild && s.CommitsParent && len(parents) != 0 {
+			parents = parents[:len(parents)-1]
+		}
+		for _, p := range parents {
+			if p.sheet.Dirty != nil && p.sheet.Dirty() {
+				dirty = true
+				break
+			}
+		}
+	}
+	if dirty {
+		d.discard = action
+	}
+	return dirty
+}
+
+func (d *desktop) leaveSheet(action leaveAction) {
+	if d.Dialog == nil || d.Dialog.Working || d.confirmDiscard(action) {
+		return
+	}
+	if action == leaveOne {
+		d.backSheet()
+	} else {
+		d.PromptSheet(nil)
+	}
+}
+
+func (d *desktop) discardDialog(c *ui.Context) {
+	open := true
+	action := d.discard
+	ui.DialogBase(c.Key("discard"), &open, func(back, panel ui.Element) {
+		back.Background(ui.RGBA(0, 0, 0, .28))
+		w, _ := c.Size()
+		panel.Width(min(372, w-32)).Padding(22).Background(widgets.Paper).Radius(12)
+		title, confirm := "放弃未保存的修改？", "放弃修改"
+		if action == leaveApp {
+			title = "放弃修改并退出 Relayouter？"
+		} else if action == submitChild {
+			title, confirm = "提交后将放弃上级面板的修改", "仍然提交"
+		} else if action == leaveAll && len(d.parents) > 0 {
+			title = "放弃修改并关闭所有面板？"
+		}
+		widgets.Label(c, title, 18, widgets.Ink).FontWeight(650)
+		widgets.Row(c, 40).MarginTop(20).Gap(10).Justify(ui.End).Children(func() {
+			widgets.Button(c, confirm, false, func() {
+				d.discard = 0
+				if action == submitChild {
+					d.submitSheet(d.Dialog)
+					return
+				}
+				if action == leaveOne {
+					d.backSheet()
+					return
+				}
+				d.PromptSheet(nil)
+				if action == leaveApp {
+					d.Win.Update(mygo.App.Quit)
+				}
+			})
+			widgets.Button(c, "继续编辑", true, func() { d.discard = 0 }).AutoFocus()
+		})
+	})
+	if !open {
+		d.discard = 0
+	}
+}
+
 // Resuming an existing form must neither repeat Opened nor cancel its read.
 func (d *desktop) backSheet() {
 	if d.Dialog == nil || d.Dialog.Working {
@@ -52,6 +140,7 @@ func (d *desktop) backSheet() {
 		return
 	}
 	sheetParent{d.Dialog, d.cancelSheet}.release()
+	d.discard = 0
 	d.loadingSheet = nil
 	i := len(d.parents) - 1
 	d.Dialog, d.cancelSheet = d.parents[i].sheet, d.parents[i].cancel
@@ -87,6 +176,7 @@ func (d *desktop) PromptSheet(s *core.Sheet) {
 
 func (d *desktop) showSheet(s *core.Sheet) {
 	d.loadingSheet = nil
+	d.discard = 0
 	d.Dialog = s
 	if s == nil {
 		return
@@ -187,8 +277,8 @@ func (d *desktop) submitSheet(s *core.Sheet) {
 			return
 		}
 		d.Win.Update(func() {
-			d.Saving = false
 			s.Working = false
+			d.finishSave(err)
 			if d.Dialog != s {
 				return
 			}
@@ -220,6 +310,7 @@ func (d *desktop) submitSheet(s *core.Sheet) {
 
 func (d *desktop) renderDialog(c *ui.Context, h float32) {
 	s := d.Dialog
+	backOne := func() { d.leaveSheet(leaveOne) }
 	open := true
 	ui.DialogBase(c.Key(s.Title), &open, func(back, panel ui.Element) {
 		back.Background(ui.RGBA(0, 0, 0, .32))
@@ -233,10 +324,10 @@ func (d *desktop) renderDialog(c *ui.Context, h float32) {
 		nested := len(d.parents) > 0
 		widgets.Row(c, 66).Gap(8).Children(func() {
 			if nested {
-				widgets.Quick(c, "prev", "返回上一级", d.backSheet).Size(34, 34).Disabled(s.Working)
+				widgets.Quick(c, "prev", "返回上一级", backOne).Size(34, 34).Disabled(s.Working)
 			}
-			widgets.Flex(widgets.Label(c, s.Title, 24, widgets.Ink)).FontWeight(700)
-			widgets.Action(c, "关闭面板", func() { d.PromptSheet(nil) }).Size(38, 38).Disabled(s.Working).Children(func() {
+			widgets.Tip(c, widgets.Flex(ui.Text(c, s.Title)).FontSize(22).TextColor(widgets.Ink).FontWeight(700).MaxLines(2).LineHeight(1.24), s.Title)
+			widgets.Action(c, "关闭面板", func() { d.leaveSheet(leaveAll) }).Size(38, 38).Disabled(s.Working).Children(func() {
 				ui.Icon(c, widgets.CloseIcon).Size(20, 20).TextColor(widgets.Ink)
 			})
 		})
@@ -270,15 +361,33 @@ func (d *desktop) renderDialog(c *ui.Context, h float32) {
 					name = "返回"
 				}
 			}
-			widgets.Button(c, name, false, d.backSheet).Disabled(s.Working)
+			widgets.Button(c, name, false, backOne).Disabled(s.Working)
 			if s.SubmitLocal != nil {
 				widgets.Button(c, s.Submit, true, s.SubmitLocal)
 			} else if s.Apply != nil {
-				widgets.Button(c, widgets.Fallback(s.Submit, "保存"), true, func() { d.submitSheet(s) }).Disabled(d.Saving || s.Working)
+				submit := func() {
+					// A successful independent child edit closes the whole
+					// stack. Its parent's changes are not part of that write.
+					if !s.Resume && s.Next == nil && d.confirmDiscard(submitChild) {
+						return
+					}
+					d.submitSheet(s)
+				}
+				save := widgets.Button(c, widgets.Fallback(s.Submit, "保存"), true, submit).Disabled(d.Saving || s.Working)
+				// Only the standard Save action owns Ctrl+S. Dedicated
+				// actions such as key rotation require an explicit click.
+				if s.Dirty != nil && s.Submit == "" {
+					widgets.Tip(c, save, "Ctrl+S")
+					if d.discard == 0 && panel.OverlayShortcut(ui.Cmd, ui.KeyS) && !c.ShortcutRepeated() {
+						submit()
+					}
+				}
 			}
 		})
 	})
-	if !open && !s.Working && d.Dialog == s {
-		d.backSheet()
+	if d.discard != 0 {
+		d.discardDialog(c)
+	} else if !open && d.Dialog == s {
+		backOne()
 	}
 }

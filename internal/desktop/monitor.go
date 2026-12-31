@@ -130,6 +130,7 @@ func (d *desktop) startMonitor(immediate bool) {
 	d.cancelMonitor = stop
 	page, last, paused := d.Page, d.lastScan, d.RefreshError != ""
 	checkContext := d.watchingContext()
+	checkLibrary := d.Section == "Library"
 	go func() {
 		delay := interval
 		if immediate {
@@ -172,7 +173,7 @@ func (d *desktop) startMonitor(immediate bool) {
 				if checkActivity {
 					sessionCheck = now.Add(history.ActivityInterval)
 				}
-				if checkPage || checkActivity || checkContext {
+				if checkPage || checkActivity || checkContext || checkLibrary {
 					lastMinute = minute
 					delay = interval
 					d.Win.Update(func() {
@@ -184,6 +185,9 @@ func (d *desktop) startMonitor(immediate bool) {
 						}
 						if checkContext && d.watchingContext() {
 							d.LoadContext(false)
+						}
+						if checkLibrary && d.Dialog == nil {
+							d.CheckResourceChanges()
 						}
 						if !checkPage {
 							return

@@ -173,20 +173,29 @@ func (d *Manager) accountRow(c *ui.Context, p ProviderInfo, a provider.Login, na
 	busy := d.Saving || d.Providers.Busy
 	enabled := a.On && !a.Paused
 	detail := func() { d.accountDetails(p, a) }
-	row := widgets.Row(c, 58).Gap(6)
+	row := ui.Row(c).FillWidth().MinHeight(58).Shrink(0).AlignItems(ui.Center).PaddingY(4).Gap(6)
 	if d.accountJump != "" && !d.Providers.Busy && d.accountJump == stats.AccountID(p.ID, a.User) {
 		row.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollNearest})
 		d.accountJump = ""
 	}
 	row.Children(func() {
-		note := accountStatus(a)
-		if a.Plan != "" {
-			note = a.Plan + " · " + note
+		menu := func(m *ui.Menu) {
+			if m.Item("设置账号别名").Disabled(busy).Chosen() {
+				d.renameAccount(p, a)
+			}
+			if m.Item("移除账号").Disabled(busy).Chosen() {
+				d.confirmAccountRemoval(p, a, name)
+			}
 		}
-		widgets.Flex(widgets.Action(c, "查看账号 "+name, detail)).Height(50).PaddingX(6).Justify(ui.Start).Children(func() {
+		widgets.Flex(widgets.Action(c, "查看账号 "+name, detail)).PopoverMenu(menu).Padding(5, 7).Justify(ui.Start).Children(func() {
 			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
-				widgets.Tip(c, widgets.Label(c, name, 14, widgets.Ink).FontWeight(600), name)
-				widgets.Tip(c, widgets.Label(c, note, 12, widgets.Body), note)
+				providerText(c, name, 14, 620, widgets.Ink)
+				ui.Row(c).FillWidth().Wrap().Gap(7).Children(func() {
+					if a.Plan != "" {
+						widgets.Tip(c, widgets.Label(c, a.Plan, 12, widgets.Body).FontWeight(600), a.Plan)
+					}
+					ui.Text(c, accountStatus(a)).FontSize(12).TextColor(widgets.Body)
+				})
 			})
 		})
 		switch {
@@ -208,8 +217,7 @@ func (d *Manager) accountRow(c *ui.Context, p ProviderInfo, a provider.Login, na
 				})
 			}).Disabled(busy)
 		}
-		widgets.Quick(c, "edit", "设置账号别名", func() { d.renameAccount(p, a) }).Disabled(busy)
-		widgets.Quick(c, "trash", "移除账号 "+name, func() { d.confirmAccountRemoval(p, a, name) }).Disabled(busy)
+		widgets.MoreMenu(c, "账号管理 "+name, menu)
 		on := enabled
 		widgets.Tip(c, widgets.Switch(c.Key("登录"), &on).Label("启用账号 "+name), widgets.SwitchText(enabled)+"账号").Disabled(busy).OnChange(func() {
 			d.Host.Change("已"+widgets.SwitchText(enabled)+"账号", func() error { return p.setAccount(a, !enabled, 0) })

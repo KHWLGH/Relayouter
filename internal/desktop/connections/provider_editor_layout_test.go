@@ -81,6 +81,11 @@ func TestProviderOptionsLayout(t *testing.T) {
 				}
 			}
 			check("add", "基础设置", "代理与兼容", "快捷填写", "主协议 System One", "OpenAI Chat", "输入 API Key")
+			editorClick(t, tt, "快捷填写")
+			changeModelField(t, tt, "快捷填写内容", base+"/v1/responses "+p.Key)
+			editorClick(t, tt, "填入表单")
+			check("filled", "OpenAI Responses", "撤销地址填写", "输入 API Key")
+			editorClick(t, tt, "撤销地址填写")
 			tt.Scroll(180, 170, 0, 400)
 			editorClick(t, tt, "协议探测")
 			tt.Scroll(180, 170, 0, 400)
@@ -90,6 +95,9 @@ func TestProviderOptionsLayout(t *testing.T) {
 			check("edit", "主协议 Responses", "OpenAI Responses")
 			editorClick(t, tt, "更多地址")
 			check("address", "从主地址补齐", "OpenAI Chat", "Anthropic Messages")
+			if r, ok := tt.Find("输入OpenAI Chat"); !ok || r.W < 320 {
+				t.Fatalf("secondary endpoint too narrow to review: %+v", r)
+			}
 			editorClick(t, tt, "请求与认证")
 			check("request", "Anthropic 认证头 Authorization: Bearer", "更换额外请求头 1", "移除额外请求头 1")
 			editorClick(t, tt, "代理与兼容")

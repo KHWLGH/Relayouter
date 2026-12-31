@@ -54,7 +54,7 @@ func impact(r Resource) string {
 		lines = append(lines, "全局 Agent　"+strings.Join(r.Agents, "、"))
 	}
 	for _, p := range r.projects {
-		lines = append(lines, "项目　"+p.Dir+" · "+p.note())
+		lines = append(lines, "项目　"+p.Dir+"  "+p.note())
 	}
 	if r.subRules > 0 {
 		lines = append(lines, fmt.Sprintf("包含 %d 条子规则及其锁定状态。", r.subRules))
@@ -108,7 +108,9 @@ func (d *Library) confirmRemove(lib *ResourceLibrary, kind string, r Resource) {
 		}
 		widgets.Paragraph(c, syncScope(kind))
 		widgets.Paragraph(c, text)
-		if kind == "MCP 服务" || kind == "环境变量" {
+		if kind == "MCP 服务" || kind == "插件" {
+			widgets.Paragraph(c, "相关服务的本机登录和自定义图标随记录加密保存，恢复时一并还原。")
+		} else if kind == "环境变量" {
 			widgets.Paragraph(c, "配置值随记录由当前 Windows 用户加密保存。")
 		}
 	}, Apply: func(context.Context) (string, error) {
@@ -131,7 +133,7 @@ func (d *Library) trashRow(c *ui.Context, lib *ResourceLibrary, r Resource) {
 	restore := func() { d.confirmRestore(lib, r) }
 	note := r.trash.Removed.Local().Format("2006-01-02 15:04")
 	if r.trash.Parts > 1 {
-		note += fmt.Sprintf(" · %d 个组件", r.trash.Parts-1)
+		note += fmt.Sprintf("  %d 个组件", r.trash.Parts-1)
 	}
 	if r.trash.Purging {
 		note = "清理中断，请继续彻底删除"

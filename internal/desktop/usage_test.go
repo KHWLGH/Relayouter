@@ -20,6 +20,31 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/testenv"
 )
 
+func TestFirstConnection(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
+	snapshot := allowance.Load(t.Context(), nil, false, nil)
+	if !snapshot.NoProviders {
+		t.Fatal("fresh profile did not offer initial setup")
+	}
+	for _, action := range []string{"添加供应商", "登录订阅", "从备份恢复"} {
+		d := fixture()
+		d.Page = &stats.Page{Query: d.Query}
+		d.Quotas, d.Budgets.Data = nil, nil
+		d.NoProviders = snapshot.NoProviders
+		d.Providers.Data = nil
+		tt := ui.NewTester(d.view, minWidth, minHeight)
+		clickOn(t, tt, action)
+		if action == "从备份恢复" {
+			if group, _ := d.SettingsSelection(); d.Section != "Advanced" || group != "备份与恢复" {
+				t.Fatal("failed to navigate to backups")
+			}
+		} else if d.Section != "03-Providers" || d.Dialog == nil || d.Dialog.Title != action {
+			t.Fatalf("failed to open %s", action)
+		}
+	}
+}
+
 func TestUsageClockAfterSettings(t *testing.T) {
 	testenv.IsolateAccounts(t)
 	prev := widgets.UsageUnits.Swap(nil)
@@ -159,7 +184,7 @@ func TestUsagePicks(t *testing.T) {
 			t.Fatalf("first pick %q open=%v", d.Query.Model, d.Picker.Open)
 		}
 		clickOn(t, tt, "选择模型 Gemini 3.1 Pro")
-		if d.Query.Model != "GPT-5.4"+usage.PickSep+"Gemini 3.1 Pro" || !tt.HasText("模型 · 2") {
+		if d.Query.Model != "GPT-5.4"+usage.PickSep+"Gemini 3.1 Pro" || !tt.HasText("模型（2）") {
 			t.Fatalf("second pick %q", d.Query.Model)
 		}
 		clickOn(t, tt, "选择模型 GPT-5.4")
@@ -627,6 +652,37 @@ func TestOverviewQuotaLayout(t *testing.T) {
 			if !found || !ok || cell.X != metric.X || cell.Y < heading.Y+heading.H || cell.Y+cell.H > defaultHeight {
 				t.Fatalf("top=%v: account %s at %v should fit below the plot and align with %v", top, q.Name, cell, metric)
 			}
+		}
+	}
+}
+
+func TestOverviewQuotaHover(t *testing.T) {
+	widgets.LoadDesign()
+	for _, zoom := range []int{100, 125, 150} {
+		d := mixedQuotaFixture()
+		d.Tab, d.zoomPercent = "概览", zoom
+		d.Options.Lines = true
+		tt := ui.NewTester(d.view, 1020*zoom/100, 680*zoom/100)
+		q := d.Quotas[0]
+		cell, ok := tt.Find("额度 " + allowance.CardID(q))
+		value, found := tt.Find("44.0%")
+		if !ok || !found || cell.X+cell.W-value.X-value.W < 7 || cell.Y+cell.H-value.Y-value.H < 6 {
+			t.Fatalf("zoom %d: reading %v too close to the hover bounds %v", zoom, value, cell)
+		}
+		_, _, tip := d.QuotaReading(q)
+		if !strings.Contains(tip, "\n7 天   已用 44.0%\n") {
+			t.Fatalf("reset clock should start on its own line: %s", tip)
+		}
+		tt.Move(cell.X+cell.W-7, cell.Y+cell.H-7)
+		tt.Advance(widgets.TipDelay - time.Millisecond)
+		if tt.HasText(tip) {
+			t.Fatal("quota details visible before the hover delay")
+		}
+		tt.Advance(20 * time.Millisecond)
+		saveUIPreview(t, tt, fmt.Sprintf("overview-quota-hover-%d", zoom))
+		bubble, ok := tt.Find(tip)
+		if !ok || bubble.Y+bubble.H > cell.Y-12 {
+			t.Fatalf("zoom %d: tip %v overlaps card %v or is missing", zoom, bubble, cell)
 		}
 	}
 }

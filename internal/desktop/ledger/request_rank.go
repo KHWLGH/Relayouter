@@ -12,7 +12,7 @@ import (
 )
 
 var trendSplits = []widgets.NamedValue{
-	{Value: "total", Name: "总计"}, {Value: "model", Name: "模型"}, {Value: "modelAt", Name: "模型 · 供应商"},
+	{Value: "total", Name: "总计"}, {Value: "model", Name: "模型"}, {Value: "modelAt", Name: "模型与供应商"},
 	{Value: "provider", Name: "供应商"}, {Value: "agent", Name: "Agent"}, {Value: "callerKey", Name: "网关密钥"},
 }
 
@@ -69,7 +69,7 @@ func rankDescription(k stats.RankPick) string {
 		}
 		return "网关密钥 " + widgets.OpaqueName(k.ID)
 	case "modelAt":
-		return widgets.Display(k.ID) + " · " + widgets.Display(k.Provider)
+		return widgets.Display(k.ID) + "  " + widgets.Display(k.Provider)
 	default:
 		return widgets.NameOf(trendSplits, k.By) + " " + widgets.Display(k.ID)
 	}
@@ -80,7 +80,7 @@ func (d *Explorer) rankTitle(k stats.RankPick) string {
 		return rankDescription(k)
 	}
 	if k.By == "modelAt" {
-		return widgets.Display(k.ID) + " · " + d.groupName("供应商", stats.Group{ID: k.Provider})
+		return widgets.Display(k.ID) + "  " + d.groupName("供应商", stats.Group{ID: k.Provider})
 	}
 	return d.groupName(widgets.NameOf(trendSplits, k.By), stats.Group{ID: k.ID})
 }

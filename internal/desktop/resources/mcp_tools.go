@@ -139,12 +139,12 @@ func (d *Library) serverTools(lib *ResourceLibrary, name string, health *library
 		refresh(health)
 		form.Body = func(c *ui.Context) {
 			if p.checked {
-				note := fmt.Sprintf("已连接 · %d 个工具", p.count)
+				note := fmt.Sprintf("已连接，提供 %d 个工具", p.count)
 				if p.listed < p.count {
-					note += fmt.Sprintf(" · 列出 %d 个", p.listed)
+					note += fmt.Sprintf("  列出 %d 个", p.listed)
 				}
 				if kept := len(p.entries) - p.listed; kept > 0 {
-					note += fmt.Sprintf(" · 另有 %d 个历史配置", kept)
+					note += fmt.Sprintf("，另有 %d 个历史配置", kept)
 				}
 				widgets.KeyValue(c, s.Name, note)
 			} else {
@@ -165,7 +165,7 @@ func (d *Library) serverTools(lib *ResourceLibrary, name string, health *library
 				}
 			}
 			widgets.Row(c, 46).Gap(8).Children(func() {
-				widgets.Flex(widgets.Label(c, fmt.Sprintf("显示 %d 项 · 共禁用 %d 项", len(shown), len(p.disabled())), 13, widgets.Body))
+				widgets.Flex(widgets.Label(c, fmt.Sprintf("显示 %d 项  共禁用 %d 项", len(shown), len(p.disabled())), 13, widgets.Body))
 				widgets.Button(c, "启用所示", false, func() {
 					for _, e := range shown {
 						e.enabled = true
@@ -192,12 +192,12 @@ func (d *Library) serverTools(lib *ResourceLibrary, name string, health *library
 func (p *toolPanel) toolRow(c *ui.Context, e *toolEntry, edit func()) {
 	note := widgets.Fallback(e.Description, "查看参数")
 	if !e.listed {
-		note = "已保存 · 本次未读取"
+		note = "已保存  本次未读取"
 	}
 	if len(p.edits[e.Name]) > 0 {
-		note = "默认值待保存 · " + note
+		note = "默认值待保存  " + note
 	} else if n := len(p.server.ToolDefaults[e.Name]); n > 0 {
-		note = fmt.Sprintf("%d 项默认值 · %s", n, note)
+		note = fmt.Sprintf("%d 项默认值  %s", n, note)
 	}
 	widgets.Row(c, 60).Gap(10).PaddingRight(widgets.SettingInset).Children(func() {
 		widgets.Flex(widgets.Action(c, "参数 "+e.Name, edit)).Height(52).Gap(8).PaddingX(widgets.SettingInset).Children(func() {
@@ -268,16 +268,16 @@ func (d *Library) editToolDefaults(p *toolPanel, e *toolEntry) {
 			a := args[key]
 			note := widgets.Fallback(strings.Join(a.Types, " / "), "JSON")
 			if a.Required {
-				note += " · 必填"
+				note += "（必填）"
 			}
 			if v, ok := p.edits[e.Name][key]; ok {
 				if v == "" {
-					note += " · 待清除"
+					note += "（待清除）"
 				} else {
-					note += " · 待保存"
+					note += "（待保存）"
 				}
 			} else if len(p.server.ToolDefaults[e.Name][key]) > 0 {
-				note += " · 已设置"
+				note += "（已设置）"
 			}
 			widgets.LinkRow(c.Key(key), key, note, func() { d.toolValue(p, e, a, form) })
 		}

@@ -1,12 +1,20 @@
 package core
 
 type Prefs struct {
+	Updates                    UpdatePrefs
 	Night, Compact             bool
 	QuitOnClose, ManualGateway bool
 	AllowCodexRestart          bool
+	PauseResourceSync          bool
 	ExpandRail                 bool `json:",omitempty"` // Legacy wide sidebar preference.
 	Width, Height, Zoom        int
 	Usage                      usagePreferences
+}
+
+type UpdatePrefs struct {
+	Manual, AutoInstall bool
+	Channel, Skipped    string
+	LastCheck, RemindAt int64
 }
 
 // These are presentation choices. Session names, paths, filters and

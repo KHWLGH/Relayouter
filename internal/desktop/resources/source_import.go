@@ -22,23 +22,20 @@ import (
 )
 
 func (d *Library) OpenResourceImport(lib *ResourceLibrary, kind string) {
-	project := ""
-	if kind == "技能" {
-		project = d.projectFilter
-		if project != "" && !slices.ContainsFunc(lib.projects, func(p *library.Project) bool { return p.Dir == project }) {
-			d.Tell("项目已移除，请刷新并重新选择项目")
-			return
-		}
+	project := d.projectFilter
+	if _, err := installProject(lib.projects, project); err != nil {
+		d.Tell(err.Error())
+		return
 	}
 	d.importSource(lib, kind, project, d.Tell)
 }
 
 func (d *Library) importSource(lib *ResourceLibrary, kind, project string, done func(string)) {
 	title := "安装技能"
-	if project != "" {
-		title = "安装项目技能"
-	} else if kind == "子 Agent" {
+	if kind == "子 Agent" {
 		title = "导入子 Agent"
+	} else if project != "" {
+		title = "安装项目技能"
 	}
 	var input string
 	form := &core.Sheet{Back: true, Title: title, Submit: "读取来源"}
@@ -57,7 +54,7 @@ func (d *Library) importSource(lib *ResourceLibrary, kind, project string, done 
 	}
 	form.Body = func(c *ui.Context) {
 		if project != "" {
-			widgets.Paragraph(c, project)
+			widgets.KeyValue(c, "分配给项目", project)
 		}
 		if kind == "技能" {
 			widgets.LinkRow(c, "技能市场", "搜索并安装 skills.sh 和推荐技能", func() { d.openMarket(lib, kind, project, done) })
@@ -109,6 +106,7 @@ type sourceImport struct {
 	local                 bool
 	items                 []sourceItem
 	skipped               []string
+	models                subagentModels
 }
 
 type sourceItem struct {
@@ -117,38 +115,14 @@ type sourceItem struct {
 	scan  *skillscan.Report
 	calls []string
 	// Includes the parsed prompt, even when only its description is displayed.
-	sub *library.SubagentCandidate
+	sub           *library.SubagentCandidate
+	effort        string
+	projectAgents []string
 }
 
 func (p *sourceImport) read(ctx context.Context) error {
 	if p.kind == "子 Agent" {
-		probe, err := library.ProbeSubagents(p.source)
-		if err != nil {
-			return errors.New("未读到子 Agent，请检查来源和 Markdown 文件开头的 name、description")
-		}
-		p.local = probe.Kind == "folder"
-		for _, item := range probe.Candidates {
-			name := widgets.Fallback(item.As, item.Name)
-			status := "新增"
-			switch item.State {
-			case "have":
-				p.skipped = append(p.skipped, name+" · 已是相同版本")
-				continue
-			case "edited":
-				p.skipped = append(p.skipped, name+" · 保留本地修改")
-				continue
-			case "update":
-				status = "更新"
-			}
-			p.items = append(p.items, sourceItem{
-				row:  Resource{Name: name, Note: bundleText(item.Description), group: status},
-				path: item.Path, scan: item.Scan, sub: &item,
-			})
-		}
-		for _, left := range probe.Left {
-			p.skipped = append(p.skipped, bundleText(left.Path)+" · 内容无效或名称重复")
-		}
-		return ctx.Err()
+		return p.readSubagents(ctx)
 	}
 	run, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
@@ -177,10 +151,10 @@ func (p *sourceImport) read(ctx context.Context) error {
 		status := "新增"
 		switch {
 		case item.Have && p.project == "":
-			p.skipped = append(p.skipped, name+" · 资源库已有此名称")
+			p.skipped = append(p.skipped, name+"，资源库已有此名称")
 			continue
 		case p.project != "" && item.Links:
-			p.skipped = append(p.skipped, name+" · 关联该来源会替换资源库中的文件，请在全局安装中处理")
+			p.skipped = append(p.skipped, name+"，关联该来源会替换资源库中的文件，请在全局安装中处理")
 			continue
 		case item.Have:
 			s := saved[name]
@@ -188,15 +162,15 @@ func (p *sourceImport) read(ctx context.Context) error {
 				return core.ErrChanged
 			}
 			if p.local && !p.sameFolderSkill(ctx, s, item.Path) {
-				p.skipped = append(p.skipped, name+" · 本机同名技能来自其他位置，请修改 SKILL.md 中的名称后再导入")
+				p.skipped = append(p.skipped, name+"，本机同名技能来自其他位置，请修改 SKILL.md 中的名称后再导入")
 				continue
 			}
 			if !p.local && (s.Source == nil || s.Source.Kind == "folder") {
-				p.skipped = append(p.skipped, name+" · 重新关联来源会影响全局，请在项目分配中选择已有技能")
+				p.skipped = append(p.skipped, name+"，重新关联来源会影响全局，请在项目分配中选择已有技能")
 				continue
 			}
 			if s.OffHere {
-				p.skipped = append(p.skipped, name+" · 已在本机禁用，请先在技能管理中启用")
+				p.skipped = append(p.skipped, name+" 已在本机禁用，请先在技能管理中启用")
 				continue
 			}
 			status = "分配已有技能"
@@ -209,7 +183,7 @@ func (p *sourceImport) read(ctx context.Context) error {
 		})
 	}
 	for _, left := range probe.Left {
-		p.skipped = append(p.skipped, bundleText(left.Path)+" · 文件过大")
+		p.skipped = append(p.skipped, bundleText(left.Path)+"（文件过大）")
 	}
 	return ctx.Err()
 }
@@ -256,24 +230,21 @@ func (p *sourceImport) picker(d *Library, lib *ResourceLibrary, done func(string
 			existing[row.Name] = row.useIn(p.project)
 		}
 	}
-	options := lib.resourceAssignments(p.kind, nil, p.project != "")
+	options := installTargets(lib, p.kind, p.project)
 	rows := make([]Resource, len(p.items))
 	selected := make([]bool, len(rows))
 	for i, item := range p.items {
 		rows[i] = item.row
 		if item.scan.Warns() > 0 {
-			rows[i].group += " · 有警告"
+			rows[i].group += "（有警告）"
 		}
 		if item.path != "" && item.path != item.row.Name {
-			rows[i].Note = strings.TrimSuffix(bundleText(item.path)+" · "+rows[i].Note, " · ")
+			rows[i].Note = strings.TrimSuffix(bundleText(item.path)+"  "+rows[i].Note, "  ")
 		}
 	}
 	query := ""
 	form := &core.Sheet{Back: true, Title: "选择" + p.kind, Submit: "核对所选"}
 	form.Body = func(c *ui.Context) {
-		if p.project != "" {
-			widgets.Paragraph(c, p.project)
-		}
 		if len(p.skipped) > 0 {
 			widgets.LinkRow(c, "已跳过", fmt.Sprintf("查看 %d 项及原因", len(p.skipped)), func() {
 				d.Host.PromptSheet(&core.Sheet{Back: true, Title: "已跳过", Body: func(c *ui.Context) {
@@ -288,8 +259,13 @@ func (p *sourceImport) picker(d *Library, lib *ResourceLibrary, done func(string
 			return
 		}
 		pickAgents(c, options)
+		installScope(c, p.project, chosenAgents(options))
 		if p.kind == "子 Agent" {
-			widgets.Paragraph(c, "分配只对新增项生效，更新时沿用原分配。")
+			if p.project == "" {
+				widgets.Paragraph(c, "分配只对新增项生效，更新时沿用原分配。")
+			} else {
+				widgets.Paragraph(c, "所选 Agent 追加到当前项目。更新共享定义会同步到已有分配。")
+			}
 		}
 		resourcePicker(c, p.kind, rows, selected, &query, true)
 	}
@@ -308,9 +284,15 @@ func (p *sourceImport) picker(d *Library, lib *ResourceLibrary, done func(string
 			form.Issue = "请至少选择一个" + p.kind
 			return
 		}
-		if p.project != "" && len(ids) == 0 {
-			form.Issue = "请选择要在此项目中使用技能的 Agent"
+		if err := checkInstallTargets(lib, p.kind, p.project, ids); err != nil {
+			form.Issue = err.Error()
 			return
+		}
+		if p.kind == "子 Agent" {
+			if err := p.checkSubagents(picked, ids, p.models); err != nil {
+				form.Issue = err.Error()
+				return
+			}
 		}
 		for _, item := range picked {
 			if err := existing[item.row.Name].checkAgents(item.row.Name, ids); err != nil {
@@ -340,17 +322,17 @@ func (p *sourceImport) preview(lib *ResourceLibrary, picked []sourceItem, ids []
 	}
 	preview.Body = func(c *ui.Context) {
 		if p.project != "" {
-			widgets.Paragraph(c, p.project)
-			widgets.Paragraph(c, "所选 Agent 将加入此项目中的已有分配。")
+			widgets.KeyValue(c, "分配给项目", p.project)
+			widgets.KeyValue(c, "追加分配", strings.Join(ids, "、"))
+		} else if p.kind == "技能" || slices.ContainsFunc(picked, func(i sourceItem) bool { return i.sub.State == "" }) {
+			installScope(c, "", ids)
 		}
-		label := "分配给 Agent"
-		if p.kind == "子 Agent" {
-			label = "新增项分配"
-		}
-		widgets.KeyValue(c, label, widgets.Fallback(strings.Join(ids, "、"), "仅添加到资源库"))
 		for _, item := range picked {
 			widgets.Rule(c)
 			widgets.KeyValue(c, item.row.Name, item.row.group)
+			if item.sub != nil {
+				p.showSubagent(c, item, ids)
+			}
 			if item.path != "" {
 				widgets.Paragraph(c, bundleText(item.path))
 			}
@@ -358,7 +340,7 @@ func (p *sourceImport) preview(lib *ResourceLibrary, picked []sourceItem, ids []
 				widgets.Paragraph(c, item.row.Note)
 			}
 			if len(item.calls) > 0 {
-				widgets.Paragraph(c, "调用其他技能 · "+bundleText(strings.Join(item.calls, "、")))
+				widgets.Paragraph(c, "调用其他技能  "+bundleText(strings.Join(item.calls, "、")))
 			}
 			bundleFindings(c, item.scan)
 		}
@@ -396,10 +378,10 @@ func (p *sourceImport) apply(ctx context.Context, lib *ResourceLibrary, picked [
 	if len(picked) == 0 {
 		return "", errors.New("请选择要导入的资源")
 	}
+	if err := checkInstallTargets(lib, p.kind, p.project, ids); err != nil {
+		return "", err
+	}
 	if p.project != "" {
-		if len(ids) == 0 {
-			return "", errors.New("请选择项目 Agent")
-		}
 		for _, row := range lib.Categories[p.kind] {
 			if slices.ContainsFunc(picked, func(i sourceItem) bool { return i.row.Name == row.Name }) {
 				if err := row.useIn(p.project).checkAgents(row.Name, ids); err != nil {
@@ -408,9 +390,9 @@ func (p *sourceImport) apply(ctx context.Context, lib *ResourceLibrary, picked [
 			}
 		}
 	}
-	if p.local {
-		// Local probes are read again by the installer. Recheck the exact
-		// selected files, including prompt changes and nested skill files.
+	if p.local || p.kind == "子 Agent" {
+		// Recheck the exact selection, including prompt changes and nested
+		// skill files. A cached remote subagent probe can also expire.
 		fresh := &sourceImport{kind: p.kind, source: p.source, project: p.project}
 		if err := fresh.read(ctx); err != nil {
 			return "", core.ErrChanged
@@ -422,6 +404,14 @@ func (p *sourceImport) apply(ctx context.Context, lib *ResourceLibrary, picked [
 		for _, item := range picked {
 			if !reflect.DeepEqual(item, byPath[item.path]) {
 				return "", errors.New("所选来源已变更，请重新读取后再导入")
+			}
+		}
+		if p.kind == "子 Agent" {
+			if err := p.checkSubagents(picked, ids, fresh.models); err != nil {
+				return "", err
+			}
+			if err := checkSubagentFiles(picked); err != nil {
+				return "", err
 			}
 		}
 		current, err := p.fingerprint(ctx, picked)
@@ -443,7 +433,11 @@ func (p *sourceImport) apply(ctx context.Context, lib *ResourceLibrary, picked [
 		defer cancel()
 		res, err = library.InstallSkillsSeen(run, p.source, paths, p.project, ids, "")
 	} else {
-		res, err = library.ImportSubagentsSeen(p.source, paths, ids, "")
+		global := ids
+		if p.project != "" {
+			global = []string{}
+		}
+		res, err = library.ImportSubagentsSeen(p.source, paths, global, "")
 	}
 	var unseen *library.UnseenError
 	if errors.As(err, &unseen) {
@@ -452,11 +446,14 @@ func (p *sourceImport) apply(ctx context.Context, lib *ResourceLibrary, picked [
 	if res == nil {
 		return "", errors.New("导入失败，请检查来源、文件权限和同名资源")
 	}
-	if err != nil || len(res.Problems) > 0 {
+	if err != nil {
+		return "资源已保存，请在资源库中核对分配和同步结果", nil
+	}
+	if res.Subagents != nil {
+		return p.finishSubagents(res, picked, ids), nil
+	}
+	if len(res.Problems) > 0 {
 		return "资源已保存，部分同步未完成，请检查「同步分配」", nil
 	}
-	if s := res.Subagents; s != nil {
-		return fmt.Sprintf("子 Agent · 新增 %d · 更新 %d · 保留 %d", len(s.Added), len(s.Updated), len(s.Had)+len(s.Kept)), nil
-	}
-	return fmt.Sprintf("技能 · 新增 %d · 关联 %d · 已有 %d · 跳过 %d", len(res.Installed), len(res.Linked), len(res.Had), len(res.Skipped)), nil
+	return fmt.Sprintf("新增 %d 个技能，关联 %d 个，已有 %d 个，跳过 %d 个", len(res.Installed), len(res.Linked), len(res.Had), len(res.Skipped)), nil
 }

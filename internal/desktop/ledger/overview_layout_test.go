@@ -24,6 +24,77 @@ func (h *overviewLayoutHost) SavePreferences()                     { h.saves++ }
 func (h *overviewLayoutHost) QuotaUpdated() time.Time              { return time.Time{} }
 func (h *overviewLayoutHost) CurrentProviders() core.ProviderNames { return nil }
 func (h *overviewLayoutHost) AccountName(id string) string         { return id }
+func (h *overviewLayoutHost) WrapPeriodBar(float32) bool           { return false }
+func (h *overviewLayoutHost) OverviewQuota(*ui.Context, float32)   {}
+
+func TestOverviewActionInsets(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
+	for _, size := range []struct {
+		name           string
+		width, columns int
+	}{{"narrow", 500, 4}, {"split", 760, 4}, {"wide", 1280, 2}} {
+		t.Run(size.name, func(t *testing.T) {
+			page := &stats.Page{
+				Sum:    stats.Metrics{Calls: 1234567, Input: 100000, Read: 4123, HasCache: true, HitRate: .52, Errors: 16, Retried: 3},
+				Models: []stats.Group{{ID: "sample-model", Metrics: stats.Metrics{Input: 73000}}},
+				Series: []stats.Point{{}, {}},
+			}
+			host := &overviewLayoutHost{}
+			d := Explorer{
+				Runtime: &core.Runtime{Ctx: t.Context(), Page: page, ContentWidth: float32(size.width), ContentHeight: 420},
+				Host:    host, ReduceMotion: true,
+			}
+			tt := ui.NewTester(func(c *ui.Context) {
+				c.SetTheme(widgets.WindowTheme)
+				ui.Column(c).FillWidth().Shrink(0).PaddingX(12).Background(widgets.Paper).Font(widgets.Tokens.Font.En).Children(func() {
+					d.Overview(c, d.ContentWidth)
+				})
+			}, size.width+24, 560)
+			checkInset := func(action, label string, inset float32) ui.Rect {
+				t.Helper()
+				box := overviewBounds(t, tt, action)
+				tt.Move(box.X+1, box.Y+box.H/2)
+				text := overviewBounds(t, tt, label)
+				if dx := text.X - box.X - inset; dx < -.5 || dx > .5 || text.X+text.W > box.X+box.W-inset+.5 {
+					t.Errorf("%q at %v needs %.1f inset in %q at %v", label, text, inset, action, box)
+				}
+				return box
+			}
+			checkInset("趋势指标", "Token 趋势", 8)
+			checkInset("占比维度", "模型占比", 8)
+			checkInset("占比指标", "按 Token", 8)
+			share := checkInset("模型占比 sample-model", "sample-model", 8)
+			pct := overviewBounds(t, tt, "73.0%")
+			if pct.X+pct.W > share.X+share.W-7.5 {
+				t.Errorf("share %v touches the right edge of %v", pct, share)
+			}
+			// The outer columns line up with the quota grid and, on wide windows, the share list.
+			left, width := float32(12), d.ContentWidth
+			if size.columns == 2 {
+				left, width = share.X, share.W
+			}
+			step := (width + widgets.OverviewGap(width)) / float32(size.columns)
+			for i, title := range []string{"请求次数", "预估费用", "缓存命中率", "推理 Token"} {
+				tile := checkInset(title+"趋势", title, 8)
+				want := left + float32(i%size.columns)*step
+				if dx := tile.X - want; dx < -.5 || dx > .5 {
+					t.Errorf("%s at x=%.2f, want %.2f", title, tile.X, want)
+				}
+			}
+			checkInset("请求次数趋势", "1,234,567", 8)
+			failed := checkInset("查看失败请求", "16 失败", 3)
+			retried := checkInset("查看重试成功请求", "3 重试", 3)
+			checkInset("查看缓存读取请求", "读取 "+widgets.ShortNum(page.Sum.Read), 3)
+			if failed.X+failed.W > retried.X+.5 {
+				t.Errorf("status links overlap: %v and %v", failed, retried)
+			}
+			if err := tt.Click("查看失败请求"); err != nil || host.query.Outcome != "failed" {
+				t.Fatalf("failed request link lost its filter: %v, %+v", err, host.query)
+			}
+		})
+	}
+}
 
 func saveOverviewPreview(t *testing.T, tt *ui.Tester, name string) {
 	t.Helper()
@@ -87,6 +158,12 @@ func checkTokenPopover(t *testing.T, tt *ui.Tester, width, height int) {
 	}
 	if box.X != anchor.X || box.Y < anchor.Y+anchor.H && box.Y+box.H > anchor.Y {
 		t.Fatalf("popover %v detached from or covering anchor %v", box, anchor)
+	}
+	row := overviewBounds(t, tt, "查看缓存读取趋势")
+	read := overviewBounds(t, tt, "缓存读取")
+	amount := overviewBounds(t, tt, "3,234,392")
+	if read.X != overviewBounds(t, tt, "缓存写入").X || read.X-row.X < 7.5 || row.X+row.W-amount.X-amount.W < 7.5 {
+		t.Errorf("cache detail columns %v, %v misaligned or touching %v", read, amount, row)
 	}
 	bottom := box.Y
 	for _, label := range []string{"10,353,551", "输入", "输出", "其中推理", "缓存读取", "缓存写入", "其中 1 小时写入", "总量计入缓存读写"} {

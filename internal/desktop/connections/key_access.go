@@ -55,12 +55,20 @@ func (t keyTarget) accessSetting(supported bool, client magpieapi.Client) keySet
 		choices = []widgets.NamedValue{choices[0], choices[2]}
 	}
 	s := &core.Sheet{Title: "访问密钥", Submit: "保存设置"}
+	initial := v
+	s.Dirty = func() bool {
+		if v.mode != "edit" {
+			return v.mode == "clear"
+		}
+		id := strings.TrimSpace(v.id)
+		return strings.TrimSpace(v.secret) != "" || id != "" && (!saved || id != t.key.AccessKey.ID)
+	}
 	s.Body = func(c *ui.Context) {
 		t.heading(c, name)
 		widgets.Rule(c)
 		if saved {
 			providerChoice(c, "独立访问密钥", v.mode, choices, func(mode string) {
-				v, s.Issue = keyAccessDraft{mode: mode}, ""
+				v.mode, s.Issue = mode, ""
 			})
 		}
 		switch v.mode {
@@ -83,7 +91,7 @@ func (t keyTarget) accessSetting(supported bool, client magpieapi.Client) keySet
 		}
 	}
 	s.Apply = func(ctx context.Context) (string, error) { return t.saveAccess(ctx, client, v) }
-	s.Dismiss = func() { v = keyAccessDraft{} }
+	s.Dismiss = func() { v = initial }
 	return keySetting{summary: note, sheet: s}
 }
 

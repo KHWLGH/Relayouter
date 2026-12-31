@@ -154,7 +154,7 @@ func (d *Inspector) loadMasks(force, typing bool) {
 		for _, r := range records {
 			id := strconv.FormatInt(r.Key, 10)
 			note := maskNote(r)
-			v.Items = append(v.Items, widgets.Item{ID: id, Name: widgets.Fallback(r.Model, widgets.Fallback(r.Agent, r.What)), Note: r.Time.In(widgets.DisplayZone()).Format("01/02 15:04") + " · " + note})
+			v.Items = append(v.Items, widgets.Item{ID: id, Name: widgets.Fallback(r.Model, widgets.Fallback(r.Agent, r.What)), Note: r.Time.In(widgets.DisplayZone()).Format("01/02 15:04") + "  " + note})
 			// Text is obtained separately, after checking the current policy.
 			r.Snips = nil
 			r.Sent = ""
@@ -341,7 +341,7 @@ func (d *Inspector) maskDetail(c *ui.Context, r maskrec.Record) {
 		widgets.Row(c, 57).Gap(10).Children(func() {
 			widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
 				name := widgets.MaskKindName(m.Kind) + "    /    " + widgets.Fallback(maskFinder[m.By], widgets.Display(m.By))
-				widgets.Tip(c, widgets.Label(c, name, 14, widgets.Ink), m.Kind+" · "+m.By)
+				widgets.Tip(c, widgets.Label(c, name, 14, widgets.Ink), m.Kind+"  "+m.By)
 				if m.Placeholder != "" {
 					widgets.Tip(c, widgets.Label(c, m.Placeholder, 13, widgets.Body).Font(widgets.Tokens.Font.Mo), m.Placeholder)
 				}

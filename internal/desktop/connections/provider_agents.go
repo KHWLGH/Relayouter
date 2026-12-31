@@ -43,13 +43,13 @@ func (d *Manager) agentAccessRow(c *ui.Context, p ProviderInfo) {
 		summary = fmt.Sprintf("仅限 %d 个", p.allowedAgents)
 	}
 	if p.assignedAgents > 0 {
-		summary += fmt.Sprintf("   /   已分配 %d 个", p.assignedAgents)
+		summary += fmt.Sprintf("，已分配 %d 个", p.assignedAgents)
 	}
 	d.providerRule(c, "Agents", "可用 Agent", summary, "选择可用的 Agent，分配上游密钥或订阅账号", func() { d.editProviderAccess(p) })
 }
 
 func (d *Manager) editProviderAccess(p ProviderInfo) {
-	title := "可用 Agent   /   " + p.Name
+	title := p.Name + " 的可用 Agent"
 	reveal, detected := d.Options.RevealAccounts, d.Agents.Data
 	d.Host.Prepare(title, func(ctx context.Context) (*core.Sheet, error) {
 		if err := provider.FileError(); err != nil {
@@ -60,7 +60,10 @@ func (d *Manager) editProviderAccess(p ProviderInfo) {
 			return nil, err
 		}
 		edit := newProviderAccess(live, detected, reveal)
-		return &core.Sheet{Title: title, Body: edit.view, Apply: edit.save}, ctx.Err()
+		initial, limited := slices.Clone(edit.clients), edit.limited
+		return &core.Sheet{Title: title, Body: edit.view, Apply: edit.save, Dirty: func() bool {
+			return limited != edit.limited || !slices.Equal(initial, edit.clients)
+		}}, ctx.Err()
 	})
 }
 
@@ -146,10 +149,10 @@ func credentialLabels(p *provider.Provider, refs []provider.AccountRef, reveal b
 	for _, ref := range refs {
 		name := labels[ref.ID]
 		if counts[name] > 1 {
-			name += " · " + ref.ID[max(0, len(ref.ID)-5):]
+			name += "（" + ref.ID[max(0, len(ref.ID)-5):] + "）"
 		}
 		if ref.Key && paused[ref.ID] || !ref.Key && paused[ref.User] {
-			name += " · 已停用"
+			name += "（已停用）"
 		}
 		labels[ref.ID] = name
 	}

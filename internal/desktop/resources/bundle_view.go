@@ -73,7 +73,7 @@ func nativeRows(projects []*library.Project, claude []nativePackage, pis []libra
 	return catalog
 }
 
-func (d *Library) resourceSearch(c *ui.Context, lib *ResourceLibrary, kind, hint string) {
+func (d *Library) resourceSearch(c *ui.Context, lib *ResourceLibrary, kind, hint string, shown []Resource) {
 	widgets.Row(c, 43).Gap(6).Children(func() {
 		search := widgets.Tip(c, widgets.Flex(widgets.SearchField(c, "本机资源查询", &d.ResourceQuery, hint)), "搜索资源   Ctrl F")
 		if d.FocusResource {
@@ -97,7 +97,14 @@ func (d *Library) resourceSearch(c *ui.Context, lib *ResourceLibrary, kind, hint
 			}
 		}
 	})
-	d.scopeBar(c, lib, kind)
+	if d.selection != nil && (d.selection.key != d.listKey(kind) || d.selection.catalog != lib) {
+		d.selection = nil
+	}
+	if d.selection != nil {
+		d.selectionBar(c, lib, kind, shown)
+	} else {
+		d.scopeBar(c, lib, kind, shown)
+	}
 }
 
 func (d *Library) bundleView(c *ui.Context, lib *ResourceLibrary, kind string) {
@@ -116,7 +123,7 @@ func (d *Library) bundleView(c *ui.Context, lib *ResourceLibrary, kind string) {
 			}
 		}
 	}
-	summary := fmt.Sprintf("托管 %d  ·  本机 %d", len(managed), len(native))
+	summary := fmt.Sprintf("托管 %d  本机 %d", len(managed), len(native))
 	if d.DetailWidth() < 395 || kind != piKind && kind != claudeKind {
 		summary = fmt.Sprintf("%d 项", len(native)+len(managed))
 	}
@@ -142,7 +149,10 @@ func (d *Library) bundleView(c *ui.Context, lib *ResourceLibrary, kind string) {
 		}
 	})
 	widgets.Rule(c)
-	d.resourceSearch(c, lib, kind, "搜索名称、组件或 Agent")
+	d.resourceSearch(c, lib, kind, "搜索名称、组件或 Agent", managed)
+	if d.selection != nil {
+		native, empty = nil, nil
+	}
 	if len(native)+len(managed)+len(empty) == 0 {
 		if lib.native.Busy {
 			return

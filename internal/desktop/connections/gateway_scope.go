@@ -69,7 +69,7 @@ const (
 func mcpCatalog(ctx context.Context) []widgets.Item {
 	var items []widgets.Item
 	add := func(name, title string, tools []string) {
-		items = append(items, widgets.Item{ID: name, Name: name, Note: widgets.Fallback(title, "服务") + " · 全部工具"})
+		items = append(items, widgets.Item{ID: name, Name: name, Note: widgets.Fallback(title, "服务") + "的全部工具"})
 		for _, tool := range tools {
 			items = append(items, widgets.Item{ID: name + "/" + tool, Name: tool, Note: name})
 		}

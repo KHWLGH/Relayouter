@@ -115,7 +115,7 @@ func contentBlocks(parts []sessions.Part) []pieceBlock {
 		}
 		name := part.Name
 		if part.Cut > 0 {
-			name += fmt.Sprintf("  ·  省略 %d 字", part.Cut)
+			name += fmt.Sprintf("，省略 %d 字", part.Cut)
 		}
 		pieces = append(pieces, gateway.PromptPiece{Role: role, Name: name, Text: part.Text})
 	}

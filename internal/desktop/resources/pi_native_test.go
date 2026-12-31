@@ -250,11 +250,11 @@ func TestPiNativeAssignment(t *testing.T) {
 	h.submit("添加并启用")
 	lib = readCatalog(t)
 	show()
-	piPanel(t, h, "demo", "管理分配 · 已启用", "暂停")
+	piPanel(t, h, "demo", "管理分配（已启用）", "暂停")
 	h.submit("暂停")
 	lib = readCatalog(t)
 	show()
-	piPanel(t, h, "demo", "管理分配 · 已暂停", "重新启用")
+	piPanel(t, h, "demo", "管理分配（已暂停）", "重新启用")
 	h.submit("重新启用")
 	lib = readCatalog(t)
 	if lib.projects[0].Pi[source] != "on" {

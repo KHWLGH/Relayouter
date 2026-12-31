@@ -29,9 +29,8 @@ func TestKeySettingsLayout(t *testing.T) {
 				c.SetTheme(widgets.WindowTheme)
 				if h.sheet == nil {
 					ui.Column(c).FillHeight().Width(d.credentialWidth()).Children(func() {
-						for i, k := range target.info.Keys {
-							d.upstreamRow(c.Key(k.ID), target.info, k, i)
-						}
+						keys := d.keyToolbar(c, target.info)
+						d.upstreamRows(c, target.info, keys)
 					})
 					return
 				}
@@ -150,7 +149,7 @@ func TestKeySettingsFormActions(t *testing.T) {
 	first = fixtureKeyTarget(p, 0)
 	plan := first.planSetting(keyPlanChoices(p, first.key.Plan), client).sheet
 	tt = modelSheetTester(plan)
-	editorClick(t, tt, "跟随供应商 · Coding Plan")
+	editorClick(t, tt, "跟随供应商 Coding Plan")
 	editorClick(t, tt, "选择此密钥使用的套餐或地区 agent")
 	if _, err := plan.Apply(t.Context()); err != nil || read().KeyPlan != "agent" {
 		t.Fatal("plan form did not persist the new value")

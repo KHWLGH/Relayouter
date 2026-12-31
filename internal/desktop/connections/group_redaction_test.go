@@ -134,7 +134,7 @@ func TestGroupEditorRedaction(t *testing.T) {
 				tt.Type(value)
 			}
 			enter("名称", newName)
-			enter("有序成员   /   每行一个模型或路由组 ID", "first/first-model")
+			enter("按优先级排列成员（每行一个模型或路由组 ID）", "first/first-model")
 			id = newName
 		}
 		if choose != "" {
@@ -216,7 +216,7 @@ func TestGroupEditorLayout(t *testing.T) {
 			}
 			labels := []string{"请求脱敏 跟随供应商", "请求脱敏 强制脱敏", "请求脱敏 跳过脱敏", "添加路由成员"}
 			if size.h >= 600 {
-				labels = append(labels, "编辑条件规则   ·   0 条")
+				labels = append(labels, "编辑条件规则 0 条")
 				picker, ok := tt.Find("添加路由成员")
 				note, present := tt.AccessByRole(ui.RoleTextField, "备注")
 				if !ok || !present || picker.X != note.Bounds.X || picker.W != note.Bounds.W {
@@ -244,7 +244,7 @@ func TestGroupEditorLayout(t *testing.T) {
 			}
 			tt.Scroll(35, 170, 0, 640)
 			tt.Advance(180 * time.Millisecond)
-			editorClick(t, tt, "编辑条件规则   ·   0 条")
+			editorClick(t, tt, "编辑条件规则 0 条")
 			if !tt.HasText("Magpie 路由规则") {
 				t.Fatal("rule editor unreachable")
 			}

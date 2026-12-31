@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +14,27 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/testenv"
 )
+
+type diagnosticHost struct{ Host }
+
+func (diagnosticHost) GatewayStatus() string { return "网关未运行" }
+
+func TestDiagnosticSummary(t *testing.T) {
+	const private = "sensitive-placeholder"
+	d := &Editor{Host: diagnosticHost{}, Runtime: &core.Runtime{ReadError: private}}
+	v := &Configuration{address: private, pluginIssue: private, providerIssue: private}
+	for _, local := range []bool{false, true} {
+		if local {
+			v.localOnly = true
+			d.Settings.Issue = private
+		}
+		summary := d.diagnosticSummary(v)
+		if strings.Contains(summary, private) || !strings.Contains(summary, "用量索引 读取失败") ||
+			!strings.Contains(summary, "Relayouter "+clientVersion) || !strings.Contains(summary, "网关未运行") {
+			t.Fatal("diagnostic copy lost its status or leaked an error")
+		}
+	}
+}
 
 func TestAllowanceSettings(t *testing.T) {
 	testenv.IsolateMagpie(t)

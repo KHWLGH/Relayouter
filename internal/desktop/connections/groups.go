@@ -76,9 +76,9 @@ func (d *Manager) groupRedaction(c *ui.Context, cat *ProviderCatalog, g provider
 	panel.Children(func() {
 		mode := widgets.NameOf(groupRedactions, widgets.Fallback(g.Redact, provider.RedactFollow))
 		if data.Issue != "" || d.Providers.Issue != "" {
-			mode += " · 状态未知，请刷新"
+			mode += "，状态未知，请刷新"
 		} else if data.Data != nil {
-			mode += " · " + *data.Data
+			mode += "，" + *data.Data
 		}
 		widgets.KeyValue(c, "请求脱敏", mode)
 		providerHint(c, groupRedactionHint(g.Redact))
@@ -135,27 +135,31 @@ func (d *Manager) groupView(c *ui.Context, cat *ProviderCatalog) {
 				widgets.Row(c, 50).Gap(10).Children(assign)
 			}
 			if stored {
-				widgets.Row(c, 60).Gap(10).Children(func() {
-					widgets.Label(c, "分配策略", 14, widgets.Body)
-					widgets.Flex(widgets.SelectValue(c, "分配策略", g.Routing, widgets.Routes, func(value string) {
-						next := original
-						next.Routing = value
-						if value == provider.Manual && next.Pick == "" {
-							for _, member := range next.Members {
-								if !next.IsOff(member) {
-									next.Pick = member
-									break
+				widgets.Row(c, 74).Gap(12).Children(func() {
+					widgets.Flex(ui.Column(c)).Gap(5).Children(func() {
+						widgets.Label(c, "分配策略", 13, widgets.Body)
+						widgets.SelectValue(c, "分配策略", g.Routing, widgets.Routes, func(value string) {
+							next := original
+							next.Routing = value
+							if value == provider.Manual && next.Pick == "" {
+								for _, member := range next.Members {
+									if !next.IsOff(member) {
+										next.Pick = member
+										break
+									}
 								}
 							}
-						}
-						d.updateGroup(original, next, "已更新分配策略")
-					})).Disabled(busy)
-					widgets.Label(c, "会话亲和性", 14, widgets.Body)
-					widgets.Flex(widgets.SelectValue(c, "会话亲和性", g.Affinity, affinities, func(value string) {
-						next := original
-						next.Affinity = value
-						d.updateGroup(original, next, "已更新会话亲和性")
-					})).Disabled(busy)
+							d.updateGroup(original, next, "已更新分配策略")
+						}).FillWidth().Disabled(busy)
+					})
+					widgets.Flex(ui.Column(c)).Gap(5).Children(func() {
+						widgets.Label(c, "会话亲和性", 13, widgets.Body)
+						widgets.SelectValue(c, "会话亲和性", g.Affinity, affinities, func(value string) {
+							next := original
+							next.Affinity = value
+							d.updateGroup(original, next, "已更新会话亲和性")
+						}).FillWidth().Disabled(busy)
+					})
 				})
 				widgets.Rule(c)
 			} else {
@@ -182,9 +186,9 @@ func (d *Manager) groupView(c *ui.Context, cat *ProviderCatalog) {
 			})
 			widgets.Rule(c)
 			for i, m := range g.Members {
-				widgets.Row(c.Key(m), 42).Gap(6).Children(func() {
+				ui.Row(c.Key(m)).FillWidth().MinHeight(42).PaddingY(6).Shrink(0).AlignItems(ui.Center).Gap(6).Children(func() {
 					widgets.Label(c, fmt.Sprintf("%02d", i+1), 13, widgets.Body).Font(widgets.Tokens.Font.Mo)
-					widgets.Tip(c, widgets.Flex(widgets.Label(c, m, 14, widgets.Ink)), m)
+					widgets.Tip(c, widgets.Flex(ui.Text(c, m)).FontSize(14).TextColor(widgets.Ink).LineHeight(1.3), m)
 					if stored && slices.Contains(original.Members, m) {
 						d.memberControls(c, original, m)
 						widgets.Tip(c, widgets.Action(c, "移除成员 "+m, func() {
@@ -367,8 +371,11 @@ func (d *Manager) groupSheet(cat *ProviderCatalog, id string, redactNew bool) *c
 		rules = ""
 	}
 	showRules := false
+	initial, initialMembers, initialRules := g, members, rules
 	const labelWidth = 64
-	return &core.Sheet{Title: title, Body: func(c *ui.Context) {
+	return &core.Sheet{Title: title, Dirty: func() bool {
+		return members != initialMembers || rules != initialRules || !reflect.DeepEqual(initial, g)
+	}, Body: func(c *ui.Context) {
 		ui.Row(c).FillWidth().Gap(12).Children(func() {
 			widgets.Flex(ui.Column(c)).Children(func() { widgets.Input(c, "名称", "路由组名称", &g.Name).Height(34) })
 			widgets.Flex(ui.Column(c)).Children(func() {
@@ -397,7 +404,7 @@ func (d *Manager) groupSheet(cat *ProviderCatalog, id string, redactNew bool) *c
 				members = strings.Join(append(widgets.SplitList(members), ref), "\n")
 			}))
 		})
-		widgets.Area(c, "有序成员   /   每行一个模型或路由组 ID", &members, 86)
+		widgets.Area(c, "按优先级排列成员（每行一个模型或路由组 ID）", &members, 86)
 		if g.Routing == provider.Manual {
 			widgets.Choice(c, "指定成员", &g.Pick, widgets.SplitList(members))
 		}
@@ -405,9 +412,9 @@ func (d *Manager) groupSheet(cat *ProviderCatalog, id string, redactNew bool) *c
 			widgets.Label(c, "备注", 14, widgets.Body).Width(labelWidth)
 			widgets.Flex(providerInput(c, "备注", "选填", &g.Note))
 		})
-		widgets.Checked(c, fmt.Sprintf("编辑条件规则   ·   %d 条", len(g.Rules)), &showRules)
+		widgets.Checked(c, fmt.Sprintf("编辑条件规则 %d 条", len(g.Rules)), &showRules)
 		if showRules {
-			widgets.Area(c, "Magpie 路由规则   /   JSON 数组", &rules, 168)
+			widgets.Area(c, "Magpie 路由规则（JSON 数组）", &rules, 168)
 		}
 	}, Apply: func(context.Context) (string, error) {
 		proposed := g

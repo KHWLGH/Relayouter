@@ -41,7 +41,8 @@ func (d *desktop) installTray() {
 		} else if d.trayPanel != nil {
 			d.trayPanel.Close()
 		} else {
-			d.showTrayPanel()
+			click := mygo.Screen.CursorScreenPoint()
+			d.openPanel(false, &click)
 		}
 	})
 	d.updateTray()
@@ -49,7 +50,7 @@ func (d *desktop) installTray() {
 	tray.OnRightClick(d.updateTray)
 }
 
-func (d *desktop) gatewayStatus() string {
+func (d *desktop) GatewayStatus() string {
 	switch {
 	case d.GatewayBusy && d.Running != nil:
 		return "网关正在停止"
@@ -100,8 +101,8 @@ func (d *desktop) updateTray() {
 	d.QuotaChanged()
 	items := []*mygo.MenuItem{
 		trayAction("打开 Relayouter", d.revealWindow),
-		trayAction("快速面板", d.showTrayPanel),
-		trayAction("切换模型", func() { d.openPanel(true) }),
+		trayAction("快速面板", func() { d.openPanel(false, nil) }),
+		trayAction("切换模型", func() { d.openPanel(true, nil) }),
 	}
 	if d.Win.IsVisible() && !d.Win.IsMinimized() {
 		items = append(items, trayAction("隐藏到托盘", d.Win.Hide))
@@ -111,7 +112,7 @@ func (d *desktop) updateTray() {
 		items = append(items, trayAction(tab, d.fromTray(func() { d.SelectTab(tab) })))
 	}
 	items = append(items, mygo.Separator(),
-		trayAction(d.gatewayStatus()+"   ·   "+gateway.Addr(), d.fromTray(func() { d.Visit("Gateway", "") })),
+		trayAction(d.GatewayStatus()+"  "+gateway.Addr(), d.fromTray(func() { d.Visit("Gateway", "") })),
 		trayAction("复制 OpenAI 兼容地址", func() { d.CopyText(gateway.URL() + "/v1") }))
 	if !d.GatewayBusy && !d.externalGateway {
 		if d.Running != nil {
@@ -123,6 +124,7 @@ func (d *desktop) updateTray() {
 	items = append(items, mygo.Separator(),
 		trayAction("托盘设置", d.fromTray(func() { d.OpenSettings("托盘") })),
 		trayAction("通用设置", d.fromTray(func() { d.OpenSettings("通用") })),
+		trayAction("关于与更新", d.fromTray(func() { d.OpenSettings("关于与更新") })),
 		trayAction("退出 Relayouter", mygo.App.Quit))
 	d.tray.SetMenu(mygo.NewMenu(items))
 }

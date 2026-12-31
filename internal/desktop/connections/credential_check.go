@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -63,7 +64,7 @@ func keyProblem(status int, why, detail string) string {
 		reason = "无法连接上游"
 	}
 	if status != 0 {
-		return fmt.Sprintf("HTTP %d · %s", status, reason)
+		return fmt.Sprintf("HTTP %d（%s）", status, reason)
 	}
 	return reason
 }
@@ -90,7 +91,7 @@ func recentKeyOutcomes(page *stats.Page, id string) map[string]keyCheck {
 			}
 			switch {
 			case r.FailedTry || r.Code >= 400 || r.Status == "失败" || r.Status == "拒绝" || r.Status == "限流":
-				latest[r.UpstreamKey] = keyCheck{at: r.At, failed: true, summary: "最后错误 · " + keyFailureText(r)}
+				latest[r.UpstreamKey] = keyCheck{at: r.At, failed: true, summary: "最近失败 " + keyFailureText(r)}
 			case r.Status == "成功" || r.Status == "重试成功" || r.Status == "" && r.Code >= 200 && r.Code < 300:
 				latest[r.UpstreamKey] = keyCheck{at: r.At}
 			}
@@ -105,12 +106,12 @@ func failedKeyQuery(id, ref string) stats.Query {
 }
 
 func keyFailureText(r stats.Request) string {
-	return keyProblem(r.Code, r.Reason, "") + " · " + r.At.Local().Format("01/02 15:04")
+	return keyProblem(r.Code, r.Reason, "") + "，" + r.At.Local().Format("01/02 15:04")
 }
 
 // One scoped lookup when the editor opens reaches failures outside the
 // current overview, without querying the index for every row in a list.
-func (d *Manager) keyFailureLink(c *ui.Context, q stats.Query, history *core.Dataset[stats.Page]) {
+func (d *Manager) keyFailureLink(c *ui.Context, q stats.Query, history *core.Dataset[stats.Page], canLeave func() bool) {
 	note := "暂无失败记录"
 	switch {
 	case history.Busy:
@@ -123,8 +124,10 @@ func (d *Manager) keyFailureLink(c *ui.Context, q stats.Query, history *core.Dat
 		note = "查看失败请求"
 	}
 	widgets.LinkRow(c, "最后错误", note, func() {
-		d.Host.PromptSheet(nil)
-		d.Host.Requests(q)
+		if canLeave() {
+			d.Host.PromptSheet(nil)
+			d.Host.Requests(q)
+		}
 	})
 }
 
@@ -138,12 +141,12 @@ func liveKeyIssues(id string) map[string]string {
 			if issues[base] != "" {
 				return
 			}
-			reason = "部分模型 · " + reason
+			reason = "部分模型 " + reason
 		}
 		issues[base] = reason
 	}
 	for _, h := range gateway.ConversationHoldsUnder(id) {
-		add(h.Key, "部分会话 · "+keyProblem(h.Status, h.Why, h.Error))
+		add(h.Key, "部分会话 "+keyProblem(h.Status, h.Why, h.Error))
 	}
 	for _, n := range gateway.LimitNoticesUnder(id) {
 		if n.Rate {
@@ -157,7 +160,7 @@ func liveKeyIssues(id string) map[string]string {
 		} else if r.By == "overloaded" {
 			r.Why = r.By
 		}
-		add(r.Key, keyProblem(r.Status, r.Why, r.Error)+" · 暂停至 "+r.Until.Local().Format("01/02 15:04"))
+		add(r.Key, keyProblem(r.Status, r.Why, r.Error)+"，暂停至 "+r.Until.Local().Format("01/02 15:04"))
 	}
 	return issues
 }
@@ -170,7 +173,7 @@ func (v *credentialList) keyStatus(p ProviderInfo, k provider.KeyInfo) keyCheck 
 			ref += "#" + k.ID
 		}
 		if note := v.issues[ref]; note != "" {
-			return keyCheck{failed: true, summary: "最后错误 · " + note}
+			return keyCheck{failed: true, summary: note}
 		}
 	}
 	check := v.checks[k.ID]
@@ -192,6 +195,26 @@ func keyCheckTargets(p ProviderInfo, ref string) []provider.KeyInfo {
 }
 
 func checkUpstreamKeys(ctx context.Context, client magpieapi.Client, p ProviderInfo, keys []provider.KeyInfo, model string) (map[string]keyCheck, error) {
+	// Magpie treats a multi-key test as "every enabled key". Pin a filtered
+	// subset one request at a time and recheck the configuration between calls.
+	if len(keys) > 1 && !slices.EqualFunc(keys, keyCheckTargets(p, ""), sameKey) {
+		checks := make(map[string]keyCheck, len(keys))
+		for _, key := range keys {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			one, err := runKeyTest(ctx, client, p, []provider.KeyInfo{key}, model)
+			if err != nil {
+				return nil, err
+			}
+			checks[key.ID] = one[key.ID]
+		}
+		return checks, nil
+	}
+	return runKeyTest(ctx, client, p, keys, model)
+}
+
+func runKeyTest(ctx context.Context, client magpieapi.Client, p ProviderInfo, keys []provider.KeyInfo, model string) (map[string]keyCheck, error) {
 	if err := currentKeyList(p); err != nil {
 		return nil, err
 	}
@@ -218,23 +241,36 @@ func checkUpstreamKeys(ctx context.Context, client magpieapi.Client, p ProviderI
 		}
 		text := "可用"
 		if !r.OK {
-			text = "最后错误 · " + keyProblem(r.Status, "", r.Error)
+			text = "测试失败 " + keyProblem(r.Status, "", r.Error)
 		} else if r.Queued != "" {
 			text = "已排队"
 		} else if r.Status != 0 {
-			text += fmt.Sprintf(" · HTTP %d", r.Status)
+			text += fmt.Sprintf("，HTTP %d", r.Status)
 		}
 		if r.Millis > 0 {
-			text += " · " + widgets.Seconds(r.Millis)
+			text += "，" + widgets.Seconds(r.Millis)
 		}
-		checks[k.ID] = keyCheck{at: checkedAt, failed: !r.OK, summary: text + " · " + model}
+		checks[k.ID] = keyCheck{at: checkedAt, failed: !r.OK, summary: text + "，" + model}
 	}
 	return checks, ctx.Err()
 }
 
+func (v *credentialList) testTargets(p ProviderInfo, ref string) []provider.KeyInfo {
+	if ref != "" || v.query == "" {
+		return keyCheckTargets(p, ref)
+	}
+	var keys []provider.KeyInfo
+	for i, k := range p.Keys {
+		if k.On && keyMatches(v.query, keyForDisplay(k, i), v.keyStatus(p, k).summary) {
+			keys = append(keys, k)
+		}
+	}
+	return keys
+}
+
 func (d *Manager) testUpstreamKeys(p ProviderInfo, ref string, v *credentialList) {
 	v.hide()
-	keys := keyCheckTargets(p, ref)
+	keys := v.testTargets(p, ref)
 	if len(keys) == 0 {
 		d.Tell("没有可测试的密钥")
 		return
@@ -251,7 +287,9 @@ func (d *Manager) testUpstreamKeys(p ProviderInfo, ref string, v *credentialList
 	s := &core.Sheet{Title: "测试上游密钥", Submit: "发送测试"}
 	s.Body = func(c *ui.Context) {
 		widgets.KeyValue(c, p.Name, p.DisplayHost())
-		if ref == "" {
+		if ref == "" && v.query != "" {
+			widgets.KeyValue(c, "仅测试匹配结果", fmt.Sprintf("已启用的 %d 把密钥", len(keys)))
+		} else if ref == "" {
 			widgets.KeyValue(c, "逐把测试", fmt.Sprintf("已启用的 %d 把密钥", len(keys)))
 		} else {
 			widgets.KeyValue(c, "仅测试此密钥", keys[0].Shown())

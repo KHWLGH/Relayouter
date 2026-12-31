@@ -23,8 +23,8 @@ type signInTarget struct {
 }
 
 var builtInSignIns = []signInTarget{
-	{id: "codex", name: "Codex · ChatGPT"},
-	{id: "codex", name: "Codex · 设备码", site: provider.CodexDeviceSite},
+	{id: "codex", name: "Codex（ChatGPT）"},
+	{id: "codex", name: "Codex 设备码登录", site: provider.CodexDeviceSite},
 	{id: "claude", name: "Claude Code"},
 	{id: "copilot", name: "GitHub Copilot"},
 	{id: "gemini", name: "Gemini CLI"},
@@ -92,7 +92,7 @@ func (d *Manager) loginChooser(targets []signInTarget, hidden []widgets.Item) *c
 			count++
 			label := t.id
 			if t.plugin {
-				label = "插件 · " + label
+				label = "插件登录 " + label
 			}
 			widgets.LinkRow(c.Key(t.id+t.site), t.name, label, func() { d.startSignIn(t) })
 		}
@@ -211,7 +211,10 @@ func (d *Manager) pluginStep(ctx context.Context, t signInTarget, pp plugin.Prov
 	if len(options) > 0 {
 		value = options[0].Value
 	}
-	return &core.Sheet{Title: "登录 " + t.name, Submit: "继续", Transient: true, Body: func(c *ui.Context) {
+	initial := value
+	return &core.Sheet{Title: "登录 " + t.name, Submit: "继续", Transient: true, Dirty: func() bool {
+		return strings.TrimSpace(value) != strings.TrimSpace(initial)
+	}, Body: func(c *ui.Context) {
 		if len(options) > 0 {
 			widgets.NamedChoice(c, title, &value, options)
 			return
@@ -243,7 +246,9 @@ func (d *Manager) pluginStep(ctx context.Context, t signInTarget, pp plugin.Prov
 func (d *Manager) pluginKey(t signInTarget, pp plugin.Provider, method int, answers map[string]string) *core.Sheet {
 	m := pp.Methods[method]
 	var key string
-	return &core.Sheet{Title: "登录 " + t.name, Submit: "登录", Body: func(c *ui.Context) {
+	return &core.Sheet{Title: "登录 " + t.name, Submit: "登录", Dirty: func() bool {
+		return strings.TrimSpace(key) != ""
+	}, Dismiss: func() { key = "" }, Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "插件", pp.Spec)
 		if m.NoKey() {
 			widgets.Paragraph(c, pluginText(m.Labels, widgets.Fallback(m.Label, t.name)))
@@ -262,7 +267,6 @@ func (d *Manager) pluginKey(t signInTarget, pp plugin.Provider, method int, answ
 		defer cancel()
 		return provider.PluginAPIKey(ctx, pp.ID, method, answers, key)
 	}, Success: func(id string) {
-		key = ""
 		d.selectAccount(id, "")
 		d.Tell("已登录 " + t.name)
 	}}

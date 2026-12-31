@@ -1,0 +1,320 @@
+package connections
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/testenv"
+)
+
+type connectionPageHost struct {
+	agentPageHost
+	quota string
+}
+
+func (h *connectionPageHost) PluginActions(c *ui.Context, _, _, _ string) {
+	widgets.Quick(c, "插件", "插件操作", func() {})
+}
+
+func (h *connectionPageHost) AccountVisibility(c *ui.Context) {
+	widgets.Quick(c, "reveal", "显示账号", func() {}).Size(32, 34)
+}
+
+func (h *connectionPageHost) OpenProviderQuota(id string) { h.quota = id }
+
+func connectionPage(t *testing.T, section string) (*Manager, *ui.Tester) {
+	t.Helper()
+	testenv.IsolateAccounts(t)
+	t.Setenv("MAGPIE_NO_ACCOUNTS", "1")
+	widgets.LoadDesign()
+	d := &Manager{Host: new(connectionPageHost), Runtime: &core.Runtime{Ctx: t.Context(), Section: section, ContentWidth: 536}}
+	options := []agent.Option{{Value: "first", Label: "First", Ref: "alpha/one"}, {Value: "second", Label: "Second", Ref: "beta/two"}}
+	a := AgentInfo{
+		ID: "sample", Name: "Sample Agent", Fields: []widgets.Item{{ID: "model", Name: "主模型", Note: "first"}},
+		Choices: map[string][]widgets.NamedValue{"model": agentChoices(options, nil)},
+		Options: map[string][]agent.Option{"model": options},
+	}
+	d.Agents.Data = &AgentCatalog{Items: []widgets.Item{{ID: a.ID, Name: a.Name}}, Agents: map[string]AgentInfo{a.ID: a}}
+	d.Agents.Data.AddTargets(a.ID, a.Fields[0], options)
+	cat := &ProviderCatalog{Sources: map[string]ProviderInfo{}}
+	for _, id := range []string{"alpha", "beta"} {
+		p := ProviderInfo{ID: id, Name: "Provider " + id, Host: id + ".test", login: id, Mode: "selected", Ready: true}
+		p.aliases = map[string]string{}
+		for i := range 8 {
+			user := fmt.Sprintf("%s-%d", id, i)
+			p.accounts = append(p.accounts, provider.Login{User: user, On: true})
+			p.aliases[user] = user
+		}
+		p.AllModels = []widgets.Item{{ID: "one", Name: "One"}, {ID: "two", Name: "Two"}}
+		p.Models = p.AllModels[:1]
+		p.Allowed = map[string]bool{"one": true}
+		cat.Items = append(cat.Items, widgets.Item{ID: id, Name: p.Name})
+		cat.Sources[id] = p
+	}
+	d.Providers.Data = cat
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(widgets.WindowTheme)
+		d.ConnectionShortcuts(c)
+		ui.Column(c).Fill().Children(func() {
+			if section == "Agents" {
+				d.AgentView(c, d.Agents.Data)
+			} else {
+				d.ProviderView(c, cat)
+			}
+		})
+	}, 536, 303)
+	return d, tt
+}
+
+func TestConnectionPageLayout(t *testing.T) {
+	// The minimum 560 × 420 desktop leaves 536 × 303 for these two panes.
+	for _, section := range []string{"Agents", "03-Providers"} {
+		t.Run(section, func(t *testing.T) {
+			d, tt := connectionPage(t, section)
+			for _, width := range []int{466, 536, 626, 1140, 1360} {
+				d.ContentWidth = float32(width)
+				tt.SetSize(width, 303)
+				tt.Frame()
+				left := d.ContentWidth - d.DetailWidth()
+				checkRow := func(labels ...string) {
+					t.Helper()
+					right := left
+					var center float32
+					for i, label := range labels {
+						r, ok := tt.Find(label)
+						if !ok || r.X < right-0.1 || r.W < 26 || r.X+r.W > d.ContentWidth+0.1 || r.Y < 0 || r.Y+r.H > 303 {
+							t.Fatalf("width %d: %s outside row or overlapping previous edge %.1f: %+v", width, label, right, r)
+						}
+						if i > 0 && (r.Y+r.H/2 < center-1 || r.Y+r.H/2 > center+1) {
+							t.Fatalf("width %d: %s not aligned with row center %.1f: %+v", width, label, center, r)
+						}
+						right, center = r.X+r.W, r.Y+r.H/2
+					}
+				}
+				plugin, _ := tt.Find("插件操作")
+				if plugin.X-left < 130 {
+					t.Fatalf("width %d left only %.1f for icon, name and state", width, plugin.X-left)
+				}
+				if section == "Agents" {
+					checkRow("插件操作", "移到 Agent 列表和托盘首位", "模型列表", "接入网关", "查看会话")
+					checkRow("技能", "MCP 服务", "指令集", "网关", "请求路由")
+					checkRow("快捷切换", "上下文与压缩", "高级设置", "配置预览")
+					continue
+				}
+				checkRow("插件操作", "编辑配置", "隐藏订阅供应商", "临时停用供应商", "启用供应商")
+				checkRow("查找订阅账号", "显示账号", "账号额度", "登录账号")
+				if d.DetailWidth() < parallelModelsWidth {
+					checkRow("订阅账号", "可用模型", "测试模型", "供应商请求记录")
+				} else {
+					checkRow("订阅账号", "测试模型", "供应商请求记录", "可用模型")
+					checkRow("复制模型 one", "设为主模型 alpha/one", "查看模型请求", "测试此模型", "模型操作 one")
+				}
+				clickModelControl(t, tt, "供应商请求记录")
+				if d.Host.(*connectionPageHost).query.Provider != "alpha" {
+					t.Fatal("request action lost provider scope")
+				}
+			}
+			if section == "03-Providers" {
+				// Only the first model has an Agent action before the shared buttons.
+				var copyButtons []float32
+				for _, item := range tt.AccessAll() {
+					if item.Name == "复制网关模型 ID" {
+						copyButtons = append(copyButtons, item.Bounds.X)
+					}
+				}
+				if len(copyButtons) != 2 || copyButtons[0] != copyButtons[1] {
+					t.Fatal("gateway copy moved between models with and without an Agent target", copyButtons)
+				}
+			}
+		})
+	}
+}
+
+func TestAgentModelReferenceSearch(t *testing.T) {
+	d, tt := connectionPage(t, "Agents")
+	d.ContentWidth = 1140
+	tt.SetSize(1140, 620)
+	clickModelControl(t, tt, "查找 Agent 模型")
+	tt.Type("beta/two")
+	tt.Frame()
+	if !tt.HasText("使用模型 Second") || tt.HasText("使用模型 First") {
+		t.Fatal("could not filter by the displayed gateway reference")
+	}
+	tt.Type("missing")
+	tt.Frame()
+	if !tt.HasText("没有匹配的模型") {
+		t.Fatal("stale model after empty search")
+	}
+	clickModelControl(t, tt, "清除 Agent 模型搜索")
+	if !tt.HasText("使用模型 First") || !tt.HasText("使用模型 Second") {
+		t.Fatal("clear did not restore Agent choices")
+	}
+}
+
+func TestProviderSearchTransitions(t *testing.T) {
+	d, tt := connectionPage(t, "03-Providers")
+	clickModelControl(t, tt, "搜索供应商")
+	tt.Type("provider one")
+	tt.Key(0, ui.KeyDown)
+	if d.ProviderMenu.Selected != "beta" || !tt.HasText("beta.test") {
+		t.Fatal("keyboard selection did not follow the filtered provider list")
+	}
+	tt.Key(0, ui.KeyUp)
+	tt.Key(0, ui.KeyEnter)
+	if d.ProviderMenu.Selected != "alpha" || d.ProviderMenu.Search != "" || !tt.Focused("搜索供应商") {
+		t.Fatal("confirming a filtered provider must clear the query and keep focus")
+	}
+	tt.Type("beta.test two")
+	tt.Key(0, ui.KeyEscape)
+	if d.ProviderMenu.Search != "" || !tt.HasText("alpha.test") {
+		t.Fatal("Escape should restore the selected provider")
+	}
+	clickModelControl(t, tt, "可用模型")
+	clickModelControl(t, tt, "模型查找")
+	tt.Type("two")
+	tt.Frame()
+	clickModelControl(t, tt, "选择 alpha")
+	if d.modelQuery != "two" {
+		t.Error("clicking the displayed provider cleared its model query")
+	}
+	clickModelControl(t, tt, "搜索供应商")
+	tt.Type("beta")
+	tt.Frame()
+	if d.modelQuery != "" || !tt.HasText("beta.test") || !tt.HasText("提供 one") {
+		t.Error("provider search carried over a previous model query", tt.Texts())
+	}
+	tt.Type("missing")
+	tt.Frame()
+	if !tt.HasText("暂无匹配的供应商") || tt.HasText("模型查找") {
+		t.Fatal("empty provider search kept stale details")
+	}
+	clickModelControl(t, tt, "清除供应商搜索")
+	if !tt.Focused("搜索供应商") || !tt.HasText("alpha.test") {
+		t.Fatal("clearing provider search lost focus or explicit selection")
+	}
+	d.OpenProviderModel("alpha", "one")
+	tt.Frame()
+	if !tt.Focused("模型查找") || d.modelQuery != "one" || tt.HasText("提供 two") {
+		t.Error("model navigation lost the explicit query", tt.Texts())
+	}
+	clickModelControl(t, tt, "模型筛选")
+	clickModelControl(t, tt, "选择模型筛选 off")
+	if !tt.HasText("没有匹配的模型") {
+		t.Fatal("missing filtered empty state")
+	}
+	clickModelControl(t, tt, "订阅账号")
+	clickModelControl(t, tt, "可用模型")
+	if !tt.HasText("没有匹配的模型") {
+		t.Fatal("switching tabs dropped the active model filter")
+	}
+	d.ContentWidth = 1140
+	tt.SetSize(1140, 620)
+	if !tt.HasText("匹配 0 个") || !tt.HasText("没有匹配的模型") {
+		t.Fatal("switching to parallel columns lost the active filter or result count")
+	}
+	clickModelControl(t, tt, "清除搜索和筛选")
+	if !tt.HasText("提供 one") || !tt.HasText("提供 two") || tt.HasText("匹配 0 个") {
+		t.Fatal("reset did not restore all models")
+	}
+	clickModelControl(t, tt, "仅看已选模型")
+	tt.Key(ui.Cmd, ui.KeyF)
+	tt.Frame()
+	if !tt.Focused("模型查找") || tt.HasText("匹配 1 个") || !tt.HasText("提供 two") {
+		t.Fatal("shortcut left a stale filter or result count")
+	}
+	clickModelControl(t, tt, "仅看已选模型")
+	clickModelControl(t, tt, "选择 beta")
+	if !tt.HasText("提供 two") {
+		t.Fatal("model filter crossed providers")
+	}
+}
+
+func TestProviderAccountSearch(t *testing.T) {
+	d, tt := connectionPage(t, "03-Providers")
+	d.OpenProviderAccount("beta", "beta-7")
+	tt.Frame()
+	if row, ok := tt.Access("查看账号 beta-7"); !ok || row.Offscreen || d.accountJump != "" {
+		t.Fatal("account navigation missed the requested row", row.Bounds)
+	}
+	clickModelControl(t, tt, "查找订阅账号")
+	tt.Type("beta-0")
+	tt.Frame()
+	if row, ok := tt.Access("查看账号 beta-0"); !ok || row.Offscreen || tt.HasText("查看账号 beta-1") {
+		t.Fatal("search did not bring the matching account into view", row.Bounds)
+	}
+	tt.Type("missing")
+	tt.Frame()
+	if !tt.HasText("没有匹配的订阅账号") {
+		t.Fatal("missing account search empty state")
+	}
+	clickModelControl(t, tt, "清除账号搜索")
+	if !tt.HasText("查看账号 beta-1") || tt.HasText("查看供应商额度") {
+		t.Fatal("missing account after reset or duplicate quota action")
+	}
+	clickModelControl(t, tt, "账号额度")
+	if d.Host.(*connectionPageHost).quota != "beta" {
+		t.Fatal("quota action lost the current provider")
+	}
+	clickModelControl(t, tt, "查找订阅账号")
+	tt.Type("beta-1")
+	clickModelControl(t, tt, "搜索供应商")
+	tt.Type("alpha")
+	tt.Frame()
+	if d.accountQuery != "" || !tt.HasText("查看账号 alpha-0") {
+		t.Fatal("account query crossed providers")
+	}
+	clickModelControl(t, tt, "查找订阅账号")
+	tt.Type("alpha-7")
+	p := d.Providers.Data.Sources["alpha"]
+	small := p
+	small.accounts = p.accounts[:4]
+	d.Providers.Data.Sources[p.ID] = small
+	tt.Frame()
+	if tt.HasText("查找订阅账号") || d.accountQuery != "" {
+		t.Fatal("hidden account filter retained its query")
+	}
+	d.Providers.Data.Sources[p.ID] = p
+	tt.Frame()
+	if !tt.HasText("查看账号 alpha-0") {
+		t.Fatal("previously hidden filter came back after a reload")
+	}
+}
+
+func TestProviderKeySearch(t *testing.T) {
+	d, tt := connectionPage(t, "03-Providers")
+	p := ProviderInfo{
+		ID: "alpha", Name: "Alpha", BalanceQuery: true,
+		Keys: []provider.KeyInfo{{ID: "first", Masked: "••• test", On: true}, {ID: "second", Masked: "••• test", On: true}},
+	}
+	d.Providers.Data.Sources[p.ID] = p
+	d.ContentWidth = 1360
+	tt.SetSize(1360, 640)
+	if _, duplicate := tt.Find("编辑密钥"); duplicate || !tt.HasText("编辑密钥 first") || !tt.HasText("查看供应商额度") {
+		t.Fatal("unexpected wide key actions", tt.Texts())
+	}
+	d.ContentWidth = 536
+	tt.SetSize(536, 420)
+	clickModelControl(t, tt, "筛选密钥")
+	tt.Type("密钥 02")
+	tt.Frame()
+	if tt.HasText("编辑密钥 first") || !tt.HasText("编辑密钥 second") {
+		t.Fatal("search did not match the displayed label of the unnamed key")
+	}
+	if targets := d.activeKeys.testTargets(p, ""); !tt.HasText("测试匹配") || len(targets) != 1 || targets[0].ID != "second" {
+		t.Fatal("key tests must only send requests for enabled matches")
+	}
+	clickModelControl(t, tt, "批量管理")
+	clickModelControl(t, tt, "全选匹配")
+	if row, ok := tt.Access("选择密钥 密钥 02"); !ok || !row.Checked || !tt.HasText("移除 1 把") {
+		t.Fatal("selection did not match the filtered key")
+	}
+	clickModelControl(t, tt, "清除密钥筛选")
+	if !tt.HasText("选择密钥 密钥 01") || !tt.HasText("移除 0 把") {
+		t.Fatal("clearing the filter did not reset batch selection")
+	}
+}

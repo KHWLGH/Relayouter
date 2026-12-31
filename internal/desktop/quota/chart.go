@@ -84,10 +84,10 @@ func (d *Dashboard) selectQuotaWindow(key, name string, active bool) {
 // always show how much allowance remains until reset.
 func quotaLegend(l provider.QuotaLine, pace string) string {
 	var tip strings.Builder
-	tip.WriteString(l.Name)
-	tip.WriteString("  ·  剩余")
+	tip.WriteString(windowCaption(l.Name))
+	tip.WriteString("剩余额度")
 	if pace != "" {
-		tip.WriteString("  ·  " + pace)
+		tip.WriteString("  " + pace)
 	}
 	last := len(l.Points) - 1
 	for i := last; i >= max(0, last-7); i-- {
@@ -120,11 +120,11 @@ func (d *Dashboard) cardCurve(c *ui.Context, q provider.SubscriptionQuota, v quo
 		if len(v.Lines) <= 2 {
 			widgets.Flex(ui.Row(c)).AlignItems(ui.Center).Gap(7).Children(func() {
 				for i, l := range v.Lines {
-					b := widgets.Flex(widgets.Action(c, "趋势窗口 "+key+" "+l.Name, func() { d.SelectCurve(key, l.Name) })).Height(30).Gap(5).Justify(ui.Start)
+					b := widgets.Flex(widgets.TextAction(c, "趋势窗口 "+key+" "+l.Name, func() { d.SelectCurve(key, l.Name) })).Height(30).Gap(5).Justify(ui.Start)
 					widgets.Tip(c, b, legend(l))
 					b.Children(func() {
 						ui.Box(c).Size(12, 3).Background(curveColor(i)).Shrink(0)
-						label := l.Name
+						label := windowCaption(l.Name)
 						if len(v.Lines) == 1 && len(l.Points) > 0 {
 							label = fmt.Sprintf("剩余 %.1f%%", l.Points[len(l.Points)-1].Left)
 						}
@@ -138,15 +138,12 @@ func (d *Dashboard) cardCurve(c *ui.Context, q provider.SubscriptionQuota, v quo
 				}
 			})
 		} else {
-			names := []string{"全部窗口"}
+			options := []widgets.NamedValue{{Name: "全部窗口"}}
 			for _, l := range v.Lines {
-				names = append(names, l.Name)
+				options = append(options, widgets.NamedValue{Value: l.Name, Name: windowCaption(l.Name)})
 			}
-			selected := names[chosen+1]
-			b := widgets.Flex(widgets.SelectValue(c, "趋势窗口 "+key, selected, widgets.Values(names), func(selected string) {
-				if selected == names[0] {
-					selected = ""
-				}
+			selected := options[chosen+1].Value
+			b := widgets.Flex(widgets.SelectValue(c, "趋势窗口 "+key, selected, options, func(selected string) {
 				d.SelectCurve(key, selected)
 			}))
 			b.Description("选择趋势窗口")
@@ -234,7 +231,7 @@ func (d *Dashboard) cardCurve(c *ui.Context, q provider.SubscriptionQuota, v quo
 		points[i] = nearestReading(pts, when)
 		if over {
 			pt := points[i]
-			tips = append(tips, fmt.Sprintf("%s   ·   %s    剩余 %.2f%%", pt.At.Local().Format("01/02 15:04"), l.Name, pt.Left))
+			tips = append(tips, fmt.Sprintf("%s，%s    剩余 %.2f%%", pt.At.Local().Format("01/02 15:04"), windowCaption(l.Name), pt.Left))
 			if !v.Historical() {
 				if eta := h.pace.text(now); eta != "" {
 					tips = append(tips, eta)
@@ -354,7 +351,7 @@ func (d *Dashboard) cardCurve(c *ui.Context, q provider.SubscriptionQuota, v quo
 		for _, l := range lines {
 			if !v.Historical() {
 				if say := v.history.lines[l.Name].pace.text(now); say != "" {
-					widgets.Label(c, l.Name+" · "+say, 13, widgets.Body).MarginTop(6)
+					widgets.Label(c, windowCaption(l.Name)+"  "+say, 13, widgets.Body).MarginTop(6)
 				}
 			}
 		}

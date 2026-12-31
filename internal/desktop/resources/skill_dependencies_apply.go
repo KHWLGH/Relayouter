@@ -117,13 +117,13 @@ func (d *Library) confirmDependency(lib *ResourceLibrary, v dependencyPreview) *
 				widgets.Paragraph(c, "从调用方的原仓库安装以下技能。")
 			}
 			for _, call := range change.add {
-				widgets.Paragraph(c, call.Name+" · "+bundleText(widgets.Fallback(call.Path, "根目录")))
+				widgets.Paragraph(c, call.Name+"  "+bundleText(widgets.Fallback(call.Path, "根目录")))
 				bundleFindings(c, v.files.scans[call.Name])
 			}
 		}
 		widgets.Paragraph(c, syncScope("技能")+"共用技能目录的 Agent 可能同时读到这些技能。")
 		for _, h := range v.held {
-			widgets.SectionLabel(c, "扫描警告 · "+h.Name)
+			widgets.SectionLabel(c, "扫描警告  "+h.Name)
 			bundleFindings(c, h.Report)
 		}
 	}

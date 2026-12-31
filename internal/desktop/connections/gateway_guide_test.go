@@ -43,7 +43,7 @@ func TestGatewayGuideKeyList(t *testing.T) {
 		t.Fatal("incorrect key status or unmasked search results")
 	}
 	row := g.Keys[0]
-	if !strings.HasPrefix(row.Name, "已停用") || !strings.HasPrefix(row.Note, "普通 · "+group) {
+	if !strings.HasPrefix(row.Name, "已停用") || !strings.HasPrefix(row.Note, "普通  "+group) {
 		t.Fatal("disabled status or type could be clipped after a long name")
 	}
 	widgets.LoadDesign()
@@ -53,7 +53,7 @@ func TestGatewayGuideKeyList(t *testing.T) {
 		c.SetTheme(widgets.WindowTheme)
 		ui.Column(c).Fill().Children(func() { d.GatewayPage(c, g) })
 	}, 536, 304)
-	if !tt.HasText("已停用") || !tt.HasText("普通 · ") || !tt.HasText("浏览器扩展") {
+	if !tt.HasText("已停用") || !tt.HasText("普通  ") || !tt.HasText("浏览器扩展") {
 		t.Fatal("compact key list is missing state, type or group")
 	}
 	if err := tt.Click("搜索网关密钥"); err != nil {

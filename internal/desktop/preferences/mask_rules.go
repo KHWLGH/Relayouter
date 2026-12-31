@@ -148,7 +148,7 @@ func (e *ruleEditor) view(c *ui.Context, sheet *core.Sheet) {
 	}
 	widgets.Input(form, "匹配内容", "", &row.pattern)
 	ui.Text(c, hint).FillWidth().FontSize(13).TextColor(widgets.Body).MarginY(8)
-	widgets.SectionLabel(c, fmt.Sprintf("全部规则 · %d", len(e.rows)))
+	widgets.SectionLabel(c, fmt.Sprintf("全部规则（%d）", len(e.rows)))
 	for i, rule := range e.rows {
 		label := fmt.Sprintf("规则 %d", i+1)
 		widgets.Row(c.Key(label), 42).Gap(8).Children(func() {
@@ -184,6 +184,10 @@ func (d *Editor) EditRules() {
 		editor := ruleEditor{}
 		editor.populate(initial)
 		sheet := &core.Sheet{Title: "自定义脱敏规则"}
+		sheet.Dirty = func() bool {
+			rules, err := editor.rules()
+			return err != nil || !slices.Equal(initial, rules)
+		}
 		sheet.Body = func(c *ui.Context) { editor.view(c, sheet) }
 		sheet.Dismiss = func() { editor = ruleEditor{} }
 		sheet.Apply = func(context.Context) (string, error) {

@@ -319,7 +319,7 @@ func TestLoginChooser(t *testing.T) {
 	tt.Frame()
 	tt.TypeKey(0, ui.KeyA, "acme")
 	tt.Frame()
-	if !tt.HasText("Example") || tt.HasText("Codex · ChatGPT") {
+	if !tt.HasText("Example") || tt.HasText("Codex（ChatGPT）") {
 		t.Fatal("plugin login search did not filter the list")
 	}
 }

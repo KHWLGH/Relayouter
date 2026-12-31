@@ -83,7 +83,7 @@ func (v *maskReaders) summary(image bool) string {
 	}
 	for _, model := range v.text.Models {
 		if model.Downloading {
-			return readerName(model) + " · " + readerProgress(model)
+			return readerName(model) + "  " + readerProgress(model)
 		}
 	}
 	if !v.text.On {
@@ -92,9 +92,9 @@ func (v *maskReaders) summary(image bool) string {
 	name := readerName(v.text.Status)
 	if !v.text.Installed {
 		if v.text.Supported && v.text.ManagedWeights {
-			return name + " · 按需下载"
+			return name + "（按需下载）"
 		}
-		return name + " · 不可用"
+		return name + "（不可用）"
 	}
 	return name
 }
@@ -190,7 +190,7 @@ func (d *Editor) maskReaderEditor(c *ui.Context, v *maskReaders, image bool) {
 	}
 	if !image && state.On && state.Installed {
 		threshold := func(score float64) string { return fmt.Sprintf("%g", score) }
-		choices := []widgets.NamedValue{{Name: "默认 · " + threshold(state.DefaultScore)}}
+		choices := []widgets.NamedValue{{Name: "默认 " + threshold(state.DefaultScore)}}
 		value := ""
 		if state.MinScore != state.DefaultScore {
 			value = threshold(state.MinScore)

@@ -91,7 +91,7 @@ func (d *Explorer) requestCells(c *ui.Context, request *stats.Request, selected 
 		if mcp {
 			tool, server = mcpToolName(r.Requested), mcpServerName(r.MCPServer)
 		} else if r.Source == usage.SourceMCP {
-			model, tokens = "MCP · "+mcpLabel(*r), "—"
+			model, tokens = "MCP "+mcpLabel(*r), "—"
 		}
 		duration = widgets.Seconds(r.Duration)
 		if d.ContentWidth >= 810 {

@@ -122,7 +122,7 @@ func agentChoices(c *ui.Context, options []assignment) {
 				group := append([]string{a.agent.ID}, a.shared...)
 				slices.Sort(group)
 				note := strings.Join(group, "、") + " 共用配置，选择会联动"
-				tip += " · " + note
+				tip += "  " + note
 				if !slices.Contains(shared, note) {
 					shared = append(shared, note)
 				}
@@ -193,7 +193,7 @@ func (d *Library) quickAssignment(c *ui.Context, kind string, r Resource, agent 
 		button.Opacity(.55)
 	}
 	if len(peers) > 0 {
-		label += " · 同时影响 " + strings.Join(peers, "、")
+		label += "，同时影响 " + strings.Join(peers, "、")
 	}
 	widgets.Tip(c, button, label).Children(func() {
 		widgets.Brand(c, agent.ID, icon, 18)
@@ -255,7 +255,10 @@ func (d *Library) manageResource(lib *ResourceLibrary, kind string, r Resource) 
 		return
 	}
 	options := lib.resourceAssignments(kind, r.Agents, false)
-	d.Host.PromptSheet(&core.Sheet{Back: true, Title: r.Name, Submit: "保存分配", Body: func(c *ui.Context) {
+	initial := chosenAgents(options)
+	d.Host.PromptSheet(&core.Sheet{Back: true, Title: r.Name, Submit: "保存分配", Dirty: func() bool {
+		return !slices.Equal(initial, chosenAgents(options))
+	}, Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "资源类型", r.kindLabel(kind))
 		if kind == "插件" {
 			widgets.Paragraph(c, "更改插件包的全局分配会覆盖其组件的单独分配。")
@@ -298,11 +301,8 @@ func (d *Library) manageResource(lib *ResourceLibrary, kind string, r Resource) 
 			widgets.SectionLabel(c, "项目分配")
 			for _, p := range lib.projects {
 				use := r.useIn(p.Dir)
-				widgets.LinkRow(c.Key(p.Dir), filepath.Base(p.Dir), use.note()+" · "+p.Dir, func() { d.assignProject(lib, p, kind, r, d.Tell) })
+				widgets.LinkRow(c.Key(p.Dir), filepath.Base(p.Dir), use.note()+"  "+p.Dir, func() { d.assignProject(lib, p, kind, r, d.Tell) })
 			}
-		}
-		if kind != "指令集" || r.Note != "default" {
-			widgets.LinkRow(c, "移入回收站", "撤下分配，可在本机恢复", func() { d.confirmRemove(lib, kind, r) })
 		}
 	}, Apply: func(context.Context) (string, error) {
 		if _, err := lib.current(); err != nil {
@@ -344,6 +344,8 @@ func (d *Library) confirmEnabled(lib *ResourceLibrary, kind string, r Resource) 
 	note := verb + "「" + r.Name + "」，保留资源和原分配。"
 	if kind == "技能" {
 		note += " 此开关仅对本机生效。"
+	} else if kind == "MCP 服务" && r.disabled && len(r.Agents) == 0 {
+		note += " 没有原全局分配，启用后可手动选择 Agent。"
 	}
 	d.Host.PromptSheet(&core.Sheet{Back: true, Title: verb + r.kindLabel(kind), Submit: verb, Body: func(c *ui.Context) {
 		widgets.Paragraph(c, note)
@@ -403,7 +405,9 @@ func (d *Library) projectSheet(lib *ResourceLibrary, p *library.Project, search 
 		widgets.LinkRow(c, "项目指令", "编辑此项目的专用指令", func() {
 			content := p.Instr
 			opts := assignments(lib.projectTargets("指令集"), p.InstrAgents)
-			d.Host.PromptSheet(&core.Sheet{Back: true, Title: "项目指令", Body: func(c *ui.Context) {
+			d.Host.PromptSheet(&core.Sheet{Back: true, Title: "项目指令", Dirty: func() bool {
+				return content != p.Instr || !sameAgents(p.InstrAgents, chosenAgents(opts))
+			}, Body: func(c *ui.Context) {
 				if p.InstrWith != "" {
 					for _, other := range lib.projects {
 						if other != p && other.InstrWith == p.InstrWith {
@@ -425,7 +429,7 @@ func (d *Library) projectSheet(lib *ResourceLibrary, p *library.Project, search 
 		widgets.Row(c, 46).Gap(8).Children(func() {
 			widgets.Flex(widgets.SearchField(c, "筛选项目资源", &search.query, "搜索名称、说明或 Agent")).Label("筛选项目资源")
 			ui.Checkbox(c, &search.assigned, "已配置")
-			widgets.Button(c, "批量分配", false, func() { d.projectBatch(lib, p, done) }).Disabled(len(lib.Categories["技能"])+len(lib.Categories["子 Agent"])+len(lib.Categories["Hooks"]) == 0)
+			widgets.Button(c, "批量分配", false, func() { d.projectBatch(lib, p, done) }).Disabled(len(lib.projectBatchKinds()) == 0)
 		})
 		found := false
 		for _, kind := range libraryKinds {
@@ -487,11 +491,31 @@ func (u projectUse) checkAgents(name string, ids []string) error {
 	return nil
 }
 
+func (lib *ResourceLibrary) projectChoices(kind, dir string, current []string) []assignment {
+	if kind != "MCP 服务" && kind != "子 Agent" {
+		return lib.resourceAssignments(kind, current, true)
+	}
+	options := installTargets(lib, kind, dir)
+	for i := range options {
+		a := &options[i]
+		a.on = slices.Contains(current, a.agent.ID) || slices.ContainsFunc(a.shared, func(id string) bool { return slices.Contains(current, id) })
+	}
+	for _, id := range current {
+		if !slices.ContainsFunc(options, func(a assignment) bool { return a.agent.ID == id }) {
+			options = append(options, assignment{agent: widgets.Item{ID: id, Name: id}, on: true})
+		}
+	}
+	return options
+}
+
 func (d *Library) assignProject(lib *ResourceLibrary, p *library.Project, kind string, r Resource, done func(string)) {
 	name := r.Name
 	use := r.useIn(p.Dir)
-	opts := lib.resourceAssignments(kind, use.Agents, true)
-	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "项目分配", Submit: "应用到项目", Body: func(c *ui.Context) {
+	opts := lib.projectChoices(kind, p.Dir, use.Agents)
+	initial := chosenAgents(opts)
+	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "项目分配", Submit: "应用到项目", Dirty: func() bool {
+		return !slices.Equal(initial, chosenAgents(opts))
+	}, Body: func(c *ui.Context) {
 		widgets.KeyValue(c, r.kindLabel(kind), name)
 		widgets.Paragraph(c, p.Dir)
 		if len(r.Agents) > 0 {
@@ -517,6 +541,13 @@ func (d *Library) assignProject(lib *ResourceLibrary, p *library.Project, kind s
 		case "技能":
 			err = libraryResult(library.ProjectSkill(p.Dir, name, ids))
 		case "MCP 服务":
+			server, readErr := storedServer(name)
+			if readErr != nil {
+				return "", readErr
+			}
+			if checkErr := checkProjectServer(p, name, server.Transport, ids); checkErr != nil {
+				return "", checkErr
+			}
 			err = libraryResult(library.ProjectServer(p.Dir, name, ids))
 		case "子 Agent":
 			if err := lib.checkSubagentAssignment([]string{name}, ids); err != nil {
@@ -546,7 +577,9 @@ func (d *Library) projectOff(lib *ResourceLibrary, kind string, r Resource, use 
 		}
 	}
 	options := assignments(targets, use.Off)
-	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "项目内禁用", Submit: "保存例外", Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "项目内禁用", Submit: "保存例外", Dirty: func() bool {
+		return !sameAgents(use.Off, chosenAgents(options))
+	}, Body: func(c *ui.Context) {
 		widgets.Paragraph(c, use.Dir+"\n在此项目内禁用「"+r.Name+"」的全局分配，取消选择即可恢复。")
 		for i := range options {
 			a := &options[i]

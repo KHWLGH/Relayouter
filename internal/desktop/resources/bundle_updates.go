@@ -59,7 +59,7 @@ func (d *Library) bundleTags(lib *ResourceLibrary, name string) {
 }
 
 func (d *Library) bundleTagSheet(lib *ResourceLibrary, pin *library.PluginPin) *core.Sheet {
-	return &core.Sheet{Back: true, Title: "版本标签 · " + pin.Name, Body: func(c *ui.Context) {
+	return &core.Sheet{Back: true, Title: "版本标签  " + pin.Name, Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "当前标签", pin.Pin)
 		if len(pin.Newer) == 0 {
 			widgets.Empty(c, "已是最新稳定版本")
@@ -116,7 +116,7 @@ func checkBundleComponents(ctx context.Context, names []string) error {
 		for _, item := range p.Candidates {
 			if item.Name == plugin.Pick || plugin.Pick == "" && len(p.Candidates) == 1 {
 				if bundleCommandsOnly(item) {
-					return fmt.Errorf("%s · %w", plugin.Name, errBundleCommands)
+					return fmt.Errorf("%s  %w", plugin.Name, errBundleCommands)
 				}
 				break
 			}
@@ -295,11 +295,11 @@ func bundleUpdateReport(names []string, result *library.Result) *core.Sheet {
 			widgets.Rule(c)
 		}
 		if skipped+problems > 0 {
-			widgets.Paragraph(c, fmt.Sprintf("跳过 %d 项 · %d 个同步问题，请检查「同步分配」", skipped, problems))
+			widgets.Paragraph(c, fmt.Sprintf("跳过 %d 项  %d 个同步问题，请检查「同步分配」", skipped, problems))
 		}
 		for _, h := range result.Warned {
 			if slices.Contains(names, h.Name) {
-				widgets.SectionLabel(c, "新增警告 · "+h.Name)
+				widgets.SectionLabel(c, "新增警告  "+h.Name)
 				bundleFindings(c, h.Report)
 			}
 		}

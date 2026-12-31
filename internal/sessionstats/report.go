@@ -171,7 +171,7 @@ func (g spentBy) groups(name func(string) string) []ActivityGroup {
 	for id, item := range g {
 		label := name(id)
 		if counts[label] > 1 {
-			label += "  ·  " + id
+			label += "  " + id
 		}
 		item.ID, item.Name = id, label
 		items = append(items, item)

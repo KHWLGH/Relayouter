@@ -28,7 +28,12 @@ func (d *Manager) balanceAuthSheet(p ProviderInfo, key provider.KeyInfo, before 
 	user := was.User
 	var v balanceDraft
 	dest := balanceDestination(before, before.BalanceURL)
-	s := &core.Sheet{Title: "独立余额账号", Submit: "保存并刷新", Transient: true}
+	s := &core.Sheet{Title: "独立余额账号", Submit: "保存并刷新", Transient: true, Back: true}
+	s.Dirty = func() bool {
+		token := strings.TrimSpace(v.token)
+		return v.clear || strings.TrimSpace(user) != was.User || token != "" && token != was.Token
+	}
+	s.Dismiss = func() { v, user = balanceDraft{}, was.User }
 	if before.Off || !key.On {
 		s.Submit = "保存"
 	}

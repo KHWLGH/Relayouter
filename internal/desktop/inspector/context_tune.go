@@ -157,22 +157,22 @@ func (d *Inspector) adviceRow(c *ui.Context, id string, a TuneAdvice) {
 	applied := a.Setting.Ours && a.Setting.Value == ch.best && a.Own == nil
 	caption := tuneLabel(a.Knob)
 	if a.Model != "" {
-		caption += " · " + a.Model
+		caption += "  " + a.Model
 	}
 	note := "当前 " + tuneValue(a.Knob, ch.now)
 	switch {
 	case a.Setting.Locked != "":
-		note += "   ·   " + a.Setting.Locked + " 优先"
+		note += "  " + a.Setting.Locked + " 优先"
 	case a.Own != nil:
-		note += "   ·   " + a.Own.Model + " 使用独立阈值"
+		note += "  " + a.Own.Model + " 使用独立阈值"
 	case a.Few:
-		note += "   ·   样本不足"
+		note += "，样本不足"
 	case applied:
-		note += "   ·   已应用"
+		note += "，已应用"
 	case ch.now == ch.best:
-		note += "   ·   已是推荐值"
+		note += "，已是推荐值"
 	case ch.cost > ch.low && ch.cost > 0:
-		note += "   ·   预计减少 " + widgets.Pct((ch.cost-ch.low)/ch.cost) + " 加权 Token"
+		note += "，预计减少 " + widgets.Pct((ch.cost-ch.low)/ch.cost) + " 加权 Token"
 	}
 	widgets.Rule(c)
 	send := func(path, knob, value string) { d.sendTune(id, path, knob, a.Model, value) }
@@ -246,7 +246,7 @@ func (d *Inspector) adviceRow(c *ui.Context, id string, a TuneAdvice) {
 			default:
 				val := strconv.Itoa(b.Percent)
 				widgets.Row(c, 55).Gap(12).Children(func() {
-					widgets.Flex(widgets.Label(c, "后台压缩   "+val+"%   ·   约 "+widgets.ShortNum(b.Value)+" / "+widgets.ShortNum(b.Window), 14, widgets.Ink))
+					widgets.Flex(widgets.Label(c, "后台压缩   "+val+"%，约 "+widgets.ShortNum(b.Value)+" / "+widgets.ShortNum(b.Window), 14, widgets.Ink))
 					if b.Setting.Ours {
 						widgets.Button(c, "撤销后台压缩", false, func() { send("undo", agent.TuneAsync, "") }).Disabled(d.Saving)
 					}
@@ -264,11 +264,11 @@ func (d *Inspector) adviceRow(c *ui.Context, id string, a TuneAdvice) {
 
 func (d *Inspector) tuneReplay(c *ui.Context, id string, a TuneAdvice, v *tune.Compaction) {
 	widgets.KeyValue(c, "当前 / 建议", widgets.ShortNum(int(v.Cost))+" / "+widgets.ShortNum(int(v.Low))+" 加权 Token")
-	widgets.KeyValue(c, "会话回放", fmt.Sprintf("%s 次调用   ·   %d 次压缩   ·   中位增长 %s", widgets.Number(v.Facts.Calls), v.Facts.Compacts, widgets.ShortNum(v.Facts.Growth)))
+	widgets.KeyValue(c, "会话回放", fmt.Sprintf("%s 次调用，%d 次压缩，中位增长 %s", widgets.Number(v.Facts.Calls), v.Facts.Compacts, widgets.ShortNum(v.Facts.Growth)))
 	if v.Facts.Took > 0 {
 		widgets.KeyValue(c, "当前 / 建议等待时间", widgets.FormatDuration(int64(v.Wait))+" / "+widgets.FormatDuration(int64(v.WaitBest)))
 		if v.Cheapest > 0 && v.Cheapest != v.Best {
-			widgets.KeyValue(c, "仅按 Token 最少", widgets.ShortNum(v.Cheapest)+"   ·   等待 "+widgets.FormatDuration(int64(v.WaitCheapest)))
+			widgets.KeyValue(c, "仅按 Token 最少", widgets.ShortNum(v.Cheapest)+"，等待 "+widgets.FormatDuration(int64(v.WaitCheapest)))
 		}
 	}
 	if len(v.Curve) < 2 {
@@ -285,7 +285,7 @@ func (d *Inspector) tuneReplay(c *ui.Context, id string, a TuneAdvice, v *tune.C
 	ix := max(0, min(n-1, int(mx/max(1, b.Bounds().W)*float32(n))))
 	if hover {
 		p := v.Curve[ix]
-		widgets.Tip(c, b, fmt.Sprintf("阈值 %s   ·   %s 加权 Token\n压缩 %d 次   ·   等待 %s", widgets.Number(p.Value), widgets.ShortNum(int(p.Cost)), p.Compacts, widgets.FormatDuration(int64(p.Wait))))
+		widgets.Tip(c, b, fmt.Sprintf("阈值 %s，%s 加权 Token\n压缩 %d 次，等待 %s", widgets.Number(p.Value), widgets.ShortNum(int(p.Cost)), p.Compacts, widgets.FormatDuration(int64(p.Wait))))
 	}
 	b.Draw(func(p *ui.Painter, r ui.Rect) {
 		step := r.W / float32(n)
@@ -311,7 +311,7 @@ func (d *Inspector) tuneReplay(c *ui.Context, id string, a TuneAdvice, v *tune.C
 			if p.Value == v.Current {
 				included = true
 			}
-			choices = append(choices, widgets.NamedValue{Value: strconv.Itoa(p.Value), Name: fmt.Sprintf("%s    ·    %s 加权 Token    ·    压缩 %d 次", widgets.Number(p.Value), widgets.ShortNum(int(p.Cost)), p.Compacts)})
+			choices = append(choices, widgets.NamedValue{Value: strconv.Itoa(p.Value), Name: fmt.Sprintf("%s，%s 加权 Token，压缩 %d 次", widgets.Number(p.Value), widgets.ShortNum(int(p.Cost)), p.Compacts)})
 		}
 		if !included {
 			choices = append(choices, widgets.NamedValue{Value: cur, Name: widgets.Number(v.Current)})

@@ -56,7 +56,7 @@ func (p *backupPage) autoRows(c *ui.Context, v backup.AutoView) {
 	widgets.Row(c, 40).PaddingX(widgets.SettingInset).Gap(7).Children(func() {
 		widgets.Icon(c, "clock", 16, widgets.Body)
 		widgets.Flex(widgets.Label(c, "自动备份", 14, widgets.Ink))
-		widgets.Label(c, fmt.Sprintf("%s  ·  每类保留 %d 份", schedule, v.Keep), 13, widgets.Body)
+		widgets.Label(c, fmt.Sprintf("%s，每类保留 %d 份", schedule, v.Keep), 13, widgets.Body)
 	})
 	widgets.Row(c, 32).PaddingX(widgets.SettingInset).Gap(7).Children(func() {
 		widgets.Icon(c, "folder", 16, widgets.Body)
@@ -215,7 +215,9 @@ func (p *backupPage) editAutoBackup() {
 		if old.keep != 0 && !slices.Contains(keeps, old.keep) {
 			keeps = append(keeps, old.keep)
 		}
-		return &core.Sheet{Title: "备份设置", Transient: true, Body: func(c *ui.Context) {
+		return &core.Sheet{Title: "备份设置", Transient: true, Dirty: func() bool {
+			return form != old || clearLogin || pass != "" || repeat != ""
+		}, Body: func(c *ui.Context) {
 			widgets.SwitchRow(c, "自动备份", form.on, false, func(next bool) { form.on = next })
 			backupChoices(c, "备份间隔", &form.hours, backup.DefaultHours, backup.AutoHours, backupInterval)
 			backupChoices(c, "每类保留", &form.keep, backup.DefaultKeep, keeps, func(n int) string { return strconv.Itoa(n) + " 份" })

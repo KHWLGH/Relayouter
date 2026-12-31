@@ -62,8 +62,8 @@ func (d *Inspector) OpenRecentCalls() {
 				d.Host.Navigate(core.Location{Section: "02-Requests", Sub: "请求路由", Query: d.Query, RouteDate: time.Now().In(gateway.HistoryZone())})
 			})
 			for _, row := range rows {
-				name := row.ref.at.In(widgets.DisplayZone()).Format("15:04:05") + "  ·  " + row.name
-				widgets.LinkRow(c.Key(fmt.Sprint(row.ref.id)), name, row.model+"  ·  "+row.status, func() {
+				name := row.ref.at.In(widgets.DisplayZone()).Format("15:04:05") + "  " + row.name
+				widgets.LinkRow(c.Key(fmt.Sprint(row.ref.id)), name, row.model+"  "+row.status, func() {
 					if run != d.Running {
 						d.OpenRecentCalls()
 						return
@@ -86,7 +86,7 @@ func wirePart(name, text string, cut bool) []pieceBlock {
 		return nil
 	}
 	if cut {
-		name += "  ·  仅保留开头"
+		name += "，仅保留开头"
 	}
 	return TextBlocks([]gateway.PromptPiece{{Role: name, Text: text}})
 }
@@ -96,7 +96,7 @@ func headerPart(headers any) []pieceBlock {
 	if err != nil || string(data) == "null" {
 		return nil
 	}
-	return wirePart("HTTP 头 · 已脱敏", string(data), false)
+	return wirePart("已脱敏的 HTTP 头", string(data), false)
 }
 
 func liveDocument(ref callRef, call gateway.Call, hidden bool) *callDocument {
@@ -253,7 +253,7 @@ func (d *Inspector) callSheet(doc *callDocument) *core.Sheet {
 	if doc.archive {
 		title = "请求归档"
 	}
-	title += "  ·  " + ref.at.In(widgets.DisplayZone()).Format("01/02 15:04:05")
+	title += "  " + ref.at.In(widgets.DisplayZone()).Format("01/02 15:04:05")
 	return &core.Sheet{Title: title, Width: 860, Dismiss: func() { doc.parts = [3][]pieceBlock{} }, FullBody: func(c *ui.Context) {
 		widgets.Row(c, 48).Gap(7).Children(func() {
 			for i, name := range labels {

@@ -214,7 +214,7 @@ func previewToday(ctx context.Context, now time.Time, clears [32]byte, extra []R
 	p.compare(ledger.Rows, now)
 	p.includeProbes(extra)
 	if ctx.Err() == nil && p.Current() {
-		report(Update{Page: p, Stage: "今日预览 · 正在读取历史用量"})
+		report(Update{Page: p, Stage: "今日预览，正在读取历史用量"})
 	}
 	return ctx.Err()
 }
@@ -249,7 +249,7 @@ func (x *Index) publish(ctx context.Context, rows []usage.Row, now time.Time, cl
 		p.compare(rows, now)
 		p.includeProbes(extra.rows)
 		if preview != nil && clears == clearDigest() {
-			preview(Update{Page: p, Stage: "临时预览 · 正在建立请求索引"})
+			preview(Update{Page: p, Stage: "临时预览，正在建立请求索引"})
 		}
 		data, err := json.Marshal(p)
 		if err != nil {
@@ -473,7 +473,7 @@ func replaceDays(ctx context.Context, tx *sql.Tx, rows []usage.Row, extra []Requ
 		if report == nil || processed < nextReport && processed < total {
 			return
 		}
-		report(Update{Stage: fmt.Sprintf("正在建立请求索引 · %d / %d", processed, total)})
+		report(Update{Stage: fmt.Sprintf("正在建立请求索引  %d / %d", processed, total)})
 		nextReport = processed + step
 	}
 	for more {

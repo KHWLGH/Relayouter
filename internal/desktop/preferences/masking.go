@@ -87,7 +87,7 @@ func (d *Editor) MaskSettings(c *ui.Context, v *Configuration) {
 		recognition := func() {
 			widgets.SectionLabel(c, "识别范围")
 			row("redact")
-			widgets.LinkRow(c, "自定义规则", fmt.Sprintf("%d 条 · 和密钥一起识别", v.ruleCount), d.EditRules)
+			widgets.LinkRow(c, "自定义规则", fmt.Sprintf("%d 条，和密钥一起识别", v.ruleCount), d.EditRules)
 			row("redactPersonal")
 			widgets.LinkRow(c, "个人信息类别", fields["redactKinds"].Value, d.editMaskCategories)
 			d.maskReaderLink(c, false)
@@ -98,7 +98,7 @@ func (d *Editor) MaskSettings(c *ui.Context, v *Configuration) {
 		handling := func() {
 			widgets.SectionLabel(c, "处理方式")
 			widgets.LinkRow(c, "按类型处理", fmt.Sprintf("%d 项自定义", v.actionCount), d.editMaskActions)
-			widgets.LinkRow(c, "例外名单", fmt.Sprintf("%d 项 · 按原文发送", v.allowCount), func() { d.maskWords(true) })
+			widgets.LinkRow(c, "例外名单", fmt.Sprintf("%d 项，按原文发送", v.allowCount), func() { d.maskWords(true) })
 			row("redactShape")
 			row("redactImagesOff")
 			if fields["redactImagesOff"].Inline == true {

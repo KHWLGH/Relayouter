@@ -318,7 +318,7 @@ func (m *pluginMarket) body(c *ui.Context) {
 		case m.source().Busy:
 			status = "正在读取" + m.tab + "…"
 		case m.hits.Data != nil:
-			status += " · 含 npm 结果"
+			status += "（含 npm 结果）"
 		case m.query != "" && utf8.RuneCountInString(strings.TrimSpace(m.query)) < 2:
 			status = "搜索 npm 至少需要两个字符"
 		}
@@ -430,9 +430,9 @@ func (m *pluginMarket) row(c *ui.Context, p marketItem) {
 			if summary := widgets.Fallback(p.summary, p.npm.Description); summary != "" {
 				widgets.Tip(c, widgets.Label(c, summary, 13, widgets.Body).FillWidth(), summary)
 			}
-			meta := widgets.NameOf(marketKinds, p.kind) + " · " + p.source
+			meta := widgets.NameOf(marketKinds, p.kind) + "  " + p.source
 			if title != p.spec {
-				meta += " · " + p.spec
+				meta += "  " + p.spec
 			}
 			widgets.Tip(c, widgets.Label(c, meta, 12, widgets.Body).FillWidth(), meta)
 		})

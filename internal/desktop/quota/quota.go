@@ -31,7 +31,7 @@ func (d *Dashboard) cardAccount(q provider.SubscriptionQuota) string {
 		return shared
 	}
 	if shared != "" {
-		return name + " · " + shared
+		return name + "  " + shared
 	}
 	return name
 }
@@ -212,7 +212,7 @@ func (d *Dashboard) OverviewQuota(c *ui.Context, width float32) {
 			if hasBudget {
 				cap := (*d.Budgets.Data)[0]
 				amount, _ := cap.amount()
-				note = widgets.Fallback(cap.Name, cap.Provider) + " · " + amount
+				note = widgets.Fallback(cap.Name, cap.Provider) + "  " + amount
 			}
 			widgets.Label(c, note, 14, widgets.Body).MinWidth(0)
 		case slices.ContainsFunc(shown, func(q provider.SubscriptionQuota) bool { return len(q.Windows) > 0 }):
@@ -257,21 +257,46 @@ func (d *Dashboard) OverviewQuota(c *ui.Context, width float32) {
 	d.spendRows(c, paid)
 }
 
+func balanceLabel(raw string) string {
+	return strings.ReplaceAll(raw, " · ", "，")
+}
+
+// Translate plain duration labels only. The original line is also a pool
+// and history key, and custom model names can contain numbers.
+func windowCaption(line string) string {
+	at := strings.LastIndex(line, " · ")
+	if at < 0 {
+		at = 0
+	} else {
+		at += len(" · ")
+	}
+	n, unit, ok := strings.Cut(line[at:], " ")
+	if ok && n != "" && strings.Trim(n, "0123456789") == "" {
+		switch strings.ToLower(unit) {
+		case "hour", "hours":
+			line = line[:at] + n + " 小时"
+		case "day", "days":
+			line = line[:at] + n + " 天"
+		}
+	}
+	return widgets.MagpieCaption(line)
+}
+
 func (d *Dashboard) QuotaReading(q provider.SubscriptionQuota) (string, float64, string) {
 	now := time.Now()
-	value, share := widgets.Display(q.Balance), -1.
+	value, share := widgets.Display(balanceLabel(q.Balance)), -1.
 	tip := d.CardName(q)
 	scope := "剩余"
 	if d.Options.QuotaUsed {
 		scope = "已用"
 	}
+	first := true
 	switch {
 	case q.Off:
 		value = "已暂停"
 	case q.Error != "":
 		value = "读取失败"
 	default:
-		first := true
 		for _, w := range q.Windows {
 			if w.ModelsOff {
 				continue
@@ -280,14 +305,18 @@ func (d *Dashboard) QuotaReading(q provider.SubscriptionQuota) (string, float64,
 			if first {
 				value, share, first = text, portion, false
 			}
-			tip += "\n" + w.LineName() + "   " + text
+			tip += "\n" + windowCaption(w.LineName()) + "   "
 			if portion >= 0 {
-				tip += " " + scope
+				tip += scope + " "
 			}
+			tip += text
 			if reset := resetText(w, now); reset != "" {
-				tip += "   " + reset
+				tip += "\n" + reset
 			}
 		}
+	}
+	if first {
+		tip += "\n" + value
 	}
 	return value, share, tip
 }
@@ -313,24 +342,33 @@ func (d *Dashboard) overviewAccounts(c *ui.Context, shown []provider.Subscriptio
 func (d *Dashboard) quotaPreview(c *ui.Context, q provider.SubscriptionQuota, name string, width float32) {
 	value, share, tip := d.QuotaReading(q)
 	period := ""
+	now := time.Now().In(widgets.DisplayZone())
 	if share >= 0 && width >= 180 {
 		for _, w := range q.Windows {
 			if w.ModelsOff {
 				continue
 			}
-			period = w.LineName()
-			if width >= 250 && w.ResetsAt != nil {
-				period += " · " + quotaResetClock(*w.ResetsAt, time.Now().In(widgets.DisplayZone()))
+			period = windowCaption(w.LineName())
+			if w.ResetsAt != nil && w.ResetsAt.After(now) {
+				full := period + "  " + quotaResetClock(*w.ResetsAt, now)
+				size, _ := c.MeasureText(0, ui.Span{Text: full, Font: c.Theme().Font, Size: 12})
+				if size+2 <= (width-16)*.55 {
+					period = full
+				}
 			}
 			break
 		}
 	}
-	b := widgets.Flex(widgets.Action(c, "额度 "+allowance.CardID(q), func() { d.OpenCard(q) })).FillHeight().PopoverMenu(d.cardMenu(q))
-	widgets.Tip(c, b, tip).Children(func() {
+	b := widgets.Flex(widgets.TextAction(c, "额度 "+allowance.CardID(q), func() { d.OpenCard(q) })).FillHeight().PopoverMenu(d.cardMenu(q))
+	nameSize, gap := float32(14), float32(6)
+	if width < 140 {
+		nameSize, gap = 13, 4
+	}
+	widgets.CardTip(c, b, tip).Children(func() {
 		ui.Column(c).FillWidth().Gap(4).Children(func() {
-			widgets.Row(c, 20).Gap(6).Children(func() {
+			widgets.Row(c, 20).Gap(gap).Children(func() {
 				d.QuotaBrand(c, q, 16)
-				widgets.Flex(widgets.Label(c, name, 14, widgets.Ink)).TruncateMiddle()
+				widgets.Flex(widgets.Label(c, name, nameSize, widgets.Ink)).TruncateMiddle()
 				if period != "" {
 					widgets.Label(c, period, 12, widgets.Body).MaxWidthPercent(55)
 				}
@@ -444,7 +482,7 @@ func (d *Dashboard) Quota(c *ui.Context, width float32) {
 		message := "查询超时，已保留最近一次读数"
 		if d.retry != nil {
 			title = "重试此账号"
-			message = d.CardName(*d.retry) + " · " + message
+			message = d.CardName(*d.retry) + "  " + message
 		}
 		widgets.LinkRow(c, title, message, func() { d.FetchQuota(true, d.retry) })
 	}
@@ -853,7 +891,8 @@ func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, layou
 		widgets.Row(c, cardStatusHeight).Gap(8).Children(func() {
 			widgets.Tip(c, widgets.Flex(widgets.Label(c, plan, 13, widgets.Body)), plan)
 			if q.Balance != "" {
-				widgets.Tip(c, widgets.Label(c, q.Balance, 15, widgets.Ink).MaxWidthPercent(72).FontWeight(600), "可用余额   "+q.Balance)
+				balance := balanceLabel(q.Balance)
+				widgets.Tip(c, widgets.Label(c, balance, 15, widgets.Ink).MaxWidthPercent(72).FontWeight(600), "可用余额   "+balance)
 			}
 		})
 	}
@@ -881,7 +920,7 @@ func (d *Dashboard) quotaCard(c *ui.Context, q provider.SubscriptionQuota, layou
 			if canPick {
 				widgets.Tip(c, b.Cursor(ui.CursorPointer).OnClick(func() {
 					d.selectQuotaWindow(key, name, d.Options.QuotaRange != "off")
-				}), "查看 "+name+" 的历史趋势")
+				}), "查看 "+windowCaption(name)+" 的历史趋势")
 			}
 			b.Children(func() { d.windowMeter(c, key, w) })
 		}
@@ -936,7 +975,7 @@ func (v quotaPlot) requestTip() string {
 func (d *Dashboard) pastCard(c *ui.Context, q provider.SubscriptionQuota, v quotaPlot, layout *cardLayout) {
 	key := allowance.CardID(q)
 	widgets.Row(c, cardStatusHeight).Gap(5).Children(func() {
-		widgets.Flex(widgets.Label(c, "历史周期 · 期末读数", 14, widgets.Ink)).FontWeight(600)
+		widgets.Flex(widgets.Label(c, "历史周期的期末读数", 14, widgets.Ink)).FontWeight(600)
 		widgets.Action(c, "回到本期 "+key, func() { delete(d.CardCycle, key) }).Height(30).PaddingX(6).Children(func() { widgets.Label(c, "回到本期", 13, widgets.Ink) })
 	})
 	if layout != nil && layout.errorRow {
@@ -968,8 +1007,13 @@ func (d *Dashboard) pastCard(c *ui.Context, q provider.SubscriptionQuota, v quot
 }
 
 func resetText(w provider.QuotaWindow, now time.Time) string {
+	_, full := resetLabels(w, now)
+	return full
+}
+
+func resetLabels(w provider.QuotaWindow, now time.Time) (short, full string) {
 	if w.ResetsAt == nil || !w.ResetsAt.After(now) {
-		return ""
+		return "", ""
 	}
 	remaining := w.ResetsAt.Sub(now)
 	eta := fmt.Sprintf("%d 分钟", max(1, int(remaining.Minutes())))
@@ -979,7 +1023,8 @@ func resetText(w provider.QuotaWindow, now time.Time) string {
 	if remaining > 48*time.Hour {
 		eta = fmt.Sprintf("%d 天 %d 小时", int(remaining.Hours())/24, int(remaining.Hours())%24)
 	}
-	return eta + "后重置 · " + w.ResetsAt.In(widgets.DisplayZone()).Format("01/02 15:04")
+	short = eta + "后重置"
+	return short, short + "（" + w.ResetsAt.In(widgets.DisplayZone()).Format("01/02 15:04") + "）"
 }
 
 // A window's elapsed time is independent of the provider's own marker.
@@ -1000,7 +1045,7 @@ func (d *Dashboard) quotaPercentage(c *ui.Context, key string, w provider.QuotaW
 	}
 	widgets.Tip(c, widgets.Action(c, "切换额度口径 "+key+" "+w.LineName(), func() {
 		d.setQuotaUsed(!d.Options.QuotaUsed)
-	}).Height(24), tip).Children(func() {
+	}).Height(26).PaddingX(6).MarginX(-4), tip).Children(func() {
 		widgets.Label(c, value, 16, widgets.Ink).FontWeight(650)
 	})
 }
@@ -1008,7 +1053,7 @@ func (d *Dashboard) quotaPercentage(c *ui.Context, key string, w provider.QuotaW
 func (d *Dashboard) windowMeter(c *ui.Context, key string, w provider.QuotaWindow) {
 	now := time.Now()
 	value, share := allowance.WindowReading(w, d.Options.QuotaUsed, now)
-	name := w.LineName()
+	name := windowCaption(w.LineName())
 	elapsed := WindowElapsed(w, now)
 	widgets.Row(c, 24).Gap(8).Children(func() {
 		widgets.Tip(c, widgets.Flex(widgets.Label(c, name, 14, widgets.Body)), name)
@@ -1021,10 +1066,9 @@ func (d *Dashboard) windowMeter(c *ui.Context, key string, w provider.QuotaWindo
 	if share >= 0 || w.Marker != nil {
 		d.quotaTicks(c, share, w.Marker, elapsed, 14)
 	}
-	reset := resetText(w, now)
+	relative, reset := resetLabels(w, now)
 	if reset != "" || w.Limit > 0 && share >= 0 {
 		widgets.Row(c, 18).Gap(6).Children(func() {
-			relative, _, _ := strings.Cut(reset, " · ")
 			widgets.Tip(c, widgets.Flex(widgets.Label(c, relative, 12, widgets.Body)), reset)
 			if w.Limit > 0 && share >= 0 {
 				count := w.Count(!d.Options.QuotaUsed)
@@ -1037,7 +1081,7 @@ func (d *Dashboard) windowMeter(c *ui.Context, key string, w provider.QuotaWindo
 		widgets.Tip(c, widgets.Label(c, note, 13, widgets.Body).Height(meterNoteHeight), note)
 	}
 	if w.CanPace && elapsed >= 0 && share >= 0 {
-		widgets.Label(c, fmt.Sprintf("周期已过 %.0f%%  ·  已用 %.1f%%", elapsed, w.Used), 13, widgets.Body).Height(meterNoteHeight)
+		widgets.Label(c, fmt.Sprintf("周期已过 %.0f%%，已用 %.1f%%", elapsed, w.Used), 13, widgets.Body).Height(meterNoteHeight)
 	}
 }
 

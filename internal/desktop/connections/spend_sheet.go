@@ -51,7 +51,7 @@ func (d *Manager) EditSpendLimit(id, key, period string, tokens bool) {
 func (d *Manager) spendSheet(title string, target spendLimits, period string, tokens bool) *core.Sheet {
 	key := target.key != ""
 	v := target.draft(period, tokens)
-	s := &core.Sheet{Title: title, Submit: "保存当前预算", Success: d.Tell}
+	s := &core.Sheet{Title: title, Submit: "保存当前预算", Success: d.Tell, Back: key}
 	periods := budgetPeriods
 	if key {
 		periods, s.Submit = keyPeriods, "保存上限"
@@ -61,7 +61,7 @@ func (d *Manager) spendSheet(title string, target spendLimits, period string, to
 		if err != nil {
 			return "", err
 		}
-		return "已保存" + title + " · " + limitLabel(*limit), target.save(ctx, v.period, limit.IsTokens(), limit)
+		return "已保存" + title + "，" + limitLabel(*limit), target.save(ctx, v.period, limit.IsTokens(), limit)
 	}
 	s.Body = func(c *ui.Context) {
 		widgets.Row(c, 36).Gap(10).Children(func() {

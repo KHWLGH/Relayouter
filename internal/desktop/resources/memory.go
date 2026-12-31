@@ -39,6 +39,7 @@ type memoryBook struct {
 	scopes       []widgets.NamedValue
 	names        map[string]string
 	roots        map[string]string
+	projects     map[string]*memory.Project
 	rows         map[string][]memoryRow
 	counts       map[string]int
 	digestAgents []string
@@ -70,7 +71,8 @@ func (lib *ResourceLibrary) readMemories(ctx context.Context) (*memoryBook, erro
 	}
 	b := &memoryBook{
 		dir: dir, names: map[string]string{memory.Global: "全局"}, roots: map[string]string{},
-		rows: map[string][]memoryRow{}, counts: map[string]int{},
+		projects: make(map[string]*memory.Project),
+		rows:     map[string][]memoryRow{}, counts: map[string]int{},
 		digestAgents: saved.Instructions.Agents, digestOff: saved.Instructions.NoMemory,
 	}
 	for key, p := range projects {
@@ -78,14 +80,40 @@ func (lib *ResourceLibrary) readMemories(ctx context.Context) (*memoryBook, erro
 			continue
 		}
 		scope := "project:" + key
-		b.names[scope] = "项目 · " + widgets.Fallback(p.Name, key)
+		b.projects[scope] = p
+		b.names[scope] = "项目  " + widgets.Fallback(p.Name, key)
 		for _, root := range p.Roots {
 			b.roots[strings.ToLower(filepath.Clean(root))] = scope
 		}
 	}
+	// A newly registered project can have no memories yet. Resolve its
+	// repository identity outside the UI loop, including nested folders.
+	for _, project := range lib.projects {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		dir := project.Dir
+		if !filepath.IsAbs(dir) || len(filepath.VolumeName(dir)) != 2 {
+			continue
+		}
+		key := strings.ToLower(filepath.Clean(dir))
+		if b.roots[key] != "" {
+			continue
+		}
+		p := memory.ProjectOf(dir)
+		scope := memory.ScopeOf(p)
+		if scope == "" {
+			continue
+		}
+		b.roots[key] = scope
+		b.projects[scope] = p
+		if b.names[scope] == "" {
+			b.names[scope] = "项目  " + widgets.Fallback(p.Name, p.Key)
+		}
+	}
 	for _, a := range lib.Agents {
 		id, _, _ := strings.Cut(a.ID, "@")
-		b.names["agent:"+id] = "Agent · " + a.Name
+		b.names["agent:"+id] = "Agent  " + a.Name
 	}
 	// All is newest first. Within each tab, put pinned entries first.
 	slices.SortStableFunc(items, func(a, b *memory.Memory) int {
@@ -103,7 +131,7 @@ func (lib *ResourceLibrary) readMemories(ctx context.Context) (*memoryBook, erro
 		}
 		if b.names[m.Scope] == "" {
 			if id, ok := strings.CutPrefix(m.Scope, "agent:"); ok {
-				b.names[m.Scope] = "Agent · " + id
+				b.names[m.Scope] = "Agent  " + id
 			} else {
 				b.names[m.Scope] = strings.TrimPrefix(m.Scope, "project:")
 			}
@@ -233,7 +261,7 @@ func (b *memoryBook) save(ctx context.Context, m *memory.Memory, draft memoryDra
 			_, err := memory.Edit(m.ID, in, true)
 			return "已保存记忆", err
 		}
-		_, added, err := memory.Save(in, memory.FromUser, nil, nil)
+		_, added, err := memory.Save(in, memory.FromUser, nil, b.projects[draft.scope])
 		if !added {
 			return "已合并到同一范围的已有记忆", err
 		}

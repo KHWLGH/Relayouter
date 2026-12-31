@@ -128,7 +128,7 @@ func (f *commandFinder) add(cmd command, fields ...string) {
 				cmd.rank += 10
 			} else {
 				if len(f.words) == 1 && len(f.results) == 0 && len(f.term) >= 5 && closeTitle(f.term, title) {
-					cmd.note = "近似 · " + cmd.note
+					cmd.note = "近似匹配 " + cmd.note
 					f.near = append(f.near, cmd)
 				}
 				return

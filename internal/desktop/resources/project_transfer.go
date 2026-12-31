@@ -76,7 +76,7 @@ func projectSummary(c *ui.Context, e *library.ProjectExport) {
 		widgets.KeyValue(c, "Claude 插件", strings.Join(e.ClaudePlugins, "、"))
 	}
 	for _, name := range slices.Sorted(maps.Keys(e.Pi)) {
-		widgets.KeyValue(c, "Pi 包", bundleText(name)+" · "+e.Pi[name])
+		widgets.KeyValue(c, "Pi 包", bundleText(name)+"  "+e.Pi[name])
 	}
 	if e.Instr != "" {
 		widgets.KeyValue(c, "项目指令", widgets.Fallback(strings.Join(e.InstrAgents, "、"), "仅保存正文"))
@@ -84,7 +84,7 @@ func projectSummary(c *ui.Context, e *library.ProjectExport) {
 	if len(e.Need.Hooks)+len(e.Need.Subagents) > 0 {
 		widgets.SectionLabel(c, "随附定义")
 		for _, h := range e.Need.Hooks {
-			widgets.KeyValue(c, "Hook", bundleText(h.Name+" · "+widgets.Fallback(h.Event, h.Bundle)))
+			widgets.KeyValue(c, "Hook", bundleText(h.Name+"  "+widgets.Fallback(h.Event, h.Bundle)))
 		}
 		for _, a := range e.Need.Subagents {
 			widgets.KeyValue(c, "子 Agent", bundleText(a.Name))
@@ -242,7 +242,7 @@ func (d *Library) projectResult(dir string, out *library.ProjectApplied) {
 			widgets.Paragraph(c, "配置合并完成。")
 			return
 		}
-		widgets.SectionLabel(c, fmt.Sprintf("跳过或同步异常 · %d 项", len(issues)))
+		widgets.SectionLabel(c, fmt.Sprintf("跳过或同步异常（%d 项）", len(issues)))
 		for _, s := range issues {
 			widgets.Paragraph(c, s)
 		}

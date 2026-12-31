@@ -55,7 +55,7 @@ func (d *desktop) notify(title, body string, open func()) {
 		})
 		n.OnClick(d.fromTray(open))
 		if err := n.ShowContext(d.Ctx); err != nil {
-			d.Tell(title + "   ·   " + body + "   ·   " + core.ErrorText(err))
+			d.Tell(title + "  " + body + "  " + core.ErrorText(err))
 		}
 	})
 }

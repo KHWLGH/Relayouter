@@ -47,7 +47,7 @@ func (d *Dashboard) quotaEstimate(q provider.SubscriptionQuota, h *provider.Quot
 					account := stats.AccountID(q.Provider, q.User)
 					for _, g := range p.Accounts {
 						if g.ID == account && g.Own.Calls > 0 {
-							widgets.KeyValue(c, widgets.PeriodName(p.Query.Period)+" · Magpie 自身调用", fmt.Sprintf("%s 次 · %s Token · $%.4f", widgets.Number(g.Own.Calls), widgets.Number(g.Own.Tokens), g.Own.Cost))
+							widgets.KeyValue(c, widgets.PeriodName(p.Query.Period)+" Magpie 自身调用", fmt.Sprintf("%s 次，%s Token，$%.4f", widgets.Number(g.Own.Calls), widgets.Number(g.Own.Tokens), g.Own.Cost))
 						}
 					}
 				}
@@ -55,7 +55,7 @@ func (d *Dashboard) quotaEstimate(q provider.SubscriptionQuota, h *provider.Quot
 					widgets.Paragraph(c, status)
 				}
 				if q.Balance != "" {
-					widgets.KeyValue(c, "可用余额", q.Balance)
+					widgets.KeyValue(c, "可用余额", balanceLabel(q.Balance))
 				}
 				if e := q.Estimate; e != nil {
 					widgets.KeyValue(c, "手动余额起算时间", e.From.Local().Format("2006/01/02 15:04"))
@@ -78,14 +78,14 @@ func (d *Dashboard) quotaEstimate(q provider.SubscriptionQuota, h *provider.Quot
 				for _, part := range q.BalanceSplit {
 					name := widgets.Fallback(part.Label, "余额组成")
 					if part.Expires != nil {
-						name = widgets.Fallback(part.Label, "赠款") + " · " + part.Expires.Local().Format("01/02 15:04") + " 到期"
+						name = widgets.Fallback(part.Label, "赠款") + "  " + part.Expires.Local().Format("01/02 15:04") + " 到期"
 					}
 					widgets.KeyValue(c, name, part.Text)
 				}
 				for _, part := range q.BalanceParts {
 					name := widgets.Fallback(part.Label, "余额")
 					if part.Expires != nil {
-						name += " · " + part.Expires.Local().Format("01/02") + " 到期"
+						name += "  " + part.Expires.Local().Format("01/02") + " 到期"
 					}
 					widgets.KeyValue(c, name, part.Text)
 				}
@@ -94,7 +94,7 @@ func (d *Dashboard) quotaEstimate(q provider.SubscriptionQuota, h *provider.Quot
 				}
 				if r := q.Resets; r != nil && r.Count > 0 {
 					if r.ByWindow {
-						widgets.KeyValue(c, "重置卡", fmt.Sprintf("5 小时 %d 张 · 每周 %d 张", r.FiveHour, r.Weekly))
+						widgets.KeyValue(c, "重置卡", fmt.Sprintf("5 小时 %d 张，每周 %d 张", r.FiveHour, r.Weekly))
 					}
 					if r.Until != nil {
 						widgets.KeyValue(c, "最早到期", r.Until.Local().Format("2006/01/02 15:04"))
@@ -144,7 +144,7 @@ func (d *Dashboard) quotaEstimate(q provider.SubscriptionQuota, h *provider.Quot
 }
 
 func (d *Dashboard) windowDetails(c *ui.Context, w provider.QuotaWindow, readAt *time.Time, past bool) {
-	widgets.SectionLabel(c, w.LineName())
+	widgets.SectionLabel(c, windowCaption(w.LineName()))
 	at := time.Now()
 	if readAt != nil {
 		if past {
@@ -166,9 +166,9 @@ func (d *Dashboard) windowDetails(c *ui.Context, w provider.QuotaWindow, readAt 
 	if h := w.Holds; h != nil {
 		start := h.Since.Local().Format("01/02 15:04")
 		if h.PrevAt != nil {
-			start += " · 上期估算"
+			start += "，上期估算"
 		} else if h.AsOf != nil {
-			start += " · 截至 " + h.AsOf.Local().Format("01/02 15:04")
+			start += "，截至 " + h.AsOf.Local().Format("01/02 15:04")
 		}
 		widgets.KeyValue(c, "计入起点", start)
 		r := h.Routed
@@ -178,7 +178,7 @@ func (d *Dashboard) windowDetails(c *ui.Context, w provider.QuotaWindow, readAt 
 			included += cache
 			whole += int64(math.Round(float64(cache) * 100 / h.Used))
 		}
-		widgets.KeyValue(c, "经网关", fmt.Sprintf("%s 次 · %s Token", widgets.Number(r.Calls), widgets.Number(int(included))))
+		widgets.KeyValue(c, "经网关", fmt.Sprintf("%s 次，%s Token", widgets.Number(r.Calls), widgets.Number(int(included))))
 		widgets.KeyValue(c, "缓存读写", widgets.Number(int(r.CacheRead+r.CacheWrite)))
 		widgets.KeyValue(c, fmt.Sprintf("按已用 %.1f%% 估算整期", h.Used), widgets.Number(int(whole))+" Token")
 		if h.Priced {
@@ -193,10 +193,10 @@ func (d *Dashboard) windowDetails(c *ui.Context, w provider.QuotaWindow, readAt 
 		if s.PerM > 0 {
 			widgets.KeyValue(c, "每百万 Token", fmt.Sprintf("$%.2f", s.PerM))
 		}
-		widgets.KeyValue(c, "估算样本", fmt.Sprintf("%d 次读数 · %d 次请求", s.Readings, s.Calls))
-		widgets.KeyValue(c, "网关消耗", fmt.Sprintf("%.1f%% · 其他来源 %.1f%%", s.Used, s.Outside))
+		widgets.KeyValue(c, "估算样本", fmt.Sprintf("%d 次读数，%d 次请求", s.Readings, s.Calls))
+		widgets.KeyValue(c, "网关消耗", fmt.Sprintf("%.1f%%，其他来源 %.1f%%", s.Used, s.Outside))
 		confidence := map[string]string{"measured": "实测", "high": "高", "medium": "中"}[s.Sure]
-		widgets.KeyValue(c, "可信度", fmt.Sprintf("%s  ·  R² %.3f", confidence, s.R2))
+		widgets.KeyValue(c, "可信度", fmt.Sprintf("%s，R² %.3f", confidence, s.R2))
 	} else if why := estimateReason(w); why != "" {
 		widgets.KeyValue(c, "整期估算", why)
 	}

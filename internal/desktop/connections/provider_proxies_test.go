@@ -40,6 +40,36 @@ func proxyRowsForTest(t *testing.T) []proxyRow {
 	return rows
 }
 
+func TestUpdateProxy(t *testing.T) {
+	proxyFixture(t)
+	widgets.LoadDesign()
+	h := &providerEditorHost{t: t}
+	d := Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}
+	d.EditUpdateProxy()
+	form := modelSheetTester(h.sheet)
+	editorClick(t, form, "跟随全局设置")
+	editorClick(t, form, "选择连接方式 @east")
+	if _, err := h.sheet.Apply(t.Context()); err != nil || settings.Load().UpdateProxy != "@east" {
+		t.Fatal("failed to save named update proxy", err)
+	}
+	d.EditUpdateProxy()
+	form = modelSheetTester(h.sheet)
+	if text := strings.Join(form.Texts(), " "); !strings.Contains(text, "East") || strings.Contains(text, ".invalid") || strings.Contains(text, "private-") {
+		t.Fatal("expected just the saved proxy name")
+	}
+	editorClick(t, form, "East")
+	editorClick(t, form, "选择连接方式 direct")
+	if err := settings.Edit(func(s *settings.Settings) error {
+		s.UpdateProxy = "@west"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.sheet.Apply(t.Context()); !errors.Is(err, core.ErrChanged) || settings.Load().UpdateProxy != "@west" {
+		t.Fatal("stale proxy edit was accepted", err)
+	}
+}
+
 func TestProviderProxyManagementUI(t *testing.T) {
 	testenv.IsolateAccounts(t)
 	widgets.LoadDesign()

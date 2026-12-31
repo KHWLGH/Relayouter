@@ -308,7 +308,7 @@ func (d *Browser) bookEntry(c *ui.Context, book *Conversations, e widgets.Item, 
 			}
 			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 				if other {
-					widgets.Tip(c, widgets.Label(c, widgets.ContextAgentName(client)+"  ·  "+widgets.SessionLast(s.Last), 12, widgets.Body), s.Cwd)
+					widgets.Tip(c, widgets.Label(c, widgets.ContextAgentName(client)+"  "+widgets.SessionLast(s.Last), 12, widgets.Body), s.Cwd)
 				}
 				widgets.Tip(c, widgets.Label(c, e.Name, 14, widgets.Ink).FontWeight(640), e.Name)
 				if h, hit := d.bookHit(e.ID); hit && h.Match != "" {
@@ -322,7 +322,7 @@ func (d *Browser) bookEntry(c *ui.Context, book *Conversations, e widgets.Item, 
 				}
 				note := e.Note
 				if len(tags) > 0 {
-					note = strings.Join(tags, " · ") + "  ·  " + note
+					note = strings.Join(tags, "，") + "，" + note
 				}
 				widgets.Tip(c, widgets.Label(c, note, 12, widgets.Body), note)
 			})
@@ -431,7 +431,7 @@ func (d *Browser) tokenSelectionMenu(c *ui.Context, book *Conversations, rows []
 		for i, limit := range smallLimits {
 			pick := smallSelection{limit, d.Options.WithCache}
 			ids := matches[i]
-			title := fmt.Sprintf("低于 %dk Token · %d 个会话", limit/1000, len(ids))
+			title := fmt.Sprintf("低于 %dk Token  %d 个会话", limit/1000, len(ids))
 			if m.Item(title).Checked(pick == d.smallPick).Chosen() {
 				d.BookSelection = make(map[string]bool, len(ids))
 				for _, id := range ids {

@@ -137,15 +137,15 @@ func TestPackagedDesktop(t *testing.T) {
 	initial.AgentOrder = []string{"codex"}
 	initial.OpenInTray, initial.OnTop = !*nativeTray, *nativeTray
 	initial.Theme, initial.Contrast = "dark", settings.ContrastMore
-	if initial.OpenInTray {
-		// WM_CLOSE can shut down the isolated process without opening a menu.
-		dir := filepath.Join(root, "Relayouter")
-		if err := os.MkdirAll(dir, 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "window.json"), []byte(`{"QuitOnClose":true}`), 0600); err != nil {
-			t.Fatal(err)
-		}
+	// Keep signed release tests off the production feed. WM_CLOSE can
+	// shut down the hidden process without opening a menu.
+	dir := filepath.Join(root, "Relayouter")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	prefs := fmt.Sprintf(`{"QuitOnClose":%t,"Updates":{"Manual":true}}`, initial.OpenInTray)
+	if err := os.WriteFile(filepath.Join(dir, "window.json"), []byte(prefs), 0600); err != nil {
+		t.Fatal(err)
 	}
 	if err := settings.Save(initial); err != nil {
 		t.Fatal(err)
@@ -339,10 +339,42 @@ func TestPackagedDesktop(t *testing.T) {
 	quit()
 }
 
+// Measure both in the calling process's screen coordinates. In particular,
+// test the first visible position before sending any input to the flyout.
+func checkTrayPosition(t *testing.T, panel windows.HWND) {
+	t.Helper()
+	user := windows.NewLazySystemDLL("user32.dll")
+	var monitor struct {
+		size         uint32
+		screen, work [4]int32
+		flags        uint32
+	}
+	monitor.size = uint32(unsafe.Sizeof(monitor))
+	mon, _, _ := user.NewProc("MonitorFromWindow").Call(uintptr(panel), 2)
+	if ok, _, err := user.NewProc("GetMonitorInfoW").Call(mon, uintptr(unsafe.Pointer(&monitor))); ok == 0 {
+		t.Fatal(err)
+	}
+	var box [4]int32
+	if ok, _, err := user.NewProc("GetWindowRect").Call(uintptr(panel), uintptr(unsafe.Pointer(&box))); ok == 0 {
+		t.Fatal(err)
+	}
+	// A taskbar normally occupies the bottom strip. Check the other
+	// orientations in TestTrayPanelBounds, including negative origins.
+	work, screen := monitor.work, monitor.screen
+	if work[3] < screen[3] || screen == work {
+		gap := work[3] - box[3]
+		t.Logf("tray panel %v in work area %v, gap %d", box, work, gap)
+		if gap < 1 || gap > 28 || box[1] < work[1]-1 || box[0] < work[0]-1 || box[2] > work[2]+1 {
+			t.Fatalf("panel %v detached from taskbar in %v", box, work)
+		}
+	}
+}
+
 // Exercise the packaged native panel, targeting only its own MyGo surface.
 // The first row is the isolated Codex above, the model comes from checkForwarding.
 func checkTraySwitch(t *testing.T, panel windows.HWND, path, model string, directory bool) {
 	t.Helper()
+	checkTrayPosition(t, panel)
 	user := windows.NewLazySystemDLL("user32.dll")
 	class, err := windows.UTF16PtrFromString("MyGoSurface")
 	if err != nil {
@@ -379,6 +411,7 @@ func checkTraySwitch(t *testing.T, panel windows.HWND, path, model string, direc
 		return h >= 365 && h < 480
 	})
 	width, before := size()
+	checkTrayPosition(t, panel)
 	if directory {
 		submit("codex")
 	} else {
@@ -391,6 +424,7 @@ func checkTraySwitch(t *testing.T, panel windows.HWND, path, model string, direc
 		_, h := size()
 		return h != before && h > 150
 	})
+	checkTrayPosition(t, panel)
 	// Submit in the same burst as the search text, before the next frame.
 	submit(model)
 	waitUntil(t, "tray selection did not reach isolated Codex", func() bool {

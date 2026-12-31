@@ -2,6 +2,7 @@ package resources
 
 import (
 	"context"
+	"sync/atomic"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
@@ -19,25 +20,31 @@ type Host interface {
 
 type Library struct {
 	*core.Runtime
-	Host           Host
-	Shelf          core.Dataset[ResourceLibrary]
-	Works          core.Dataset[ArtCollection]
-	artMenu        core.Collection
-	artFolder      string
-	ResourceMenu   core.Collection
-	ResourceQuery  string
-	AgentFilter    string
-	projectFilter  string
-	resourceFilter string
-	memoryScope    string
-	skillChecks    []skillCheck
-	FocusResource  bool
-	ArtifactTab    string
+	Host              Host
+	Shelf             core.Dataset[ResourceLibrary]
+	Works             core.Dataset[ArtCollection]
+	artMenu           core.Collection
+	artFolder         string
+	ResourceMenu      core.Collection
+	ResourceQuery     string
+	AgentFilter       string
+	projectFilter     string
+	resourceFilter    string
+	selection         *resourceSelection
+	memoryScope       string
+	PauseResourceSync atomic.Bool
+	reviewing         atomic.Bool
+	observed          atomic.Pointer[ResourceLibrary]
+	lastBackground    backgroundReport
+	skillChecks       []skillCheck
+	FocusResource     bool
+	ArtifactTab       string
 }
 
 // SetAgentFilter selects an exact Agent ID across categories. An empty ID
 // returns to the whole library, including unassigned items.
 func (d *Library) SetAgentFilter(agentID string) {
+	d.selection = nil
 	d.AgentFilter = agentID
 	d.projectFilter, d.resourceFilter, d.ResourceQuery, d.memoryScope = "", "", "", ""
 }

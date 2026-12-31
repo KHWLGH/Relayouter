@@ -72,7 +72,7 @@ func (p marketItem) withMetadata(npm plugin.NPM) marketItem {
 func (p marketItem) facts(c *ui.Context) {
 	source := p.source
 	if plugin.NPMName(p.spec) && source != "npm" {
-		source += " · npm"
+		source += "，npm"
 	}
 	pluginFact(c, "来源", source)
 	if p.owner != "" {

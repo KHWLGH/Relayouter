@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -14,10 +15,25 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
 
+func saveInstructionFiles(change library.InstructionsChange, setID string) error {
+	var paths []string
+	if change.Shared != nil || change.Texts[setID] != nil {
+		paths = append(paths, instructionPath(setID))
+	}
+	for name := range change.SubTexts[setID] {
+		paths = append(paths, filepath.Join(library.Dir(), "instruction-sets", setID, name))
+	}
+	return libraryResult(saveSourceFiles(func() (*library.Result, error) {
+		return library.SaveInstructionsAPI(change)
+	}, paths...))
+}
+
 func (d *Library) newInstructionSet() {
 	name, body := "", ""
 	id := "s" + strings.ToLower(rand.Text())
-	d.Host.PromptSheet(&core.Sheet{Title: "新建指令集", Submit: "创建", Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Title: "新建指令集", Submit: "创建", Dirty: func() bool {
+		return name != "" || body != ""
+	}, Body: func(c *ui.Context) {
 		widgets.Input(c, "名称", "指令集名称", &name)
 		widgets.Area(c, "指令内容", &body, 220)
 		widgets.Paragraph(c, "创建后可在分配面板选择 Agent 并启用。")
@@ -26,7 +42,7 @@ func (d *Library) newInstructionSet() {
 			return "", fmt.Errorf("请填写指令集名称")
 		}
 		change := library.InstructionsChange{Create: &library.InstrSet{ID: id, Name: strings.TrimSpace(name)}, Texts: map[string]*string{id: &body}, On: map[string]bool{id: false}}
-		return changeResult("已创建指令集", libraryResult(library.SaveInstructionsAPI(change)))
+		return changeResult("已创建指令集", saveInstructionFiles(change, id))
 	}, Success: d.Tell})
 }
 
@@ -149,7 +165,10 @@ func (d *Library) sharedInstructions(v *library.InstructionsView, global []strin
 			selected = a.Agent
 		}
 	}
-	return &core.Sheet{Back: true, Title: "共享指令", Width: 750, Body: func(c *ui.Context) {
+	dirty := func() bool {
+		return text != v.Shared || !reflect.DeepEqual(agents, v.Agents) || !sameAgents(sharedAgents(global, agents, options), global)
+	}
+	return &core.Sheet{Back: true, Title: "共享指令", Width: 750, Dirty: dirty, Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "共享正文来源", widgets.Fallback(source.Name, "默认指令集"))
 		if source.Managed {
 			widgets.Paragraph(c, "正文由外部文件管理。可在这里调整接收指令的 Agent。")
@@ -172,8 +191,7 @@ func (d *Library) sharedInstructions(v *library.InstructionsView, global []strin
 							if a.Edited {
 								widgets.Paragraph(c, "此文件中的托管段已在外部修改。")
 							}
-							clean := text == v.Shared && reflect.DeepEqual(agents, v.Agents) && sameAgents(sharedAgents(global, agents, options), global)
-							if clean {
+							if !dirty() {
 								widgets.LinkRow(c, "预览写入内容", a.Name, func() { d.previewInstructions(v, global, a, library.InstructionsChange{}) })
 								if a.Own > 0 && !a.Profile {
 									widgets.LinkRow(c, "导入已有指令", fmt.Sprintf("%d 行自有内容", a.Own), func() { d.importInstructions(v, global, a) })
@@ -209,7 +227,7 @@ func (d *Library) sharedInstructions(v *library.InstructionsView, global []strin
 		if change.Shared == nil && change.Agents == nil && change.Extra == nil {
 			return "指令未修改", nil
 		}
-		return changeResult("已保存指令", libraryResult(library.SaveInstructionsAPI(change)))
+		return changeResult("已保存指令", saveInstructionFiles(change, source.ID))
 	}, Success: d.Tell}
 }
 
@@ -238,16 +256,20 @@ func (d *Library) instructionSet(lib *ResourceLibrary, v *library.InstructionsVi
 	if len(targets) > 0 {
 		target = targets[0].Value
 	}
-	return &core.Sheet{Back: true, Title: title, Width: 750, Body: func(c *ui.Context) {
+	dirty := func() bool {
+		return !reflect.DeepEqual(draft, set) || !sameAgents(assigned, chosenAgents(options))
+	}
+	return &core.Sheet{Back: true, Title: title, Width: 750, Dirty: dirty, Body: func(c *ui.Context) {
 		if set.Managed {
 			widgets.Paragraph(c, "正文由外部文件管理。可在这里调整接收指令的 Agent。")
+			widgets.LinkRow(c, "查看外部指令", "只读预览与重新加载", func() { d.previewExternalSet(lib, set.ID) })
 		} else {
 			widgets.Input(c, "指令集名称", title, &draft.Name)
 			widgets.Checked(c, "启用指令集", &draft.On)
 			widgets.Area(c, "指令内容", &draft.Text, 285)
 		}
 		pickAgents(c, options)
-		clean := !set.Managed && reflect.DeepEqual(draft, set) && sameAgents(assigned, chosenAgents(options))
+		clean := !set.Managed && !dirty()
 		if len(targets) > 0 && set.On && !set.Managed {
 			widgets.Row(c, 48).Gap(10).Children(func() {
 				widgets.Flex(widgets.SelectValue(c, "预览 Agent", target, targets, func(id string) { target = id }))
@@ -267,13 +289,13 @@ func (d *Library) instructionSet(lib *ResourceLibrary, v *library.InstructionsVi
 			})
 		}
 		for _, issue := range set.Issues {
-			widgets.KeyValue(c, widgets.Fallback(issue.File, "正文")+" · 链接失效", issue.Target)
+			widgets.KeyValue(c, widgets.Fallback(issue.File, "正文")+"（链接失效）", issue.Target)
 		}
 		for i := range draft.Subs {
 			sub := &draft.Subs[i]
 			ui.Column(c.Key("sub " + sub.Name)).FillWidth().Children(func() {
 				if set.Subs[i].Locked {
-					widgets.SectionLabel(c, sub.Name+" · 已锁定")
+					widgets.SectionLabel(c, sub.Name+"（已锁定）")
 					widgets.Paragraph(c, sub.Text)
 				} else {
 					widgets.Area(c, sub.Name, &sub.Text, 150)
@@ -322,8 +344,49 @@ func (d *Library) instructionSet(lib *ResourceLibrary, v *library.InstructionsVi
 			// Magpie otherwise starts a second inherited set with no recipients.
 			change.SetAgents = map[string][]string{set.ID: ids}
 		}
-		return changeResult("已保存指令", libraryResult(library.SaveInstructionsAPI(change)))
+		return changeResult("已保存指令", saveInstructionFiles(change, set.ID))
 	}, Success: d.Tell}
+}
+
+func (d *Library) previewExternalSet(lib *ResourceLibrary, id string) {
+	read := func(ctx context.Context) (*library.SetView, error) {
+		if err := bundleCurrent(ctx, lib); err != nil {
+			return nil, err
+		}
+		view, err := library.ReadInstructions()
+		if err != nil {
+			return nil, err
+		}
+		for _, set := range view.Sets {
+			if set.ID == id {
+				if set.File == "" {
+					set.File = instructionPath(set.ID)
+				}
+				return &set, ctx.Err()
+			}
+		}
+		return nil, core.ErrChanged
+	}
+	d.Host.Prepare("外部指令", func(ctx context.Context) (*core.Sheet, error) {
+		set, err := read(ctx)
+		if err != nil {
+			return nil, err
+		}
+		state := core.Dataset[library.SetView]{Data: set}
+		reload := func() { core.LoadData(d.Runtime, &state, true, read) }
+		return &core.Sheet{Title: "外部指令", Back: true, Width: 750, Dismiss: func() { core.DiscardData(&state) }, Body: func(c *ui.Context) {
+			widgets.Button(c, "重新加载", false, reload).Disabled(state.Busy)
+			core.ShowData(reload, c, &state, func(c *ui.Context, set *library.SetView) {
+				widgets.Paragraph(c, set.File)
+				widgets.SectionLabel(c, "正文")
+				widgets.Paragraph(c, widgets.Fallback(set.Text, "文件为空或无法读取"))
+				for _, sub := range set.Subs {
+					widgets.SectionLabel(c, sub.Name)
+					widgets.Paragraph(c, sub.Text)
+				}
+			})
+		}}, ctx.Err()
+	})
 }
 
 func setEdits(set, draft library.SetView) (library.InstructionsChange, error) {
@@ -364,7 +427,9 @@ func setEdits(set, draft library.SetView) (library.InstructionsChange, error) {
 // Keep creation in its own sheet so a rejected path never partly saves edits.
 func (d *Library) addSubrule(v *library.InstructionsView, global []string, id string) {
 	sub := library.SubChange{Set: id}
-	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "添加子规则", Submit: "添加", Body: func(c *ui.Context) {
+	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "添加子规则", Submit: "添加", Dirty: func() bool {
+		return sub.Name != "" || sub.Text != ""
+	}, Body: func(c *ui.Context) {
 		widgets.Input(c, "相对路径", "例如 guides/style.md", &sub.Name)
 		widgets.Area(c, "子规则内容", &sub.Text, 250)
 	}, Apply: func(context.Context) (string, error) {
