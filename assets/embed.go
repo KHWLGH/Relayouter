@@ -22,5 +22,8 @@ var Mono []byte
 //go:embed Relayouter.tokens.json
 var Tokens []byte
 
-//go:embed releases.md
-var Releases string
+// Generated from the shipping dependency graph by build.ps1. Keep a copy
+// for plain go run and MyGo's in-memory UI tests.
+//
+//go:embed licenses.gz
+var Licenses []byte

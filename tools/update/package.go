@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/internal/update"
+	"github.com/yetone/magpie/relayouter/changelog"
 )
 
 const deltaCount = 3
@@ -72,6 +73,8 @@ func (c config) writeRelease(exe, dest, base string, key ed25519.PrivateKey, ver
 			return err
 		}
 		m.Notes = update.ReleaseNotes(string(notes), c.version)
+	} else {
+		m.Notes = changelog.UpdateNotes(c.version)
 	}
 	m.Size, m.Signature, err = writeSigned(filepath.Join(files, name), key, func(w io.Writer) error {
 		return update.WriteArchive(w, current, entries)

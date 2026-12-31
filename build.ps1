@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Check', 'Build', 'Background', 'Smoke', 'NativeTray', 'Package', 'Release')]
+    [ValidateSet('Check', 'Build', 'Background', 'Smoke', 'NativeTray', 'Package', 'Release', 'Licenses', 'Screenshots')]
     [string]$Task = 'Release',
     [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\z')]
     [string]$Version = '0.1.0',
@@ -74,19 +74,13 @@ function New-PackedMagpie($work, $source) {
     $dirs = $files.Keys | Where-Object { $_.EndsWith('.go') } |
         ForEach-Object { [IO.Path]::GetDirectoryName($_) } | Sort-Object -Unique
     foreach ($dir in $dirs) { [void][IO.Directory]::CreateDirectory($dir) }
-    $overlay = @{Replace = $files} | ConvertTo-Json -Compress
-    [IO.File]::WriteAllText("$work/overlay.json", $overlay)
+    # Resolve the shipping graph before embedding its notices in the same overlay.
+    $files[(Join-Path $PSScriptRoot 'assets/licenses.gz')] = "$work/licenses.gz"
+    [IO.File]::WriteAllBytes("$work/licenses.gz", [byte[]]@())
+    [IO.File]::WriteAllText("$work/overlay.json", (@{Replace = $files} | ConvertTo-Json -Compress))
 }
 
-function Write-PreviewPackage {
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $exe = Join-Path $PSScriptRoot 'dist/Relayouter.exe'
-    $info = (Get-Item -LiteralPath $exe).VersionInfo
-    if ($info.ProductName -ne 'Relayouter' -or $info.ProductVersion -ne $Version) {
-        throw 'Unexpected executable metadata'
-    }
-    $arch = Invoke-Go env GOARCH
-    $goRoot = Invoke-Go env GOROOT
+function Write-Licenses {
     $format = '{{if and .Module (not .Module.Main)}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}|{{.Dir}}{{end}}'
     $virtual = Join-Path $work 'src'
     $packages = Invoke-Go list @packedArgs -tags $buildTags -deps -f $format . |
@@ -99,17 +93,90 @@ function Write-PreviewPackage {
         [void]$notices.AppendLine("==== $name $revision ====")
         $dirs = @($dir) + @($module.Group | ForEach-Object { $_.Split('|')[3] })
         $files = Get-ChildItem -LiteralPath ($dirs | Sort-Object -Unique) -File | Where-Object {
-            $_.Name -match '^(LICENSE|LICENCE|NOTICE|COPYRIGHT|COPYING|THIRD[-_ ]PARTY[-_ ]NOTICES?)([-.].*)?$' -and $_.Extension -ne '.go'
+            $_.Name -match '^(LICENSE|LICENCE|NOTICE|COPYRIGHT|COPYING|THIRD[-_ ]PARTY[-_ ](NOTICES?|LICENSES?))([-.].*)?$' -and $_.Extension -ne '.go'
         }
+        if ($name -eq 'github.com/yetone/magpie') {
+            $files = @($files) + (Get-Item -LiteralPath "$dir/internal/artifact/libs/THIRD_PARTY_LICENSES.txt")
+        }
+        # go-localereader declares MIT and credits its author in the README.
+        # Append the standard grant without Relayouter's copyright line.
         if (!$files -and $name -eq 'github.com/mattn/go-localereader') {
-            $files = Get-Item -LiteralPath (Join-Path $dir 'README.md')
+            $readme = [IO.File]::ReadAllText("$dir/README.md")
+            if ($readme -notmatch '(?ms)^## License\s+MIT\s+## Author\s+(.+)$') {
+                throw "Check the license declaration for $name"
+            }
+            $author = $Matches[1].Trim()
+            $mit = [IO.File]::ReadAllText("$PSScriptRoot/LICENSE") -split '\r?\n\r?\n', 3
+            [void]$notices.AppendLine("MIT License").AppendLine($author).AppendLine().AppendLine($mit[2])
+            continue
         }
         if (!$files) { throw "No license file found for $name" }
-        foreach ($file in $files) {
-            $relative = $file.FullName.Substring($dir.Length + 1).Replace('\', '/')
-            [void]$notices.AppendLine($relative).AppendLine([IO.File]::ReadAllText($file.FullName))
+        $parts = foreach ($file in ($files | Sort-Object FullName -Unique)) {
+            $file.FullName.Substring($dir.Length + 1).Replace('\', '/')
+            [IO.File]::ReadAllText($file.FullName)
+        }
+        $notice = $parts -join [Environment]::NewLine
+        [void]$notices.AppendLine($notice)
+        # Some upstream LICENSE files contain only the short Apache notice.
+        if ($notice.Contains('apache.org/licenses/LICENSE-2.0') -and !$notice.Contains('END OF TERMS AND CONDITIONS')) {
+            [void]$notices.AppendLine().AppendLine([IO.File]::ReadAllText("$PSScriptRoot/assets/Apache-2.0.txt"))
         }
     }
+    [IO.File]::WriteAllText("$work/THIRD-PARTY.txt", $notices.ToString())
+    $texts = [ordered]@{
+        'Relayouter (MIT)' = "$PSScriptRoot/LICENSE"
+        'Magpie (MIT)' = "$PSScriptRoot/LICENSE-Magpie"
+        'MyGo (MIT)' = "$PSScriptRoot/LICENSE-MyGo"
+        'Inter (OFL-1.1)' = "$PSScriptRoot/assets/inter-OFL.txt"
+        'DM Mono (OFL-1.1)' = "$PSScriptRoot/assets/dmmono-OFL.txt"
+        'Go (BSD-3-Clause)' = "$goRoot/LICENSE"
+    }
+    $stream = [IO.File]::Create("$work/licenses.gz")
+    try {
+        $gzip = [IO.Compression.GZipStream]::new($stream, [IO.Compression.CompressionMode]::Compress)
+        $writer = [IO.StreamWriter]::new($gzip)
+        try {
+            foreach ($name in $texts.Keys) {
+                $writer.WriteLine("==== $name ====")
+                $writer.WriteLine([IO.File]::ReadAllText($texts[$name]))
+            }
+            $writer.Write($notices.ToString())
+        } finally { $writer.Dispose() }
+    } finally { $stream.Dispose() }
+}
+
+function Get-GuideScreenshots {
+    $guide = [IO.File]::ReadAllText("$PSScriptRoot/docs/USAGE.md")
+    $images = [regex]::Matches($guide, '\(screenshots/([a-z0-9-]+\.png)\)')
+    if (!$images.Count) { throw 'No screenshots referenced in docs/USAGE.md' }
+    $images | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
+}
+
+function Write-GuideScreenshots {
+    # Stage only isolated MyGo fixtures. Live window captures may show local paths.
+    $previous = $env:RELAYOUTER_PREVIEWS
+    try {
+        $env:RELAYOUTER_PREVIEWS = "$work/previews"
+        $tests = '^(TestPreview|TestAboutDocuments|TestBackupCompactRows|TestPluginLayout)$'
+        Invoke-Go test @packedArgs -trimpath -tags $buildTags -count=1 -run $tests ./internal/desktop ./internal/desktop/preferences
+        $frames = foreach ($name in Get-GuideScreenshots) {
+            Get-Item -LiteralPath "$work/previews/$name"
+        }
+        [void][IO.Directory]::CreateDirectory("$PSScriptRoot/docs/screenshots")
+        foreach ($frame in $frames) {
+            Copy-Item -LiteralPath $frame.FullName -Destination "$PSScriptRoot/docs/screenshots" -Force
+        }
+    } finally { $env:RELAYOUTER_PREVIEWS = $previous }
+}
+
+function Write-ReleasePackage {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $exe = Join-Path $PSScriptRoot 'dist/Relayouter.exe'
+    $info = (Get-Item -LiteralPath $exe).VersionInfo
+    if ($info.ProductName -ne 'Relayouter' -or $info.ProductVersion -ne $Version) {
+        throw 'Unexpected executable metadata'
+    }
+    $arch = Invoke-Go env GOARCH
 
     # Only explicitly named inputs may enter a release, even in a reused dist.
     $zip = Join-Path $PSScriptRoot "dist/Relayouter-$Version-windows-$arch.zip"
@@ -118,17 +185,25 @@ function Write-PreviewPackage {
     try {
         try {
             [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $exe, 'Relayouter.exe')
-            foreach ($file in 'LICENSE-Magpie', 'LICENSE-MyGo', 'assets/inter-OFL.txt', 'assets/dmmono-OFL.txt') {
+            foreach ($file in 'LICENSE', 'LICENSE-Magpie', 'LICENSE-MyGo', 'assets/inter-OFL.txt', 'assets/dmmono-OFL.txt', 'CHANGELOG.md', 'docs/USAGE.md') {
                 $source = Join-Path $PSScriptRoot $file
-                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $source, [IO.Path]::GetFileName($file))
+                $entry = $file -replace '^assets/', ''
+                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $source, $entry)
+            }
+            $index = [IO.File]::ReadAllText("$PSScriptRoot/CHANGELOG.md")
+            foreach ($link in [regex]::Matches($index, '\((changelog/[0-9][0-9a-zA-Z.-]*/(zh-CN|en-US)\.md)\)')) {
+                $entry = $link.Groups[1].Value
+                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, "$PSScriptRoot/$entry", $entry)
+            }
+            foreach ($name in Get-GuideScreenshots) {
+                $entry = "docs/screenshots/$name"
+                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, "$PSScriptRoot/$entry", $entry)
             }
             [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, (Join-Path $goRoot 'LICENSE'), 'LICENSE-Go')
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, "$work/THIRD-PARTY.txt", 'THIRD-PARTY.txt')
             $guide = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'README.md')) -split '<!-- end-user-guide -->', 2
-            $texts = @{ 'README.md' = $guide[0]; 'THIRD-PARTY.txt' = $notices.ToString() }
-            foreach ($entry in $texts.Keys) {
-                $writer = [IO.StreamWriter]::new($archive.CreateEntry($entry).Open())
-                try { $writer.Write($texts[$entry]) } finally { $writer.Dispose() }
-            }
+            $writer = [IO.StreamWriter]::new($archive.CreateEntry('README.md').Open())
+            try { $writer.Write($guide[0]) } finally { $writer.Dispose() }
         } finally {
             $archive.Dispose()
         }
@@ -145,7 +220,7 @@ function Write-PreviewPackage {
 # itself stays in its file or MYGO_UPDATER_PRIVATE_KEY, outside the command line.
 $updateArgs = @()
 if ($UpdateRepository -or $UpdateUrl -or $UpdatePublicKeyFile -or $UpdateKeyFile -or $UpdateHistory) {
-    $updateArgs = @("-version=$Version", "-repository=$UpdateRepository", "-url=$UpdateUrl", "-changelog=$PSScriptRoot/assets/releases.md")
+    $updateArgs = @("-version=$Version", "-repository=$UpdateRepository", "-url=$UpdateUrl")
     if ($UpdatePublicKeyFile) { $updateArgs += "-public-key-file=$((Get-Item -LiteralPath $UpdatePublicKeyFile).FullName)" }
     if ($UpdateKeyFile) { $updateArgs += "-key-file=$((Get-Item -LiteralPath $UpdateKeyFile).FullName)" }
     if ($UpdateHistory) { $updateArgs += "-history=$((Get-Item -LiteralPath $UpdateHistory).FullName)" }
@@ -169,6 +244,14 @@ try {
     $work = $stage.FullName
     New-PackedMagpie $work $magpieDir
     $packedArgs = @('-mod=readonly', "-modfile=$work/go.mod", "-overlay=$work/overlay.json")
+    $goRoot = Invoke-Go env GOROOT
+    Write-Licenses
+    if ($Task -eq 'Licenses') {
+        Copy-Item -LiteralPath "$work/licenses.gz" -Destination 'assets/licenses.gz' -Force
+    }
+    if ($Task -eq 'Screenshots') {
+        Write-GuideScreenshots
+    }
 
     if ($Task -in 'Check', 'Release') {
         # dist may hold generated previews or source snapshots from an
@@ -224,7 +307,7 @@ try {
     }
 
     if ($Task -in 'Package', 'Release') {
-        Write-PreviewPackage
+        Write-ReleasePackage
         if ($updateFlags) {
             Invoke-Go -C tools/update run -mod=readonly . @updateArgs "-exe=$PSScriptRoot/dist/Relayouter.exe"
         }

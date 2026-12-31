@@ -1,0 +1,32 @@
+# 0.1.0 - 2026-12-31
+
+**English** | [简体中文](zh-CN.md)
+
+The first release of Relayouter for Windows lets you connect agents to models, monitor usage, and trace requests.
+
+## Models and gateway
+
+- Add an API provider or sign in with a subscription. Choose the main model, subagent models, and reasoning effort for each agent. Switch models from the system tray.
+- Limit each gateway key to specific models, upstream accounts, and budgets. Set a fallback order for rate-limited requests.
+
+## Usage and sessions
+
+- Review tokens, costs, and quotas by model, provider, or agent. Open a request to check its status, latency, and actual route.
+- Search local sessions by title or message, export selected conversations, or resume a session in another client.
+
+## Resources and privacy
+
+- Assign skills, instructions, and MCP servers from the library. Use Magpie plugin pages and panels, and manage their read permissions, external links, and automatic updates.
+- Usage records stay local. This build removes product analytics, promotional requests, and built-in telemetry exporters. Configure request body visibility, archiving, and redaction separately.
+
+## Data and updates
+
+- New installations use a separate data directory by default. Existing Magpie users can share their directory or import selected data into a copy and switch after restarting.
+- Create local snapshots and encrypted backups. Sync and restore through WebDAV, S3-compatible storage, private GitHub repositories, or Azure Blob Storage.
+- Builds with an update feed verify signatures, download delta updates, and take a snapshot before installation. Release notes and full license texts are available offline.
+
+## Desktop and compatibility
+
+- Relayouter imports existing appearance, tray, gateway startup, update proxy, and scheduled backup preferences on first use, then saves them independently.
+- Model selectors and reasoning controls line up in the tray. Settings and quick search show only options that Relayouter supports.
+- Fixed detection and restoration of status lines and built-in MCP commands for Codex and Claude Code. Fewer dependencies and compressed assets reduce the Windows package size.

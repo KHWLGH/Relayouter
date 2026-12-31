@@ -5,3 +5,4 @@ go.sum text eol=lf
 *.png binary
 *.ttf binary
 *.zip binary
+*.gz binary

@@ -41,7 +41,7 @@ func main() {
 	flag.StringVar(&c.publicKeyFile, "public-key-file", "", "optional mygo-update.pub to pin the verification key")
 	flag.StringVar(&c.keyFile, "key-file", "", "mygo-update.key file (defaults to MYGO_UPDATER_PRIVATE_KEY contents)")
 	flag.StringVar(&c.history, "history", "", "local directory of earlier releases, one subdirectory per version")
-	flag.StringVar(&c.changelog, "changelog", "", "release notes grouped by ## version headings")
+	flag.StringVar(&c.changelog, "changelog", "", "override the embedded bilingual notes with a file grouped by ## version headings")
 	flag.StringVar(&c.out, "out", "", "output root for a new <version> directory")
 	flags := flag.Bool("ldflags", false, "print linker flags only (with -out, also preflight signing)")
 	exe := flag.String("exe", "", "file to package as Relayouter.exe")

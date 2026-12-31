@@ -5,15 +5,66 @@ import (
 	"math"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/backup"
+	"github.com/yetone/magpie/relayouter/changelog"
 	"github.com/yetone/magpie/relayouter/internal/appupdate"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/testenv"
 )
+
+func TestAboutDocuments(t *testing.T) {
+	widgets.LoadDesign()
+	history := changelog.History()
+	if len(history) == 0 {
+		t.Fatal("missing embedded release notes")
+	}
+	first := history[0]
+	for _, width := range []int{560, 660} {
+		d := fixture()
+		d.OpenSettings("关于与更新")
+		tt := ui.NewTester(d.view, width, 600)
+		expect := func(text string) {
+			t.Helper()
+			if text == "" || !strings.Contains(strings.Join(tt.Texts(), "\n"), text) {
+				t.Fatalf("missing %q in %v", text, tt.Texts())
+			}
+		}
+		clickOn(t, tt, "版本历史")
+		expect(first.Title)
+		expect(strings.Split(first.Chinese, "\n")[0])
+		saveUIPreview(t, tt, "history-zh-"+strconv.Itoa(width))
+		clickOn(t, tt, "语言 English")
+		expect(strings.Split(first.English, "\n")[0])
+		saveUIPreview(t, tt, "history-en-"+strconv.Itoa(width))
+		tt.Key(0, ui.KeyEscape)
+		clickOn(t, tt, "开源许可")
+		expect("Relayouter contributors")
+		expect("Permission is hereby granted")
+		saveUIPreview(t, tt, "licenses-"+strconv.Itoa(width))
+		tt.SetSize(width, 420)
+		for _, name := range []string{"modernc.org/sqlite", "DM Mono", "MyGo", "Magpie"} {
+			clickOn(t, tt, "许可组件")
+			tt.Type(name)
+			if name == "MyGo" {
+				saveUIPreview(t, tt, "license-search-"+strconv.Itoa(width))
+			}
+			tt.Key(0, ui.KeyEnter)
+			expect(name)
+			if name == "modernc.org/sqlite" {
+				expect("The Sqlite Authors")
+				// The last license in this module follows over 70 KB of notices.
+				tt.Scroll(310, 320, 0, 100_000)
+				expect("OUT OF OR IN CONNECTION WITH THE SOFTWARE")
+			}
+		}
+		expect("2026 yetone")
+	}
+}
 
 func TestSettingsUpdates(t *testing.T) {
 	widgets.LoadDesign()

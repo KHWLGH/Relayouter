@@ -2,8 +2,6 @@ package preferences
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -14,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/relayouter/assets"
+	"github.com/yetone/magpie/relayouter/changelog"
 	"github.com/yetone/magpie/relayouter/internal/appupdate"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
@@ -22,7 +21,7 @@ import (
 const AboutGroup = "关于与更新"
 
 func AboutTerms() string {
-	terms := "关于 Relayouter 版本号 版本历史 更新日志 开源许可 MyGo Magpie about version update"
+	terms := "关于 Relayouter 版本号 版本历史 更新日志 开源许可 MIT MyGo Magpie about version update changelog license"
 	if appupdate.Feed != "" {
 		terms += " 检查更新 自动检查更新 自动下载并安装 更新通道 稳定版 预览版 更新代理"
 	} else {
@@ -95,13 +94,13 @@ func (d *Editor) about(c *ui.Context, v *Configuration, width float32) {
 		}
 	}
 	settingHeading(c, "版本与支持")
-	settingLink(c, "版本历史", "", func() { d.showNotes("版本历史", assets.Releases) })
+	settingLink(c, "版本历史", "简体中文 / English", func() { d.showNotes("版本历史", changelog.History()) })
 	if appupdate.Repository != "" {
 		base := "https://github.com/" + appupdate.Repository
 		settingLink(c, "项目主页", appupdate.Repository, func() { d.openProject(base) })
 		settingLink(c, "反馈问题", "GitHub Issues", func() { d.openProject(base + "/issues") })
 	}
-	settingLink(c, "开源许可", "", d.showLicenses)
+	settingLink(c, "开源许可", "MIT 与第三方声明", d.showLicenses)
 	settingHeading(c, "技术信息")
 	settingStatus(c, "内置 Magpie", gateway.Version)
 	settingStatus(c, "MyGo", mygoVersion())
@@ -179,7 +178,10 @@ func (d *Editor) updateDetails(c *ui.Context) {
 		if offer.Notes != "" {
 			notes := offer.Notes
 			summary, _, _ := strings.Cut(notes, "\n")
-			settingLink(c, "更新日志", strings.TrimPrefix(strings.TrimSpace(summary), "- "), func() { d.showNotes("更新日志", notes) })
+			settingLink(c, "更新日志", strings.TrimPrefix(strings.TrimSpace(summary), "- "), func() {
+				zh, en, _ := strings.Cut(strings.ReplaceAll(notes, "\r\n", "\n"), changelog.EnglishHeading)
+				d.showNotes("更新日志", []changelog.Release{{Title: offer.Version, Chinese: zh, English: en}})
+			})
 		}
 		aboutText(c, "安装前会创建本机快照，重启后使用新版本。")
 	case u.status != "" && u.issue == "":
@@ -197,33 +199,51 @@ func (d *Editor) updateDetails(c *ui.Context) {
 	}
 }
 
-func (d *Editor) showNotes(title, notes string) {
-	d.Host.PromptSheet(&core.Sheet{Title: title, Body: func(c *ui.Context) {
-		for _, line := range strings.Split(strings.TrimSpace(notes), "\n") {
-			line = strings.TrimSpace(line)
-			if line == "" {
-				continue
-			}
-			if name, ok := strings.CutPrefix(line, "## "); ok {
-				widgets.Heading(c, name).MarginBottom(12)
-			} else {
-				widgets.Paragraph(c, strings.TrimPrefix(line, "- "))
-			}
-		}
-	}})
-}
-
-func (d *Editor) showLicenses() {
-	dir := ""
-	if exe, err := os.Executable(); err == nil {
-		dir = filepath.Dir(exe)
+func (d *Editor) showNotes(title string, releases []changelog.Release) {
+	if len(releases) == 0 {
+		d.Tell("暂无版本记录")
+		return
 	}
-	d.Host.PromptSheet(&core.Sheet{Title: "开源许可", Body: func(c *ui.Context) {
-		widgets.Paragraph(c, "Magpie 和 MyGo 使用 MIT 许可。Inter 和 DM Mono 使用 SIL 开放字体许可。")
-		widgets.Paragraph(c, "分发包中包含各组件的许可文件和第三方声明。")
-		widgets.Button(c, "打开程序目录", false, func() {
-			if dir == "" || mygo.Shell.OpenPath(dir) != nil {
-				d.Tell("无法打开程序目录")
+	versions := make([]widgets.NamedValue, len(releases))
+	byVersion := make(map[string]changelog.Release, len(releases))
+	for i, release := range releases {
+		versions[i] = widgets.NamedValue{Value: release.Version, Name: release.Title}
+		byVersion[release.Version] = release
+	}
+	current := releases[0]
+	language := "简体中文"
+	d.Host.PromptSheet(&core.Sheet{Title: title, FullBody: func(c *ui.Context) {
+		widgets.Row(c, 54).Gap(10).Children(func() {
+			if len(versions) == 1 {
+				widgets.Flex(widgets.Heading(c, current.Title))
+			} else {
+				widgets.Flex(widgets.SelectValue(c, "版本", current.Version, versions, func(version string) {
+					current = byVersion[version]
+				}))
+			}
+			if current.English != "" {
+				widgets.ChoiceBar(c, "语言", language, widgets.Values([]string{"简体中文", "English"}), false, func(value string) {
+					language = value
+				})
+			}
+		})
+		widgets.Rule(c)
+		widgets.ScrollPage(c, current.Version+language, func() {
+			notes := current.Chinese
+			if language == "English" && current.English != "" {
+				notes = current.English
+			}
+			ui.Box(c).Height(16)
+			for _, line := range strings.Split(notes, "\n") {
+				line = strings.TrimSpace(line)
+				if line == "" {
+					continue
+				}
+				if name, ok := strings.CutPrefix(line, "## "); ok {
+					widgets.Heading(c, name).MarginTop(6).MarginBottom(10)
+				} else {
+					widgets.Paragraph(c, strings.TrimPrefix(line, "- "))
+				}
 			}
 		})
 	}})

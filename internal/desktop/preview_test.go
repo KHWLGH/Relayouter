@@ -28,6 +28,7 @@ import (
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/allowance"
 	"github.com/yetone/magpie/relayouter/internal/desktop/connections"
+	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/history"
 	"github.com/yetone/magpie/relayouter/internal/desktop/inspector"
 	"github.com/yetone/magpie/relayouter/internal/desktop/ledger"
@@ -528,6 +529,9 @@ func TestPreview(t *testing.T) {
 		}
 		if item.name == "gateway" {
 			g := d.Gate.Data
+			d.Running = &core.LocalGateway{Server: &gateway.Server{}}
+			render("gateway-local", defaultWidth, defaultHeight)
+			d.Running = nil
 			was := g.Served
 			g.Served = gateway.Served{}
 			d.GatewayFailure, d.GatewayRetrying = "端口 9000 正由另一个应用使用", true

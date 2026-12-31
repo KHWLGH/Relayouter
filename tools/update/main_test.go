@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/internal/update"
+	"github.com/yetone/magpie/relayouter/changelog"
 )
 
 func testKey(t *testing.T) (ed25519.PublicKey, string) {
@@ -206,6 +207,26 @@ func TestSignedReleaseAndDirectDeltas(t *testing.T) {
 			t.Fatal(err)
 		}
 		check(dest)
+	}
+}
+
+func TestEmbeddedReleaseNotes(t *testing.T) {
+	_, secret := testKey(t)
+	t.Setenv("MYGO_UPDATER_PRIVATE_KEY", secret)
+	release := changelog.History()[0]
+	c := config{version: release.Version, repository: "owner/project", out: t.TempDir()}
+	exe := filepath.Join(t.TempDir(), executable)
+	writeFile(t, exe, []byte("sample"))
+	if err := c.run(exe); err != nil {
+		t.Fatal(err)
+	}
+	var m update.Manifest
+	if err := json.Unmarshal(readFile(t, filepath.Join(c.out, c.version, manifestName)), &m); err != nil {
+		t.Fatal(err)
+	}
+	zh, en, ok := strings.Cut(m.Notes, changelog.EnglishHeading)
+	if !ok || zh != release.Chinese || en != release.English || zh == "" || en == "" {
+		t.Fatal("manifest is missing the bilingual release notes")
 	}
 }
 

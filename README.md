@@ -1,6 +1,10 @@
 # Relayouter
 
-Windows 原生桌面客户端。MyGo 负责窗口与绘制，Magpie 提供网关、供应商和会话能力，Relayouter 维护本地用量索引。
+[图文使用指南](docs/USAGE.md) · [双语更新日志 / Changelog](CHANGELOG.md) · [MIT License](LICENSE)
+
+Relayouter 是 Windows 原生桌面客户端，可为多个 Agent 切换模型，追踪网关请求，查看用量、费用和账号额度。MyGo 负责窗口与绘制，Magpie 提供网关、供应商和会话能力，Relayouter 维护本地用量索引。
+
+![Relayouter 用量概览，展示示例数据中的 Token 趋势与账号额度](docs/screenshots/usage.png)
 
 解压 Windows 分发包，双击 `Relayouter.exe`。从源码构建时，程序在 `dist` 目录。新环境默认使用独立数据目录。检测到已有 Magpie 目录、旧版窗口或外观偏好，或设置了 `XDG_CONFIG_HOME` 时，首次运行沿用原目录。
 
@@ -162,6 +166,12 @@ Relayouter 的发行构建剔除了产品统计、安装标识、合作推广请
 
 「设置 → 网络与共享 → 允许内置网关重启 Codex 后台服务」默认关闭，接入、断开或切换账号后，可等当前任务结束再手动重启 Codex 以载入新配置。开启后由内置 Magpie 判断何时重启。Windows 上 Magpie 无法通过进程环境区分不同的 `CODEX_HOME`，重启可能影响其他目录的 Codex 会话。此选项仅控制由 Relayouter 运行的网关。
 
+## 开源许可
+
+Relayouter 的原创代码采用 [MIT 许可](LICENSE)。Magpie 和 MyGo 的版权与许可声明分别见 [LICENSE-Magpie](LICENSE-Magpie) 和 [LICENSE-MyGo](LICENSE-MyGo)。Inter 与 DM Mono 字体采用 SIL Open Font License 1.1。第三方组件遵循各自的许可。
+
+在「设置 → 关于与更新 → 开源许可」点击顶部组件名，可以搜索组件、离线阅读和复制完整声明。「版本历史」可切换简体中文和 English。
+
 <!-- end-user-guide -->
 
 ## 本地开发
@@ -174,6 +184,8 @@ Relayouter 的发行构建剔除了产品统计、安装标识、合作推广请
 | `.\build.ps1 -Task Check` | 检查格式、依赖、静态分析并运行测试 |
 | `.\build.ps1 -Task Build` | 直接构建，适合本地迭代 |
 | `.\build.ps1 -Task Package` | 重新构建 EXE、分发包与校验文件，适合单独检查分发内容 |
+| `.\build.ps1 -Task Screenshots` | 通过 MyGo 渲染示例数据，只更新图文指南引用的 PNG |
+| `.\build.ps1 -Task Licenses` | 升级依赖或修改许可后，刷新直接运行 Go 和界面测试使用的 [许可快照](assets/licenses.gz) |
 | `.\build.ps1 -Task Background` | 在内存中验证托盘、雨滴和快捷键，再通过 MyGo 自动化插件在隐藏的主窗口和托盘面板中切换模型 |
 | `.\build.ps1 -Task Smoke` | 后台验证界面、独立启动、端口恢复与迁移、限流转交、预算拦截、路由与用量记录、索引更新和错误恢复 |
 | `.\build.ps1 -Task NativeTray` | 前台专项测试，会显示真实窗口、托盘面板和 Windows 右键菜单 |
@@ -185,9 +197,17 @@ Relayouter 的发行构建剔除了产品统计、安装标识、合作推广请
 
 正式构建通过 `packedassets` 和 `grpcnotrace` 精简体积。脚本在临时目录运行当前 Magpie 版本的打包工具，压缩供应商图标及清单、资源库快照、Codex 指令和网关聊天页。原生界面仅从原版网页目录取用图标及清单，插件页面由插件包提供，桥接脚本单独嵌入。临时模块文件和 Go overlay 在构建结束后自动清理。
 
+### 维护版本历史与图文指南
+
+在 [CHANGELOG.md](CHANGELOG.md) 顶部增加版本索引，每个版本在 `changelog/<版本号>/` 维护 `zh-CN.md` 和 `en-US.md`。沿用 [0.1.0 中文](changelog/0.1.0/zh-CN.md) 和 [English](changelog/0.1.0/en-US.md) 的格式。第一段为版本号和日期，第二段为语言链接，后面用普通段落、二级标题和单行列表项写正文。客户端按语义版本倒序读取，签名更新清单取对应版本的双语正文。运行 `go test ./changelog` 检查索引、日期和双语文件。
+
+修改[图文使用指南](docs/USAGE.md)时，使用 `screenshots/<预览名称>.png` 引用截图。运行 `.\build.ps1 -Task Screenshots` 后检查图片与操作文字是否一致。截图取自 `TestPreview`、`TestAboutDocuments`、`TestBackupCompactRows` 和 `TestPluginLayout` 的 MyGo 原生界面。需要排查布局时，设置 `RELAYOUTER_PREVIEWS` 后运行 `.\build.ps1 -Task Background`，可检查隐藏窗口中的实际渲染结果和 F12 检查器截图。
+
+构建脚本按发行依赖重新生成许可，压缩后通过 Go overlay 嵌入 EXE。同一批模块声明写入 ZIP 的 `THIRD-PARTY.txt`。ZIP 同时包含项目许可、日志索引、双语正文、指南及其引用的截图。
+
 ### 生成签名更新包
 
-普通构建使用手动更新。发布在线更新时，在项目外运行一次 `mygo keygen`，保存生成的 `mygo-update.key` 和 `mygo-update.pub`。后续版本使用同一签名密钥。在 [assets/releases.md](assets/releases.md) 用 `## 版本号` 添加本版更新日志。将下例中的仓库、版本和密钥路径替换为实际值。
+普通构建使用手动更新。发布在线更新时，在项目外运行一次 `mygo keygen`，保存生成的 `mygo-update.key` 和 `mygo-update.pub`。后续版本使用同一签名密钥。按上节维护本版更新日志，将下例中的仓库、版本和密钥路径替换为实际值。
 
 ```powershell
 .\build.ps1 -Task Release -Version 0.1.0 -UpdateRepository owner/repo -UpdateKeyFile C:\Keys\mygo-update.key -UpdatePublicKeyFile C:\Keys\mygo-update.pub
