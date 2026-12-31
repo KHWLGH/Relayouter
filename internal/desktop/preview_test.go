@@ -28,6 +28,7 @@ import (
 	"github.com/yetone/magpie/internal/tune"
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/allowance"
+	"github.com/yetone/magpie/relayouter/internal/datadir"
 	"github.com/yetone/magpie/relayouter/internal/desktop/connections"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/history"
@@ -609,6 +610,23 @@ func TestPreview(t *testing.T) {
 	if err := os.MkdirAll(folder, 0700); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("Storage", func(t *testing.T) {
+		t.Setenv("XDG_CONFIG_HOME", `C:\Users\Demo\.config`)
+		setup := newDesktop()
+		saveUIPreview(t, ui.NewTester(func(c *ui.Context) {
+			setup.firstStorageView(c, datadir.State{}, func(string) {})
+		}, 600, 510), "first-storage")
+		setup.Agents.Data = &connections.AgentCatalog{
+			Items: []widgets.Item{{ID: "codex"}, {ID: "claude"}},
+			Agents: map[string]connections.AgentInfo{
+				"codex":  {ID: "codex", Name: "Codex", Connected: true},
+				"claude": {ID: "claude", Name: "Claude Code", Connected: true},
+			},
+		}
+		saveUIPreview(t, ui.NewTester(func(c *ui.Context) {
+			setup.uninstallView(c, "初始独立目录")
+		}, 660, 420), "uninstall-review")
+	})
 	// The guides follow the 17:42 request from the agent to the gateway.
 	previewTime := time.Date(2026, time.December, 31, 17, 42, 0, 0, time.Local)
 	d := fixtureAt(previewTime)

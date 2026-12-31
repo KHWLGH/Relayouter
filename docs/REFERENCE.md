@@ -90,12 +90,12 @@ Relayouter 发行版在本机记录用量，构建时移除了产品统计、安
 | 路径 | 内容 |
 | --- | --- |
 | `%APPDATA%\Relayouter\storage.json` | 当前数据目录选择 |
-| `%APPDATA%\Relayouter\profiles` | 本机导入的独立副本 |
+| `%APPDATA%\Relayouter\profiles` | 自动创建的独立目录、空白目录及导入的副本 |
 | `%APPDATA%\Relayouter\window.json` | 窗口、更新及联网偏好 |
 | `%APPDATA%\Relayouter\display.json` | 外观、字体、置顶及托盘偏好 |
 | 数据目录下的 `relayouter-update-proxy.dat` | Windows DPAPI 保护的更新代理选择 |
 | 数据目录下的 `relayouter-autobackup.json` | 自动备份计划 |
 
-每个数据目录分别保存供应商、路由、密钥、插件和账本。同一份程序的各个数据目录共用窗口偏好。[导入副本](MAINTENANCE.md#从-magpie-迁移)后，桌面、索引和 Agent 辅助进程会在重启时一起切换。
+每个数据目录分别保存供应商、路由、密钥、插件和账本。同一份程序的各个数据目录共用窗口偏好。首次启动时[选择的数据目录](MAINTENANCE.md#从-magpie-迁移)立即生效。此后在设置中切换目录，桌面、索引和 Agent 辅助进程会在重启时一起切换。
 
 窗口偏好损坏时，程序会先在原目录另存 `window.damaged-*.json`，再重建偏好并暂停网关自启、资源库后台同步和自动检查更新。可分别在「网络与共享」「通用」和「关于与更新」重新开启。若目录不可读或备份失败，本次窗口偏好仅临时生效。
