@@ -430,7 +430,7 @@ func (d *Manager) providerRouting(c *ui.Context, p ProviderInfo) {
 
 func (d *Manager) refetchModels(p ProviderInfo) {
 	d.Host.PromptSheet(&core.Sheet{Title: "重新拉取模型", Submit: "拉取", Body: func(c *ui.Context) {
-		widgets.Paragraph(c, "向 "+p.DisplayHost()+" 拉取最新模型列表。Magpie 会更新本机缓存，并将已下架的自选模型移出列表。")
+		widgets.Paragraph(c, "向 "+p.DisplayHost()+" 拉取最新模型列表。拉取后会更新本机缓存，并将已下架的自选模型移出列表。")
 	}, Apply: func(ctx context.Context) (string, error) {
 		live, err := p.requestTarget()
 		if err != nil {

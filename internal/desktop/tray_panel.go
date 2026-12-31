@@ -42,9 +42,10 @@ func (d *desktop) openPanel(models bool, click *mygo.Point) {
 		}
 		return
 	}
-	s := settings.Ref()
-	d.loadAppearance(s)
-	d.loadTrayPreferences(s)
+	// A left click already refreshed the choices to decide what to open.
+	if click == nil {
+		d.refreshDisplay(settings.RefWhole())
+	}
 	d.trayPage = 0
 	d.trayModels = tray.Switcher{}
 	if models {
@@ -296,7 +297,7 @@ func (d *desktop) trayUsage(c *ui.Context) {
 	title := "今日用量"
 	if d.Options.Through && p != nil && p.Through != nil {
 		p = p.Through
-		title = "今日经 Magpie"
+		title = "今日经网关"
 	}
 	requests := stats.Query{Period: usage.Today, Through: d.Options.Through}
 	openToday := d.fromTray(func() {

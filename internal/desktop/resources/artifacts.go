@@ -107,7 +107,7 @@ func (d *Library) ArtifactActions(c *ui.Context) {
 			d.importArtifact()
 		}
 		if m.Item("分享服务器").Chosen() {
-			d.editShareSite()
+			d.editShareSite(nil)
 		}
 	})
 }

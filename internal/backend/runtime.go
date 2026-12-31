@@ -2,11 +2,13 @@
 package backend
 
 import (
+	"fmt"
 	"os"
 	"runtime/debug"
 	"sync/atomic"
 
 	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/claudetui"
 	"github.com/yetone/magpie/internal/cli"
@@ -22,8 +24,30 @@ import (
 	"github.com/yetone/magpie/internal/skydive"
 	"github.com/yetone/magpie/internal/tuihelper"
 	"github.com/yetone/magpie/internal/tuitools"
-	_ "github.com/yetone/magpie/plugins/all"
+	_ "github.com/yetone/magpie/plugins/budget"
+	_ "github.com/yetone/magpie/plugins/gateway"
+	_ "github.com/yetone/magpie/plugins/groups"
+	_ "github.com/yetone/magpie/plugins/library"
+	_ "github.com/yetone/magpie/plugins/middleware"
+	_ "github.com/yetone/magpie/plugins/redact"
+	_ "github.com/yetone/magpie/plugins/rotation"
+	_ "github.com/yetone/magpie/plugins/routing"
+	_ "github.com/yetone/magpie/plugins/search"
+	_ "github.com/yetone/magpie/plugins/sessions"
+	_ "github.com/yetone/magpie/plugins/skydive"
+	_ "github.com/yetone/magpie/plugins/tools"
+	_ "github.com/yetone/magpie/plugins/usage"
+	_ "github.com/yetone/magpie/plugins/warmups"
 )
+
+// ConfigureProcess runs before resolving any profile, including subprocesses.
+// Use the installed ledger consistently even if the EXE sits beside a data folder.
+func ConfigureProcess() {
+	appdir.UseExecutable("")
+	os.Setenv("MAGPIE_NO_STATS", "1")
+	os.Setenv("MAGPIE_PARTNERS", "off")
+	os.Setenv("MAGPIE_OTEL_ENABLED", "false")
+}
 
 func version() string {
 	if info, ok := debug.ReadBuildInfo(); ok {
@@ -38,14 +62,17 @@ func version() string {
 
 // Agents and the gateway launch helpers through os.Executable. Dispatch
 // before taking the window lock, including when the window is in the tray.
-func RunHelper(args []string) bool {
+func RunHelper(args []string, clientVersion string) bool {
 	if len(args) == 0 {
 		return false
 	}
 	switch args[0] {
+	case "version", "-v", "--version":
+		fmt.Printf("Relayouter %s (Magpie %s)\n", clientVersion, version())
+		return true
 	case agent.DryRunArg, claudetui.Command, claudetui.StatusCommand, codexrelay.Command,
 		coderun.Command, skydive.EngineCommand, tuihelper.Command, tuitools.Command,
-		"claude-mcp-helper", "mcp", "fast-tools", "statusline", "tool", "tools", "healthcheck", "version":
+		"claude-mcp-helper", "mcp", "fast-tools", "statusline", "tool", "tools", "healthcheck":
 		cli.Main(version())
 		return true
 	}
@@ -86,6 +113,7 @@ func Initialize() {
 	build := version()
 	gateway.Version, catalog.Build, plugin.MagpieVersion = build, build, build
 	gateway.Window = true
+	gateway.Serves = "relayouter"
 	gateway.TellOwner()
 	catalog.Changed = agent.SyncCatalogSoon
 	// The desktop starts gateway.Server directly. Mirror the Agent routing
@@ -106,7 +134,7 @@ func Initialize() {
 	gateway.DoctorAgents, gateway.DoctorAgentModels = agent.Doctor, agent.DoctorModels
 	gateway.HubSearchOff = agent.HubSearchOff
 	gateway.HubFindsFrom = agent.HubFindsFrom
-	gateway.WhileServing = append(gateway.WhileServing, library.KeepSkillsCurrent)
+	gateway.WhileServing = append(gateway.WhileServing, library.KeepSkillsCurrent, agent.KeepTelemetryAllOff)
 	netproxy.Install()
 }
 

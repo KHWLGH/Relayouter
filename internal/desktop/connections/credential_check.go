@@ -303,7 +303,7 @@ func (d *Manager) testUpstreamKeys(p ProviderInfo, ref string, v *credentialList
 			widgets.Choice(c, "模型", &model, names)
 		}
 		ui.Box(c).Height(14)
-		widgets.Paragraph(c, "Magpie 会向供应商发送实际测试请求，可能产生用量费用。")
+		widgets.Paragraph(c, "测试会向供应商发送实际请求，可能产生用量费用。")
 	}
 	s.SubmitLocal = func() {
 		model = strings.TrimSpace(model)

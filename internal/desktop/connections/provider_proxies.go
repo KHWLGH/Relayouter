@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/relayouter/internal/appupdate"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"golang.org/x/crypto/ssh"
 )
@@ -53,11 +54,12 @@ func proxyProtocol(address string) string {
 	return "代理"
 }
 
-func proxyReferences(s *settings.Settings, id string, uses []provider.ProxyUse) (string, []string) {
+func proxyReferences(s *settings.Settings, id, updateProxy string, uses []provider.ProxyUse) (string, []string) {
 	ref := settings.ProxyRef(id)
 	var labels []string
 	for _, item := range []struct{ value, label string }{
-		{s.Proxy, "全局"}, {s.PluginProxy, "插件下载"}, {s.UpdateProxy, "应用更新"}, {s.SyncProxy, "同步与备份"},
+		{s.Proxy, "全局"}, {s.PluginProxy, "插件下载"}, {updateProxy, "Relayouter 更新"},
+		{s.UpdateProxy, "Magpie 应用更新"}, {s.SyncProxy, "同步与备份"},
 	} {
 		if strings.TrimSpace(item.value) == ref {
 			labels = append(labels, item.label)
@@ -109,6 +111,10 @@ func readProxyRows(ctx context.Context) ([]proxyRow, error) {
 	if provider.FileError() != nil {
 		return nil, errProxyReferences
 	}
+	updateProxy, err := appupdate.LoadProxy()
+	if err != nil {
+		return nil, err
+	}
 	rows := make([]proxyRow, 0, len(s.Proxies))
 	for _, p := range s.Proxies {
 		if err := ctx.Err(); err != nil {
@@ -118,7 +124,7 @@ func readProxyRows(ctx context.Context) ([]proxyRow, error) {
 			id: p.ID, name: proxyDisplayName(p),
 			digest: savedProxyDigest(p, s.Proxies),
 		}
-		row.uses, row.models = proxyReferences(s, p.ID, provider.ProxyUses(p.ID))
+		row.uses, row.models = proxyReferences(s, p.ID, updateProxy, provider.ProxyUses(p.ID))
 		if p.IsGroup() {
 			row.members, row.mode = slices.Clone(p.Members), p.Mode
 		} else {
@@ -232,7 +238,7 @@ func (v proxyDraft) sshValue(p, old settings.NamedProxy) (settings.NamedProxy, e
 	return p, nil
 }
 
-func (v proxyDraft) apply(s *settings.Settings, rows []proxyRow, remove bool, uses []provider.ProxyUse) error {
+func (v proxyDraft) apply(s *settings.Settings, rows []proxyRow, remove bool, uses []provider.ProxyUse, updateProxy string) error {
 	id := v.before.id
 	i := slices.IndexFunc(s.Proxies, func(p settings.NamedProxy) bool { return p.ID == id })
 	var p settings.NamedProxy
@@ -247,7 +253,7 @@ func (v proxyDraft) apply(s *settings.Settings, rows []proxyRow, remove bool, us
 		p.ID = settings.NewProxyID()
 	}
 	if remove {
-		if refs, _ := proxyReferences(s, id, uses); refs != "" {
+		if refs, _ := proxyReferences(s, id, updateProxy, uses); refs != "" {
 			return fmt.Errorf("请先解除引用（%s）", refs)
 		}
 		s.Proxies = slices.Delete(s.Proxies, i, i+1)
@@ -321,18 +327,26 @@ func (v proxyDraft) save(ctx context.Context, rows []proxyRow, remove bool) erro
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	var uses []provider.ProxyUse
 	if remove {
 		// ProxyUses reads settings itself, so call it outside Edit's lock
 		// while serialized with provider and per-key proxy writers.
 		if provider.FileError() != nil {
 			return errProxyReferences
 		}
-		uses = provider.ProxyUses(v.before.id)
+		uses := provider.ProxyUses(v.before.id)
+		// Keep the independent selection locked until settings.Edit commits.
+		// A concurrent editor must either see the deletion or block it.
+		return appupdate.EditProxy(func(choice string) (string, error) {
+			return choice, v.write(ctx, rows, true, uses, choice)
+		})
 	}
+	return v.write(ctx, rows, false, nil, "")
+}
+
+func (v proxyDraft) write(ctx context.Context, rows []proxyRow, remove bool, uses []provider.ProxyUse, updateProxy string) error {
 	var issue error
 	err := settings.Edit(func(s *settings.Settings) error {
-		issue = v.apply(s, rows, remove, uses)
+		issue = v.apply(s, rows, remove, uses, updateProxy)
 		if issue == nil {
 			issue = ctx.Err()
 		}

@@ -57,7 +57,7 @@ func TestSyncTemporaryPreview(t *testing.T) {
 func TestSyncSavedPreviewConflict(t *testing.T) {
 	p, host := backupTestPage(t)
 	const pass = "fixture-decryption"
-	remote, err := backup.Seal(backup.Bundle{Version: 1, Settings: &settings.Settings{Theme: "dark"}}, pass)
+	remote, err := backup.Seal(backup.Bundle{Version: 1, Settings: &settings.Settings{DayStart: 5}}, pass)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestSyncSavedPreviewConflict(t *testing.T) {
 	if err := davsync.Configure(cfg); err != nil {
 		t.Fatal(err)
 	}
-	if err := settings.Save(settings.Settings{Theme: "light"}); err != nil {
+	if err := settings.Save(settings.Settings{DayStart: 2}); err != nil {
 		t.Fatal(err)
 	}
 	s := localSyncStatus()
@@ -103,11 +103,11 @@ func TestSyncSavedPreviewConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 	form := host.sheet
-	if reads.Load() == 0 || form.Apply == nil || settings.Load().Theme != "light" {
+	if reads.Load() == 0 || form.Apply == nil || settings.Load().DayStart != 2 {
 		t.Fatal("preview did not compare the synthetic server safely")
 	}
 	tt = ui.NewTester(form.Body, 458, 800)
-	if !tt.HasText("冲突  服务器 → 本机") || !tt.HasText("theme") {
+	if !tt.HasText("冲突  服务器 → 本机") || !tt.HasText("dayStart") {
 		t.Fatal("replacement details missing", tt.Texts())
 	}
 	n := reads.Load()
@@ -119,7 +119,7 @@ func TestSyncSavedPreviewConflict(t *testing.T) {
 	}
 	// A different plan must stop in SyncPreviewed's read-only token check.
 	removed.Store(true)
-	if _, err := form.Apply(t.Context()); err == nil || !strings.Contains(err.Error(), "重新预览") || reads.Load() == n || settings.Load().Theme != "light" {
+	if _, err := form.Apply(t.Context()); err == nil || !strings.Contains(err.Error(), "重新预览") || reads.Load() == n || settings.Load().DayStart != 2 {
 		t.Fatal("stale server plan accepted", err)
 	}
 	tt.Frame()
@@ -175,10 +175,10 @@ func TestSyncUndoChangedLocally(t *testing.T) {
 	if err := davsync.Configure(cfg); err != nil {
 		t.Fatal(err)
 	}
-	if err := settings.Save(settings.Settings{Theme: "dark"}); err != nil {
+	if err := settings.Save(settings.Settings{DayStart: 5}); err != nil {
 		t.Fatal(err)
 	}
-	saved, err := backup.Seal(backup.Bundle{Version: 1, Settings: &settings.Settings{Theme: "light"}}, cfg.Passphrase)
+	saved, err := backup.Seal(backup.Bundle{Version: 1, Settings: &settings.Settings{DayStart: 2}}, cfg.Passphrase)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func TestSyncUndoChangedLocally(t *testing.T) {
 	}
 	p.undoSync(s)
 	form := host.sheet
-	if _, err := form.Apply(t.Context()); err == nil || settings.Load().Theme != "dark" {
+	if _, err := form.Apply(t.Context()); err == nil || settings.Load().DayStart != 5 {
 		t.Fatal("post-sync changes lost")
 	}
 	tt := ui.NewTester(form.Body, 458, 460)
@@ -214,7 +214,7 @@ func TestSyncUndoChangedLocally(t *testing.T) {
 		t.Fatal(err)
 	}
 	report, err := form.Apply(t.Context())
-	if err != nil || report != "偏好设置" || settings.Load().Theme != "light" {
+	if err != nil || report != "偏好设置" || settings.Load().DayStart != 2 {
 		t.Fatal("confirmed local undo failed", err)
 	}
 	form.Success(report)

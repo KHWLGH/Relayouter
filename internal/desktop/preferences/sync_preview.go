@@ -139,7 +139,7 @@ func (p *backupPage) syncPlanSheet(s syncStatus, plan davsync.Plan) *core.Sheet 
 			widgets.Checked(c, "确认首次上传本机配置", &upload)
 		}
 		if conflicts && !temporary {
-			widgets.Paragraph(c, "Magpie 会尝试在同步目录保存被替换的副本。")
+			widgets.Paragraph(c, "同步时会尝试在同步目录保存被替换的副本。")
 			widgets.Checked(c, "确认按上列方向替换冲突项", &accept)
 		}
 	}}

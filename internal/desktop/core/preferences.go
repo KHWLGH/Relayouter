@@ -2,13 +2,19 @@ package core
 
 type Prefs struct {
 	Updates                    UpdatePrefs
+	Network                    NetworkPrefs
 	Night, Compact             bool
 	QuitOnClose, ManualGateway bool
+	GatewayMigrated            bool
 	AllowCodexRestart          bool
 	PauseResourceSync          bool
 	ExpandRail                 bool `json:",omitempty"` // Legacy wide sidebar preference.
 	Width, Height, Zoom        int
 	Usage                      usagePreferences
+}
+
+type NetworkPrefs struct {
+	Prices, Region, DisableFX bool
 }
 
 type UpdatePrefs struct {

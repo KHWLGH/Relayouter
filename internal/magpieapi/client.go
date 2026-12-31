@@ -118,7 +118,7 @@ func (c Client) request(ctx context.Context, path string, query url.Values, inpu
 		if w.Code == http.StatusForbidden {
 			return nil, errors.New("当前身份无权读取此内容")
 		}
-		return nil, fmt.Errorf("Magpie (%d) %s", w.Code, strings.TrimSpace(w.Body.String()))
+		return nil, fmt.Errorf("本机接口 (%d) %s", w.Code, strings.TrimSpace(w.Body.String()))
 	}
 	return &Response{
 		Body:  w.Body.Bytes(),

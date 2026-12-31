@@ -51,7 +51,7 @@ func (d *Manager) agentConfig(c *ui.Context, a AgentInfo) {
 		widgets.Flex(widgets.Label(c, "本机配置", 14, widgets.Ink)).FontWeight(650)
 		if a.Connected {
 			widgets.Button(c, "重新应用", false, func() {
-				d.Host.Confirm("重新应用 "+a.Name+" 的配置", "按 Magpie 的接入记录重新写入网关和模型配置。", "重新应用", func() error {
+				d.Host.Confirm("重新应用 "+a.Name+" 的配置", "按本机接入记录重新写入网关和模型配置。", "重新应用", func() error {
 					live, err := a.checkedConnection()
 					if err != nil {
 						return err
@@ -93,7 +93,7 @@ func (d *Manager) agentConfig(c *ui.Context, a AgentInfo) {
 func (d *Manager) wireAgent(a AgentInfo) {
 	a.Name = widgets.MagpieCaption(a.Name)
 	if !a.Connected {
-		d.Host.Confirm("将 "+a.Name+" 接入网关", "将本机配置接入 Magpie 网关。请在保存后重新打开对应的 Agent。", "接入网关", func() error {
+		d.Host.Confirm("将 "+a.Name+" 接入网关", "将本机配置接入网关。请在保存后重新打开对应的 Agent。", "接入网关", func() error {
 			live, err := a.checkedConnection()
 			if err != nil {
 				return err
@@ -156,7 +156,7 @@ func (d *Manager) unavailableRestore(title string, a AgentInfo, preview *agentRe
 	return &core.Sheet{Title: title, Submit: "重新预览", SubmitLocal: func() { d.wireAgent(a) }, Body: func(c *ui.Context) {
 		preview.view(c)
 		widgets.Button(c, "无预览断开…", false, func() {
-			d.Host.Confirm("无预览断开 "+a.Name, "无法核对文件差异。确认按 Magpie 的接入记录恢复配置并断开接入？", "确认无预览断开", leave)
+			d.Host.Confirm("无预览断开 "+a.Name, "无法核对文件差异。确认按本机接入记录恢复配置并断开接入？", "确认无预览断开", leave)
 		}).MarginTop(12)
 	}}
 }

@@ -17,7 +17,7 @@ import (
 
 func checkWebDAVAddress(address string) error {
 	u, err := url.Parse(address)
-	if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" {
+	if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || strings.ContainsAny(address, "?#") {
 		return errors.New("请输入 WebDAV 目录地址，账号和密码请单独填写")
 	}
 	return nil
@@ -46,9 +46,6 @@ func (s syncStatus) webDAVConfig() (davsync.Config, error) {
 	if !ok || !s.webDAV || cfg.Kind() != "WebDAV" || syncTarget(cfg) != s.target {
 		return davsync.Config{}, core.ErrChanged
 	}
-	if err := checkWebDAVAddress(cfg.URL); err != nil {
-		return davsync.Config{}, errors.New("已保存的地址含特殊参数，请在 Magpie 中编辑")
-	}
 	return cfg, nil
 }
 
@@ -56,13 +53,20 @@ type webDAVForm struct {
 	address, user, password, passphrase, repeat string
 	providers, preferences, profiles, agents    bool
 	library, skills, mcp, memory, keys          bool
-	confirmed                                   bool
+	keepAddress, confirmed                      bool
 }
 
 func newWebDAVForm(cfg davsync.Config) webDAVForm {
 	enabled := func(v *bool) bool { return v == nil || *v }
+	// Signed URLs and embedded logins must never enter an input or its undo
+	// history. Retrieve the original only after rechecking the target on save.
+	address := cfg.URL
+	keep := address != "" && checkWebDAVAddress(address) != nil
+	if keep {
+		address = ""
+	}
 	return webDAVForm{
-		address: cfg.URL, user: cfg.User,
+		address: address, keepAddress: keep, user: cfg.User,
 		providers: enabled(cfg.Providers), preferences: enabled(cfg.Settings), profiles: enabled(cfg.Profiles),
 		agents: cfg.Agents, keys: cfg.Keys, library: enabled(cfg.Library), skills: enabled(cfg.Skills),
 		mcp: enabled(cfg.MCP), memory: enabled(cfg.Memory),
@@ -73,12 +77,14 @@ func (f webDAVForm) save(s syncStatus) error {
 	if !f.confirmed {
 		return errors.New("请先确认将 WebDAV 配置保存在本机")
 	}
-	address, user := strings.TrimSpace(f.address), strings.TrimSpace(f.user)
-	if err := checkWebDAVAddress(address); err != nil {
-		return err
-	}
 	cfg, err := s.webDAVConfig()
 	if err != nil {
+		return err
+	}
+	address, user := strings.TrimSpace(f.address), strings.TrimSpace(f.user)
+	if f.keepAddress && s.webDAV && address == "" {
+		address = cfg.URL
+	} else if err := checkWebDAVAddress(address); err != nil {
 		return err
 	}
 	// Reuse credentials only for the exact target the user reviewed.
@@ -131,7 +137,22 @@ func (p *backupPage) configureWebDAV(s syncStatus) {
 			} else {
 				widgets.Paragraph(c, "首次配置使用手动双向同步。保存后点击「同步预览」，核对差异并确认后才会同步。")
 			}
-			widgets.Input(c, "WebDAV 地址", "https://…", &f.address)
+			if initial.keepAddress {
+				label := "撤销更换地址"
+				if f.keepAddress {
+					widgets.Paragraph(c, "已隐藏含特殊参数的 WebDAV 地址。保存时会原样保留。")
+					label = "更换 WebDAV 地址"
+				}
+				widgets.Button(c, label, false, func() {
+					// Credentials typed for one address stay with that target.
+					f.keepAddress = !f.keepAddress
+					f.address, f.user = "", initial.user
+					f.password, f.passphrase, f.repeat = "", "", ""
+				})
+			}
+			if !f.keepAddress {
+				widgets.Input(c, "WebDAV 地址", "https://…", &f.address)
+			}
 			widgets.Input(c, "用户名", "匿名访问可留空", &f.user)
 			widgets.Input(c, "服务密码", "用于登录 WebDAV", &f.password).Password()
 			widgets.Input(c, "同步口令", "用于加密文件，与服务密码分开设置", &f.passphrase).Password()

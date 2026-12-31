@@ -12,7 +12,6 @@ import (
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/internal/settings"
 	_ "github.com/yetone/magpie/plugins/sessions"
-	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
 
 func TestPluginReadFailure(t *testing.T) {
@@ -124,23 +123,21 @@ func TestPluginBuiltinInUse(t *testing.T) {
 	}
 }
 
-func TestPluginBuiltinOTelSettings(t *testing.T) {
-	d, h := isolatedPluginEditor(t)
-	p := extension{id: "otel", builtin: true, enabled: true, inUse: true, settings: "otel #otelList"}
-	tt := ui.NewTester(func(c *ui.Context) {
-		d.plugins(c, &Configuration{plugins: []extension{p}})
-	}, 366, 250)
-	if err := tt.Click("设置 可观测性"); err != nil {
-		t.Fatal(err, tt.Texts())
+func TestPluginPrivacySettings(t *testing.T) {
+	s := settings.Defaults()
+	s.OTel.Enabled = true
+	s.AgentTelemetryOff = true
+	found := false
+	for _, f := range SettingsFields(s) {
+		switch f.Key {
+		case "noStats", "noUsageStats", "otel":
+			t.Fatal("unexpected product telemetry control", f.Key)
+		case "agentTelemetryOff":
+			found = f.Inline == true && f.Category == "隐私与安全"
+		}
 	}
-	to := h.location
-	if to.Section != "Advanced" || to.Sub != "Magpie 设置" || to.SettingsGroup != "隐私与安全" || to.SettingsFilter != "OpenTelemetry" {
-		t.Fatal("wrong settings destination", to.Section, to.Sub, to.SettingsGroup, to.SettingsFilter)
-	}
-	if !slices.ContainsFunc(SettingsFields(settings.Settings{}), func(f Preference) bool {
-		return f.Key == "otel" && f.Category == to.SettingsGroup && widgets.Matches(to.SettingsFilter, f.Title, f.Key)
-	}) {
-		t.Fatal("OpenTelemetry is missing from the selected settings")
+	if !found {
+		t.Fatal("missing global agent telemetry switch")
 	}
 }
 

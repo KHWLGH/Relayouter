@@ -16,8 +16,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 )
 
-// A desktop pause made in Magpie survives restarts. Only a manual start
-// may override it here, without rewriting the upstream list of agents.
+// Only used when migrating legacy desktop startup preferences.
 func AutoStartAllowed() bool {
 	_, err := os.Stat(filepath.Join(settings.Dir(), "gateway-paused.json"))
 	return errors.Is(err, os.ErrNotExist)

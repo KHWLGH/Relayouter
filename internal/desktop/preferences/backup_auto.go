@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"sync/atomic"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -17,6 +19,36 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
+
+// Register this loop with gateway.WhileServing so only the process holding
+// the profile's gateway lock runs it, including after a gateway handover.
+func RunAutoBackup(ctx context.Context) {
+	if ctx.Err() != nil {
+		return
+	}
+	// Import the schedule on first startup, even if the session ends
+	// before the first tick. AutoStatus and AutoTick retry read errors.
+	_, _ = backup.LoadAuto()
+	timer := time.NewTimer(2 * time.Minute)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+			if ctx.Err() != nil {
+				return
+			}
+			timer.Reset(10 * time.Minute)
+			_, err := backup.AutoTick(time.Now(), "Relayouter")
+			autoBackupFailed.Store(err != nil)
+		}
+	}
+}
+
+// AutoStatus only records errors from Magpie's own timer. Keep a flag,
+// since the underlying error can contain private paths and settings.
+var autoBackupFailed atomic.Bool
 
 func backupInterval(hours int) string {
 	switch hours {
@@ -128,6 +160,7 @@ func (p *backupPage) backupNow() {
 		if _, err := backup.AutoNow("Relayouter"); err != nil {
 			return errors.New("备份失败，请检查本机配置和目录权限")
 		}
+		autoBackupFailed.Store(false)
 		return nil
 	}, p.refresh)
 }
@@ -221,7 +254,7 @@ func (p *backupPage) editAutoBackup() {
 			widgets.SwitchRow(c, "自动备份", form.on, false, func(next bool) { form.on = next })
 			backupChoices(c, "备份间隔", &form.hours, backup.DefaultHours, backup.AutoHours, backupInterval)
 			backupChoices(c, "每类保留", &form.keep, backup.DefaultKeep, keeps, func(n int) string { return strconv.Itoa(n) + " 份" })
-			widgets.Paragraph(c, "定时检查到配置变化才创建快照。本机快照和恢复前副本分别保留。")
+			widgets.Paragraph(c, "由运行网关的客户端定时检查，配置变化时创建快照。本机快照和恢复前副本分别保留。")
 			widgets.Rule(c)
 			dir := widgets.Fallback(form.dir, defaultDir)
 			widgets.Row(c, 46).Gap(8).Children(func() {

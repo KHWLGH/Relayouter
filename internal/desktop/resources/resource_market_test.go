@@ -32,10 +32,37 @@ func fixtureMarketServer(t *testing.T, id string) marketEntry {
 	return marketEntry{}
 }
 
+func TestResourceMarketCLIRecommendations(t *testing.T) {
+	const source = "magpie-community/plugins"
+	skills := []library.MarketSkill{
+		{Source: source, SkillID: "magpie-setup", Featured: true},
+		{Source: source, SkillID: "magpie-quota", Featured: true},
+		{Source: source, SkillID: "magpie-sessions", Featured: true},
+		{Source: source, SkillID: "magpie-api", Featured: true},
+		{Source: "other/plugins", SkillID: "magpie-quota"},
+	}
+	rows := marketSkillEntries("  ", skills)
+	if len(rows) != 2 || rows[0].skill.SkillID != "magpie-api" || rows[1].skill.Source != "other/plugins" {
+		t.Fatal("default recommendations must keep API and independent skills", rows)
+	}
+	rows = marketSkillEntries("magpie", skills)
+	if len(rows) != len(skills) || !strings.Contains(rows[2].note, "Magpie CLI") || strings.Contains(rows[4].note, "Magpie CLI") {
+		t.Fatal("explicit search lost a skill or mislabelled its requirements", rows)
+	}
+	skills[1].Have = "local-copy"
+	if rows = marketSkillEntries("", skills); len(rows) != 3 || rows[0].have != "local-copy" {
+		t.Fatal("installed skill lost its management action")
+	}
+	isolateResources(t)
+	if item := fixtureMarketServer(t, "magpie-sessions"); item.server == nil {
+		t.Fatal("the supported MCP helper was hidden with the CLI skill")
+	}
+}
+
 func TestResourceMarketPartialResults(t *testing.T) {
 	partial := errors.New("private-fixture")
 	for _, rows := range [][]marketEntry{
-		marketSkillEntries([]library.MarketSkill{{SkillID: "review", Source: "owner/example"}}),
+		marketSkillEntries("review", []library.MarketSkill{{SkillID: "review", Source: "owner/example"}}),
 		marketServerEntries("review", []library.MarketServer{{Name: "review", Transport: "http"}}),
 		marketServerEntries("https://mcp.example.org/mcp", nil),
 	} {
@@ -55,7 +82,7 @@ func TestResourceMarketPartialResults(t *testing.T) {
 
 func TestResourceMarketVisibleDetails(t *testing.T) {
 	d, _ := editorFixture(t, &library.Library{})
-	rows := marketSkillEntries([]library.MarketSkill{
+	rows := marketSkillEntries("", []library.MarketSkill{
 		{Name: "review", ID: "org/repo/review", Icon: "fixture"},
 		{Name: "later", ID: "org/repo/later", Icon: "later"},
 	})
@@ -82,7 +109,7 @@ func TestResourceMarketVisibleDetails(t *testing.T) {
 		})
 	}, 460, 180)
 	before, ok := view.Find("later")
-	icon = details.populate(d.Runtime, &item)
+	icon = details.populate(d.Runtime, &item, false)
 	view.Frame()
 	if after, found := view.Find("later"); !ok || !found || before != after {
 		t.Fatal("loading market details moved the next item", before, after)

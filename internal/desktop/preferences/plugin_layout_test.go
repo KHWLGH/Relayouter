@@ -30,7 +30,7 @@ func pluginLayoutFixture(d *Editor) *Configuration {
 		{id: "@example/request-inspector", name: "@example/request-inspector", pageTitle: longPluginTitle},
 		{id: "groups", builtin: true, enabled: true, opens: "groups"},
 		{id: "library", builtin: true, enabled: true, parts: []pluginrt.Part{{Slot: "nav.page", Key: "library"}, {Slot: "nav.page", Key: "artifacts"}}},
-		{id: "otel", builtin: true, settings: "otel #otelList"},
+		{id: "search", builtin: true, settings: "models"},
 		{id: "sessions", builtin: true, enabled: true, inUse: true, opens: "sessions"},
 		{id: "warmups", builtin: true, enabled: true, opens: "providers"},
 		{id: "budget", builtin: true, enabled: true, essential: true, opens: "gateway"},

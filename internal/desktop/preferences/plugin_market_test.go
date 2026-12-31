@@ -129,6 +129,30 @@ func TestPluginMarket(t *testing.T) {
 	}
 }
 
+func TestPluginMarketInstalledNamesake(t *testing.T) {
+	d, _ := isolatedPluginEditor(t)
+	dir := t.TempDir()
+	// A local plugin may share its package name with a CLI-only skill.
+	const name = "magpie-sessions"
+	writePluginFixture(t, filepath.Join(dir, "package.json"), `{"name":"magpie-sessions","magpie":{"page":{"file":"index.html"}}}`)
+	writePluginFixture(t, filepath.Join(dir, "index.html"), "<p>Local</p>")
+	writePluginJSON(t, plugin.ListPath(), plugin.List{Plugins: []plugin.Entry{{Spec: dir, Off: true}}})
+	m := &pluginMarket{editor: d, tab: "发现"}
+	m.catalog.Data = &marketResults{items: []marketItem{{spec: name, kind: "page", source: "Magpie 社区"}}}
+	var err error
+	m.installed.Data, err = marketInstalled(t.Context())
+	if err != nil || !(*m.installed.Data)[name] || len(m.filtered()) != 1 {
+		t.Fatal("installed namesake disappeared from the market", err)
+	}
+	info, err := readPluginInfo(name, false)
+	if err != nil || info.installed == nil || info.installed.id != dir || info.installed.enabled {
+		t.Fatal("market detail lost the local plugin or changed its state", err)
+	}
+	if _, err := m.filtered()[0].installSource(); err == nil {
+		t.Fatal("market could replace the installed namesake")
+	}
+}
+
 func TestPluginMarketSourceAndUpdates(t *testing.T) {
 	testenv.IsolateAccounts(t)
 	widgets.LoadDesign()

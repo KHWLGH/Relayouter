@@ -2,6 +2,7 @@ package preferences
 
 import (
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/relayouter/internal/clientprefs"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 )
@@ -14,6 +15,7 @@ type Host interface {
 	ChangeDisplay(key, message string, apply func() error)
 	ClearContext()
 	EditGlobalFallbacks()
+	OpenMCPPrivacy()
 	GatewayRecording()
 	GatewayStatus() string
 	SetAccountVisibility(reveal bool)
@@ -45,7 +47,7 @@ type Editor struct {
 	pluginHidden   bool
 	pluginFilter   string
 	pluginScope    string
-	ThemeMode      string
+	Display        *clientprefs.Display
 	LegacyNight    bool
 	settingsGroup  string
 	settingsFilter string

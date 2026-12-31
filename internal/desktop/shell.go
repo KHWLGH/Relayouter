@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/relayouter/internal/backend"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/history"
 	"github.com/yetone/magpie/relayouter/internal/desktop/inspector"
@@ -27,6 +28,7 @@ func (d *desktop) loadPreferences() {
 	d.prefFile = filepath.Join(dir, "Relayouter", "window.json")
 	data, err := os.ReadFile(d.prefFile)
 	if errors.Is(err, os.ErrNotExist) {
+		d.migrateGateway()
 		return
 	}
 	if err != nil {
@@ -42,6 +44,7 @@ func (d *desktop) loadPreferences() {
 	}
 	d.LegacyNight = p.Night
 	d.Updates.Options = p.Updates
+	d.network = p.Network
 	d.quitOnClose, d.manualGateway = p.QuitOnClose, p.ManualGateway
 	d.allowCodexRestart = p.AllowCodexRestart
 	d.PauseResourceSync.Store(p.PauseResourceSync)
@@ -53,6 +56,14 @@ func (d *desktop) loadPreferences() {
 	d.preferTopNav = p.Compact && !p.ExpandRail
 	d.zoomPercent = validZoom(p.Zoom)
 	d.savedWidth, d.savedHeight = p.Width, p.Height
+	if !p.GatewayMigrated {
+		d.migrateGateway()
+	}
+}
+
+func (d *desktop) migrateGateway() {
+	d.manualGateway = d.manualGateway || !backend.AutoStartAllowed()
+	d.SavePreferences()
 }
 
 // A damaged profile may have explicitly opted out of both background jobs.
@@ -60,6 +71,7 @@ func (d *desktop) loadPreferences() {
 func (d *desktop) unreadablePreferences() {
 	d.manualGateway = true
 	d.Updates.Options.Manual = true
+	d.network.DisableFX = true
 	d.PauseResourceSync.Store(true)
 	d.prefFile = ""
 	d.prefError = "无法读取本机偏好，本次修改仅临时生效。请检查配置目录权限后重启。"
@@ -88,8 +100,10 @@ func (d *desktop) SavePreferences() {
 		return
 	}
 	data, err := json.Marshal(core.Prefs{
-		Updates: d.Updates.Options,
-		Night:   d.LegacyNight, QuitOnClose: d.quitOnClose, ManualGateway: d.manualGateway,
+		Updates:         d.Updates.Options,
+		GatewayMigrated: true,
+		Network:         d.network,
+		Night:           d.LegacyNight, QuitOnClose: d.quitOnClose, ManualGateway: d.manualGateway,
 		AllowCodexRestart: d.allowCodexRestart, Compact: d.preferTopNav,
 		PauseResourceSync: d.PauseResourceSync.Load(),
 		Zoom:              d.zoomPercent, Width: d.savedWidth, Height: d.savedHeight, Usage: d.Options,

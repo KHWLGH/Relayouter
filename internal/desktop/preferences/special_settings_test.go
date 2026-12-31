@@ -82,8 +82,8 @@ func TestSettingsLegacyChoices(t *testing.T) {
 			t.Fatal("legacy release notes switch", f.Key, f.Inline)
 		}
 	}
-	if err := saveSetting("whatsNew", settings.WhatsNewOff, []byte(`"after"`)); err != nil || settings.Load().WhatsNewWhen() != settings.WhatsNewAfter || settings.Load().NoWhatsNew {
-		t.Fatal("release notes preference did not round-trip", err)
+	if err := saveSetting("whatsNew", settings.WhatsNewOff, []byte("\"after\"")); !errors.Is(err, core.ErrChanged) || !settings.Load().NoWhatsNew {
+		t.Fatal("legacy release preference was editable", err)
 	}
 	if err := saveSetting("modelNameFormat", provider.SuffixMode(), []byte(`"first"`)); err != nil || provider.SuffixMode() != provider.SuffixFirst || provider.SuffixModeFor("claude") != provider.SuffixID {
 		t.Fatal("model name preference or override lost", err)

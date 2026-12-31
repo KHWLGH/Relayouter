@@ -74,7 +74,7 @@ func (p *mcpAccounts) login(d *Library, add bool) {
 	var label string
 	form := &core.Sheet{Back: true, Title: "登录 " + p.name, Submit: "开始登录"}
 	form.Body = func(c *ui.Context) {
-		widgets.Paragraph(c, "授权后，已分配的 Agent 将通过网关共用此登录。若服务拒绝客户端注册，Magpie 可能将服务改为直连并同步分配。")
+		widgets.Paragraph(c, "授权后，已分配的 Agent 将通过网关共用此登录。若服务拒绝客户端注册，网关可能将服务改为直连并同步分配。")
 		switch {
 		case add || len(p.signIns) == 0:
 			widgets.Input(c, "账号名称", "选填，最多 60 个字符", &label)

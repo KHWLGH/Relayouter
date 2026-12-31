@@ -26,7 +26,7 @@ type marketEntry struct {
 func readMarket(kind, query string) ([]marketEntry, error) {
 	if kind == "技能" {
 		skills, err := library.MarketSkills(query)
-		return marketSkillEntries(skills), err
+		return marketSkillEntries(query, skills), err
 	}
 	// A private endpoint belongs in the connection editor. Even parts of
 	// its path can become remote registry search terms.
@@ -41,12 +41,32 @@ func privateMarketAddress(query string) bool {
 	return strings.Contains(query, "://") && (!core.PublicEndpoint(query) || bundleSourceCredentials(query))
 }
 
-func marketSkillEntries(skills []library.MarketSkill) []marketEntry {
+// These skills invoke Magpie CLI commands outside Relayouter's helpers.
+// The HTTP API skill, the sessions MCP helper and other publishers are independent.
+func needsMagpieCLI(s *library.MarketSkill) bool {
+	if !strings.EqualFold(s.Source, "magpie-community/plugins") {
+		return false
+	}
+	switch s.SkillID {
+	case "magpie-setup", "magpie-quota", "magpie-sessions":
+		return true
+	}
+	return false
+}
+
+func marketSkillEntries(query string, skills []library.MarketSkill) []marketEntry {
+	browse := strings.TrimSpace(query) == ""
 	out := make([]marketEntry, 0, len(skills))
 	for i := range skills {
 		s := &skills[i]
 		title := widgets.Fallback(s.Name, s.SkillID)
 		note := s.Source
+		if needsMagpieCLI(s) {
+			if browse && s.Have == "" {
+				continue
+			}
+			note += "  需原版 Magpie CLI"
+		}
 		if s.Installs > 0 {
 			note += "  " + widgets.Number(s.Installs) + " 次安装"
 		}
@@ -77,15 +97,20 @@ func marketServerEntries(query string, servers []library.MarketServer) []marketE
 }
 
 type marketResults struct {
-	entries []marketEntry
-	partial bool
+	entries     []marketEntry
+	partial     bool
+	hasAvatars  bool
+	remoteIcons bool
 }
 
 func marketResponse(entries []marketEntry, err error) (*marketResults, error) {
 	if err != nil && len(entries) == 0 {
 		return nil, errors.New("市场读取失败，点击重试")
 	}
-	return &marketResults{entries: entries, partial: err != nil}, nil
+	hasAvatars := slices.ContainsFunc(entries, func(item marketEntry) bool {
+		return marketAvatar.MatchString(item.iconURL())
+	})
+	return &marketResults{entries: entries, partial: err != nil, hasAvatars: hasAvatars}, nil
 }
 
 func (d *Library) OpenResourceMarket(lib *ResourceLibrary, kind string) {
@@ -108,7 +133,7 @@ func (d *Library) openMarket(lib *ResourceLibrary, kind, dir string, done func(s
 	}
 	var query string
 	var results core.Dataset[marketResults]
-	var details marketDetails
+	details := make(marketDetails)
 	title, hint := "技能市场", "输入关键词，回车搜索"
 	if kind == "MCP 服务" {
 		title, hint = "添加 MCP 服务", "搜索市场或粘贴 MCP、npm、PyPI 地址"
@@ -150,9 +175,10 @@ func (d *Library) openMarket(lib *ResourceLibrary, kind, dir string, done func(s
 				widgets.Empty(c, "暂无匹配项目")
 				return
 			}
+			page.iconChoice(c, details)
 			widgets.List(c.Key(page), nil, len(page.entries), func(i int) {
 				item := page.entries[i]
-				icon := details.populate(d.Runtime, &item)
+				icon := details.populate(d.Runtime, &item, page.remoteIcons)
 				item.row(c.Key(i), kind, icon, func() {
 					d.openMarketEntry(lib, project, item, done)
 				})

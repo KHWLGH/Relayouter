@@ -59,7 +59,8 @@ func (d *Editor) SettingView(c *ui.Context, v *Configuration) {
 		return
 	}
 	if v == nil || d.Settings.Issue != "" {
-		v = &Configuration{localOnly: true, Fields: append(localFields(), resourceSyncField), providerIssue: "尚未检查", pluginIssue: "尚未检查"}
+		fields := append(localFields(), displayFields(d.Display)...)
+		v = &Configuration{localOnly: true, Fields: append(fields, resourceSyncField), providerIssue: "尚未检查", pluginIssue: "尚未检查"}
 	}
 	d.settingsView(c, v)
 }
@@ -209,6 +210,7 @@ func (d *Editor) groupSettings(c *ui.Context, v *Configuration, group, query str
 	case group == "隐私与安全" && !v.localOnly:
 		link("会话读取权限", "按 Agent 设置", "Agent 会话权限", func() { d.Host.Visit("Advanced", "会话权限") })
 		link("网关会话记录", "保留时间与空间上限", "网关会话保留天数 网关会话空间上限 gatewayKeepDays gatewayKeepMB 清除记录", func() { d.Host.GatewayRecording() })
+		link("MCP 服务遥测", "在 MCP 管理中调整", "关闭遥测 隐私 telemetry", func() { d.Host.OpenMCPPrivacy() })
 		link("请求归档", "保存位置与容量", "archive 请求响应", d.archiveSettings)
 		d.maskSettingsLink(c, v, query, begin)
 	case group == "网络与共享" && !v.localOnly:
@@ -239,7 +241,10 @@ func (d *Editor) groupSettings(c *ui.Context, v *Configuration, group, query str
 		begin()
 		d.fieldRows(c, fields, width)
 	}
-	if group == "托盘" && !v.localOnly {
+	if v.displayIssue != "" && (group == "托盘" || group == "通用") && query == "" {
+		widgets.Paragraph(c, "无法读取本机外观和托盘偏好，"+v.displayIssue)
+	}
+	if group == "托盘" && v.displayIssue == "" && (!v.localOnly || d.Display != nil) {
 		if query == "" {
 			d.Host.TraySettings(c, width)
 		} else {
@@ -334,7 +339,7 @@ func (d *Editor) diagnosticSummary(v *Configuration) string {
 		"Magpie " + gateway.Version,
 		runtime.GOOS + "/" + runtime.GOARCH + " " + runtime.Version(),
 		d.Host.GatewayStatus(),
-		"Magpie 配置 " + check(d.Settings.Issue),
+		"共享配置 " + check(d.Settings.Issue),
 	}
 	if !v.localOnly {
 		lines = append(lines, "供应商配置 "+check(v.providerIssue), "插件配置 "+check(v.pluginIssue))
@@ -359,7 +364,7 @@ func (d *Editor) diagnostics(c *ui.Context, v *Configuration) {
 	if v.localOnly {
 		status = widgets.Fallback(d.Settings.Issue, "读取中")
 	}
-	settingStatus(c, "Magpie 配置", status)
+	settingStatus(c, "共享配置", status)
 	settingStatus(c, "供应商配置", widgets.Fallback(v.providerIssue, "读取正常"))
 	settingStatus(c, "插件配置", widgets.Fallback(v.pluginIssue, "读取正常"))
 	settingHeading(c, "本机用量索引")

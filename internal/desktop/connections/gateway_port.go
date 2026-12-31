@@ -126,7 +126,7 @@ func movePort(ctx context.Context, run *core.LocalGateway, expected string, next
 	}
 	if run == nil {
 		if gateway.Running() {
-			return result, errors.New("当前由其他 Magpie 进程提供网关，请在该进程中更改端口")
+			return result, errors.New("当前由其他进程提供网关，请在该进程中更改端口")
 		}
 	} else if run.Server == nil || !gatewayBoundAt(run.Server.Addr(), expected, current.LAN) {
 		return result, core.ErrChanged

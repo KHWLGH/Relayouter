@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/relayouter/internal/appupdate"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/testenv"
@@ -41,16 +42,27 @@ func proxyRowsForTest(t *testing.T) []proxyRow {
 }
 
 func TestUpdateProxy(t *testing.T) {
-	proxyFixture(t)
+	rows := proxyFixture(t)
 	widgets.LoadDesign()
 	h := &providerEditorHost{t: t}
 	d := Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}
+	check := func(want, magpie string) {
+		t.Helper()
+		if got, err := appupdate.LoadProxy(); err != nil || got != want || settings.Load().UpdateProxy != magpie {
+			t.Fatal("wrong independent update proxy", err)
+		}
+	}
 	d.EditUpdateProxy()
 	form := modelSheetTester(h.sheet)
 	editorClick(t, form, "跟随全局设置")
 	editorClick(t, form, "选择连接方式 @east")
-	if _, err := h.sheet.Apply(t.Context()); err != nil || settings.Load().UpdateProxy != "@east" {
-		t.Fatal("failed to save named update proxy", err)
+	applyModelSheet(t, h.sheet)
+	check("@east", "")
+	if !strings.Contains(proxyRowsForTest(t)[0].uses, "Relayouter 更新") {
+		t.Fatal("missing named update proxy reference")
+	}
+	if err := editProxyDraft(rows[0]).save(t.Context(), rows, true); err == nil || !strings.Contains(err.Error(), "Relayouter 更新") {
+		t.Fatal("stale deletion removed the selected proxy", err)
 	}
 	d.EditUpdateProxy()
 	form = modelSheetTester(h.sheet)
@@ -65,8 +77,72 @@ func TestUpdateProxy(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.sheet.Apply(t.Context()); !errors.Is(err, core.ErrChanged) || settings.Load().UpdateProxy != "@west" {
+	stale := h.sheet
+	applyModelSheet(t, h.sheet)
+	check("direct", "@west")
+	if _, err := stale.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
 		t.Fatal("stale proxy edit was accepted", err)
+	}
+	if err := editProxyDraft(rows[0]).save(t.Context(), rows, true); err != nil {
+		t.Fatal("former choice still blocked deletion", err)
+	}
+	if err := editProxyDraft(rows[1]).save(t.Context(), rows, true); err == nil || !strings.Contains(err.Error(), "Magpie") {
+		t.Fatal("deleted Magpie's own proxy", err)
+	}
+}
+
+func TestUpdateProxyCustomAndInherited(t *testing.T) {
+	proxyFixture(t)
+	widgets.LoadDesign()
+	h := &providerEditorHost{t: t}
+	d := Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}
+	d.EditUpdateProxy()
+	form := modelSheetTester(h.sheet)
+	editorClick(t, form, "跟随全局设置")
+	editorClick(t, form, "选择连接方式 custom")
+	const address = "socks5h://user:private-login@proxy.invalid:1080"
+	changeModelField(t, form, "代理地址", address)
+	applyModelSheet(t, h.sheet)
+	d.EditUpdateProxy()
+	form = modelSheetTester(h.sheet)
+	if form.HasText("private-") || form.HasText(".invalid") {
+		t.Fatal("saved custom proxy exposed in sheet")
+	}
+	editorClick(t, form, "更换代理地址")
+	changeModelField(t, form, "代理地址", "https://user:private-bad@invalid:70000")
+	if _, err := h.sheet.Apply(t.Context()); err == nil || strings.Contains(err.Error(), "private-") {
+		t.Fatal("invalid custom proxy accepted or disclosed")
+	}
+	editorClick(t, form, "撤销代理更改")
+	applyModelSheet(t, h.sheet)
+	if choice, err := appupdate.LoadProxy(); err != nil || choice != address || settings.Ref().UpdateProxyCustom != "" {
+		t.Fatal("undo lost the address or copied it to shared settings", err)
+	}
+	if err := settings.Edit(func(s *settings.Settings) error {
+		s.Proxies = append(s.Proxies, settings.NamedProxy{ID: "pool", Name: "Pool", Members: []string{"east", "west"}})
+		s.Proxy = "@pool"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, rotate := range []bool{true, false} {
+		d.EditUpdateProxy()
+		form = modelSheetTester(h.sheet)
+		editorClick(t, form, "自定义地址")
+		editorClick(t, form, "跟随全局设置")
+		if err := settings.Edit(func(s *settings.Settings) error {
+			if rotate {
+				s.Proxies[1].Pass = "private-new"
+			} else {
+				s.Proxy = "@west"
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.sheet.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
+			t.Fatal("inherited an unreviewed proxy or group member", err)
+		}
 	}
 }
 

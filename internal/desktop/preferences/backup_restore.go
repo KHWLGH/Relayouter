@@ -151,7 +151,7 @@ func (d *Editor) backupImportSheet(name string, bundle backup.Bundle) *core.Shee
 	}, Success: d.showRestoreReport}
 }
 
-// AutoStatus admits only Magpie backup names with a verified bundle. Bind
+// AutoStatus admits only known backup names with a verified bundle. Bind
 // the confirmation to the folder, record and exact file the user inspected.
 func readAutoFile(dir string, selected backup.AutoBackup) ([]byte, error) {
 	v := backup.AutoStatus()

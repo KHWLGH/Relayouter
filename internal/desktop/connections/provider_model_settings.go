@@ -76,7 +76,7 @@ func (d *Manager) modelMapping(p ProviderInfo, m widgets.Item) {
 				}
 				widgets.Input(c, "本地模型 ID", original, &value).Label("输入本地模型 ID")
 				widgets.KeyValue(c, "网关模型 ID", p.ID+"/"+widgets.Fallback(strings.TrimSpace(value), original))
-				widgets.Paragraph(c, "Agent、路由组、网关密钥和用量记录使用本地 ID。Magpie 会迁移相关引用，向供应商请求时沿用原有映射。留空恢复原始 ID。")
+				widgets.Paragraph(c, "Agent、路由组、网关密钥和用量记录使用本地 ID。保存后会迁移相关引用，向供应商请求时沿用原有映射。留空恢复原始 ID。")
 				if len(p.patterns) != 0 {
 					widgets.Paragraph(c, "现有自动匹配条件将按新 ID 重新匹配。")
 				}

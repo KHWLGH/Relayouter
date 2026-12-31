@@ -54,6 +54,8 @@ type desktop struct {
 	trayCopiedUntil                      time.Time
 	quitting, quitOnClose, manualGateway bool
 	allowCodexRestart                    bool
+	network                              core.NetworkPrefs
+	stopPrices                           context.CancelFunc
 	openAtLogin                          bool
 	gatewayDone                          chan struct{}
 	externalGateway                      bool

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
@@ -26,7 +27,7 @@ func (details marketDetails) discard() {
 	clear(details)
 }
 
-func (details marketDetails) load(runtime *core.Runtime, key string, read func() marketDetail) marketDetail {
+func (details marketDetails) load(runtime *core.Runtime, key string, read func(context.Context) marketDetail) marketDetail {
 	if data := details[key]; data != nil {
 		if data.Data != nil {
 			return *data.Data
@@ -43,22 +44,44 @@ func (details marketDetails) load(runtime *core.Runtime, key string, read func()
 		data := &core.Dataset[marketDetail]{}
 		details[key] = data
 		core.LoadData(runtime, data, false, func(ctx context.Context) (*marketDetail, error) {
-			value := read()
+			value := read(ctx)
 			return &value, ctx.Err()
 		})
 	}
 	return marketDetail{}
 }
 
-func (details *marketDetails) populate(runtime *core.Runtime, item *marketEntry) ui.ImageSource {
-	if *details == nil {
-		*details = make(marketDetails)
+func (item marketEntry) iconURL() string {
+	if item.skill != nil {
+		return item.skill.Icon
 	}
-	var icon string
+	if item.server != nil {
+		return item.server.Icon
+	}
+	return ""
+}
+
+func (page *marketResults) iconChoice(c *ui.Context, details marketDetails) {
+	if !page.hasAvatars {
+		return
+	}
+	widgets.SwitchRow(c, "仅为本次结果从 GitHub 补全头像", page.remoteIcons, false, func(on bool) {
+		page.remoteIcons = on
+		// Retry local misses on opt-in and cancel outstanding downloads on opt-out.
+		for key, data := range details {
+			if strings.HasPrefix(key, "icon:") && (data.Data == nil || data.Data.icon == nil) {
+				core.DiscardData(data)
+				delete(details, key)
+			}
+		}
+	})
+	widgets.Label(c, "默认使用本地图标。开启后，GitHub 可看到作者账号和你的 IP 地址。", 12, widgets.Body).MarginY(4)
+}
+
+func (details marketDetails) populate(runtime *core.Runtime, item *marketEntry, remote bool) ui.ImageSource {
 	if s := item.skill; s != nil {
-		icon = s.Icon
 		if id := s.ID; s.Description == "" && id != "" {
-			detail := details.load(runtime, "about:"+id, func() marketDetail {
+			detail := details.load(runtime, "about:"+id, func(context.Context) marketDetail {
 				return marketDetail{description: bundleText(library.SkillsAbout([]string{id})[id])}
 			})
 			if detail.description != "" {
@@ -67,19 +90,16 @@ func (details *marketDetails) populate(runtime *core.Runtime, item *marketEntry)
 				item.skill = &copy
 			}
 		}
-	} else if item.server != nil {
-		icon = item.server.Icon
 	}
-	if icon == "" {
+	icon := item.iconURL()
+	if icon == "" || len(icon) > 4096 {
 		return nil
 	}
-	return details.load(runtime, "icon:"+icon, func() marketDetail {
-		data, _, err := library.Icon(icon)
-		if err != nil {
-			return marketDetail{}
+	return details.load(runtime, "icon:"+icon, func(ctx context.Context) marketDetail {
+		if remote {
+			return marketDetail{icon: loadMarketIcon(ctx, icon, gateway.PublicClient().Transport)}
 		}
-		image, _ := widgets.DecodeBrand(data)
-		return marketDetail{icon: image}
+		return marketDetail{icon: loadMarketIcon(ctx, icon, nil)}
 	}).icon
 }
 

@@ -182,7 +182,7 @@ func (v *proxyDraft) proxyFields(c *ui.Context) {
 		if !v.before.hasKey || v.key.replace {
 			providerField(c, "SSH 私钥", "可选，填写完整的多行私钥", &v.key.text).Multiline(true).Password().Height(72)
 		}
-		providerHint(c, "首次连接时由 Magpie 记录服务器主机密钥。")
+		providerHint(c, "首次连接时记录服务器主机密钥。")
 	}
 }
 

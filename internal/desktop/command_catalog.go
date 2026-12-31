@@ -31,6 +31,7 @@ func (d *desktop) settingCommands(f *commandFinder) {
 		{"模型名称格式", "模型与路由", "plainNames modelNameFormat 供应商在前"},
 		{"来源地址限制", "网络与共享", "IP 白名单 MAGPIE_ALLOW_IPS"},
 		{"快速面板额度", "托盘", "固定账号 窗口 跟随活跃账号 隐藏供应商"},
+		{"MCP 服务遥测", "隐私与安全", "请求本机服务关闭遥测 telemetry"},
 		{"会话读取权限", "隐私与安全", "会话权限 读取权限"},
 		{"请求归档", "隐私与安全", "archive 保存位置 容量"},
 	} {

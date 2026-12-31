@@ -207,8 +207,12 @@ func (a AgentInfo) telemetrySetting(t *agent.Telemetry, all bool) agentSetting {
 	switch {
 	case err != nil || state.Error != "":
 		field.value = "无法读取本机配置"
-	case all || state.All:
-		field.value = "由全局设置控制"
+	case all && !state.Off:
+		field.value = "全局停用尚未生效，请检查本机配置"
+	case state.All:
+		field.value = "已由全局设置停用"
+	case all:
+		field.value = "已在本机配置中停用"
 	case state.Off && len(state.Own) == len(state.Keys):
 		field.value = "已在本机配置中停用"
 	default:

@@ -42,6 +42,21 @@ func (d *desktop) LocalSetting(c *ui.Context, field preferences.Preference) {
 		d.localToggle(c, field.Title, &d.quitOnClose)
 	case "autoGateway":
 		d.localToggle(c, field.Title, &d.manualGateway)
+	case "autoPrices":
+		d.networkSwitch(c, field.Title, d.network.Prices, func(on bool) {
+			d.network.Prices = on
+			d.updatePriceTask()
+		})
+	case "autoFX":
+		d.networkSwitch(c, field.Title, !d.network.DisableFX, func(on bool) {
+			d.network.DisableFX = !on
+			d.applyNetwork()
+		})
+	case "egress":
+		d.networkSwitch(c, field.Title, d.network.Region, func(on bool) {
+			d.network.Region = on
+			d.applyNetwork()
+		})
 	case "allowCodexRestart":
 		d.codexRestartSetting(c, field.Title)
 	case "resourceSync":
@@ -74,7 +89,7 @@ func (d *desktop) codexRestartSetting(c *ui.Context, title string) {
 	if locked {
 		hint = "环境变量 RELAYOUTER_NO_CODEX_RESTART 已关闭自动重启。"
 	} else if d.allowCodexRestart {
-		hint = "接入或断开时，Magpie 可能重启本机其他配置目录的 Codex 后台服务。"
+		hint = "接入或断开时，内置网关可能重启本机其他配置目录的 Codex 后台服务。"
 	}
 	ui.Text(c, hint).FontSize(13).TextColor(widgets.Body).FillWidth().MarginY(8).PaddingX(widgets.SettingInset)
 }

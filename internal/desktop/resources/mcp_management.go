@@ -143,6 +143,16 @@ func (d *Library) confirmMCP(lib *ResourceLibrary, title, note string, done func
 	}, Success: done})
 }
 
+func (d *Library) OpenMCPPrivacy() {
+	d.Host.Prepare("MCP 管理", func(ctx context.Context) (*core.Sheet, error) {
+		lib, err := ReadLibrary(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return d.hubSheet(lib), nil
+	})
+}
+
 func (d *Library) hubSettings(lib *ResourceLibrary) {
 	d.Host.PromptSheet(d.hubSheet(lib))
 }

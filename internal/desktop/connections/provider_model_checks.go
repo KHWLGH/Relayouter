@@ -165,7 +165,7 @@ func (p ProviderInfo) checkModelsOn(ctx context.Context, ids []string, pick stri
 		case live.Decides() && !live.AsksDecideModels() && live.DecidesModel(id):
 			skip(id, "已跳过，决策接口不支持单独测试")
 		case disabled(live.ID, id) != "":
-			skip(id, "已跳过，已在 Magpie 中禁用")
+			skip(id, "已跳过，已在本机禁用")
 		default:
 			ask = append(ask, id)
 		}

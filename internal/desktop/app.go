@@ -8,7 +8,6 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"github.com/yetone/magpie/internal/backup"
 	"github.com/yetone/magpie/internal/fx"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/settings"
@@ -56,6 +55,9 @@ func Run() {
 	d := newDesktop()
 	d.updatedStart = pending
 	gateway.WhileServing = append(gateway.WhileServing, d.KeepResourceSync)
+	if !backgroundAutomation {
+		gateway.WhileServing = append(gateway.WhileServing, preferences.RunAutoBackup)
+	}
 	d.Ctx, d.originalCache = ctx, os.Getenv("XDG_CACHE_HOME")
 	d.Section, d.Tab, d.Query = "01-Usage", "概览", stats.Query{Period: usage.Today}
 	mygo.App.OnSecondInstance(func([]string, string) { d.revealWindow() })
@@ -63,6 +65,7 @@ func Run() {
 	mygo.App.OnQuitCanceled(func() { d.quitting = false })
 	mygo.App.WhenReady(func() {
 		d.loadPreferences()
+		d.applyNetwork()
 		if skipped != "" {
 			d.Updates.Options.Skipped = skipped
 			d.SavePreferences()
@@ -72,7 +75,7 @@ func Run() {
 			d.Tell(recoveryErr.Error())
 		}
 		backend.AllowCodexRestart(d.allowCodexRestart)
-		prefs := settings.Ref()
+		prefs := d.readDisplay()
 		d.loadAppearance(prefs)
 		stopAppearance := mygo.Theme.OnUpdated(d.applyAppearance)
 		d.preferredPeriod = periodAt(d.Options.LastRange, time.Now().In(usage.Zone("")))
@@ -93,7 +96,6 @@ func Run() {
 		_ = d.Win.SetIcon(assets.Icon)
 		if !backgroundAutomation {
 			d.installTray()
-			go backup.RunAuto(ctx)
 			d.StartUpdates()
 		}
 		d.loadTrayPreferences(prefs)
@@ -141,10 +143,7 @@ func Run() {
 		d.Foreground = d.Win.IsFocused()
 		d.Win.OnFocus(func() {
 			d.refreshLoginItem()
-			if s := settings.RefWhole(); s != nil {
-				d.loadAppearance(s)
-				d.loadTrayPreferences(s)
-			}
+			d.refreshDisplay(settings.RefWhole())
 			d.resumeMonitor()
 		})
 		d.Win.OnBlur(d.pauseMonitor)
@@ -280,6 +279,9 @@ func (d *desktop) SelectTab(tab string) {
 }
 
 func (d *desktop) ApplyUnits(u *widgets.DisplayUnits) {
+	if d.Display != nil {
+		u.SetTrayCurrency(d.Display.TrayCurrency)
+	}
 	widgets.UsageUnits.Store(u)
 	if u.Rate.CNYPerUSD == 0 || !u.Rate.Stale() || d.Win == nil {
 		return

@@ -130,7 +130,7 @@ func (d *Explorer) quickFilters(c *ui.Context, p *stats.Page) {
 		for i, v := range sources {
 			src = append(src, widgets.NamedValue{Value: v.id, Name: v.name})
 			if i == 0 {
-				src = append(src, widgets.NamedValue{Value: "scoped", Name: "经 Magpie"})
+				src = append(src, widgets.NamedValue{Value: "scoped", Name: "经网关"})
 			}
 		}
 		source := d.Query.Source

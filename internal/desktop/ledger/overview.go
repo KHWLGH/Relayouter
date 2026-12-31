@@ -33,7 +33,7 @@ func (d *Explorer) Overview(c *ui.Context, width float32) {
 				widgets.Heading(c, "这段时间没有计入用量的请求")
 				note := "统计网关、应用上报和已授权的本机会话"
 				if d.Options.Through {
-					note = "当前只统计经 Magpie 和应用上报的请求"
+					note = "当前只统计经网关 和应用上报的请求"
 				}
 				widgets.Label(c, note, 14, widgets.Body)
 			})
@@ -115,7 +115,7 @@ func (d *Explorer) Overview(c *ui.Context, width float32) {
 	d.breakdown(c, p)
 	widgets.Row(c, 62).Gap(18).Children(func() {
 		widgets.TextAction(c, "直连请求", func() { q := d.Base(); q.Source = usage.SourceSession; d.Host.Requests(q) }).PaddingY(10).Children(func() {
-			widgets.Label(c, "查看未经过 Magpie 的请求", 14, widgets.Body)
+			widgets.Label(c, "查看未经过网关 的请求", 14, widgets.Body)
 		})
 		ui.Spacer(c)
 		widgets.Button(c, "年度回顾", false, func() {
@@ -188,7 +188,7 @@ func (d *Explorer) TokenMenu(m *ui.Menu) {
 }
 
 func (d *Explorer) scopeMenu(m *ui.Menu) {
-	for i, name := range []string{"全部来源", "经 Magpie 及应用上报"} {
+	for i, name := range []string{"全部来源", "经网关 及应用上报"} {
 		through := i == 1
 		if m.Item(name).Radio(d.Options.Through == through).Chosen() {
 			d.Options.Through = through
@@ -239,7 +239,7 @@ func (d *Explorer) banner(c *ui.Context, p *stats.Page, width, h float32) {
 		}
 		source := "全部来源"
 		if d.Options.Through {
-			source = "经 Magpie"
+			source = "经网关"
 		}
 		// Reserve the wires at the top and just the distant pole at the bottom.
 		ui.Row(c).Absolute().Left(inset).MaxWidth(width - inset - 1.9*h).Top(h * .065).
@@ -252,7 +252,7 @@ func (d *Explorer) banner(c *ui.Context, p *stats.Page, width, h float32) {
 				menu           func(*ui.Menu)
 			}{
 				{"Token 口径", cacheLabel, "切换是否计入缓存读写", &d.Options.WithCache, d.TokenMenu},
-				{"统计来源", source, "切换全部来源与仅经 Magpie 及应用上报", &d.Options.Through, d.scopeMenu},
+				{"统计来源", source, "切换全部来源与仅经网关 及应用上报", &d.Options.Through, d.scopeMenu},
 			} {
 				b := ui.ButtonBase(c.Key(v.key)).Label(v.key).Height(29).Shrink(0).Gap(6).PaddingX(4).Radius(3).Cursor(ui.CursorPointer)
 				if b.Hovered() {

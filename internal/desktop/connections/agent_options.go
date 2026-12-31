@@ -27,10 +27,10 @@ var agentFieldNames = map[string]string{
 
 var agentValueNames = map[string]map[string]string{
 	"codex/scope":            {"": "整个 Codex", "profile": "仅 codex -p magpie"},
-	"codex/login":            {"switch": "ChatGPT 额度用尽后切至网关", "api": "Magpie API", "gateway": "始终使用 Magpie 网关"},
+	"codex/login":            {"switch": "ChatGPT 额度用尽后切至网关", "api": "网关 API", "gateway": "始终使用网关"},
 	"codex/statusline":       {"on": "显示额度"},
 	"claude/statusline":      {"on": "显示额度"},
-	"claude/login":           {"": "Magpie 密钥", "claudeai": "保留 claude.ai 登录"},
+	"claude/login":           {"": "网关密钥", "claudeai": "保留 claude.ai 登录"},
 	"claude/permission_mode": {"default": "默认", "acceptEdits": "允许编辑", "plan": "计划模式", "auto": "自动", "dontAsk": "拒绝未授权操作", "bypassPermissions": "跳过权限确认"},
 	"claude/ultracode":       {"on": "开启"},
 	"opencode/protocol":      {"": "随模型选择"},

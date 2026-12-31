@@ -11,10 +11,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/yetone/magpie/internal/artifact"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/testenv"
 )
 
@@ -101,12 +103,115 @@ func TestArtifactCreationAndCatalog(t *testing.T) {
 	}
 }
 
+func TestArtifactShareServiceChoice(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
+	// The upstream default is disabled under go test. Exercise the same
+	// destination as production without ever approving an upload to it.
+	t.Setenv("MAGPIE_SHARE_SITE", magpieShareSite)
+	a, err := artifact.PublishPage(artifact.Publish{
+		Title: "调研表", Page: []byte("<p>Notes</p>"), Capabilities: artifact.Capabilities{"db": json.RawMessage(`{}`)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &workHost{}
+	d := Library{Host: h}
+	d.shareArtifact(a)
+	view := editorView(h.sheet)
+	if !view.HasText("Magpie 默认服务（https://usemagpie.ai）") || !view.HasText("局域网") {
+		t.Fatal("sharing needs a named destination and a LAN option", view.Texts())
+	}
+	groupTestClick(t, view, "发布最新版本")
+	confirmation := h.sheet
+	body := strings.Join(editorView(confirmation).Texts(), " ")
+	for _, text := range []string{"Magpie 默认服务", magpieShareSite, "调研表", "v1", "附件", "数据库", "持有链接"} {
+		if !strings.Contains(body, text) {
+			t.Fatal("missing confirmation detail", text, body)
+		}
+	}
+	d.shareArtifact(a)
+	groupTestClick(t, editorView(h.sheet), "分享服务器")
+	view = editorView(h.sheet)
+	if !h.sheet.Back || !strings.Contains(strings.Join(view.Texts(), " "), "MAGPIE_SHARE_SITE 优先") {
+		t.Fatal("missing environment override or return path", view.Texts())
+	}
+	t.Setenv("MAGPIE_SHARE_SITE", "")
+	if _, err := h.sheet.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("saved under a changed environment", err)
+	}
+	d.editShareSite(a)
+	const site = "https://share.example.org/team"
+	enterEditorText(t, editorView(h.sheet), "自托管地址", site+"/")
+	saved, err := h.sheet.Apply(t.Context())
+	if err != nil || saved != site || artifact.ShareSite() != site {
+		t.Fatal("custom site was not saved", saved, err)
+	}
+	h.sheet.Success(saved)
+	if h.sheet.Title != "分享作品" || !editorView(h.sheet).HasText("自定义分享服务（"+site+"）") {
+		t.Fatal("saving must return to the updated sharing sheet")
+	}
+	if _, err := confirmation.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("old confirmation accepted a different destination", err)
+	}
+	for _, address := range []string{"https://user:secret@example.org", site + "?key=secret", site + "#secret", "http://example.org", "///"} {
+		d.editShareSite(nil)
+		enterEditorText(t, editorView(h.sheet), "自托管地址", address)
+		if _, err := h.sheet.Apply(t.Context()); err == nil || artifact.ConfiguredShareSite() != site {
+			t.Fatal("unsafe base URL was saved")
+		}
+	}
+	d.editShareSite(nil)
+	enterEditorText(t, editorView(h.sheet), "自托管地址", " ")
+	if reset, err := h.sheet.Apply(t.Context()); err != nil || reset != magpieShareSite || artifact.ConfiguredShareSite() != "" {
+		t.Fatal("clearing the custom site did not restore the stated default", reset, err)
+	}
+	t.Setenv("MAGPIE_SHARE_SITE", site+"?key=private-fixture")
+	d.shareArtifact(a)
+	view = editorView(h.sheet)
+	if view.HasText("发布最新版本") || strings.Contains(strings.Join(view.Texts(), " "), "private-fixture") || !view.HasText("局域网") {
+		t.Fatal("unsafe site exposed credentials, allowed an upload or hid LAN sharing")
+	}
+}
+
+func TestArtifactLegacyShareDestination(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
+	t.Setenv("MAGPIE_SHARE_SITE", "https://new.example.org")
+	a, err := artifact.PublishPage(artifact.Publish{Title: "旧链接", Page: []byte("<p>First</p>")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err = artifact.PublishPage(artifact.Publish{ID: a.ID, Page: []byte("<p>Second</p>")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &workHost{}
+	d := Library{Host: h}
+	for _, site := range []string{magpieShareSite, "https://old.example.org/team"} {
+		share := fmt.Sprintf(`{"id":"abcdefghijklmnop","url":"%s/a/abcdefghijklmnop","token":"private-owner","version":1}`, site)
+		if err := os.WriteFile(filepath.Join(artifact.Dir(), a.ID, "share.json"), []byte(share), 0600); err != nil {
+			t.Fatal(err)
+		}
+		d.shareArtifact(a)
+		groupTestClick(t, editorView(h.sheet), "更新分享")
+		body := strings.Join(editorView(h.sheet).Texts(), " ")
+		if !strings.Contains(body, site) || !strings.Contains(body, "已有访问权限") ||
+			strings.Contains(body, "new.example.org") || strings.Contains(body, "private-owner") {
+			t.Fatal("update confirmation did not identify the original service safely")
+		}
+	}
+}
+
 func TestArtifactSharingOnLocalSite(t *testing.T) {
 	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
 	const shareID = "abcdefghijklmnop"
 	const page = "<!doctype html><p>Local preview</p>"
 	const route = "/api/shares/" + shareID
+	var requests atomic.Int32
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == route+"/bundle" && r.Method == http.MethodGet {
 			fmt.Fprintf(w, `{"title":"本机导入","files":[{"path":"index.html","contentBase64":%q}]}`, base64.StdEncoding.EncodeToString([]byte(page)))
@@ -145,13 +250,22 @@ func TestArtifactSharingOnLocalSite(t *testing.T) {
 	}
 	h := &workHost{}
 	d := Library{Host: h, ArtifactTab: "已分享"}
-	d.publishArtifact(a, before)
+	d.shareArtifact(a)
+	groupTestClick(t, editorView(h.sheet), "发布最新版本")
+	body := strings.Join(editorView(h.sheet).Texts(), " ")
+	if requests.Load() != 0 || !strings.Contains(body, site.URL) || h.sheet.Submit != "确认上传并发布" {
+		t.Fatal("online publication must wait for explicit destination confirmation", body)
+	}
 	if _, err := h.sheet.Apply(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	shared, err := readPublicShare(a.ID)
 	if err != nil || shared.address != site.URL+"/a/"+shareID || !errors.Is(before.check(a.ID), core.ErrChanged) {
 		t.Fatalf("publish or conflict detection failed: %v", err)
+	}
+	t.Setenv("MAGPIE_SHARE_SITE", "https://other.example.org")
+	if err := shared.check(a.ID); err != nil || shared.site != site.URL {
+		t.Fatal("new site moved an existing share", err)
 	}
 	d.shareAccess(a, shared)
 	if h.sheet.Title != "访问权限" {
@@ -172,6 +286,7 @@ func TestArtifactSharingOnLocalSite(t *testing.T) {
 	if err := artifact.Unshare(t.Context(), a.ID); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("MAGPIE_SHARE_SITE", site.URL)
 	if err := before.check(a.ID); err != nil {
 		t.Fatalf("failed to revoke share: %v", err)
 	}

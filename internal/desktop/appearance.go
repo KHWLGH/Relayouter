@@ -4,6 +4,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/relayouter/internal/clientprefs"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
 
@@ -12,8 +13,8 @@ type appearance struct {
 	onTop                  bool
 }
 
-// A restore can change the theme, display units, reminders and pinned
-// accounts in one operation while the settings window stays focused.
+// A restore can change display units and reminders while the settings
+// window stays focused.
 func (d *desktop) ApplyRestoredSettings() {
 	d.InvalidateSettings()
 	s, err := settings.RefChecked()
@@ -21,21 +22,63 @@ func (d *desktop) ApplyRestoredSettings() {
 		d.Tell("无法重新读取恢复后的配置")
 		return
 	}
-	d.loadAppearance(s)
-	d.loadTrayPreferences(s)
+	d.refreshDisplay(s)
 	d.ApplyUnits(widgets.ReadUnits(s))
 	if d.trayPanel != nil {
 		d.trayPanel.Invalidate()
 	}
 }
 
-func (d *desktop) loadAppearance(s *settings.Settings) {
-	if d.monitors != nil {
+func (d *desktop) readDisplay() *clientprefs.Display {
+	previous := d.Display
+	var p *clientprefs.Display
+	var err error
+	if previous == nil {
+		p, err = clientprefs.LoadOrMigrate(d.LegacyNight)
+	} else {
+		// Once loaded, a missing file during an external edit is a read
+		// failure, not permission to import another client's settings.
+		p, err = clientprefs.Load()
+	}
+	if err != nil {
+		d.Tell("无法读取或保存外观和托盘偏好，请检查配置文件后重试")
+		if previous != nil {
+			return previous
+		}
+		if p != nil {
+			// The legacy choices were readable but could not be persisted.
+			return p
+		}
+		defaults := settings.Defaults()
+		if d.LegacyNight {
+			defaults.Theme = "dark"
+		}
+		return clientprefs.FromSettings(&defaults)
+	}
+	d.LegacyNight = false
+	d.SetDisplay(p)
+	if previous == nil || previous.TrayCurrency != p.TrayCurrency {
+		if units := widgets.UsageUnits.Load(); units != nil {
+			updated := *units
+			d.ApplyUnits(&updated)
+		}
+	}
+	return p
+}
+
+func (d *desktop) refreshDisplay(s *settings.Settings) *clientprefs.Display {
+	if d.monitors != nil && s != nil {
 		d.monitors.SettingsChanged(s)
 	}
+	p := d.readDisplay()
+	d.loadAppearance(p)
+	d.loadTrayPreferences(p)
+	return p
+}
+
+func (d *desktop) loadAppearance(s *clientprefs.Display) {
 	old := d.appearance
 	d.ReduceMotion = s.ReduceMotion
-	d.ThemeMode = s.Theme
 	d.appearance = appearance{contrast: s.Contrast, onTop: s.OnTop}
 	if s.UIFont != nil {
 		d.appearance.family = s.UIFont.Family
@@ -43,12 +86,7 @@ func (d *desktop) loadAppearance(s *settings.Settings) {
 	if s.CodeFont != nil {
 		d.appearance.mono = s.CodeFont.Family
 	}
-	// Earlier versions had a local night switch. Keep it until the first
-	// explicit theme choice, without writing to Magpie during startup.
-	if s.Theme != "system" {
-		d.LegacyNight = false
-	}
-	source := mygo.ThemeSource(d.SelectedTheme())
+	source := mygo.ThemeSource(s.Theme)
 	if d.Win != nil && d.appearance == old && mygo.Theme.Source() == source {
 		return
 	}
@@ -82,22 +120,17 @@ func (d *desktop) ChangeDisplay(key, message string, apply func() error) {
 	d.writeChange(message, func() error {
 		err := apply()
 		switch key {
-		case "currency", "totalCurrency", "chineseUnits", "trayCurrency":
+		case "currency", "totalCurrency", "chineseUnits":
 			units = widgets.ReadUnits(settings.Ref())
 		}
 		return err
 	}, func(ok bool) {
-		if ok && key == "theme" && d.LegacyNight {
-			d.LegacyNight = false
-			d.SavePreferences()
-		}
+		s := settings.RefWhole()
+		d.refreshDisplay(s)
 		if units != nil {
 			d.ApplyUnits(units)
 		}
-		s := settings.Ref()
-		d.loadAppearance(s)
-		d.loadTrayPreferences(s)
-		if ok && !d.Settings.Busy && d.Settings.Data != nil {
+		if ok && s != nil && !d.Settings.Busy && d.Settings.Data != nil {
 			d.UpdateDisplayField(s, key)
 			return
 		}
@@ -115,7 +148,7 @@ func (d *desktop) pinButton(c *ui.Context) {
 		title, color = "取消窗口置顶", widgets.Reverse
 	}
 	button := widgets.Tip(c, widgets.Action(c, title, func() {
-		d.ChangeDisplay("onTop", "已"+title, func() error { return settings.SetOnTop(!on) })
+		d.TogglePin(on, "已"+title)
 	}).Size(27, 25), title).Disabled(d.Saving)
 	if on {
 		button.Background(widgets.Ink)

@@ -6,11 +6,14 @@ import (
 	"sync"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/fonts"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/masking"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/settingsapi"
+	"github.com/yetone/magpie/relayouter/internal/clientprefs"
+	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
 
@@ -43,6 +46,9 @@ func localFields() []Preference {
 		{Key: "startAtLogin", Category: "通用", Title: "登录系统时启动 Relayouter", local: true, aliases: "开机自启 登录启动 启动项 本机偏好 autostart startup boot"},
 		{Key: "closeToTray", Category: "托盘", Title: "关闭窗口后驻留托盘", local: true, aliases: "退出 隐藏窗口"},
 		{Key: "autoGateway", Category: "网络与共享", Title: "启动时自动运行内置网关", local: true, aliases: "自动运行网关"},
+		{Key: "autoPrices", Category: "隐私与安全", Title: "自动更新模型价格", local: true, aliases: "models.dev 外部网络访问"},
+		{Key: "autoFX", Category: "隐私与安全", Title: "按需更新美元汇率", local: true, aliases: "open.er-api.com 人民币 汇率 外部网络访问"},
+		{Key: "egress", Category: "隐私与安全", Title: "后台检测 Claude 出口地区", local: true, aliases: "Anthropic 代理 IP 外部网络访问"},
 		{Key: "allowCodexRestart", Category: "网络与共享", Title: "允许内置网关重启 Codex 后台服务", local: true, aliases: "重启 Codex"},
 		{Key: "refreshEvery", Category: "用量与通知", Title: "自动检查本机用量", local: true, aliases: "刷新间隔 同步账本"},
 	}
@@ -50,18 +56,28 @@ func localFields() []Preference {
 
 func (f Preference) SearchTerms() string { return f.aliases }
 
+// SettingsFields builds a catalog or preview from one supplied snapshot.
+// The live editor passes its independent display choices to settingsFields.
 func SettingsFields(s settings.Settings) []Preference {
-	fields := append(localFields(),
-		Preference{Key: "openInTray", Category: "托盘", Title: "启动时仅显示托盘图标", Inline: s.OpenInTray},
+	return settingsFields(s, clientprefs.FromSettings(&s))
+}
+
+func settingsFields(s settings.Settings, display *clientprefs.Display) []Preference {
+	fields := append(localFields(), displayFields(display)...)
+	fields = append(fields,
 		Preference{Key: "quotaReads", Category: "用量与通知", Title: "额度读取", Inline: s.QuotaReads},
 		Preference{Key: "claudeReads", Category: "用量与通知", Title: "Claude 额度读取", Inline: s.ClaudeReads},
 		Preference{Key: "quotaEvery", Category: "用量与通知", Title: "后台查询间隔（分钟）", Inline: s.QuotaEvery},
+		Preference{Key: "agentTelemetryOff", Category: "隐私与安全", Title: "统一停用 Agent 厂商遥测", Inline: s.AgentTelemetryOff, aliases: "隐私 telemetry 数据收集"},
 		Preference{Key: "accountDiscovery", Category: "隐私与安全", Title: "发现订阅账号", Inline: !settings.AccountDiscoveryOffIn(&s),
 			aliases: "订阅账户发现 订阅账号发现 登录状态 备份登录状态 noAccountDiscovery MAGPIE_NO_ACCOUNTS"},
 	)
 	// Only expose settings with a Relayouter control. Other clients can add
 	// keys to settingsapi.Keys independently of this desktop.
 	for _, key := range settingsapi.Keys {
+		if _, local := displayKeys[key]; local {
+			continue
+		}
 		meta, supported := SettingLabels[key]
 		if !supported {
 			continue
@@ -72,14 +88,8 @@ func SettingsFields(s settings.Settings) []Preference {
 		}
 		f := Preference{Key: key, Category: meta.Category, Title: meta.Title}
 		switch key {
-		case "theme":
-			f.aliases = "深色模式 暗色模式 夜间模式 浅色模式 黑暗模式 外观 皮肤 dark light darkmode"
-		case "reduceMotion":
-			f.aliases = "动画 动效 animation"
 		case "searcherThen":
 			f.aliases = "备用模型 搜索引擎 联网搜索 备选 搜索顺序"
-		case "contrast":
-			f.aliases = "高对比度 标准对比度 无障碍 看不清"
 		case settings.ClockCodexWarm, settings.ClockClaudeWarm:
 			f.aliases = "多次预热时间 定时预热"
 			f.Value = warmupLabel(raw.([]string))
@@ -142,6 +152,9 @@ func (d *Editor) SettingsSearch(c *ui.Context) {
 // A successful display edit changes one control. Keep the loaded session
 // and permission lists and the scroll position of the editor.
 func (d *Editor) UpdateDisplayField(s *settings.Settings, key string) {
+	if _, local := displayKeys[key]; local {
+		return // SetDisplay already refreshed every local control.
+	}
 	for i := range d.Settings.Data.Fields {
 		field := &d.Settings.Data.Fields[i]
 		if field.Key != key {
@@ -150,13 +163,6 @@ func (d *Editor) UpdateDisplayField(s *settings.Settings, key string) {
 		field.Inline, _ = settingsapi.Value(*s, key)
 		return
 	}
-}
-
-func (d *Editor) SelectedTheme() string {
-	if d.LegacyNight && d.ThemeMode == "system" {
-		return "dark"
-	}
-	return widgets.Fallback(d.ThemeMode, "system")
 }
 
 func (d *Editor) fontRow(c *ui.Context, field Preference, face *fonts.Face) {
@@ -198,7 +204,22 @@ func settingValue(f Preference, value string) json.RawMessage {
 func (d *Editor) chooseSetting(f Preference, value string) {
 	apply := func() error { return saveSetting(f.Key, f.Inline, settingValue(f, value)) }
 	message := "已更新" + f.Title
+	if _, local := displayKeys[f.Key]; local {
+		d.Host.ChangeDisplay(f.Key, message, apply)
+		return
+	}
 	switch f.Key {
+	case "agentTelemetryOff":
+		d.Host.ChangeAfter(message, func() error {
+			current, err := settings.LoadChecked()
+			if err != nil {
+				return err
+			}
+			if current.AgentTelemetryOff != f.Inline {
+				return core.ErrChanged
+			}
+			return agent.SetTelemetryAll(value == "true")
+		}, nil)
 	case "accountDiscovery":
 		d.Host.ChangeAfter(message, func() error {
 			return setAccountDiscovery(f.Inline.(bool), value == "true")
@@ -230,8 +251,7 @@ func (d *Editor) chooseSetting(f Preference, value string) {
 				d.Host.ClearContext()
 			}
 		})
-	case "theme", "contrast", "reduceMotion", "uiFont", "codeFont", "currency", "totalCurrency", "chineseUnits",
-		"openInTray", "tray", "trayNoNumber", "trayNoCost", "trayPace", "trayUsageEvery", "trayCurrency",
+	case "currency", "totalCurrency", "chineseUnits",
 		"quotaReads", "claudeReads", "quotaEvery", "usageAlert", "resetReminder", "balanceAlert", "turnDoneAlert", "maskAlert", "checkinAlertOff":
 		d.Host.ChangeDisplay(f.Key, message, apply)
 	case "dayStart":

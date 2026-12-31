@@ -443,7 +443,7 @@ func (d *Manager) providerModels(c *ui.Context, p ProviderInfo) {
 			widgets.SelectValue(c, "模型范围", p.Mode, modelModes, choose).Width(pickerWidth).Disabled(busy)
 		} else {
 			widgets.Tip(c, widgets.ChoiceBar(c, "模型范围", p.Mode, modelModes, busy, choose),
-				"默认使用 Magpie 推荐范围，选择「仅统计」停用全部模型")
+				"默认使用内核推荐范围，选择「仅统计」停用全部模型")
 		}
 		ui.Spacer(c)
 		widgets.PickValue(c, "模型筛选", "sort", widgets.NameOf(modelFilters, list.filter), list.filter, modelFilters,
@@ -709,7 +709,7 @@ func (d *Manager) modelProtocol(p ProviderInfo, m widgets.Item) {
 		if len(options) == 1 && current == "" {
 			return &core.Sheet{Title: "模型 API 协议", Body: func(c *ui.Context) {
 				widgets.KeyValue(c, "模型", m.ID)
-				widgets.Paragraph(c, "此供应商由 Magpie 自动选择协议。配置多个可选的 API 地址后可按模型指定协议。")
+				widgets.Paragraph(c, "此供应商由网关自动选择协议。配置多个可选的 API 地址后可按模型指定协议。")
 			}}, ctx.Err()
 		}
 		return &core.Sheet{Title: "模型 API 协议", Body: func(c *ui.Context) {

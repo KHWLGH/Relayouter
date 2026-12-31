@@ -109,7 +109,7 @@ func (d *Manager) ctxModeChange(a AgentInfo, t ctxModeTarget, verb, latest strin
 		return toolMessage("Context Mode", "此操作不可用，请刷新后重试。")
 	}
 	if t.Get {
-		impact += "\n\n本机缺少 claude 命令，将先从 Anthropic 下载 Claude Code 到 Magpie 缓存。"
+		impact += "\n\n本机缺少 claude 命令，将先从 Anthropic 下载 Claude Code 到本机缓存。"
 	}
 	if verb != "停用" {
 		impact += "\n\n可能在插件文件中写入 Node.js 的路径。"

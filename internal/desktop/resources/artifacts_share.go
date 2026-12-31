@@ -14,6 +14,23 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
 
+// For display and pre-Site links only. New uploads follow artifact.ShareSite.
+const magpieShareSite = "https://usemagpie.ai"
+
+func validShareSite(site string) bool {
+	return site != "" && core.PublicEndpoint(site) && !strings.ContainsAny(site, "?#\\") && !bundleSourceCredentials(site)
+}
+
+func shareSiteLabel(site string) (string, bool) {
+	if !validShareSite(site) {
+		return "分享服务器地址无效，请检查设置或 MAGPIE_SHARE_SITE。", false
+	}
+	if strings.EqualFold(strings.TrimRight(site, "/"), magpieShareSite) {
+		return "Magpie 默认服务（" + site + "）", true
+	}
+	return "自定义分享服务（" + site + "）", true
+}
+
 // The UI needs the published version and public link, never the owner token.
 type publicShare struct {
 	address, site string
@@ -25,7 +42,18 @@ func readPublicShare(id string) (publicShare, error) {
 	if err != nil || s == nil {
 		return publicShare{site: artifact.ShareSite()}, err
 	}
-	return publicShare{s.URL, widgets.Fallback(s.Site, s.URL), s.Version}, nil
+	site := s.Site
+	if site == "" {
+		// Older links predate Site. Their page host can differ from the
+		// upload service, and changing settings doesn't move an existing link.
+		if base, ok := strings.CutSuffix(s.URL, "/a/"+s.ID); ok {
+			site = base
+			if base == "https://magpieusercontent.com" {
+				site = magpieShareSite
+			}
+		}
+	}
+	return publicShare{s.URL, site, s.Version}, nil
 }
 
 func (s publicShare) check(id string) error {
@@ -46,14 +74,19 @@ func (d *Library) shareArtifact(a *artifact.Artifact) {
 		if err != nil {
 			return nil, err
 		}
+		destination, canPublish := shareSiteLabel(s.site)
 		return &core.Sheet{Title: "分享作品", Body: func(c *ui.Context) {
 			widgets.Heading(c, a.Title)
-			widgets.SectionLabel(c, "分享链接")
+			widgets.SectionLabel(c, "在线分享")
+			widgets.Paragraph(c, destination)
 			if s.address == "" {
-				widgets.LinkRow(c, "发布最新版本", s.site, func() { d.publishArtifact(a, s) })
+				if canPublish {
+					widgets.LinkRow(c, "发布最新版本", "确认上传后生成链接", func() { d.publishArtifact(a, s) })
+				}
+				widgets.LinkRow(c, "分享服务器", "设置自托管地址", func() { d.editShareSite(a) })
 			} else {
 				widgets.LinkRow(c, fmt.Sprintf("复制 v%d 链接", s.version), s.address, func() { d.CopyText(s.address) })
-				if v := a.Latest(); v != nil && v.N != s.version {
+				if v := a.Latest(); v != nil && v.N != s.version && canPublish {
 					widgets.LinkRow(c, "更新分享", fmt.Sprintf("发布到 v%d", v.N), func() { d.publishArtifact(a, s) })
 				}
 				widgets.LinkRow(c, "以所有者身份打开", "在浏览器中查看", func() { d.openOwnerLink(a.ID, s) })
@@ -93,8 +126,21 @@ func (d *Library) confirmShare(a *artifact.Artifact, title, body, verb string, c
 }
 
 func (d *Library) publishArtifact(a *artifact.Artifact, s publicShare) {
-	body := fmt.Sprintf("将「%s」的 v%d 上传至 %s 并通过链接分享。", a.Title, a.Latest().N, s.site)
-	d.confirmShare(a, "发布作品", body, "发布", func(ctx context.Context) (string, error) {
+	v := a.Latest()
+	destination, canPublish := shareSiteLabel(s.site)
+	body := fmt.Sprintf("将「%s」v%d 的标题、简介、页面文件和附件上传到%s。", a.Title, v.N, destination)
+	if v.Capabilities.Has("db") {
+		body += "此版本还会上传作品的数据库内容。"
+	}
+	if s.address == "" {
+		body += "\n默认情况下，持有链接的人可以访问作品。发布后可在「管理访问权限」中限制访问。"
+	} else {
+		body += "\n原链接将显示新版本，沿用已有访问权限。"
+	}
+	d.confirmShare(a, "发布作品", body, "确认上传并发布", func(ctx context.Context) (string, error) {
+		if !canPublish {
+			return "", errors.New("请先检查分享服务器地址")
+		}
 		if err := s.check(a.ID); err != nil {
 			return "", err
 		}

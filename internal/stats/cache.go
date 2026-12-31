@@ -30,7 +30,6 @@ func Open() (Cache, error) {
 	if err != nil {
 		return Cache{}, err
 	}
-	appdir.UseExecutable("")
 	// Magpie may persist the initial session permissions on first access.
 	// Resolve them against its original cache before fingerprinting the ledger.
 	sessions.SettleReads()
@@ -44,33 +43,25 @@ func Open() (Cache, error) {
 	return c, nil
 }
 
-// UpdatePrices runs on the query worker so a catalog read never delays the
-// window. Fall back to Magpie's embedded prices on a fresh installation.
+// Import a valid installed catalog only on first use. A subsequent local
+// refresh must never be overwritten by another client's price cache.
 func (c Cache) UpdatePrices() error {
-	src, err := os.Stat(c.originalCatalog)
-	if errors.Is(err, os.ErrNotExist) {
-		catalog.Seed()
-		return nil
-	}
-	if err != nil {
-		return err
-	}
 	path := catalog.CachePath()
-	if dst, err := os.Stat(path); err == nil && dst.Size() == src.Size() && dst.ModTime().Equal(src.ModTime()) {
+	if _, err := os.Stat(path); err == nil {
 		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	data, err := os.ReadFile(c.originalCatalog)
-	if err != nil {
-		return err
-	}
-	if !json.Valid(data) {
-		return errors.New("模型价格目录暂时无法解析")
+	if err != nil || !json.Valid(data) {
+		catalog.Seed()
+		return nil
 	}
 	if err := writeAtomic(path, data); err != nil {
 		return err
 	}
 	catalog.Reset()
-	return os.Chtimes(path, src.ModTime(), src.ModTime())
+	return nil
 }
 
 // Start with Magpie's packed log and the call frames of readable sessions.

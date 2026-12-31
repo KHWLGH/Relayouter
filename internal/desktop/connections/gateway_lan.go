@@ -214,11 +214,11 @@ func (d *Manager) gatewayLANSheet(run *core.LocalGateway, before gatewayLANState
 				transport = "HTTPS（需客户端证书）"
 			}
 			widgets.KeyValue(c, "远程连接", transport)
-			widgets.Paragraph(c, "网关将在所有网络接口上监听，包括本机的公网接口。其他设备须使用已启用的网关密钥，首次开启时 Magpie 会创建默认密钥。")
+			widgets.Paragraph(c, "网关将在所有网络接口上监听，包括本机的公网接口。其他设备须使用已启用的网关密钥，首次开启时会创建默认密钥。")
 		} else {
 			widgets.Paragraph(c, "其他设备将无法再通过局域网直连。已有网关密钥仍可在本机使用。")
 		}
-		widgets.Paragraph(c, "Magpie 会同步已接入且通过网络访问的 Agent。本机客户端继续使用 "+before.savedAddr()+"。")
+		widgets.Paragraph(c, "网关会同步已接入且通过网络访问的 Agent。本机客户端继续使用 "+before.savedAddr()+"。")
 	}, Apply: func(ctx context.Context) (string, error) {
 		if !d.gatewayEditorCurrent(run) {
 			return "", core.ErrChanged

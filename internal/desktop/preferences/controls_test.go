@@ -3,6 +3,10 @@ package preferences
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +15,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/settingsapi"
+	"github.com/yetone/magpie/relayouter/internal/clientprefs"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/testenv"
 )
@@ -79,23 +84,132 @@ func TestAllowanceSettings(t *testing.T) {
 	}
 }
 
+func isolateDisplay(t *testing.T) {
+	t.Helper()
+	testenv.IsolateAccounts(t)
+	root := filepath.Dir(settings.Dir())
+	t.Setenv("APPDATA", root)
+	if dir, err := os.UserConfigDir(); err != nil || dir != root {
+		t.Fatal("expected an isolated Relayouter profile", err)
+	}
+}
+
+func loadDisplay(t *testing.T) *clientprefs.Display {
+	t.Helper()
+	p, err := clientprefs.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+type displayHost struct {
+	Host
+	t *testing.T
+}
+
+func (h displayHost) ChangeDisplay(key, message string, apply func() error) {
+	h.t.Helper()
+	if err := apply(); err != nil {
+		h.t.Fatal(key, err)
+	}
+}
+
+func TestDisplayControlsRoundTrip(t *testing.T) {
+	isolateDisplay(t)
+	shared := settings.Defaults()
+	if err := settings.Save(shared); err != nil {
+		t.Fatal(err)
+	}
+	p, err := clientprefs.LoadOrMigrate(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &Editor{Host: displayHost{t: t}}
+	d.Settings.Data = &Configuration{Fields: settingsFields(shared, p)}
+	choices := map[string]string{
+		"theme": "dark", "contrast": "more", "reduceMotion": "true", "openInTray": "true",
+		"tray": "window", "trayUsageEvery": "10", "trayNoNumber": "true",
+		"trayPace": "true", "trayNoCost": "true", "trayCurrency": "cny",
+	}
+	for _, f := range d.Settings.Data.Fields {
+		if choice, ok := choices[f.Key]; ok {
+			d.chooseSetting(f, choice)
+		}
+	}
+	d.TogglePin(false, "置顶窗口")
+	d.SaveTray("trayUsages", p.TrayUsages, []string{"one|*"})
+	current := loadDisplay(t)
+	if !current.OnTop || !slices.Equal(current.TrayUsages, []string{"one|*"}) {
+		t.Fatal("pin button or tray selection skipped the local writer")
+	}
+	d.SetDisplay(current)
+	v, err := ReadSettings(t.Context())
+	if err != nil || v.displayIssue != "" {
+		t.Fatal("could not reopen settings", err)
+	}
+	for _, rows := range [][]Preference{d.Settings.Data.Fields, v.Fields} {
+		found := 0
+		for _, f := range rows {
+			if want, ok := choices[f.Key]; ok {
+				found++
+				if fmt.Sprint(f.Inline) != want {
+					t.Fatalf("%s: got %v, want %s", f.Key, f.Inline, want)
+				}
+			}
+		}
+		if found != len(choices) {
+			t.Fatalf("found %d local controls, want %d", found, len(choices))
+		}
+	}
+	original, err := settings.LoadChecked()
+	if err != nil || !reflect.DeepEqual(clientprefs.FromSettings(&original), p) {
+		t.Fatal("local controls changed the shared configuration", err)
+	}
+	for key, invalid := range map[string]string{
+		"theme": `"invalid"`, "tray": `"invalid"`, "trayUsageEvery": "7", "contrast": `"bad"`,
+		"uiFont": `{"family":"test"}`, "reduceMotion": "null", "trayCurrency": `"bad"`,
+	} {
+		if err := saveSetting(key, displayValue(current, key), json.RawMessage(invalid)); err == nil {
+			t.Fatal("accepted invalid choice", key)
+		}
+	}
+	if !reflect.DeepEqual(loadDisplay(t), current) {
+		t.Fatal("invalid edits changed saved choices")
+	}
+	d.Settings.Data = &Configuration{Fields: settingsFields(shared, nil), displayIssue: "damaged"}
+	for _, field := range d.Settings.Data.Fields {
+		if _, local := displayKeys[field.Key]; local {
+			t.Fatal("unreadable local file exposed a shared value", field.Key)
+		}
+	}
+	d.SetDisplay(current)
+	if d.Settings.Data.displayIssue != "" || !slices.ContainsFunc(d.Settings.Data.Fields, func(f Preference) bool {
+		return f.Key == "theme" && f.Inline == "dark"
+	}) {
+		t.Fatal("repaired local preferences did not restore the controls")
+	}
+}
+
 func TestFontAndThemeSettings(t *testing.T) {
-	testenv.IsolateMagpie(t)
-	editor := &Editor{ThemeMode: "system", LegacyNight: true}
-	if editor.SelectedTheme() != "dark" {
+	isolateDisplay(t)
+	p, err := clientprefs.LoadOrMigrate(true)
+	if err != nil || p.Theme != "dark" {
 		t.Fatal("lost legacy local night preference")
 	}
-	editor.ThemeMode = "light"
-	if editor.SelectedTheme() != "light" {
-		t.Fatal("explicit saved theme ignored")
+	if err := saveSetting("theme", "dark", json.RawMessage(`"system"`)); err != nil {
+		t.Fatal(err)
+	}
+	if p, err = clientprefs.LoadOrMigrate(true); err != nil || p.Theme != "system" {
+		t.Fatal("legacy night overrode an explicit theme reset", err)
 	}
 	for _, key := range []string{"uiFont", "codeFont"} {
-		fields := SettingsFields(settings.Defaults())
+		fields := settingsFields(settings.Defaults(), p)
 		field := fields[slices.IndexFunc(fields, func(f Preference) bool { return f.Key == key })]
 		if err := saveSetting(key, field.Inline, settingValue(field, "Consolas")); err != nil {
 			t.Fatal(err)
 		}
-		latest := settings.Load()
+		latest := loadDisplay(t)
 		face := latest.UIFont
 		if key == "codeFont" {
 			face = latest.CodeFont
@@ -106,14 +220,17 @@ func TestFontAndThemeSettings(t *testing.T) {
 		if err := saveSetting(key, face, settingValue(field, "")); err != nil {
 			t.Fatal(err)
 		}
-		if s := settings.Load(); s.UIFont != nil || s.CodeFont != nil {
+		if s := loadDisplay(t); s.UIFont != nil || s.CodeFont != nil {
 			t.Fatal("reset did not return to the default fonts")
 		}
+	}
+	if _, err := os.Stat(settings.Path()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("local selections created Magpie settings", err)
 	}
 }
 
 func TestInlineSetting(t *testing.T) {
-	testenv.IsolateMagpie(t)
+	isolateDisplay(t)
 	initial, err := settings.LoadChecked()
 	if err != nil {
 		t.Fatal(err)
@@ -129,17 +246,19 @@ func TestInlineSetting(t *testing.T) {
 	if err := saveSetting("noBird", old, raw); !errors.Is(err, core.ErrChanged) {
 		t.Fatal("stale setting update accepted", err)
 	}
-	current, err := settings.LoadChecked()
+	current, err := clientprefs.LoadOrMigrate(false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	theme, _ := settingsapi.Value(current, "theme")
-	if err := saveSetting("theme", theme, json.RawMessage(`"dark"`)); err != nil {
+	before, err := os.ReadFile(settings.Path())
+	if err != nil {
 		t.Fatal(err)
 	}
-	current, err = settings.LoadChecked()
-	if err != nil || current.Theme != "dark" {
-		t.Fatal("picker value not saved", err)
+	if err := saveSetting("theme", current.Theme, json.RawMessage(`"dark"`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveSetting("theme", current.Theme, json.RawMessage(`"light"`)); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("stale theme accepted", err)
 	}
 	if err := saveSetting("openInTray", false, json.RawMessage("true")); err != nil {
 		t.Fatal(err)
@@ -147,21 +266,27 @@ func TestInlineSetting(t *testing.T) {
 	if err := saveSetting("tray", current.Tray, json.RawMessage(`"window"`)); err != nil {
 		t.Fatal(err)
 	}
-	current, err = settings.LoadChecked()
-	if err != nil || !current.OpenInTray || current.Tray != "window" {
-		t.Fatal("tray preferences did not survive a general setting update", err)
+	current = loadDisplay(t)
+	if !current.OpenInTray || current.Tray != "window" || current.Theme != "dark" {
+		t.Fatal("theme and tray preferences did not survive another edit")
+	}
+	if after, err := os.ReadFile(settings.Path()); err != nil || string(after) != string(before) {
+		t.Fatal("local selections changed Magpie settings", err)
 	}
 }
 
 func TestTrayChoicesRoundTrip(t *testing.T) {
-	testenv.IsolateMagpie(t)
+	isolateDisplay(t)
 	initial := settings.Defaults()
 	initial.TrayUsage = "first|legacy"
 	initial.PanelUsageHidden = []string{"private"}
 	if err := settings.Save(initial); err != nil {
 		t.Fatal(err)
 	}
-	s := settings.Load()
+	s, err := clientprefs.LoadOrMigrate(false)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := saveSetting("trayUsages", s.TrayUsages, json.RawMessage(`["second|account","first|legacy"]`)); err != nil {
 		t.Fatal(err)
 	}
@@ -171,17 +296,20 @@ func TestTrayChoicesRoundTrip(t *testing.T) {
 	if err := saveSetting("trayNoCost", false, json.RawMessage("true")); err != nil {
 		t.Fatal(err)
 	}
-	s = settings.Load()
-	if !s.TrayNoCost || s.TrayUsage != "second|account" || !slices.Equal(s.TrayWindows["second"], []string{"7d"}) || !slices.Equal(s.PanelUsageHidden, initial.PanelUsageHidden) {
+	s = loadDisplay(t)
+	if !s.TrayNoCost || !slices.Equal(s.TrayUsages, []string{"second|account", "first|legacy"}) || !slices.Equal(s.TrayWindows["second"], []string{"7d"}) || !slices.Equal(s.PanelUsageHidden, initial.PanelUsageHidden) {
 		t.Fatal("tray preferences lost while editing another option")
+	}
+	if err := saveSetting("trayWindows", s.TrayWindows, json.RawMessage(`{}`)); err != nil || len(loadDisplay(t).TrayWindows) != 0 {
+		t.Fatal("tray window reset retained a provider", err)
 	}
 	if err := saveSetting("trayUsages", s.TrayUsages, json.RawMessage("[]")); err != nil {
 		t.Fatal(err)
 	}
-	if s = settings.Load(); len(s.TrayUsages) != 0 || s.TrayUsage != "" {
+	if s = loadDisplay(t); len(s.TrayUsages) != 0 {
 		t.Fatal("legacy alias brought back an unpinned account")
 	}
-	if err := saveSetting("panelUsageHidden", s.PanelUsageHidden, json.RawMessage("[]")); err != nil || len(settings.Load().PanelUsageHidden) != 0 {
+	if err := saveSetting("panelUsageHidden", s.PanelUsageHidden, json.RawMessage("[]")); err != nil || len(loadDisplay(t).PanelUsageHidden) != 0 {
 		t.Fatal("hidden provider could not be restored", err)
 	}
 	if err := saveSetting("panelUsageHidden", s.PanelUsageHidden, json.RawMessage("[]")); !errors.Is(err, core.ErrChanged) {

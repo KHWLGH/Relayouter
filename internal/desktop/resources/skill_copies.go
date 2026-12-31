@@ -311,7 +311,7 @@ func (d *Library) confirmSkillCopy(lib *ResourceLibrary, plan *skillCopyPlan, fr
 			widgets.Paragraph(c, "所选副本将完整替换资源库版。原资源库版会备份，以后更新时会按本地改动处理。")
 		}
 		widgets.KeyValue(c, "持有副本的 Agent", strings.Join(affected, "、"))
-		widgets.Paragraph(c, "Magpie 会备份可接管的同名副本，给对应 Agent 分配统一版本。共用目录的其他使用者也会受到影响。")
+		widgets.Paragraph(c, "将备份可接管的同名副本，给对应 Agent 分配统一版本。共用目录的其他使用者也会受到影响。")
 		widgets.KeyValue(c, "备份目录", library.BackupDir())
 		widgets.Paragraph(c, syncScope("技能"))
 	}, Apply: func(ctx context.Context) (string, error) {
@@ -351,7 +351,7 @@ func (lib *ResourceLibrary) mergeSkillCopies(ctx context.Context, plan *skillCop
 	}
 	res, err := library.PickSkillCopy(plan.name, from)
 	if res == nil {
-		return nil, errors.New("合并中断，请检查资源库、Agent 目录和 Magpie 备份后重新扫描")
+		return nil, errors.New("合并中断，请检查资源库、Agent 目录和本机备份后重新扫描")
 	}
 	return res, err
 }

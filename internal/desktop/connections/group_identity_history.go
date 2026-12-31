@@ -29,7 +29,7 @@ func (d *Manager) groupHistory(before groupSnapshot) (*core.Sheet, error) {
 	sheet.Body = func(c *ui.Context) {
 		widgets.KeyValue(c, "路由组 ID", id)
 		if len(versions) == 0 {
-			widgets.Paragraph(c, "暂无历史版本。Magpie 会在保存路由组设置时记录版本。")
+			widgets.Paragraph(c, "暂无历史版本。保存路由组设置时会记录版本。")
 			return
 		}
 		widgets.Rule(c)
@@ -96,7 +96,7 @@ func (d *Manager) restoreGroup(before groupSnapshot, versions []provider.GroupVe
 		widgets.KeyValue(c, "当前", groupVersionSummary(current))
 		widgets.KeyValue(c, fmt.Sprintf("v%d", v.V), groupVersionSummary(v.Group))
 		if v.Kind == "found" {
-			widgets.Paragraph(c, "将恢复为 Magpie 现在自动发现的组。实际成员取决于当前模型目录。")
+			widgets.Paragraph(c, "将恢复为当前自动发现的组。实际成员取决于当前模型目录。")
 			return
 		}
 		if changes := groupRestoreChanges(current, v.Group); changes != "" {

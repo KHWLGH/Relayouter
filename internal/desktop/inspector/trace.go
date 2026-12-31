@@ -115,7 +115,7 @@ func (d *Inspector) contextTracePage(c *ui.Context, v *TraceView) {
 			})
 		})
 		widgets.Row(c, 48).Gap(9).Children(func() {
-			widgets.Flex(widgets.Label(c, widgets.Fallback(r.Origin, "客户端")+"  →  "+widgets.Fallback(r.group, "Magpie")+"  →  "+widgets.Fallback(r.Provider, "上游"), 14, widgets.Ink))
+			widgets.Flex(widgets.Label(c, widgets.Fallback(r.Origin, "客户端")+"  →  "+widgets.Fallback(r.group, "网关")+"  →  "+widgets.Fallback(r.Provider, "上游"), 14, widgets.Ink))
 			widgets.Label(c, "首字 "+widgets.Seconds(r.Ttft)+"，总耗时 "+widgets.Seconds(r.Millis), 13, widgets.Body)
 		})
 		d.traceMaskLink(c, r)
@@ -178,7 +178,7 @@ func (d *Inspector) TracePage(c *ui.Context, v *TraceView) {
 			d.traceMaskLink(c, r)
 			d.traceModel(c, r)
 			widgets.Row(c, 84).Gap(8).Children(func() {
-				for i, title := range []string{widgets.Fallback(r.Origin, "客户端"), "Magpie", widgets.Fallback(r.Provider, "等待上游")} {
+				for i, title := range []string{widgets.Fallback(r.Origin, "客户端"), "网关", widgets.Fallback(r.Provider, "等待上游")} {
 					if i != 0 {
 						widgets.Icon(c, "next", 18, widgets.Body)
 					}

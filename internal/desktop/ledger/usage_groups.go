@@ -499,7 +499,7 @@ func (d *Explorer) groupRow(c *ui.Context, kind string, g stats.Group, portion f
 		}
 		if g.Own.Calls > 0 {
 			m.Separator()
-			if m.Item("查看 Magpie 自身调用").Chosen() {
+			if m.Item("查看 网关自身调用").Chosen() {
 				q := d.groupQuery(kind, g)
 				var agents []string
 				for _, agent := range d.Page.Agents {
@@ -538,7 +538,7 @@ func (d *Explorer) groupRow(c *ui.Context, kind string, g stats.Group, portion f
 			ui.Column(c).Grow(1.65).Basis(0).MinWidth(0).Gap(groupLineGap).Children(func() {
 				details := []string{widgets.Number(g.Calls) + " 次请求"}
 				if kind == "Agent" && g.ID == "magpie" {
-					details = append(details, "Magpie 自身调用")
+					details = append(details, "网关自身调用")
 				} else if g.Own.Calls > 0 {
 					details = append(details, "自身调用 "+widgets.Number(g.Own.Calls)+" 次")
 				}
@@ -560,7 +560,7 @@ func (d *Explorer) groupRow(c *ui.Context, kind string, g stats.Group, portion f
 				sub := strings.Join(details, "，")
 				tip := sub
 				if g.Own.Calls > 0 {
-					tip += fmt.Sprintf("\nMagpie 自身调用 %s，%s Token，%s", widgets.Pct(float64(g.Own.Calls)/float64(max(1, g.Calls))), widgets.Number(g.Own.Tokens), widgets.Money(g.Own.Cost, vendor, 4))
+					tip += fmt.Sprintf("\n网关自身调用 %s，%s Token，%s", widgets.Pct(float64(g.Own.Calls)/float64(max(1, g.Calls))), widgets.Number(g.Own.Tokens), widgets.Money(g.Own.Cost, vendor, 4))
 				}
 				if g.Credited > 0 {
 					tip += fmt.Sprintf("\n%g 积分，%d 次有读数", g.Credits, g.Credited)

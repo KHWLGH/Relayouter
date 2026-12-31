@@ -23,13 +23,13 @@ func (d *desktop) boot() {
 		defer close(done)
 		cache, err := stats.Open()
 		pluginErr := backend.LoadPlugins()
-		allowed := backend.AutoStartAllowed()
 		d.Win.Update(func() {
 			if d.Ctx.Err() != nil {
 				return
 			}
 			if err == nil {
 				d.cache = &cache
+				d.updatePriceTask()
 			}
 			d.GatewayBusy = false
 			d.LoadPluginPages(false)
@@ -37,7 +37,7 @@ func (d *desktop) boot() {
 			if pluginErr != nil {
 				d.gatewayError(pluginErr)
 			} else {
-				d.runGateway(allowed && !d.manualGateway)
+				d.runGateway(!d.manualGateway)
 			}
 			d.Refreshing = false
 			d.updatedStart.Confirm()
@@ -145,7 +145,6 @@ func (d *desktop) checkGatewayLater(done chan struct{}) {
 		if d.Ctx.Err() != nil {
 			return
 		}
-		allowed := backend.AutoStartAllowed()
 		d.Win.Update(func() {
 			if d.gatewayDone != done || d.Ctx.Err() != nil || !d.externalGateway && !d.GatewayRetrying {
 				return
@@ -154,7 +153,7 @@ func (d *desktop) checkGatewayLater(done chan struct{}) {
 				d.checkGatewayLater(done)
 				return
 			}
-			start := allowed && !d.manualGateway
+			start := !d.manualGateway
 			if !start && d.GatewayRetrying {
 				d.GatewayRetrying = false
 				d.updateTray()

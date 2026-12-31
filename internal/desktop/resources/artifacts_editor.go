@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -77,20 +78,38 @@ func (d *Library) importArtifact() {
 	}})
 }
 
-func (d *Library) editShareSite() {
+func (d *Library) editShareSite(a *artifact.Artifact) {
 	d.Host.Prepare("分享服务器", func(context.Context) (*core.Sheet, error) {
-		before, active := artifact.ConfiguredShareSite(), artifact.ShareSite()
+		before := artifact.ConfiguredShareSite()
+		active, _ := shareSiteLabel(artifact.ShareSite())
+		override := os.Getenv("MAGPIE_SHARE_SITE")
 		value := before
-		return &core.Sheet{Title: "分享服务器", Body: func(c *ui.Context) {
-			widgets.KeyValue(c, "当前服务器", active)
-			widgets.Input(c, "自托管地址", "留空使用默认服务器", &value)
-			widgets.Paragraph(c, "新分享会使用此地址。已发布的链接仍由原服务器管理。")
+		if !validShareSite(value) {
+			value = ""
+		}
+		form := &core.Sheet{Back: a != nil, Title: "分享服务器", Submit: "保存", Body: func(c *ui.Context) {
+			widgets.SectionLabel(c, "当前服务")
+			widgets.Paragraph(c, active)
+			if override != "" {
+				widgets.Paragraph(c, "环境变量 MAGPIE_SHARE_SITE 优先。移除该变量并重启后，保存的设置才会生效。")
+			}
+			widgets.Input(c, "自托管地址", "https://share.example.com", &value)
+			widgets.Paragraph(c, "填写兼容 Magpie 作品分享接口的服务地址。公网服务需使用 HTTPS。留空恢复 Magpie 默认服务（"+magpieShareSite+"）。")
+			widgets.Paragraph(c, "设置仅用于新分享。已发布的链接仍由原服务器管理。")
 		}, Apply: func(context.Context) (string, error) {
-			if artifact.ConfiguredShareSite() != before {
+			if artifact.ConfiguredShareSite() != before || os.Getenv("MAGPIE_SHARE_SITE") != override {
 				return "", core.ErrChanged
 			}
-			return artifact.SetShareSite(strings.TrimSpace(value))
-		}}, nil
+			site := strings.TrimSpace(value)
+			if site != "" && !validShareSite(site) {
+				return "", errors.New("请输入有效的服务地址，去掉凭据、查询参数和片段")
+			}
+			return artifact.SetShareSite(site)
+		}}
+		if a != nil {
+			form.Success = func(string) { d.shareArtifact(a) }
+		}
+		return form, nil
 	})
 }
 

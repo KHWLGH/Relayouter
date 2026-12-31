@@ -715,6 +715,41 @@ func TestUsagePluginControls(t *testing.T) {
 	}
 }
 
+func TestGatewayStartupMigration(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("APPDATA", root)
+	t.Setenv("XDG_CONFIG_HOME", root)
+	for _, dir := range []string{"Relayouter", "magpie"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	paused := filepath.Join(root, "magpie", "gateway-paused.json")
+	if err := os.WriteFile(paused, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "Relayouter", "window.json")
+	if err := os.WriteFile(path, []byte("{\"Zoom\":110,\"QuitOnClose\":true}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	d := newDesktop()
+	d.loadPreferences()
+	if !d.manualGateway || d.zoomPercent != 110 || !d.quitOnClose || d.prefError != "" {
+		t.Fatal("legacy startup choice or unrelated preferences lost")
+	}
+	d.manualGateway = false
+	d.network.Prices, d.network.Region, d.network.DisableFX = true, true, true
+	d.SavePreferences()
+	reopened := newDesktop()
+	reopened.loadPreferences()
+	if reopened.manualGateway || reopened.network != d.network {
+		t.Fatal("legacy pause overrode a Relayouter preference")
+	}
+	if data, err := os.ReadFile(paused); err != nil || string(data) != "{}" {
+		t.Fatal("modified upstream gateway state")
+	}
+}
+
 func TestDamagedWindowPreferences(t *testing.T) {
 	for _, raw := range []string{`{"ManualGateway":false,`, "null", `{"Zoom":"wrong"}`} {
 		root := t.TempDir()

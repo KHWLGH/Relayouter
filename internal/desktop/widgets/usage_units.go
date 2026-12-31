@@ -40,11 +40,20 @@ func ReadUnits(s *settings.Settings) *DisplayUnits {
 	if u.ByProvider {
 		u.Yuan = provider.YuanPricedSet()
 	}
-	u.trayCNY = s.TrayCostIn() == "cny"
-	if u.totalCNY || u.trayCNY || len(u.Yuan) > 0 {
+	u.trayCNY = u.totalCNY
+	if u.totalCNY || len(u.Yuan) > 0 {
 		u.Rate = fx.Soon()
 	}
 	return u
+}
+
+// Apply the current local override just before publishing a background
+// reader's result. The empty choice follows the shared total currency.
+func (u *DisplayUnits) SetTrayCurrency(currency string) {
+	u.trayCNY = currency == "cny" || currency == "" && u.totalCNY
+	if u.trayCNY && u.Rate.CNYPerUSD == 0 {
+		u.Rate = fx.Soon()
+	}
 }
 
 func (u *DisplayUnits) convert(usd float64, vendor string) (string, float64) {

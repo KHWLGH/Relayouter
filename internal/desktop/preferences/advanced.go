@@ -19,12 +19,15 @@ import (
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/settingsapi"
+	"github.com/yetone/magpie/relayouter/internal/appupdate"
+	"github.com/yetone/magpie/relayouter/internal/clientprefs"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
 
 type Configuration struct {
 	Fields        []Preference
+	displayIssue  string
 	localOnly     bool
 	permissions   []permission
 	future        bool
@@ -62,7 +65,7 @@ type Preference struct {
 	Key, Category, Title, Value string
 	local                       bool
 	aliases                     string
-	// Only simple inline choices are kept, never proxy addresses or telemetry secrets.
+	// Only simple inline choices are kept, never proxy addresses.
 	Inline  any
 	pair    [2]bool
 	options []widgets.NamedValue
@@ -76,17 +79,10 @@ func ReadSettings(ctx context.Context) (*Configuration, error) {
 	v := &Configuration{address: gateway.Addr(), nameFormat: provider.SuffixMode(), ruleCount: len(s.RedactRules),
 		allowCount: len(s.RedactAllow), actionCount: len(s.RedactActions)}
 	v.allowed, v.allowEnv = gateway.AllowIPs()
-	v.Fields = SettingsFields(s)
-	switch {
-	case s.UpdateProxy == "":
-		v.updateProxy = "跟随全局设置"
-	case s.UpdateProxy == "direct":
-		v.updateProxy = "直连"
-	case settings.IsProxyRef(s.UpdateProxy):
-		v.updateProxy = "已保存代理"
-	default:
-		v.updateProxy = "自定义地址"
-	}
+	display, displayErr := clientprefs.Load()
+	v.displayIssue = core.ErrorText(displayErr)
+	v.Fields = settingsFields(s, display)
+	v.updateProxy = appupdate.ProxyLabel()
 	fontOptions()
 	if s.SessionReads != nil {
 		v.future = s.SessionReads.All
@@ -143,8 +139,6 @@ func preferenceValue(key string, v any) string {
 		return "已配置"
 	}
 	switch raw := v.(type) {
-	case settings.OTel:
-		return widgets.EnabledText(raw.Enabled)
 	case bool:
 		return widgets.EnabledText(raw)
 	case []string:
@@ -188,20 +182,23 @@ func saveSetting(key string, old any, value json.RawMessage) error {
 	if !json.Valid(value) {
 		return fmt.Errorf("请检查设置值格式")
 	}
+	switch key {
+	case "noStats", "noUsageStats", "otel", "whatsNew", "noWhatsNew":
+		return core.ErrChanged
+	}
+	if _, ok := displayKeys[key]; ok {
+		return saveDisplaySetting(key, old, value)
+	}
 	// Magpie's general settings merge preserves these machine-local
 	// fields. Change just the requested value under the file lock.
 	switch key {
-	case "openInTray", "quotaReads", "claudeReads", "quotaEvery", "sessionTerminal", "panelUsageHidden":
+	case "quotaReads", "claudeReads", "quotaEvery", "sessionTerminal":
 		return settings.Edit(func(s *settings.Settings) error {
 			current, ok := settingsapi.Value(*s, key)
 			if !ok || !reflect.DeepEqual(current, old) {
 				return core.ErrChanged
 			}
 			switch key {
-			case "panelUsageHidden":
-				return json.Unmarshal(value, &s.PanelUsageHidden)
-			case "openInTray":
-				return json.Unmarshal(value, &s.OpenInTray)
 			case "sessionTerminal":
 				return json.Unmarshal(value, &s.SessionTerminal)
 			case "quotaEvery":
@@ -228,9 +225,6 @@ func saveSetting(key string, old any, value json.RawMessage) error {
 		return provider.SetSuffixMode(mode)
 	}
 	was, ok := settingsapi.Value(latest, key)
-	if key == "whatsNew" {
-		was = latest.WhatsNewWhen()
-	}
 	if !ok || !reflect.DeepEqual(was, old) {
 		return core.ErrChanged
 	}
@@ -265,9 +259,6 @@ func (d *Editor) inlineSetting(c *ui.Context, f Preference, width float32) {
 		}
 		choose := func(value string) { d.chooseSetting(f, value) }
 		current := fmt.Sprint(f.Inline)
-		if f.Key == "theme" && d.LegacyNight && current == "system" {
-			current = "dark"
-		}
 		busy := d.Saving || d.Settings.Busy
 		labelWidth, _ := c.MeasureText(0, ui.Span{Text: f.Title, Size: 14, Font: c.Theme().Font})
 		available := width - 2*widgets.SettingInset - labelWidth - 10
@@ -304,18 +295,15 @@ func (d *Editor) editPreference(field Preference) {
 			return nil, err
 		}
 		text := string(data)
-		var telemetry settings.OTel
 		switch x := orig.(type) {
 		case string:
 			text = x
 		case []string:
 			text = strings.Join(x, "\n")
-		case settings.OTel:
-			telemetry = x
 		}
-		initial, initialTelemetry := text, telemetry
+		initial := text
 		return &core.Sheet{Title: field.Title, Dirty: func() bool {
-			return initial != text || !reflect.DeepEqual(initialTelemetry, telemetry)
+			return initial != text
 		}, Body: func(c *ui.Context) {
 			if key == "timeZone" {
 				widgets.Paragraph(c, "填写时区名称，如 Asia/Shanghai、America/New_York 或 UTC。留空跟随系统。")
@@ -323,13 +311,6 @@ func (d *Editor) editPreference(field Preference) {
 			switch orig.(type) {
 			case []string:
 				widgets.Area(c, "每行一项", &text, 250)
-			case settings.OTel:
-				widgets.Checked(c, "启用 OpenTelemetry", &telemetry.Enabled)
-				widgets.Input(c, "采集地址", "", &telemetry.Endpoint).Password()
-				widgets.Checked(c, "指标", &telemetry.Metrics)
-				widgets.Checked(c, "会话", &telemetry.Sessions)
-				widgets.Checked(c, "请求内容", &telemetry.Bodies)
-				widgets.Checked(c, "记录完整内容", &telemetry.BodiesWhole)
 			case string:
 				e := widgets.Input(c, "设置值", "留空恢复默认", &text)
 				if proxyKey(key) {
@@ -359,8 +340,6 @@ func (d *Editor) editPreference(field Preference) {
 					}
 				}
 				value, _ = json.Marshal(lines)
-			case settings.OTel:
-				value, _ = json.Marshal(telemetry)
 			}
 			return "", saveSetting(key, orig, value)
 		}, Success: func(string) {

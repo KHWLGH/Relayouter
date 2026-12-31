@@ -140,7 +140,7 @@ func (f *pluginInstallForm) body(c *ui.Context) {
 		f.approved.body(c)
 	case f.report != nil:
 		widgets.Paragraph(c, plugin.WithoutUser(f.spec))
-		widgets.Paragraph(c, "Magpie 发现 "+widgets.Number(f.report.Warns())+" 项警告。请核实来源和以下文件后再继续。")
+		widgets.Paragraph(c, "安全检查发现 "+widgets.Number(f.report.Warns())+" 项警告。请核实来源和以下文件后再继续。")
 		for _, finding := range f.report.Findings {
 			if finding.Level == skillscan.Warn {
 				where := finding.File

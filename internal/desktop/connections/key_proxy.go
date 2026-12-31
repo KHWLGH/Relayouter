@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/relayouter/internal/appupdate"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
@@ -84,44 +85,52 @@ func (v *keyProxyDraft) fields(c *ui.Context, s *core.Sheet, original, parent st
 	}
 }
 
-// The named proxy list, groups and password handling are shared with
-// provider overrides. This machine's update route also applies to Magpie.
+// Keep only fingerprints in the sheet, including for the global route.
+// The live custom address is read again under the update proxy lock.
 func (d *Manager) EditUpdateProxy() {
-	d.Host.Prepare("更新代理", func(context.Context) (*core.Sheet, error) {
-		cur, err := settings.RefChecked()
+	d.Host.Prepare("更新代理", func(ctx context.Context) (*core.Sheet, error) {
+		current, err := appupdate.LoadProxy()
 		if err != nil {
+			return nil, err
+		}
+		cur := settings.RefWhole()
+		if cur == nil {
 			return nil, errors.New("无法读取更新代理")
 		}
+		before := sha256.Sum256([]byte(current))
+		global := sha256.Sum256([]byte(cur.Proxy))
 		o := newProviderOptions(&provider.Provider{})
-		v := keyProxyDraft{mode: proxyChoice(cur.UpdateProxy), choices: o.proxies, digests: o.proxyDigests}
+		v := keyProxyDraft{mode: proxyChoice(current), choices: o.proxies, digests: o.proxyDigests}
 		original := v.mode
 		s := &core.Sheet{Title: "更新代理", Submit: "保存代理"}
 		s.Body = func(c *ui.Context) {
 			v.fields(c, s, original, "")
-			providerHint(c, "Relayouter 和 Magpie 共用本机更新代理。")
+			providerHint(c, "仅用于 Relayouter 检查和下载更新。跟随全局设置时使用当前上游代理。")
 		}
 		s.Dirty = func() bool { return v.mode != original || v.mode == "custom" && v.custom.text != "" }
 		s.Apply = func(ctx context.Context) (string, error) {
-			next, err := v.resolve(cur.UpdateProxy, cur.Proxy)
-			if err != nil {
+			keySettingsMu.Lock()
+			defer keySettingsMu.Unlock()
+			if err := ctx.Err(); err != nil {
 				return "", err
 			}
-			return "", settings.Edit(func(latest *settings.Settings) error {
-				if latest.UpdateProxy != cur.UpdateProxy || next == "" && latest.Proxy != cur.Proxy {
-					return core.ErrChanged
+			return "", appupdate.EditProxy(func(live string) (string, error) {
+				latest := settings.RefWhole()
+				if latest == nil || sha256.Sum256([]byte(live)) != before {
+					return "", core.ErrChanged
 				}
-				ref := widgets.Fallback(next, latest.Proxy)
-				if settings.IsProxyRef(ref) {
-					if digest, ok := proxyDigestIn(ref, latest.Proxies); !ok || digest != v.digests[ref] {
-						return core.ErrChanged
-					}
+				if v.mode == "" && sha256.Sum256([]byte(latest.Proxy)) != global {
+					return "", core.ErrChanged
 				}
-				latest.UpdateProxy = next
-				return ctx.Err()
+				next, err := v.resolve(live, latest.Proxy)
+				if err != nil {
+					return "", err
+				}
+				return next, ctx.Err()
 			})
 		}
 		s.Dismiss = func() { v.custom = providerValue{} }
-		return s, nil
+		return s, ctx.Err()
 	})
 }
 

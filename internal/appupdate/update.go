@@ -12,7 +12,6 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/yetone/magpie/internal/backup"
 	"github.com/yetone/magpie/internal/netproxy"
-	"github.com/yetone/magpie/internal/settings"
 	"golang.org/x/mod/semver"
 )
 
@@ -21,6 +20,9 @@ var Feed, Repository string
 
 func Configure(version string) {
 	mygo.App.SetVersion(version)
+	// Take the legacy selection once, even before the first manual check.
+	// The editor and network path retry and surface any local read error.
+	_, _ = LoadProxy()
 	if Feed == "" {
 		return
 	}
@@ -32,14 +34,6 @@ func Configure(version string) {
 	transport.Proxy = netproxy.Func
 	netproxy.TrustEnvRoots(transport)
 	mygo.Updater.SetHTTPClient(&http.Client{Transport: netproxy.Dispatch(transport)})
-}
-
-func withProxy(ctx context.Context) (context.Context, error) {
-	s, err := settings.RefChecked()
-	if err != nil {
-		return ctx, errors.New("无法读取更新代理，请先检查本机配置")
-	}
-	return netproxy.With(ctx, s.UpdateProxy), nil
 }
 
 func Check(ctx context.Context, preview bool) (*mygo.Update, error) {

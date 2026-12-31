@@ -23,7 +23,7 @@ import (
 func TestSyncWebDAVSettingsAndRemoteRestore(t *testing.T) {
 	p, host := backupTestPage(t)
 	const user, password, pass = "test-user", "sample secret", "  separate fixture  "
-	remote, err := backup.Seal(backup.Bundle{Version: 1, Settings: &settings.Settings{Theme: "dark", Name: "remote"}}, pass)
+	remote, err := backup.Seal(backup.Bundle{Version: 1, Settings: &settings.Settings{DayStart: 5, Name: "remote"}}, pass)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestSyncWebDAVSettingsAndRemoteRestore(t *testing.T) {
 		w.Write(remote)
 	}))
 	defer server.Close()
-	if err := settings.Save(settings.Settings{Theme: "light", Name: "local"}); err != nil {
+	if err := settings.Save(settings.Settings{DayStart: 2, Name: "local"}); err != nil {
 		t.Fatal(err)
 	}
 	p.status.Data = &backupStatus{auto: backup.AutoStatus()}
@@ -100,7 +100,7 @@ func TestSyncWebDAVSettingsAndRemoteRestore(t *testing.T) {
 	if !tt.HasText("不含本机设置") || tt.HasText("记忆") || tt.HasText("private") || tt.HasText(user) || tt.HasText(password) || tt.HasText(pass) {
 		t.Fatal("remote restore scope or credential redaction is wrong")
 	}
-	if _, err := form.Apply(t.Context()); err == nil || reads.Load() != 0 || settings.Load().Theme != "light" {
+	if _, err := form.Apply(t.Context()); err == nil || reads.Load() != 0 || settings.Load().DayStart != 2 {
 		t.Fatal("unconfirmed restore wrote or made a request")
 	}
 	scrollBackupField(t, tt, "确认用远端最新版本覆盖本机配置")
@@ -108,7 +108,7 @@ func TestSyncWebDAVSettingsAndRemoteRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	report, err := form.Apply(t.Context())
-	if err != nil || !strings.Contains(report, "偏好设置") || settings.Load().Theme != "dark" || settings.Load().Name != "local" || reads.Load() != 1 {
+	if err != nil || !strings.Contains(report, "偏好设置") || settings.Load().DayStart != 5 || settings.Load().Name != "local" || reads.Load() != 1 {
 		t.Fatal("remote settings restore failed", report, err)
 	}
 	form.Success(report)
@@ -127,7 +127,7 @@ func TestSyncWebDAVSettingsAndRemoteRestore(t *testing.T) {
 	}
 	form = host.sheet
 	report, err = form.Apply(t.Context())
-	if err != nil || report != "偏好设置" || settings.Load().Theme != "light" || localSyncStatus().undo || reads.Load() != 1 {
+	if err != nil || report != "偏好设置" || settings.Load().DayStart != 2 || localSyncStatus().undo || reads.Load() != 1 {
 		t.Fatal("local restore undo failed", err)
 	}
 	form.Success(report)
@@ -235,6 +235,86 @@ func TestSyncWebDAVSaveGuards(t *testing.T) {
 	}
 }
 
+func TestSyncWebDAVPrivateAddress(t *testing.T) {
+	p, host := backupTestPage(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("editing the saved address contacted the server")
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer server.Close()
+	privateURL := strings.Replace(server.URL, "://", "://private-user:private-login@", 1) + "/private-path?token=private-sig%2B&x=1&x=2#private-fragment"
+	cfg := davsync.Config{
+		URL: privateURL, User: "fixture", Password: "private-password", Passphrase: "private-passphrase",
+		AutoEvery: 30, FollowServer: true, Usage: true,
+	}
+	if err := davsync.Configure(cfg); err != nil {
+		t.Fatal(err)
+	}
+	s := localSyncStatus()
+	if strings.Contains(s.server, "private-") || newWebDAVForm(cfg).address != "" {
+		t.Fatal("saved private URL reached the summary or draft")
+	}
+	p.configureWebDAV(s)
+	form := host.sheet
+	tt := ui.NewTester(form.Body, 458, 1300)
+	if tt.HasText("private-") || !tt.HasText("特殊参数") || form.Dirty() {
+		t.Fatal("expected a hidden unchanged address")
+	}
+	for _, label := range []string{"更换 WebDAV 地址", "撤销更换地址", "Agent 配置", "确认保存在本机"} {
+		if err := tt.Click(label); err != nil {
+			t.Fatal(label, err)
+		}
+		tt.Frame()
+		if label == "更换 WebDAV 地址" {
+			fillBackupField(t, tt, "WebDAV 地址", server.URL+"/discard")
+			fillBackupField(t, tt, "服务密码", "discarded-login")
+		}
+		if tt.HasText("private-") {
+			t.Fatal("saved private value reached the editor")
+		}
+	}
+	if _, err := form.Apply(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := davsync.Load()
+	if !ok || got.URL != privateURL || got.Password != cfg.Password || got.Passphrase != cfg.Passphrase ||
+		!got.Agents || !got.FollowServer || !got.Usage || got.AutoEvery != 30 {
+		t.Fatal("scope edit lost saved URL, credentials or schedule")
+	}
+	if _, err := form.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("stale form reused the private URL")
+	}
+	p.configureWebDAV(localSyncStatus())
+	form = host.sheet
+	tt = backupViewport(form.Body, 458, 1300, false, 1)
+	if err := tt.Click("更换 WebDAV 地址"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	fillBackupField(t, tt, "WebDAV 地址", server.URL+"/new")
+	scrollBackupField(t, tt, "确认保存在本机")
+	if err := tt.Click("确认保存在本机"); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"服务密码", "同步口令", "确认同步口令"} {
+		if _, err := form.Apply(t.Context()); err == nil || strings.Contains(err.Error(), "private-") {
+			t.Fatal("changed target accepted missing credentials or disclosed saved data")
+		}
+		value := "replacement-key"
+		if field == "服务密码" {
+			value = "replacement-login"
+		}
+		fillBackupField(t, tt, field, value)
+	}
+	if _, err := form.Apply(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	got, ok = davsync.Load()
+	if !ok || got.URL != server.URL+"/new" || got.Password != "replacement-login" || got.Passphrase != "replacement-key" || got.AutoEvery != 30 {
+		t.Fatal("new address or credentials not saved independently")
+	}
+}
+
 func TestSyncFirstUpload(t *testing.T) {
 	p, host := backupTestPage(t)
 	var uploaded atomic.Value
@@ -267,7 +347,7 @@ func TestSyncFirstUpload(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	if err := settings.Save(settings.Settings{Theme: "dark"}); err != nil {
+	if err := settings.Save(settings.Settings{DayStart: 5}); err != nil {
 		t.Fatal(err)
 	}
 	const pass = "fixture-upload"
@@ -294,7 +374,7 @@ func TestSyncFirstUpload(t *testing.T) {
 	form.Success(result)
 	data, _ := uploaded.Load().([]byte)
 	b, err := backup.Open(data, pass)
-	if err != nil || b.Settings == nil || b.Settings.Theme != "dark" || b.Keys || b.SignIns != nil || b.Library != nil || b.Plugins != nil || host.applied != 1 {
+	if err != nil || b.Settings == nil || b.Settings.DayStart != 5 || b.Keys || b.SignIns != nil || b.Library != nil || b.Plugins != nil || host.applied != 1 {
 		t.Fatal("wrong encrypted upload scope or missing refresh", err)
 	}
 }
@@ -302,7 +382,7 @@ func TestSyncFirstUpload(t *testing.T) {
 func TestSyncPreviewedAppliesSettings(t *testing.T) {
 	p, host := backupTestPage(t)
 	const pass = "fixture-sync"
-	remote, err := backup.Seal(backup.Bundle{Version: 1, Settings: &settings.Settings{Theme: "dark"}}, pass)
+	remote, err := backup.Seal(backup.Bundle{Version: 1, Settings: &settings.Settings{DayStart: 5}}, pass)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -315,7 +395,7 @@ func TestSyncPreviewedAppliesSettings(t *testing.T) {
 		w.Write(remote)
 	}))
 	defer server.Close()
-	if err := settings.Save(settings.Settings{Theme: "light"}); err != nil {
+	if err := settings.Save(settings.Settings{DayStart: 2}); err != nil {
 		t.Fatal(err)
 	}
 	if err := davsync.Configure(davsync.Config{
@@ -326,7 +406,7 @@ func TestSyncPreviewedAppliesSettings(t *testing.T) {
 	}
 	p.previewSync(localSyncStatus())
 	form := host.sheet
-	if form.Apply == nil || form.Submit != "按预览同步" || settings.Load().Theme != "light" || host.applied != 0 {
+	if form.Apply == nil || form.Submit != "按预览同步" || settings.Load().DayStart != 2 || host.applied != 0 {
 		t.Fatal("preview must be read-only and require explicit synchronization")
 	}
 	tt := ui.NewTester(form.Body, 458, 680)
@@ -336,7 +416,7 @@ func TestSyncPreviewedAppliesSettings(t *testing.T) {
 		}
 	}
 	report, err := form.Apply(t.Context())
-	if err != nil || settings.Load().Theme != "dark" {
+	if err != nil || settings.Load().DayStart != 5 {
 		t.Fatal("approved settings sync failed", err)
 	}
 	form.Success(report)

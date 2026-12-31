@@ -29,6 +29,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
+	"github.com/yetone/magpie/relayouter/internal/clientprefs"
 	"golang.org/x/sys/windows"
 )
 
@@ -98,7 +99,7 @@ func launchDesktop(t *testing.T, ctx context.Context, exe string, hidden bool) *
 	return cmd
 }
 
-func gatewayAlive(addr string, pid int) bool {
+func gatewayAlive(addr string, pid int, clientVersion string) bool {
 	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: time.Second}
 	res, err := client.Get("http://" + addr + "/")
 	if err != nil {
@@ -106,11 +107,13 @@ func gatewayAlive(addr string, pid int) bool {
 	}
 	defer res.Body.Close()
 	var status struct {
-		Name, Version string
-		PID           int
-		Window        bool
+		Name, Version, Serves string
+		Client, ClientVersion string
+		PID                   int
+		Window                bool
 	}
 	return json.NewDecoder(res.Body).Decode(&status) == nil && status.Name == "magpie" &&
+		(clientVersion == "" || status.Client == "Relayouter" && status.ClientVersion == clientVersion && status.Serves == "relayouter") &&
 		status.PID == pid && status.Window && status.Version != "" && status.Version != "dev"
 }
 
@@ -120,6 +123,34 @@ func TestPackagedDesktop(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := desktopProfile(t)
+	// Route all legacy telemetry destinations to loopback. The complete
+	// startup, forwarding and shutdown cycle must leave this server unused.
+	var reports atomic.Int32
+	sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reports.Add(1)
+		w.Write([]byte("{}"))
+	}))
+	defer func() {
+		sink.Close()
+		if reports.Load() != 0 {
+			t.Errorf("unexpected telemetry or promotion traffic: %d requests", reports.Load())
+		}
+		for _, file := range []string{"install-id", "stats-sent", "partner-counts.json"} {
+			if _, err := os.Stat(filepath.Join(root, "magpie", file)); !os.IsNotExist(err) {
+				t.Errorf("unexpected statistics file: %s", file)
+			}
+		}
+	}()
+	t.Setenv("MAGPIE_STATS_HOST", sink.URL)
+	t.Setenv("MAGPIE_PARTNERS", sink.URL)
+	t.Setenv("MAGPIE_OTEL_ENABLED", "true")
+	t.Setenv("MAGPIE_OTEL_ENDPOINT", sink.URL)
+	t.Setenv("MAGPIE_OTEL_BODIES", "true")
+	versionLine, err := exec.CommandContext(t.Context(), exe, "--version").CombinedOutput()
+	if err != nil || !bytes.HasPrefix(versionLine, []byte("Relayouter ")) || !bytes.Contains(versionLine, []byte("(Magpie v")) {
+		t.Fatalf("version helper: %s %v", versionLine, err)
+	}
+	clientVersion := strings.Fields(string(versionLine))[1]
 	codex := filepath.Join(root, "config.toml")
 	// Occupy the address until the desktop has checked the owner both
 	// before and after its failed bind. The same process must recover.
@@ -135,6 +166,7 @@ func TestPackagedDesktop(t *testing.T) {
 	t.Setenv("MAGPIE_ADDR", addr)
 	initial := settings.Defaults()
 	initial.AgentOrder = []string{"codex"}
+	initial.OTel = settings.OTel{Enabled: true, Endpoint: sink.URL, Bodies: true}
 	initial.OpenInTray, initial.OnTop = !*nativeTray, *nativeTray
 	initial.Theme, initial.Contrast = "dark", settings.ContrastMore
 	// Keep signed release tests off the production feed. WM_CLOSE can
@@ -163,7 +195,7 @@ func TestPackagedDesktop(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), timeout)
 	defer cancel()
 	cmd := launchDesktop(t, ctx, exe, initial.OpenInTray)
-	alive := func() bool { return gatewayAlive(addr, cmd.Process.Pid) }
+	alive := func() bool { return gatewayAlive(addr, cmd.Process.Pid, clientVersion) }
 	waitFor(t, 25*time.Second, "gateway did not identify the occupied address", func() bool { return probes.Load() >= 2 })
 	occupied.Close()
 	waitFor(t, 30*time.Second, "no embedded Magpie listener after releasing the port", alive)
@@ -200,6 +232,11 @@ func TestPackagedDesktop(t *testing.T) {
 	})
 	user32 := windows.NewLazySystemDLL("user32.dll")
 	post := user32.NewProc("PostMessageW")
+	display, err := clientprefs.Load()
+	if err != nil || display.OpenInTray != initial.OpenInTray || display.OnTop != initial.OnTop ||
+		display.Theme != initial.Theme || display.Contrast != initial.Contrast || display.Tray != initial.Tray {
+		t.Fatalf("desktop did not migrate the existing display preferences: %v", err)
+	}
 	if initial.OpenInTray {
 		if windows.IsWindowVisible(win) {
 			t.Fatal("background startup revealed the window")
@@ -257,13 +294,10 @@ func TestPackagedDesktop(t *testing.T) {
 	}
 	post.Call(uintptr(app), 0x8003, uintptr(id), 0x202)
 	waitUntil(t, "quick panel did not close", func() bool { return !windows.IsWindowVisible(panel) })
-	selection, err := settings.LoadChecked()
-	if err != nil {
-		t.Fatal(err)
-	}
-	selection.Tray = "window"
-	selection.OnTop, selection.Theme = false, "light"
-	if err := settings.Save(selection); err != nil {
+	if err := clientprefs.Edit(func(p *clientprefs.Display) error {
+		p.Tray, p.OnTop, p.Theme = "window", false, "light"
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	post.Call(uintptr(app), 0x8003, uintptr(id), 0x202)
@@ -312,11 +346,16 @@ func TestPackagedDesktop(t *testing.T) {
 
 	// Start directly in the tray, still with left click set to "window".
 	// The right-click shortcut must open the directory independently.
-	if err := settings.Edit(func(s *settings.Settings) error {
-		s.OpenInTray = true
+	if err := clientprefs.Edit(func(p *clientprefs.Display) error {
+		p.OpenInTray = true
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+	shared, err := settings.LoadChecked()
+	if err != nil || shared.OpenInTray != initial.OpenInTray || shared.Tray != initial.Tray ||
+		shared.OnTop != initial.OnTop || shared.Theme != initial.Theme {
+		t.Fatalf("desktop display changes leaked into Magpie: %v", err)
 	}
 	win, app, panel, popup = 0, 0, 0, 0
 	cmd = launchDesktop(t, ctx, exe, false)
@@ -336,6 +375,9 @@ func TestPackagedDesktop(t *testing.T) {
 	}
 	post.Call(uintptr(app), 0x8003, uintptr(id), 0x202)
 	waitUntil(t, "could not restore after hidden startup", func() bool { return windows.IsWindowVisible(win) })
+	if pinned() {
+		t.Fatal("restart reapplied Magpie's pin over the local choice")
+	}
 	quit()
 }
 

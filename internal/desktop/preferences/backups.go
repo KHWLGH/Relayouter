@@ -34,7 +34,7 @@ func (p *backupPage) refresh() {
 	p.source = p.Settings.Data
 	core.LoadData(p.Runtime, &p.status, true, func(ctx context.Context) (*backupStatus, error) {
 		v := &backupStatus{auto: backup.AutoStatus()}
-		if v.auto.Error != "" {
+		if v.auto.Error != "" || v.auto.On && autoBackupFailed.Load() {
 			v.auto.Error = "备份失败，请检查本机配置和目录权限后重试。"
 		}
 		if err := ctx.Err(); err != nil {

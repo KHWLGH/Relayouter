@@ -297,6 +297,9 @@ func (d *Manager) gatewaySummary(c *ui.Context, g *GatewayView) {
 		state = "内置网关运行中"
 	case g.Served.Running:
 		state = "外部网关运行中"
+		if g.Served.Serves == "relayouter" {
+			state = "由另一实例提供网关"
+		}
 	case d.GatewayFailure != "":
 		state = "网关启动失败"
 		icon = "wire-break"
@@ -316,7 +319,7 @@ func (d *Manager) gatewaySummary(c *ui.Context, g *GatewayView) {
 				details = "接入地址   " + g.Address
 			}
 			if g.Served.Version != "" {
-				details += "    Magpie " + g.Served.Version
+				details += "    内核 " + g.Served.Version
 			}
 			if g.Served.Pid > 0 {
 				details += "    PID " + strconv.Itoa(g.Served.Pid)

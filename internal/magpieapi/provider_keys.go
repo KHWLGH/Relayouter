@@ -84,7 +84,7 @@ func (c Client) TestProviderKeys(ctx context.Context, id, model string, refs []s
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, errors.New("Magpie 未能完成密钥测试")
+		return nil, errors.New("密钥测试未能完成")
 	}
 	if len(refs) == 1 && len(reply.Keys) == 0 {
 		reply.Keys = []provider.KeyTest{{ID: refs[0], Results: reply.Results}}

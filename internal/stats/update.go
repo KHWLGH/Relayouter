@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/internal/settings"
@@ -60,7 +61,7 @@ func watchSources(c Cache, now time.Time, digest [32]byte, listing *sessions.Cal
 	add(usage.OthersDir())
 	add(settings.Path())
 	add(provider.Path())
-	add(c.originalCatalog)
+	add(catalog.CachePath())
 	// Magpie lists the newest session sources last. Check a bounded hot
 	// set and their folders, so new siblings are noticed too. A full source
 	// inventory still runs when refreshing or resuming after a long idle.

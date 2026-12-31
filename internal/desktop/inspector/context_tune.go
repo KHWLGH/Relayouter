@@ -198,7 +198,7 @@ func (d *Inspector) adviceRow(c *ui.Context, id string, a TuneAdvice) {
 			widgets.Button(c, "撤销", false, func() { send("undo", a.Knob, "") }).Disabled(d.Saving)
 		}
 		if a.Setting.Take || a.Async != nil && a.Async.Setting.Take {
-			widgets.Button(c, "交给 Magpie 管理", false, func() { send("takeover", a.Knob, "") }).Disabled(d.Saving)
+			widgets.Button(c, "交给网关管理", false, func() { send("takeover", a.Knob, "") }).Disabled(d.Saving)
 		}
 		if a.held() {
 			return
@@ -324,15 +324,15 @@ func (d *Inspector) sendTune(id, path, knob, model, value string) {
 	payload := map[string]string{"agent": id, "knob": knob, "model": model, "value": value}
 	if path == "takeover" {
 		d.Host.PromptSheet(&core.Sheet{
-			Title: "交给 Magpie 管理", Submit: "接管压缩设置",
+			Title: "交给网关管理", Submit: "接管压缩设置",
 			Body: func(c *ui.Context) {
 				widgets.Heading(c, widgets.ContextAgentName(id))
-				widgets.Paragraph(c, "Magpie 会接管这个安装实例在 config.toml 中手动设置的压缩阈值和后台压缩选项，保存原值后移除对应的手写项。可在调优建议中撤销并恢复原值。")
+				widgets.Paragraph(c, "网关会接管这个安装实例在 config.toml 中手动设置的压缩阈值和后台压缩选项，保存原值后移除对应的手写项。可在调优建议中撤销并恢复原值。")
 			},
 			Apply: func(ctx context.Context) (string, error) {
 				return "", magpieapi.Local.Call(ctx, "tune/takeover", nil, payload, nil)
 			},
-			Success: func(string) { d.Tuning.Stale = true; d.Tell("压缩设置已交给 Magpie 管理") },
+			Success: func(string) { d.Tuning.Stale = true; d.Tell("压缩设置已交给网关管理") },
 		})
 		return
 	}

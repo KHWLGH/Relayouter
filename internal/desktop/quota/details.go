@@ -47,7 +47,7 @@ func (d *Dashboard) quotaEstimate(q provider.SubscriptionQuota, h *provider.Quot
 					account := stats.AccountID(q.Provider, q.User)
 					for _, g := range p.Accounts {
 						if g.ID == account && g.Own.Calls > 0 {
-							widgets.KeyValue(c, widgets.PeriodName(p.Query.Period)+" Magpie 自身调用", fmt.Sprintf("%s 次，%s Token，$%.4f", widgets.Number(g.Own.Calls), widgets.Number(g.Own.Tokens), g.Own.Cost))
+							widgets.KeyValue(c, widgets.PeriodName(p.Query.Period)+" 网关自身调用", fmt.Sprintf("%s 次，%s Token，$%.4f", widgets.Number(g.Own.Calls), widgets.Number(g.Own.Tokens), g.Own.Cost))
 						}
 					}
 				}

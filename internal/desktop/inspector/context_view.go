@@ -107,7 +107,7 @@ func (d *Inspector) contextHeading(c *ui.Context, f core.ContextTarget, title st
 func (d *Inspector) contextProfiles(c *ui.Context, r *ContextReport, hasSessions map[string]bool, width float32) {
 	d.contextSections(c, "Agent 画像").Children(func() {
 		widgets.Heading(c, "Agent 画像")
-		widgets.Label(c, "经 Magpie 的请求", 13, widgets.Body)
+		widgets.Label(c, "经网关 的请求", 13, widgets.Body)
 	})
 	for i := range r.Agents {
 		a := &r.Agents[i]

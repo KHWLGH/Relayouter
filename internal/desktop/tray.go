@@ -36,7 +36,7 @@ func (d *desktop) installTray() {
 	}
 	d.tray = tray
 	tray.OnClick(func() {
-		if settings.Ref().Tray == "window" {
+		if d.refreshDisplay(settings.RefWhole()).Tray == "window" {
 			d.revealWindow()
 		} else if d.trayPanel != nil {
 			d.trayPanel.Close()

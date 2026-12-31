@@ -31,7 +31,15 @@ import (
 // Only this temporary executable links the automation plugin.
 func TestBackgroundUI(t *testing.T) {
 	exe := filepath.Join(t.TempDir(), "Relayouter.exe")
-	build := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-tags", "nogui,e2e", "-ldflags", "-s -w -H=windowsgui", "-o", exe, "../..")
+	args := []string{"build", "-trimpath", "-ldflags", "-s -w -H=windowsgui", "-o", exe}
+	tags := "nogui,e2e"
+	if overlay, err := filepath.Abs("../../dist/.magpie/overlay.json"); err == nil {
+		if _, err := os.Stat(overlay); err == nil {
+			args = append(args, "-mod=readonly", "-modfile="+filepath.Join(filepath.Dir(overlay), "go.mod"), "-overlay="+overlay)
+			tags += ",packedassets,grpcnotrace"
+		}
+	}
+	build := exec.CommandContext(t.Context(), "go", append(args, "-tags", tags, "../..")...)
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build automation client: %v\n%s", err, out)
 	}
@@ -80,7 +88,7 @@ func TestBackgroundUI(t *testing.T) {
 	}()
 	main := ui.hiddenWindows(1)[0].ID
 	ui.window = main
-	waitUntil(t, "missing isolated gateway", func() bool { return gatewayAlive(addr, cmd.Process.Pid) })
+	waitUntil(t, "missing isolated gateway", func() bool { return gatewayAlive(addr, cmd.Process.Pid, "") })
 	ui.checkSnapTarget(cmd.Process.Pid, previews)
 	ui.checkPluginPage(previews)
 	ui.checkWorkspaceNavigation(previews)
@@ -146,7 +154,7 @@ func TestBackgroundUI(t *testing.T) {
 		return model == "localtest/other"
 	})
 	ui.hiddenWindows(2)
-	if !gatewayAlive(addr, cmd.Process.Pid) {
+	if !gatewayAlive(addr, cmd.Process.Pid, "") {
 		t.Fatal("switching from the hidden tray lost the gateway")
 	}
 	checkCodexRoute(t, config, addr, "guardian", "codex-auto-review", "other")

@@ -35,15 +35,15 @@ var builtinPlugins = map[string]struct{ title, icon, description string }{
 	"groups":     {"模型路由组", "路由组", "组合多个模型，失败时自动切换"},
 	"library":    {"资源库与作品", "Library", "管理指令、技能、MCP 服务和作品"},
 	"middleware": {"网关脚本扩展", "命令", "运行处理请求与响应的 JavaScript 插件"},
-	"otel":       {"可观测性", "test", "向 OpenTelemetry 发送追踪和指标"},
-	"redact":     {"请求脱敏", "脱敏记录", "按脱敏规则替换请求中的敏感信息"},
-	"rotation":   {"路由策略", "switch", "按优先级、成本或速度选择账户"},
-	"routing":    {"路由追踪", "请求路由", "查看每次请求的选路和响应"},
-	"search":     {"联网搜索", "search", "为模型接入外部搜索服务"},
-	"sessions":   {"会话管理", "Sessions", "检索、恢复和导出历史会话"},
-	"tools":      {"插件工具", "MCP 服务", "通过 MCP 向 Agent 提供插件工具"},
-	"usage":      {"用量与额度", "01-Usage", "查看剩余额度、费用和请求明细"},
-	"warmups":    {"预热与签到", "clock", "定时开启用量窗口或领取签到额度"},
+
+	"redact":   {"请求脱敏", "脱敏记录", "按脱敏规则替换请求中的敏感信息"},
+	"rotation": {"路由策略", "switch", "按优先级、成本或速度选择账户"},
+	"routing":  {"路由追踪", "请求路由", "查看每次请求的选路和响应"},
+	"search":   {"联网搜索", "search", "为模型接入外部搜索服务"},
+	"sessions": {"会话管理", "Sessions", "检索、恢复和导出历史会话"},
+	"tools":    {"插件工具", "MCP 服务", "通过 MCP 向 Agent 提供插件工具"},
+	"usage":    {"用量与额度", "01-Usage", "查看剩余额度、费用和请求明细"},
+	"warmups":  {"预热与签到", "clock", "定时开启用量窗口或领取签到额度"},
 }
 
 var panelSlots = map[string]string{
@@ -535,9 +535,6 @@ func (d *Editor) pluginActions(c *ui.Context, p pluginListing, title string) {
 		tab, _, _ := strings.Cut(p.settings, " ")
 		if p.id == "redact" {
 			pluginLink(c, "设置 "+title, "设置", func() { d.Host.Visit("02-Requests", "脱敏规则") })
-		} else if tab == "otel" {
-			field := SettingLabels[tab]
-			pluginLink(c, "设置 "+title, "设置", func() { d.FindSetting(field.Category, field.Title) })
 		} else if category := map[string]string{"privacy": "隐私与安全", "models": "模型与路由", "network": "网络与共享"}[tab]; category != "" {
 			pluginLink(c, "设置 "+title, "设置", func() { d.OpenSettings(category) })
 		}

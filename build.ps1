@@ -52,11 +52,18 @@ function New-PackedMagpie($work, $source) {
     $files["$virtual/go.mod"] = "$source/go.mod"
     foreach ($dir in 'internal', 'plugins', 'site') {
         foreach ($file in [IO.Directory]::EnumerateFiles("$source/$dir", '*', 'AllDirectories')) {
-            $relative = $file.Substring($source.Length)
+            $relative = [IO.Path]::GetRelativePath($source, $file)
             if ($relative -notmatch '_test\.go$|\\testdata\\|\\gui\\assets\\') {
-                $files[$virtual + $relative] = $file
+                $files[(Join-Path $virtual $relative)] = $file
             }
         }
+    }
+    Invoke-Go run -mod=readonly ./internal/enginebuild $source "$work/engine"
+    foreach ($file in Get-ChildItem -LiteralPath "$work/engine" -Recurse -Filter '*.go' -File) {
+        $relative = [IO.Path]::GetRelativePath("$work/engine", $file.FullName)
+        $key = Join-Path $virtual $relative
+        if (-not $files.ContainsKey($key)) { throw "Missing upstream source for $relative" }
+        $files[$key] = $file.FullName
     }
     $files["$virtual/internal/gui/assets.zip"] = "$work/assets.zip"
     $files["$virtual/internal/gateway/chatpage/chat-demo.packed.zip"] = "$work/chat-demo.packed.zip"
@@ -156,6 +163,13 @@ try {
         $updateFlags = Invoke-Go -C tools/update run -mod=readonly . @updateArgs -ldflags
     }
 
+    $magpieDir = Invoke-Go list -mod=readonly -tags nogui -f '{{.Module.Dir}}' github.com/yetone/magpie/internal/gui
+    # Keep the relative replacement path in Go build metadata reproducible.
+    $stage = New-Item -ItemType Directory -Path 'dist/.magpie'
+    $work = $stage.FullName
+    New-PackedMagpie $work $magpieDir
+    $packedArgs = @('-mod=readonly', "-modfile=$work/go.mod", "-overlay=$work/overlay.json")
+
     if ($Task -in 'Check', 'Release') {
         # dist may hold generated previews or source snapshots from an
         # earlier build. Check this checkout's sources, including new files.
@@ -170,8 +184,8 @@ try {
             throw "Run gofmt -w on $unformatted"
         }
         Invoke-Go mod tidy -diff
-        Invoke-Go vet -trimpath -tags nogui ./...
-        Invoke-Go test -trimpath -tags nogui -count=1 ./...
+        Invoke-Go vet @packedArgs -trimpath -tags $buildTags ./...
+        Invoke-Go test @packedArgs -trimpath -tags $buildTags -count=1 ./...
         Invoke-Go -C tools/update mod tidy -diff
         Invoke-Go -C tools/update vet -mod=readonly ./...
         Invoke-Go -C tools/update test -mod=readonly -count=1 ./...
@@ -179,26 +193,22 @@ try {
 
     if ($Task -in 'Background', 'Smoke') {
         $backgroundTests = '^Test(BannerMotion|Tray.*|SwitchInTray|RefreshDuringSelection|Command.*|Agent.*|ProviderAgentAccess|ProviderFallback.*|KeyScope.*|KeyAliases)$'
-        Invoke-Go test -trimpath -tags nogui -count=1 -run $backgroundTests ./internal/desktop ./internal/desktop/tray ./internal/desktop/connections
+        Invoke-Go test @packedArgs -trimpath -tags $buildTags -count=1 -run $backgroundTests ./internal/desktop ./internal/desktop/tray ./internal/desktop/connections
     }
 
     if ($Task -eq 'Background') {
-        Invoke-Go test -trimpath -tags 'nogui,smoke' -count=1 -v -run '^TestBackgroundUI$' ./internal/backend
+        Invoke-Go test @packedArgs -trimpath -tags "$buildTags,smoke" -count=1 -v -run '^TestBackgroundUI$' ./internal/backend
     }
 
     if ($Task -in 'Build', 'Smoke', 'NativeTray', 'Package', 'Release') {
-        $magpieDir = Invoke-Go list -mod=readonly -tags nogui -f '{{.Module.Dir}}' github.com/yetone/magpie/internal/gui
-        # Keep the relative replacement path in Go build metadata reproducible.
-        $stage = New-Item -ItemType Directory -Path 'dist/.magpie'
-        $work = $stage.FullName
-        New-PackedMagpie $work $magpieDir
-        $packedArgs = @('-mod=readonly', "-modfile=$work/go.mod", "-overlay=$work/overlay.json")
         $resource = Join-Path $PSScriptRoot 'relayouter_windows.syso'
         Invoke-Go run ./internal/winres $Version $resource
         try {
             $flags = "-s -w -H=windowsgui -X github.com/egoist/mygo.production=1 -X github.com/yetone/magpie/relayouter/internal/desktop/preferences.clientVersion=$Version"
+            $flags += " -X github.com/yetone/magpie/internal/gateway.RelayouterVersion=$Version"
             if ($updateFlags) { $flags += " $updateFlags" }
             Invoke-Go build @packedArgs -trimpath -tags $buildTags -ldflags $flags -o "$work/Relayouter.exe" .
+            Invoke-Go run -mod=readonly ./internal/enginebuild check "$work/Relayouter.exe"
             Move-Item -LiteralPath "$work/Relayouter.exe" -Destination 'dist/Relayouter.exe' -Force
         } finally {
             Remove-Item -LiteralPath $resource
@@ -206,11 +216,11 @@ try {
     }
 
     if ($Task -in 'Smoke', 'Release') {
-        Invoke-Go test -trimpath -tags 'nogui,smoke' -count=1 -run '^TestPackagedMetadata$' ./internal/appupdate -args "-release-version=$Version"
-        $packedTests = '^Test(Plugin.*|ProviderIconCatalog|ProviderPresetPicker|ResourceMarketOffline|AgentBundleOfficialMarket)$'
-        Invoke-Go test @packedArgs -trimpath -tags $buildTags -count=1 -run $packedTests ./internal/magpieapi ./internal/desktop ./internal/desktop/connections ./internal/desktop/preferences ./internal/desktop/resources
-        Invoke-Go test -trimpath -tags 'nogui,smoke' -count=1 ./internal/indexworker ./internal/backend
-        Invoke-Go test -trimpath -tags 'nogui,smoke' -count=1 -run '^TestLiveGatewayPort$' ./internal/desktop/connections
+        Invoke-Go test @packedArgs -trimpath -tags "$buildTags,smoke" -count=1 -run '^TestPackagedMetadata$' ./internal/appupdate -args "-release-version=$Version"
+        $packedTests = '^Test(Engine.*|Plugin.*|ProviderIconCatalog|ProviderPresetPicker|ResourceMarketOffline|AgentBundleOfficialMarket)$'
+        Invoke-Go test @packedArgs -trimpath -tags $buildTags -count=1 -run $packedTests ./internal/backend ./internal/magpieapi ./internal/desktop ./internal/desktop/connections ./internal/desktop/preferences ./internal/desktop/resources
+        Invoke-Go test @packedArgs -trimpath -tags "$buildTags,smoke" -count=1 ./internal/indexworker ./internal/backend
+        Invoke-Go test @packedArgs -trimpath -tags "$buildTags,smoke" -count=1 -run '^TestLiveGatewayPort$' ./internal/desktop/connections
     }
 
     if ($Task -in 'Package', 'Release') {
@@ -221,7 +231,7 @@ try {
     }
 
     if ($Task -eq 'NativeTray') {
-        Invoke-Go test -trimpath -tags 'nogui,smoke' -count=1 -run '^TestPackagedDesktop$' ./internal/backend -args -native-tray
+        Invoke-Go test @packedArgs -trimpath -tags "$buildTags,smoke" -count=1 -run '^TestPackagedDesktop$' ./internal/backend -args -native-tray
     }
 } finally {
     Pop-Location

@@ -9,13 +9,13 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/provider"
-	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/allowance"
+	"github.com/yetone/magpie/relayouter/internal/clientprefs"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
 
-// Hold only presentation fields from Magpie's immutable settings snapshot.
+// The dashboard holds the display choices used to draw and refresh cards.
 type TrayPreferences struct {
 	Picks, Hidden              []string
 	Windows                    map[string][]string
@@ -23,7 +23,7 @@ type TrayPreferences struct {
 	Interval                   time.Duration
 }
 
-func ReadTrayPreferences(s *settings.Settings) TrayPreferences {
+func ReadTrayPreferences(s *clientprefs.Display) TrayPreferences {
 	return TrayPreferences{
 		Picks: s.TrayUsages, Hidden: s.PanelUsageHidden, Windows: s.TrayWindows,
 		HideCost: s.TrayNoCost, HideNumber: s.TrayNoNumber, Pace: s.TrayPace,

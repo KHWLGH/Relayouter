@@ -171,7 +171,7 @@ func (d *Manager) groupView(c *ui.Context, cat *ProviderCatalog) {
 				widgets.Paragraph(c, g.Note)
 			}
 			if g.Auto {
-				widgets.KeyValue(c, "来源", "Magpie 自动发现")
+				widgets.KeyValue(c, "来源", "自动发现")
 			}
 			widgets.Row(c, 48).Gap(14).Children(func() {
 				widgets.Heading(c, "成员与优先级")
@@ -208,7 +208,7 @@ func (d *Manager) groupView(c *ui.Context, cat *ProviderCatalog) {
 			if stored {
 				d.groupRules(c, original, g.Members)
 				widgets.LinkRow(c, "删除路由组", id, func() {
-					d.Host.Confirm("删除路由组", "移除 "+g.Name+"，Magpie 将调整引用此组的任务。", "删除", func() error {
+					d.Host.Confirm("删除路由组", "移除 "+g.Name+"，并调整引用此组的任务。", "删除", func() error {
 						_, err := agent.DeleteGroup(id)
 						return err
 					})

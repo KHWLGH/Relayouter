@@ -9,13 +9,13 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/provider"
-	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/assets"
 	"github.com/yetone/magpie/relayouter/internal/allowance"
+	"github.com/yetone/magpie/relayouter/internal/clientprefs"
 	"github.com/yetone/magpie/relayouter/internal/desktop/quota"
 )
 
-func (d *desktop) loadTrayPreferences(s *settings.Settings) {
+func (d *desktop) loadTrayPreferences(s *clientprefs.Display) {
 	old := d.TrayPrefs
 	d.TrayPrefs = quota.ReadTrayPreferences(s)
 	if old.Interval != d.TrayPrefs.Interval || (len(old.Picks) == 0) != (len(d.TrayPrefs.Picks) == 0) {

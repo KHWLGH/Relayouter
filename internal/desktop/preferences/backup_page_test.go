@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -285,37 +286,92 @@ func TestBackupSettingsStalePassphrase(t *testing.T) {
 	}
 }
 
+func TestBackupTimer(t *testing.T) {
+	backupTestPage(t)
+	cfg := backup.AutoConfig{Dir: t.TempDir(), Hours: 1}
+	if err := backup.SaveAuto(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.Save(settings.Settings{DayStart: 5}); err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go RunAutoBackup(ctx)
+		synctest.Wait()
+		time.Sleep(time.Minute)
+		if len(backup.AutoStatus().Backups) != 0 {
+			t.Fatal("timer fired before startup delay")
+		}
+		// Advance beyond the tick as collection can sleep while retrying
+		// missing files under the same mutex used by AutoStatus.
+		time.Sleep(2 * time.Minute)
+		synctest.Wait()
+		v := backup.AutoStatus()
+		if len(v.Backups) != 1 || v.Backups[0].App != "Relayouter" || v.Backups[0].Reason != backup.ReasonAuto {
+			t.Fatal("missing scheduled Relayouter backup")
+		}
+		if _, err := readAutoFile(v.Dir, v.Backups[0]); err != nil {
+			t.Fatal("scheduled file incompatible with the restore preview", err)
+		}
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		if len(backup.AutoStatus().Backups) != 1 {
+			t.Fatal("duplicated an unchanged snapshot")
+		}
+		if err := settings.Save(settings.Settings{DayStart: 2}); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		if len(backup.AutoStatus().Backups) != 2 {
+			t.Fatal("timer missed a later change")
+		}
+		cancel()
+		synctest.Wait()
+		if err := settings.Save(settings.Settings{DayStart: 5}); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(2 * time.Hour)
+		synctest.Wait()
+		if len(backup.AutoStatus().Backups) != 2 {
+			t.Fatal("scheduled a backup after gateway shutdown")
+		}
+	})
+}
+
 func TestBackupLocalRestoreAndStalePreview(t *testing.T) {
 	p, host := backupTestPage(t)
 	dir := t.TempDir()
 	if err := backup.SaveAuto(backup.AutoConfig{Off: true, Dir: dir}); err != nil {
 		t.Fatal(err)
 	}
-	setTheme := func(theme string) {
+	setDayStart := func(hour int) {
 		t.Helper()
-		if err := settings.Save(settings.Settings{Theme: theme}); err != nil {
+		if err := settings.Save(settings.Settings{DayStart: hour}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	setTheme("light")
+	setDayStart(2)
 	p.backupNow()
 	v := backup.AutoStatus()
 	if len(v.Backups) != 1 || v.Dir != dir || v.On {
 		t.Fatalf("manual backup with timer disabled: %d versions, %s", len(v.Backups), v.Error)
 	}
 	b := v.Backups[0]
-	setTheme("dark")
+	setDayStart(5)
 	p.status.Data = &backupStatus{auto: v}
 	tt := ui.NewTester(p.rows, 366, 520)
 	if err := tt.Click("预览 " + b.Name); err != nil {
 		t.Fatal(err, tt.Texts())
 	}
 	form := host.sheet
-	if settings.Load().Theme != "dark" || form == nil || form.Submit != "恢复此快照" || host.applied != 0 {
+	if settings.Load().DayStart != 5 || form == nil || form.Submit != "恢复此快照" || host.applied != 0 {
 		t.Fatal("preview applied changes or did not offer a restore")
 	}
 	report, err := form.Apply(t.Context())
-	if err != nil || settings.Load().Theme != "light" {
+	if err != nil || settings.Load().DayStart != 2 {
 		t.Fatal("restore failed", err, report)
 	}
 	form.Success(report)
@@ -324,14 +380,14 @@ func TestBackupLocalRestoreAndStalePreview(t *testing.T) {
 		t.Fatal("missing restore point, invalidation or status", report)
 	}
 	p.previewAuto(dir, v.Backups[0])
-	if _, err := host.sheet.Apply(t.Context()); err != nil || settings.Load().Theme != "dark" {
+	if _, err := host.sheet.Apply(t.Context()); err != nil || settings.Load().DayStart != 5 {
 		t.Fatal("restore point did not roll back", err)
 	}
 	p.previewAuto(dir, b)
 	if err := os.WriteFile(filepath.Join(dir, b.Name), []byte("{}"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := host.sheet.Apply(t.Context()); err == nil || settings.Load().Theme != "dark" {
+	if _, err := host.sheet.Apply(t.Context()); err == nil || settings.Load().DayStart != 5 {
 		t.Fatal("changed file was restored")
 	}
 	if _, err := readAutoFile(dir, backup.AutoBackup{Name: "../settings.json"}); err == nil {
@@ -341,7 +397,7 @@ func TestBackupLocalRestoreAndStalePreview(t *testing.T) {
 
 func TestBackupLocalRestoreRequiresCopy(t *testing.T) {
 	p, host := backupTestPage(t)
-	if err := settings.Save(settings.Settings{Theme: "light"}); err != nil {
+	if err := settings.Save(settings.Settings{DayStart: 2}); err != nil {
 		t.Fatal(err)
 	}
 	p.backupNow()
@@ -365,10 +421,10 @@ func TestBackupLocalRestoreRequiresCopy(t *testing.T) {
 
 func TestBackupEncryptedContents(t *testing.T) {
 	p, host := backupTestPage(t)
-	if err := settings.Save(settings.Settings{Theme: "light", Name: "local fixture"}); err != nil {
+	if err := settings.Save(settings.Settings{DayStart: 2, Name: "local fixture"}); err != nil {
 		t.Fatal(err)
 	}
-	b := backup.Bundle{Version: 1, Created: time.Now(), Settings: &settings.Settings{Theme: "dark"}, Library: (&library.Bundle{}).Leaving(library.PartMCP)}
+	b := backup.Bundle{Version: 1, Created: time.Now(), Settings: &settings.Settings{DayStart: 5}, Library: (&library.Bundle{}).Leaving(library.PartMCP)}
 	sealed, err := backup.Seal(b, "sample-only")
 	if err != nil {
 		t.Fatal(err)
@@ -397,7 +453,7 @@ func TestBackupEncryptedContents(t *testing.T) {
 		t.Fatal(err)
 	}
 	report, err := form.Apply(t.Context())
-	if err != nil || settings.Load().Theme != "dark" || settings.Load().Name != "local fixture" {
+	if err != nil || settings.Load().DayStart != 5 || settings.Load().Name != "local fixture" {
 		t.Fatal("settings-only restore failed", err)
 	}
 	form.Success(report)
