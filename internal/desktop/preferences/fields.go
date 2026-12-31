@@ -207,7 +207,7 @@ func settingValue(f Preference, value string) json.RawMessage {
 			return json.RawMessage("null")
 		}
 		data, _ = json.Marshal(fonts.Face{Family: value, Name: "Regular", Weight: 400, Style: "normal", Stretch: 100})
-	case string:
+	case string, settings.Warmup:
 		data, _ = json.Marshal(value)
 	default:
 		data = []byte(value)

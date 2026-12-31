@@ -56,7 +56,7 @@ func TestModelSettingDefaults(t *testing.T) {
 			if err := saveSetting(key, old, value); err != nil {
 				t.Fatal(key, option, err)
 			}
-			if got, ok := settingsapi.Value(settings.Load(), key); !ok || got != option.Value {
+			if got, ok := settingsapi.Value(settings.Load(), key); !ok || fmt.Sprint(got) != option.Value {
 				t.Fatal(key, "selection changed on reload", option, got)
 			}
 		}

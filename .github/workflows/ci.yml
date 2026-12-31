@@ -47,6 +47,8 @@ jobs:
         shell: pwsh
         run: |
           if ((go env GOHOSTARCH) -ne '${{ matrix.arch }}') { throw 'Expected native Go toolchain' }
+          # Avoid the runner account's 8.3 alias when Git and Go compare profile paths.
+          $env:TMP = $env:TEMP = $env:RUNNER_TEMP
           ./build.ps1 -Task Release -Arch ${{ matrix.arch }}
       - name: Verify installation, upgrade, uninstall and portable data
         shell: pwsh

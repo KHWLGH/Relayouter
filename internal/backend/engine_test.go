@@ -135,7 +135,13 @@ func TestEngineIdentity(t *testing.T) {
 		if item.Name == "custom" {
 			want = custom
 		}
-		if !strings.EqualFold(item.Command, want) {
+		if strings.EqualFold(item.Command, want) {
+			continue
+		}
+		// The loader may expand the 8.3 path in TEMP to its long form.
+		actual, err := os.Stat(item.Command)
+		expected, wantErr := os.Stat(want)
+		if err != nil || wantErr != nil || !os.SameFile(actual, expected) {
 			t.Errorf("restored %s command = %q, want %q", item.Name, item.Command, want)
 		}
 	}

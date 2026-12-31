@@ -26,6 +26,23 @@ func editorFixture(t *testing.T, saved *library.Library) (*Library, *resourceDia
 	return &Library{Runtime: &core.Runtime{}, Host: h}, h
 }
 
+// Magpie ignores directories containing only synced resources when detecting
+// agents. Keep both CLIs discoverable across writes, even on a clean runner.
+func agentEditorFixture(t *testing.T, saved *library.Library) (*Library, *resourceDialog) {
+	t.Helper()
+	d, h := editorFixture(t, saved)
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	bin := t.TempDir()
+	t.Setenv("MAGPIE_TEST_SANDBOX", bin)
+	t.Setenv("PATH", bin)
+	for _, name := range []string{"claude.exe", "codex.exe"} {
+		if err := edit.WritePrivate(filepath.Join(bin, name), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return d, h
+}
+
 func editorView(sheet *core.Sheet) *ui.Tester {
 	return ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(widgets.WindowTheme)
@@ -385,7 +402,7 @@ func TestResourceEditorInstructionSet(t *testing.T) {
 }
 
 func TestInstructionFiles(t *testing.T) {
-	d, h := editorFixture(t, &library.Library{})
+	d, h := agentEditorFixture(t, &library.Library{})
 	v, err := library.ReadInstructionsAPI()
 	if err != nil {
 		t.Fatal(err)

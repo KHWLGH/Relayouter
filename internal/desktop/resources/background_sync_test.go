@@ -22,7 +22,11 @@ func TestBackgroundResourceWorktrees(t *testing.T) {
 	if err != nil {
 		t.Skip("requires Git")
 	}
-	root := t.TempDir()
+	// Git prints the long path even when TEMP contains an 8.3 alias.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	main, linked := filepath.Join(root, "main"), filepath.Join(root, "work tree")
 	project := &library.Project{Dir: filepath.Join(main, "src"), Instr: "Write project tests", InstrAgents: []string{"codex"}}
 	d, host := editorFixture(t, &library.Library{Projects: []*library.Project{project}})

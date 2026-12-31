@@ -16,7 +16,7 @@ import (
 )
 
 func TestSubagentModelSelectionAndRoundTrip(t *testing.T) {
-	d, h := editorFixture(t, &library.Library{
+	d, h := agentEditorFixture(t, &library.Library{
 		MCP: []*library.Server{{Name: "docs", Transport: "stdio", Command: "docs"}},
 	})
 	if err := libraryResult(library.CreateSkill("format-code", "Format", []string{})); err != nil {

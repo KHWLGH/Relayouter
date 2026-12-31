@@ -25,8 +25,7 @@ func writeSourceRole(t *testing.T, dir, name, model, prompt string) {
 
 func TestSourceProjectSubagentImportAndUpdate(t *testing.T) {
 	project, other := &library.Project{Dir: t.TempDir()}, &library.Project{Dir: t.TempDir()}
-	d, h := editorFixture(t, &library.Library{Projects: []*library.Project{project, other}})
-	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	d, h := agentEditorFixture(t, &library.Library{Projects: []*library.Project{project, other}})
 	dir := t.TempDir()
 	writeSourceRole(t, dir, "reviewer", "sonnet", "Review the changes.")
 	d.OpenResourceKind("子 Agent")

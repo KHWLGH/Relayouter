@@ -269,6 +269,10 @@ func TestCodexDiscoveryAndPreselection(t *testing.T) {
 func TestCarryCopyAndClaudeCommands(t *testing.T) {
 	root := isolatedHistory(t)
 	widgets.LoadDesign()
+	// Magpie checks for the target CLI or its home both when listing and converting.
+	if err := os.MkdirAll(sessions.CodexDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
 	const id = "03333333-2222-3333-4444-555555555553"
 	claudeHistory(t, root, id, "cli")
 	s, ok := sessions.Find("claude", id)
@@ -277,8 +281,9 @@ func TestCarryCopyAndClaudeCommands(t *testing.T) {
 	}
 	host := &sessionTestHost{t: t}
 	d := Browser{Host: host, Runtime: &core.Runtime{}}
+	// Magpie skips Claude launcher discovery in tests. Keep its detected conversion targets.
 	s.Resume = "claude --resume " + id
-	s.Carry = []sessions.Carry{{Agent: sessions.ClaudeMagpie, Command: "claude-magpie --resume " + id}, {Agent: "codex", Convert: true}}
+	s.Carry = append([]sessions.Carry{{Agent: sessions.ClaudeMagpie, Command: "claude-magpie --resume " + id}}, s.Carry...)
 	if rel, err := filepath.Rel(filepath.Dir(settings.Dir()), usage.Path()); err != nil || !filepath.IsLocal(rel) {
 		t.Fatal("usage log is outside the isolated profile")
 	}

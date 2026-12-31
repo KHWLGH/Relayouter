@@ -197,8 +197,7 @@ func TestScopedSkillSourceCollision(t *testing.T) {
 
 func TestSourceProjectSkillException(t *testing.T) {
 	project := &library.Project{Dir: t.TempDir(), Copy: true}
-	d, h := editorFixture(t, &library.Library{Projects: []*library.Project{project}})
-	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	d, h := agentEditorFixture(t, &library.Library{Projects: []*library.Project{project}})
 	dir := t.TempDir()
 	writeFixtureSkill(t, dir, "review", "Original")
 	if err := libraryResult(library.InstallSkills(dir, []string{""}, []string{"claude"})); err != nil {

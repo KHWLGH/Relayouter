@@ -125,7 +125,9 @@ func TestContextLiveEmbedded(t *testing.T) {
 func TestContextLiveMatchesPublishedHistory(t *testing.T) {
 	isolateContext(t)
 	ctx := t.Context()
-	at := contextDay(time.Now()).Add(time.Hour)
+	// JSON decodes Z as time.UTC, even when the local zone has zero offset.
+	// Use the same location for the in-memory fixtures and the history.
+	at := contextDay(time.Now()).Add(time.Hour).UTC()
 	first := sampleContextRoute(1, at.AddDate(0, 0, -1), 35000)
 	second := sampleContextRoute(2, at, 93000)
 	other := sampleContextRoute(3, at, 13000)

@@ -36,7 +36,9 @@ func asset(path, contentType string) []byte {
 // Magpie ships the additional vendor names as a JSON array in its picker
 // module. Read just the data, from the same embedded assets as the marks.
 var extraIcons = sync.OnceValue(func() []string {
-	data := asset("/providericons.js", "text/javascript")
+	// Windows maps .js via the registry. The module is only parsed as data,
+	// so rely on the named export rather than the host's JavaScript MIME type.
+	data := asset("/providericons.js", "")
 	_, list, ok := bytes.Cut(data, []byte("export const MORE_ICONS ="))
 	var names []string
 	if !ok || json.NewDecoder(bytes.NewReader(list)).Decode(&names) != nil {

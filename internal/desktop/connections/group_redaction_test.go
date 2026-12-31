@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -211,7 +212,8 @@ func TestGroupEditorLayout(t *testing.T) {
 			name, left := tt.AccessByRole(ui.RoleTextField, "名称")
 			id, right := tt.AccessByRole(ui.RoleTextField, "路由组 ID")
 			if !left || !right || name.ReadOnly || !id.ReadOnly || id.Value != g.ID ||
-				name.Bounds.Y != id.Bounds.Y || name.Bounds.H != id.Bounds.H || name.Bounds.W != id.Bounds.W {
+				math.Abs(float64((name.Bounds.Y-id.Bounds.Y)*size.scale)) >= 0.5 ||
+				name.Bounds.H != id.Bounds.H || name.Bounds.W != id.Bounds.W {
 				t.Fatalf("%dx%d: misaligned or editable ID %v / %v", size.w, size.h, name.Bounds, id.Bounds)
 			}
 			labels := []string{"请求脱敏 跟随供应商", "请求脱敏 强制脱敏", "请求脱敏 跳过脱敏", "添加路由成员"}
