@@ -21,14 +21,11 @@ import (
 const AboutGroup = "关于与更新"
 
 func AboutTerms() string {
-	terms := "关于 Relayouter 版本号 版本历史 更新日志 开源许可 MIT MyGo Magpie about version update changelog license"
+	terms := "关于 Relayouter 版本号 版本历史 更新日志 开源许可 MIT MyGo Magpie about version update changelog license GitHub Star 项目主页 反馈问题"
 	if appupdate.Feed != "" {
-		terms += " 检查更新 自动检查更新 自动下载并安装 更新通道 稳定版 预览版 更新代理"
+		terms += " 软件更新 检查更新 自动检查更新 自动下载并安装 更新通道 稳定版 预览版 更新代理"
 	} else {
 		terms += " 手动更新"
-	}
-	if appupdate.Repository != "" {
-		terms += " 反馈问题 项目主页"
 	}
 	return terms
 }
@@ -51,22 +48,32 @@ var mygoVersion = sync.OnceValue(func() string {
 
 func (d *Editor) about(c *ui.Context, v *Configuration, width float32) {
 	u := &d.Updates
+	project := appupdate.ProjectURL()
+	openProject := func() { d.openProject(c, project) }
 	inset := float32(widgets.SettingInset)
 	widgets.Row(c, 76).PaddingX(inset).Gap(12).Children(func() {
 		ui.Image(c, appIcon()).Size(44, 44).Shrink(0)
-		widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
-			widgets.Label(c, "Relayouter", 20, widgets.Ink).FontWeight(700)
-			widgets.Label(c, clientVersion, 13, widgets.Body)
+		widgets.Flex(ui.Column(c)).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
+				widgets.Flex(widgets.Label(c, "Relayouter", 20, widgets.Ink).FontWeight(700))
+				star := widgets.IconButton(c, "up", "去 GitHub 给个 Star", false, openProject).Shrink(0)
+				widgets.Tip(c, star, project)
+			})
+			widgets.Label(c, widgets.Fallback(mygo.App.Version(), clientVersion), 13, widgets.Body)
 		})
-		if appupdate.Feed != "" {
-			d.updateAction(c)
-		}
 	})
 	widgets.Rule(c)
 	if appupdate.Feed == "" {
 		aboutText(c, "此版本需手动更新。请按 Ctrl+Q 退出，再替换 Relayouter.exe。")
 	} else {
 		d.updateDetails(c)
+	}
+	settingHeading(c, "版本与支持")
+	settingLink(c, "版本历史", "简体中文 / English", func() { d.showNotes("版本历史", changelog.History()) })
+	settingLink(c, "开源许可", "MIT 与第三方声明", d.showLicenses)
+	settingLink(c, "项目主页", strings.TrimPrefix(project, "https://github.com/"), openProject)
+	settingLink(c, "反馈问题", "GitHub Issues", func() { d.openProject(c, project+"/issues") })
+	if appupdate.Feed != "" {
 		settingHeading(c, "更新设置")
 		widgets.SwitchRow(c, "自动检查更新", !u.Options.Manual, u.checking || u.Installing, func(enabled bool) {
 			u.Options.Manual = !enabled
@@ -93,24 +100,18 @@ func (d *Editor) about(c *ui.Context, v *Configuration, width float32) {
 			settingLink(c, "更新代理", widgets.Fallback(v.updateProxy, "跟随全局设置"), d.Host.EditUpdateProxy)
 		}
 	}
-	settingHeading(c, "版本与支持")
-	settingLink(c, "版本历史", "简体中文 / English", func() { d.showNotes("版本历史", changelog.History()) })
-	if appupdate.Repository != "" {
-		base := "https://github.com/" + appupdate.Repository
-		settingLink(c, "项目主页", appupdate.Repository, func() { d.openProject(base) })
-		settingLink(c, "反馈问题", "GitHub Issues", func() { d.openProject(base + "/issues") })
-	}
-	settingLink(c, "开源许可", "MIT 与第三方声明", d.showLicenses)
 	settingHeading(c, "技术信息")
 	settingStatus(c, "内置 Magpie", gateway.Version)
 	settingStatus(c, "MyGo", mygoVersion())
 	settingStatus(c, "运行环境", runtime.GOOS+"/"+runtime.GOARCH+"   "+runtime.Version())
 }
 
-func (d *Editor) openProject(address string) {
-	if err := mygo.Shell.OpenExternal(address); err != nil {
-		d.Tell("无法打开浏览器")
-	}
+func (d *Editor) openProject(c *ui.Context, address string) {
+	c.OpenURLThen(address, func(err error) {
+		if err != nil {
+			d.Tell("无法打开浏览器")
+		}
+	})
 }
 
 func aboutText(c *ui.Context, text string) {
@@ -139,6 +140,19 @@ func (d *Editor) updateAction(c *ui.Context) {
 
 func (d *Editor) updateDetails(c *ui.Context) {
 	u := &d.Updates
+	widgets.SettingRow(c).Gap(12).Children(func() {
+		widgets.Heading(c, "软件更新")
+		ui.Spacer(c)
+		if !u.installed && !u.Installing && !u.checking {
+			last := "尚未检查"
+			if u.Options.LastCheck > 0 {
+				last = "上次检查 " + time.Unix(u.Options.LastCheck, 0).Local().Format("2006-01-02 15:04")
+			}
+			widgets.Label(c, last, 13, widgets.Body)
+		}
+		d.updateAction(c)
+	})
+	widgets.Rule(c)
 	switch {
 	case u.installed:
 		aboutText(c, "已安装 "+u.offer.Version+"，下次启动生效。")
@@ -189,13 +203,6 @@ func (d *Editor) updateDetails(c *ui.Context) {
 	}
 	if u.issue != "" {
 		aboutText(c, u.issue)
-	}
-	if !u.installed && !u.Installing && !u.checking {
-		last := "尚未检查"
-		if u.Options.LastCheck > 0 {
-			last = time.Unix(u.Options.LastCheck, 0).Local().Format("2006-01-02 15:04")
-		}
-		settingStatus(c, "上次检查", last)
 	}
 }
 

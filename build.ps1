@@ -13,6 +13,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $buildTags = 'nogui,mygo_noinspector,mygo_nodownload,grpcnotrace,packedassets'
+$guides = @(
+    'README.md', 'README.en.md', 'docs/README.md', 'docs/USAGE.md',
+    'docs/PROVIDERS.md', 'docs/GATEWAY.md', 'docs/ROUTING.md', 'docs/ACTIVITY.md',
+    'docs/WORKSPACE.md', 'docs/MAINTENANCE.md', 'docs/REFERENCE.md'
+)
 
 function Invoke-Go {
     Write-Host "go $args"
@@ -146,10 +151,15 @@ function Write-Licenses {
 }
 
 function Get-GuideScreenshots {
-    $guide = [IO.File]::ReadAllText("$PSScriptRoot/docs/USAGE.md")
-    $images = [regex]::Matches($guide, '\(screenshots/([a-z0-9-]+\.png)\)')
-    if (!$images.Count) { throw 'No screenshots referenced in docs/USAGE.md' }
-    $images | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
+    # Markdown images and the GitHub light/dark picture sources use the same fixtures.
+    $images = foreach ($path in $guides) {
+        $guide = [IO.File]::ReadAllText("$PSScriptRoot/$path")
+        foreach ($link in [regex]::Matches($guide, '[( "](?:docs/)?screenshots/([a-z0-9-]+\.png)[)"]')) {
+            $link.Groups[1].Value
+        }
+    }
+    if (!$images) { throw 'No screenshots referenced in the guides' }
+    $images | Sort-Object -Unique
 }
 
 function Write-GuideScreenshots {
@@ -157,7 +167,7 @@ function Write-GuideScreenshots {
     $previous = $env:RELAYOUTER_PREVIEWS
     try {
         $env:RELAYOUTER_PREVIEWS = "$work/previews"
-        $tests = '^(TestPreview|TestAboutDocuments|TestBackupCompactRows|TestPluginLayout)$'
+        $tests = '^(TestPreview|TestAboutDocuments|TestSettingsUpdates|TestBackupCompactRows|TestPluginLayout)$'
         Invoke-Go test @packedArgs -trimpath -tags $buildTags -count=1 -run $tests ./internal/desktop ./internal/desktop/preferences
         $frames = foreach ($name in Get-GuideScreenshots) {
             Get-Item -LiteralPath "$work/previews/$name"
@@ -185,10 +195,17 @@ function Write-ReleasePackage {
     try {
         try {
             [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $exe, 'Relayouter.exe')
-            foreach ($file in 'LICENSE', 'LICENSE-Magpie', 'LICENSE-MyGo', 'assets/inter-OFL.txt', 'assets/dmmono-OFL.txt', 'CHANGELOG.md', 'docs/USAGE.md') {
+            foreach ($file in 'LICENSE', 'LICENSE-Magpie', 'LICENSE-MyGo', 'assets/inter-OFL.txt', 'assets/dmmono-OFL.txt', 'CHANGELOG.md', 'assets/relayouter.png') {
                 $source = Join-Path $PSScriptRoot $file
-                $entry = $file -replace '^assets/', ''
+                $entry = if ($file.EndsWith('-OFL.txt')) { [IO.Path]::GetFileName($file) } else { $file }
                 [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $source, $entry)
+            }
+            foreach ($path in $guides) {
+                $text = [IO.File]::ReadAllText("$PSScriptRoot/$path")
+                # Keep remote badge images and source tree links out of the offline copy.
+                $text = $text -replace '(?s)<!-- github-only -->.*?<!-- /github-only -->', ''
+                $writer = [IO.StreamWriter]::new($archive.CreateEntry($path).Open())
+                try { $writer.Write($text) } finally { $writer.Dispose() }
             }
             $index = [IO.File]::ReadAllText("$PSScriptRoot/CHANGELOG.md")
             foreach ($link in [regex]::Matches($index, '\((changelog/[0-9][0-9a-zA-Z.-]*/(zh-CN|en-US)\.md)\)')) {
@@ -201,9 +218,6 @@ function Write-ReleasePackage {
             }
             [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, (Join-Path $goRoot 'LICENSE'), 'LICENSE-Go')
             [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, "$work/THIRD-PARTY.txt", 'THIRD-PARTY.txt')
-            $guide = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'README.md')) -split '<!-- end-user-guide -->', 2
-            $writer = [IO.StreamWriter]::new($archive.CreateEntry('README.md').Open())
-            try { $writer.Write($guide[0]) } finally { $writer.Dispose() }
         } finally {
             $archive.Dispose()
         }
@@ -219,13 +233,29 @@ function Write-ReleasePackage {
 # Resolve caller-relative paths before changing directories. The signing key
 # itself stays in its file or MYGO_UPDATER_PRIVATE_KEY, outside the command line.
 $updateArgs = @()
-if ($UpdateRepository -or $UpdateUrl -or $UpdatePublicKeyFile -or $UpdateKeyFile -or $UpdateHistory) {
+$official = 'KHWLGH/Relayouter'
+$package = $Task -in 'Package', 'Release'
+$sign = $package -and ($UpdateKeyFile -or $env:MYGO_UPDATER_PRIVATE_KEY)
+if ($Task -in 'Build', 'Smoke', 'NativeTray', 'Package', 'Release') {
+    $os, $arch = Invoke-Go env GOOS GOARCH
+    if ("$os-$arch" -eq 'windows-amd64') {
+        if (!$UpdateRepository -and !$UpdateUrl) { $UpdateRepository = $official }
+        if ($UpdateRepository -eq $official -and !$UpdatePublicKeyFile) {
+            $UpdatePublicKeyFile = "$PSScriptRoot/tools/update/mygo-update.pub"
+        }
+    } elseif ($UpdateRepository -or $UpdateUrl -or $UpdatePublicKeyFile -or $UpdateKeyFile -or $UpdateHistory) {
+        throw 'Signed updates target windows-amd64'
+    }
+}
+if ($UpdateRepository -or $UpdateUrl) {
     $updateArgs = @("-version=$Version", "-repository=$UpdateRepository", "-url=$UpdateUrl")
     if ($UpdatePublicKeyFile) { $updateArgs += "-public-key-file=$((Get-Item -LiteralPath $UpdatePublicKeyFile).FullName)" }
     if ($UpdateKeyFile) { $updateArgs += "-key-file=$((Get-Item -LiteralPath $UpdateKeyFile).FullName)" }
-    if ($UpdateHistory) { $updateArgs += "-history=$((Get-Item -LiteralPath $UpdateHistory).FullName)" }
-    elseif (Test-Path -LiteralPath "$PSScriptRoot/dist/updates" -PathType Container) { $updateArgs += "-history=$PSScriptRoot/dist/updates" }
-    if ($Task -in 'Package', 'Release') { $updateArgs += "-out=$PSScriptRoot/dist/updates" }
+    if ($sign) {
+        if ($UpdateHistory) { $updateArgs += "-history=$((Get-Item -LiteralPath $UpdateHistory).FullName)" }
+        elseif (Test-Path -LiteralPath "$PSScriptRoot/dist/updates" -PathType Container) { $updateArgs += "-history=$PSScriptRoot/dist/updates" }
+        $updateArgs += "-out=$PSScriptRoot/dist/updates"
+    }
 }
 
 $stage = $null
@@ -233,8 +263,6 @@ $updateFlags = ''
 Push-Location -LiteralPath $PSScriptRoot
 try {
     if ($updateArgs.Count) {
-        $os, $arch = Invoke-Go env GOOS GOARCH
-        if ("$os-$arch" -ne 'windows-amd64') { throw 'Signed updates target windows-amd64' }
         $updateFlags = Invoke-Go -C tools/update run -mod=readonly . @updateArgs -ldflags
     }
 
@@ -299,16 +327,16 @@ try {
     }
 
     if ($Task -in 'Smoke', 'Release') {
-        Invoke-Go test @packedArgs -trimpath -tags "$buildTags,smoke" -count=1 -run '^TestPackagedMetadata$' ./internal/appupdate -args "-release-version=$Version"
+        Invoke-Go test @packedArgs -trimpath -tags "$buildTags,smoke" -ldflags "-X github.com/egoist/mygo.production=1 $updateFlags" -count=1 -run '^TestPackaged(Metadata|Feed)$' ./internal/appupdate -args "-release-version=$Version"
         $packedTests = '^Test(Engine.*|Plugin.*|ProviderIconCatalog|ProviderPresetPicker|ResourceMarketOffline|AgentBundleOfficialMarket)$'
         Invoke-Go test @packedArgs -trimpath -tags $buildTags -count=1 -run $packedTests ./internal/backend ./internal/magpieapi ./internal/desktop ./internal/desktop/connections ./internal/desktop/preferences ./internal/desktop/resources
         Invoke-Go test @packedArgs -trimpath -tags "$buildTags,smoke" -count=1 ./internal/indexworker ./internal/backend
         Invoke-Go test @packedArgs -trimpath -tags "$buildTags,smoke" -count=1 -run '^TestLiveGatewayPort$' ./internal/desktop/connections
     }
 
-    if ($Task -in 'Package', 'Release') {
+    if ($package) {
         Write-ReleasePackage
-        if ($updateFlags) {
+        if ($sign -and $updateFlags) {
             Invoke-Go -C tools/update run -mod=readonly . @updateArgs "-exe=$PSScriptRoot/dist/Relayouter.exe"
         }
     }

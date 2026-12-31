@@ -18,6 +18,14 @@ import (
 // Set together with MyGo's feed and public key by build.ps1.
 var Feed, Repository string
 
+// ProjectURL is also available to local builds and self-hosted update feeds.
+func ProjectURL() string {
+	if Repository != "" {
+		return "https://github.com/" + Repository
+	}
+	return "https://github.com/KHWLGH/Relayouter"
+}
+
 func Configure(version string) {
 	mygo.App.SetVersion(version)
 	// Take the legacy selection once, even before the first manual check.
@@ -47,7 +55,7 @@ func Check(ctx context.Context, preview bool) (*mygo.Update, error) {
 	case errors.Is(err, mygo.ErrUpdatesDisabled):
 		return nil, errors.New("无法更新，请检查程序所在目录和上级目录的写入权限")
 	case err != nil:
-		return nil, errors.New("检查失败，请检查网络与更新代理后重试")
+		return nil, errors.New("无法获取更新清单，请确认版本已发布，并检查网络与更新代理")
 	case up == nil:
 		return nil, nil
 	}

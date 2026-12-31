@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
@@ -41,25 +42,74 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
+// The first model of each preset is used by its agent, the usage charts and
+// the routing group. Keep the examples local so previews work offline.
+var previewProviders = []struct {
+	id, agent string
+	models    []catalog.Model
+}{
+	{"openai", "Codex", []catalog.Model{
+		{ID: "gpt-6.3-astra", Name: "GPT-6.3 Astra", Context: 1_050_000},
+		{ID: "gpt-6.2-sol", Name: "GPT-6.2 Sol", Context: 1_050_000},
+		{ID: "gpt-6.1-terra", Name: "GPT-6.1 Terra", Context: 1_050_000},
+		{ID: "gpt-6-luna", Name: "GPT-6 Luna", Context: 1_050_000},
+	}},
+	{"anthropic", "Claude Code", []catalog.Model{
+		{ID: "claude-sonnet-5-6", Name: "Claude Sonnet 5.6", Context: 1_000_000},
+		{ID: "claude-opus-5-6", Name: "Claude Opus 5.6", Context: 1_000_000},
+		{ID: "claude-haiku-5-5", Name: "Claude Haiku 5.5", Context: 1_000_000},
+	}},
+	{"google", "Gemini CLI", []catalog.Model{
+		{ID: "gemini-4-neon", Name: "Gemini Neon", Context: 1_048_576},
+		{ID: "gemini-helium", Name: "Gemini Helium", Context: 1_048_576},
+	}},
+	{"deepseek", "OpenCode", []catalog.Model{
+		{ID: "deepseek-flash", Name: "DeepSeek Flash", Context: 1_048_576},
+		{ID: "deepseek-v4-pro", Name: "DeepSeek V4 Pro", Context: 1_048_576},
+	}},
+}
+
 func fixture() *desktop {
-	now := time.Now().Truncate(time.Minute)
+	return fixtureAt(time.Now().Truncate(time.Minute))
+}
+
+func fixtureAt(now time.Time) *desktop {
 	q := stats.Query{Period: usage.Today}
 	m := stats.Metrics{P95: 1430, Errors: 32, Calls: 3218, Tokens: 13752092, Input: 8420826, Output: 1932725, Read: 3234392, Write: 164149, Reasoning: 74421, HasCache: true, HitRate: .274, TTFT: 740, Timed: 1814, Measured: 1388, TPS: 71.3, Cost: 39.24}
 	p := &stats.Page{Query: q, Updated: now, Total: 3218, Selection: stats.KeyUse{Calls: m.Calls, Tokens: m.Tokens, Cost: m.Cost}, Compared: 11460000, ComparedIO: 9632010, Sum: m, Active: 18, Bucket: "hour", Hours: map[string][24]int{}}
 	d := newDesktop()
 	d.Ctx, d.Section, d.Tab, d.Query, d.Page = context.Background(), "01-Usage", "概览", q, p
-	for i, name := range []string{"GPT-5.4", "Claude Sonnet 4.6", "Gemini 3.1 Pro", "DeepSeek V4"} {
+	var choices []agentpkg.Option
+	var presets []provider.Provider
+	for i, source := range previewProviders {
+		preset, err := provider.FromPreset(source.id)
+		if err != nil {
+			panic(err)
+		}
+		presets = append(presets, preset)
+		model := source.models[0]
+		choices = append(choices, agentpkg.Option{
+			Label: model.Name, Value: model.Name, Ref: source.id + "/" + model.ID, Group: preset.Name,
+		})
 		split := [5]int{0, 52, 78, 92, 100}
 		part := func(n int) int { return n*split[i+1]/100 - n*split[i]/100 }
 		g := stats.Metrics{Input: part(m.Input), Output: part(m.Output), Read: part(m.Read), Write: part(m.Write),
 			Calls: part(m.Calls), Errors: part(m.Errors), Reasoning: part(m.Reasoning), HasCache: true, HitRate: m.HitRate,
 			Cost: m.Cost * float64(split[i+1]-split[i]) / 100, TTFT: int64(480 + i*157), Timed: part(m.Timed), TPS: 80.5 - float64(i)*8, Measured: part(m.Measured)}
 		g.Tokens = g.Input + g.Output + g.Read + g.Write
-		p.Models = append(p.Models, stats.Group{ID: name, Metrics: g})
+		p.Models = append(p.Models, stats.Group{ID: model.Name, Metrics: g})
 	}
 	d.Providers.Data = &connections.ProviderCatalog{Sources: map[string]connections.ProviderInfo{}, Presets: provider.Presets(), Groups: map[string]provider.Group{}}
 	d.Agents.Data = &connections.AgentCatalog{Agents: map[string]connections.AgentInfo{}}
-	group := provider.Group{ID: "group-1", Name: "默认路由", Routing: provider.Ordered, Affinity: provider.AffinitySession, Members: []string{"openai/gpt-5.4", "anthropic/claude-sonnet-4.6", "google/gemini-3.1-pro", "deepseek/deepseek-v4"}}
+	// The trace shows the first member returning 429 and the second answering.
+	group := provider.Group{ID: "group-1", Name: "默认路由", Routing: provider.Ordered, Affinity: provider.AffinitySession,
+		Members: []string{choices[1].Ref, choices[0].Ref, choices[2].Ref, choices[3].Ref}}
+	secondary := previewProviders[0].models[1]
+	secondaryRef := presets[0].ID + "/" + secondary.ID
+	choices = append(choices,
+		agentpkg.Option{Value: group.Ref(), Label: group.Name, Ref: group.Ref()},
+		agentpkg.Option{Value: secondaryRef, Label: secondary.Name, Ref: secondaryRef, Group: presets[0].Name},
+	)
 	d.Providers.Data.Groups[group.ID] = group
 	d.Providers.Data.Stored = map[string]provider.Group{group.ID: group}
 	d.Providers.Data.GroupItems = []widgets.Item{{ID: group.ID, Name: group.Name, Note: "4 个成员，按顺序"}}
@@ -72,24 +122,22 @@ func fixture() *desktop {
 		recent = append(recent, v)
 	}
 	p.Keys = map[string]stats.KeyUse{stats.SessionID("provider", "first"): {Calls: 2310, Tokens: 2418103, Cost: 19.92}}
-	for i, name := range []string{"OpenAI", "Anthropic", "Google AI", "DeepSeek"} {
-		pid := []string{"openai", "anthropic", "google", "deepseek"}[i]
+	for i, preset := range presets {
+		source := previewProviders[i]
+		pid, name, agent := preset.ID, preset.Name, source.agent
 		p.Providers = append(p.Providers, stats.Group{ID: pid, Metrics: p.Models[i].Metrics, Recent: recent})
-		d.Providers.Data.Items = append(d.Providers.Data.Items, widgets.Item{ID: pid, Name: name, Note: []string{"2 把密钥", "1 把密钥", "2 把密钥", "已停用"}[i]})
-		info := connections.ProviderInfo{ID: pid, Name: name, Host: "api." + pid + ".com", Ready: true, BalanceQuery: true, OwnBalance: true, Keys: []provider.KeyInfo{
+		d.Providers.Data.Items = append(d.Providers.Data.Items, widgets.Item{ID: pid, Name: name, Note: "2 把密钥"})
+		info := connections.ProviderInfo{ID: pid, Name: name, Host: preset.Host(), Ready: true, BalanceQuery: true, OwnBalance: true, Keys: []provider.KeyInfo{
 			{ID: "first", Masked: "•••• 8F2A", Name: "Primary", Active: true, On: true, Weight: 1},
 			{ID: "second", Masked: "•••• 7C73", Name: "Backup", On: true, Weight: 1}}}
-		for _, id := range []string{"gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.3-codex", "gpt-5.2", "gpt-5.2-pro"} {
-			info.Models = append(info.Models, widgets.Item{ID: id, Name: id, Note: "400K 上下文"})
-		}
 		info.Mode = "listed"
 		info.Allowed = map[string]bool{}
-		for _, m := range info.Models {
+		for _, m := range source.models {
+			info.Models = append(info.Models, widgets.Item{ID: m.ID, Name: m.ID, Note: widgets.ShortNum(m.Context) + " 上下文"})
 			info.Allowed[m.ID] = true
 		}
 		info.AllModels = info.Models
 		d.Providers.Data.Sources[pid] = info
-		agent := []string{"Codex", "Claude Code", "Gemini CLI", "OpenCode"}[i]
 		a := connections.AgentInfo{
 			ID: agent, Name: agent, Connected: true,
 			Choices: map[string][]widgets.NamedValue{
@@ -99,27 +147,22 @@ func fixture() *desktop {
 			Fields: []widgets.Item{{ID: "model", Name: "主模型", Note: p.Models[i].ID}, {ID: "effort", Name: "推理强度", Note: "高"}},
 			Options: map[string][]agentpkg.Option{
 				"effort": {{Value: "", Label: "默认", Takes: "中"}, {Value: "低"}, {Value: "中"}, {Value: "高"}, {Value: "极高"}},
-				"model":  {{Value: "", Label: "使用默认设置"}, {Value: "local", Label: "GPT-5.4", Direct: "OpenAI"}},
+				"model":  {{Value: "", Label: "使用默认设置"}, {Value: "local", Label: p.Models[i].ID, Direct: name}},
 			},
 		}
-		for j, model := range p.Models {
-			a.Options["model"] = append(a.Options["model"], agentpkg.Option{
-				Label: model.ID, Value: model.ID, Ref: group.Members[j], Group: []string{"OpenAI", "Anthropic", "Google AI", "DeepSeek"}[j],
-			})
-		}
-		a.Options["model"] = append(a.Options["model"], agentpkg.Option{Value: "group/group-1", Label: group.Name, Ref: "group/group-1"}, agentpkg.Option{Value: "openai/gpt-5.4-mini", Label: "GPT-5.4 mini", Ref: "openai/gpt-5.4-mini", Group: "OpenAI"})
+		a.Options["model"] = append(a.Options["model"], choices...)
 		d.Agents.Data.Quick = append(d.Agents.Data.Quick, a.ID)
 		d.Agents.Data.Items = append(d.Agents.Data.Items, widgets.Item{ID: agent, Name: agent, Note: p.Models[i].ID})
 		d.Agents.Data.Agents[a.ID] = a
 		var picks []agentpkg.Option
 		for _, model := range info.Models {
 			val := model.ID
-			if i == 0 && model.ID == "gpt-5.4" {
+			if model.ID == source.models[0].ID {
 				val = a.Fields[0].Note
 			}
 			picks = append(picks, agentpkg.Option{Ref: pid + "/" + model.ID, Value: val})
 		}
-		picks = append(picks, agentpkg.Option{Ref: "group/group-1", Value: "group/group-1"})
+		picks = append(picks, agentpkg.Option{Ref: group.Ref(), Value: group.Ref()})
 		d.Agents.Data.AddTargets(a.ID, a.Fields[0], picks)
 		p.Agents = append(p.Agents, stats.Group{ID: agent, Metrics: p.Models[i].Metrics, Recent: recent})
 		p.Hours[agent] = [24]int{0, 0, 0, 0, 0, 0, 0, 3, 6, 12 + i, 3, 19, 10, 6 + i, 2, 7, 9, 2, 0}
@@ -152,19 +195,63 @@ func fixture() *desktop {
 		p.Series = append(p.Series, point)
 		p.Previous = append(p.Previous, stats.Point{At: hour.AddDate(0, 0, -1), Tokens: 80000 + (i%5)*102510, Input: 60000 + (i%5)*65010, Output: 10000 + (i%5)*11510})
 	}
-	for i := 0; i < stats.PageSize; i++ {
-		j := []int{0, 1, 0, 2, 1, 3}[i%6]
-		status, code := "成功", 200
-		if i == 1 {
-			status = "限流"
-			code = 429
-		}
-		p.Rows = append(p.Rows, stats.Request{At: now.Add(-time.Duration(i*52) * time.Second), Source: usage.SourceGateway, Status: status, Model: p.Models[j].ID, Provider: p.Providers[j].ID, Agent: p.Agents[j].ID, Code: code, TTFT: 740, Duration: 2450, Input: 12850, Read: 9504, Output: 428, Cost: .0118, Priced: true, Session: "bed88cdb819ca14f", Route: int64(80422 - i)})
+	samples := []struct {
+		source, input, read, output int
+		first, duration             int64
+		cost                        float64
+	}{
+		{0, 12850, 9504, 428, 740, 2450, .123722},
+		{1, 3064, 2048, 135, 372, 1840, .007888},
+		{0, 1232, 20864, 146, 518, 1620, .024042},
+		{2, 3184, 0, 822, 912, 5960, .0187},
+		{1, 1520, 7680, 354, 460, 2180, .008116},
+		{3, 927, 1024, 93, 274, 860, .000396},
+		{0, 722, 5760, 261, 623, 2812, .01852},
+		{1, 2064, 4096, 502, 812, 3485, .009967},
+		{2, 6912, 2048, 87, 345, 970, .0092},
 	}
-	d.Gate.Data = &connections.GatewayView{Url: "http://127.0.0.1:9000", Address: "127.0.0.1:9000", Served: gateway.Served{Running: true, Version: "v0.1.7906"}, Counted: true, Callers: map[string]connections.Caller{}}
-	for i, name := range []string{"CI Runner", "Workbench", "Playground"} {
-		id := fmt.Sprint(i)
-		k := connections.Caller{Key: access.Key{ID: id, Name: name, Masked: "mg-••••-391C", Limit: &access.Limit{Period: "month", Cost: 30}, Models: []string{"GPT-5.4", "Claude Sonnet 4.6"}}, Spend: budget.Spending{Month: budget.Spend{Calls: 1235, Cost: 18.30, Tokens: 5812372}, Total: budget.Spend{Calls: 4118, Cost: 61.23, Tokens: 15816743}, Today: budget.Spend{Calls: 324, Cost: 4.68, Tokens: 1873522}}, Used: []budget.Status{{Period: "month", Cost: 18.30, CostLimit: 30, Reset: time.Date(2027, 1, 1, 0, 0, 0, 0, time.Local)}}}
+	for i := 0; i < stats.PageSize; i++ {
+		sample := samples[i%len(samples)]
+		j := sample.source
+		row := stats.Request{
+			At: now.Add(-time.Duration(i*52) * time.Second), Route: int64(80422 - i),
+			Source: usage.SourceGateway, Status: "成功", Code: 200, Session: "bed88cdb819ca14f",
+			Model: p.Models[j].ID, Provider: p.Providers[j].ID, Agent: p.Agents[j].ID,
+			TTFT: sample.first, Duration: sample.duration, Input: sample.input, Read: sample.read,
+			Output: sample.output, Cost: sample.cost, Priced: true,
+		}
+		if i == 1 {
+			row.Status, row.Code, row.Duration = "限流", 429, 215
+			row.Input, row.Read, row.Output, row.TTFT, row.Cost = 0, 0, 0, 0, 0
+		}
+		p.Rows = append(p.Rows, row)
+	}
+	d.Gate.Data = &connections.GatewayView{
+		Url: "http://" + gateway.DefaultAddr, Address: gateway.DefaultAddr,
+		Served: gateway.Served{Running: true}, Counted: true, Callers: map[string]connections.Caller{},
+	}
+	reset := time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, now.Location())
+	for i, sample := range []struct {
+		name, suffix string
+		calls        int
+		cost         float64
+	}{
+		{"CI Runner", "391C", 1235, 18.30},
+		{"Workbench", "641F", 856, 12.48},
+		{"Playground", "B792", 196, 3.06},
+	} {
+		id, name := fmt.Sprint(i), sample.name
+		tokens := int64(sample.calls) * 4706
+		k := connections.Caller{
+			Key: access.Key{ID: id, Name: name, Masked: "mg-••••-" + sample.suffix,
+				Limit: &access.Limit{Period: "month", Cost: 30}, Models: []string{choices[0].Ref, choices[1].Ref}},
+			Spend: budget.Spending{
+				Month: budget.Spend{Calls: sample.calls, Cost: sample.cost, Tokens: tokens},
+				Total: budget.Spend{Calls: sample.calls * 3, Cost: sample.cost * 3, Tokens: tokens * 3},
+				Today: budget.Spend{Calls: sample.calls / 4, Cost: sample.cost / 4, Tokens: tokens / 4},
+			},
+			Used: []budget.Status{{Period: "month", Cost: sample.cost, CostLimit: 30, Reset: reset}},
+		}
 		d.Gate.Data.Keys = append(d.Gate.Data.Keys, widgets.Item{ID: id, Name: name, Note: "本机开发   /   已启用"})
 		d.Gate.Data.Callers[id] = k
 	}
@@ -200,51 +287,73 @@ func fixture() *desktop {
 	d.Reader.Data = &history.Transcript{ID: "0", Transcript: sessions.Transcript{Parts: []sessions.Part{{Role: "user", Text: "用量页首次打开时，能不能先看到今天的数字，再在后台同步？"}, {Role: "assistant", Text: "可以。先读取已保存的用量概览，再在后台找出新增记录。\n\n这样即使有很长的历史记录，也能先看今日统计。\n\n~~~go\nsummary := cache.Today()\n~~~"}, {Role: "user", Text: "保留近 7 天和全部历史的切换。"}}}}
 	d.ReadingID = "0"
 	d.Settings.Data = &preferences.Configuration{Fields: preferences.SettingsFields(settings.Defaults())}
-	var state gateway.TraceState
+	state := gateway.TraceState{Routes: make([]gateway.Route, len(p.Rows))}
 	for i, r := range p.Rows {
-		state.Routes = append([]gateway.Route{{ID: r.Route, Model: r.Model, Time: r.At, Status: r.Code, Done: true, Agent: r.Agent, Provider: r.Provider, Millis: r.Duration, TTFT: r.TTFT, Tokens: r.Input + r.Output, Group: &gateway.GroupRef{ID: "group-1", Name: "默认路由"}, Tries: []gateway.Try{{ID: "a", Status: r.Code, Model: r.Model, TTFT: r.TTFT, Done: true, Millis: r.Duration}}}}, state.Routes...)
+		route := &state.Routes[len(p.Rows)-1-i]
+		*route = gateway.Route{
+			ID: r.Route, Model: r.Model, Time: r.At, Status: r.Code, Done: true, Agent: r.Agent, Provider: r.Provider,
+			Millis: r.Duration, TTFT: r.TTFT, Tokens: r.Input + r.Output + r.Read + r.Write, Output: r.Output,
+			Tries: []gateway.Try{{ID: "a", Status: r.Code, Model: r.Model, TTFT: r.TTFT, Done: true, Millis: r.Duration}},
+		}
 		state.Totals.Requests = i + 1
 		if r.Code >= 400 {
 			state.Totals.Errors++
 		}
 		if i == 0 {
-			route := &state.Routes[0]
-			route.Agent, route.Model, route.Served = "Codex", "codex-auto-review", r.Model
+			route.Model, route.Served = "codex-auto-review", r.Model
+			route.Group = &gateway.GroupRef{ID: group.ID, Ref: group.Ref(), Name: group.Name, Routing: group.Routing, Affinity: group.Affinity, Members: group.Members}
 			route.Moved = &gateway.ModelMove{To: group.Ref(), Why: "stand-in"}
-			route.Order = []gateway.Weighed{{ID: "b", Provider: "anthropic"}, {ID: "a", Provider: r.Provider}}
-			route.Tries = append([]gateway.Try{{ID: "b", Model: "Claude Sonnet 4.6", Status: 429, Fail: "rate", Done: true, Millis: 215, Rest: &gateway.Rest{Until: r.At.Add(time.Minute)}}}, route.Tries...)
+			route.Order = []gateway.Weighed{{ID: "b", Provider: p.Providers[1].ID}, {ID: "a", Provider: r.Provider}}
+			route.Tries = append([]gateway.Try{{ID: "b", Model: p.Models[1].ID, Status: 429, Fail: "rate", Done: true, Millis: 215, Rest: &gateway.Rest{Until: r.At.Add(time.Minute)}}}, route.Tries...)
 			route.Queued, route.Retried = 52, 215
+			route.Tries[1].TTFT -= route.Queued + route.Retried
+			route.Tries[1].Millis -= route.Queued + route.Retried
 			state.Totals.Rerouted++
 		}
 	}
 	d.Live = true
 	d.Trace.Data = inspector.MergeTrace(nil, state)
-	d.Masks.Data = &inspector.MaskView{Items: []widgets.Item{{ID: "1", Name: "Claude Sonnet 4.6", Note: now.Format("01/02 15:04") + "，替换 2 处"}}, Records: map[string]maskrec.Record{"1": {Model: "Claude Sonnet 4.6", Agent: "Claude Code", Provider: "anthropic", Time: now, Route: 801, Took: 2100, N: 2, Values: []maskrec.Value{{Kind: "EMAIL", By: "rule", Placeholder: "{EMAIL_1}", N: 2}}}}, Summary: maskrec.Summary{Requests: 326, N: 820, Blocked: 3, Warned: 1}}
+	d.Masks.Data = &inspector.MaskView{Items: []widgets.Item{{ID: "1", Name: p.Models[1].ID, Note: now.Format("01/02 15:04") + "，替换 2 处"}}, Records: map[string]maskrec.Record{"1": {Model: p.Models[1].ID, Agent: "Claude Code", Provider: "anthropic", Time: now, Route: 801, Took: 2100, N: 2, Values: []maskrec.Value{{Kind: "EMAIL", By: "rule", Placeholder: "{EMAIL_1}", N: 2}}}}, Summary: maskrec.Summary{Requests: 326, N: 820, Blocked: 3, Warned: 1}}
 	fixtureAnalysis(d, now)
 	return d
 }
 
 func fixtureAnalysis(d *desktop, now time.Time) {
-	when := now.Add(-2 * time.Minute)
-	for i, name := range []string{"ChatGPT", "Claude", "GitHub Copilot", "Gemini CLI"} {
-		q := provider.SubscriptionQuota{Provider: []string{"openai", "anthropic", "github", "google"}[i], Name: name, User: fmt.Sprintf("user%d@example.com", i), AsOf: &when, Plan: []string{"Plus", "Max 5×", "Pro", "Google AI Pro"}[i]}
+	// Quota cards check expiry against the wall clock, even in dated previews.
+	when := time.Now().Truncate(time.Minute)
+	for i, q := range []provider.SubscriptionQuota{
+		{Provider: "openai", Name: "ChatGPT", Plan: "Plus"},
+		{Provider: "anthropic", Name: "Claude", Plan: "Max 5×"},
+		{Provider: "copilot", Name: "GitHub Copilot", Plan: "Pro"},
+		{Provider: "deepseek", Name: "DeepSeek", Balance: "¥38.26", ReadAt: &when},
+	} {
+		q.User = fmt.Sprintf("user%d@example.com", i)
+		q.AsOf = &when
 		history := provider.QuotaHistory{Provider: q.Provider, User: q.User}
-		for j, window := range []string{"5 小时", "每周"} {
-			duration := []time.Duration{5 * time.Hour, 168 * time.Hour}[j]
-			origin := when.Add(-duration * 3 / 5)
-			end := origin.Add(duration)
-			value := float64([]int{31, 67, 16, 24}[i] + j*15)
-			q.Windows = append(q.Windows, provider.QuotaWindow{Name: window, Used: value, StartsAt: &origin, ResetsAt: &end, Span: duration, Period: int64(duration.Seconds())})
-			line := provider.QuotaLine{Name: window}
-			for k := 1; k >= 0; k-- {
-				start := origin.Add(-time.Duration(k) * duration)
-				reset := start.Add(duration)
-				for a := 0; a <= 30; a++ {
-					point := provider.QuotaPoint{At: start.Add(duration * time.Duration(a) / 50), Start: &start, ResetsAt: &reset, Left: 100 - value*float64((a+2)/3)/10}
-					line.Points = append(line.Points, point)
+		if q.Provider == "copilot" {
+			utc := when.UTC()
+			start := time.Date(utc.Year(), utc.Month(), 1, 0, 0, 0, 0, time.UTC)
+			end := start.AddDate(0, 1, 0)
+			q.Windows = []provider.QuotaWindow{{Name: "每月", Used: 16, StartsAt: &start, ResetsAt: &end, Span: end.Sub(start)}}
+		}
+		if q.Provider == "openai" || q.Provider == "anthropic" {
+			for j, window := range []string{"5 小时", "每周"} {
+				duration := []time.Duration{5 * time.Hour, 168 * time.Hour}[j]
+				origin := when.Add(-duration * 3 / 5)
+				end := origin.Add(duration)
+				value := float64([]int{31, 67}[i] + j*15)
+				q.Windows = append(q.Windows, provider.QuotaWindow{Name: window, Used: value, StartsAt: &origin, ResetsAt: &end, Span: duration, Period: int64(duration.Seconds())})
+				line := provider.QuotaLine{Name: window}
+				for k := 1; k >= 0; k-- {
+					start := origin.Add(-time.Duration(k) * duration)
+					reset := start.Add(duration)
+					for a := 0; a <= 30; a++ {
+						point := provider.QuotaPoint{At: start.Add(duration * time.Duration(a) / 50), Start: &start, ResetsAt: &reset, Left: 100 - value*float64((a+2)/3)/10}
+						line.Points = append(line.Points, point)
+					}
 				}
+				history.Lines = append(history.Lines, line)
 			}
-			history.Lines = append(history.Lines, line)
 		}
 		d.Quotas = append(d.Quotas, q)
 		if d.QuotaHistory.Data == nil {
@@ -310,8 +419,8 @@ func fixtureAnalysis(d *desktop, now time.Time) {
 	ctx := &inspector.ContextReport{Days: 7, Agents: []inspector.ContextAgent{
 		{Agent: "codex", Requests: 1284, Sessions: 36, Calls: 1290, Errors: 6, Median: 38240, P90: 101236, Baseline: 14122, Window: 128000, Cache: .896, Growth: 2460, Compacts: 4, MCP: 3462, Score: 89,
 			Scores: []inspector.ContextScore{{Key: "cache", Points: 39, Most: 40}, {Key: "lean", Points: 18, Most: 25}, {Key: "pace", Points: 17, Most: 20}, {Key: "reliable", Points: 15, Most: 15}},
-			Tags:   []inspector.ContextTag{{Key: "cache-friendly", Tone: "good", Value: .896}, {Key: "steady", Tone: "good", Value: 0}}, Models: []string{"GPT-5.4", "GPT-5.4 mini"}, Shares: map[string]float64{"system": .08, "tools": .16, "files": .26, "results": .34, "chat": .16}, LatestID: 80422, LatestTime: now},
-		{Agent: "claude", Requests: 583, Sessions: 12, Calls: 586, Errors: 3, Median: 58481, P90: 138452, Baseline: 11411, Window: 200000, Cache: .91, Growth: 2483, Score: 93, Models: []string{"Claude Sonnet 4.6"}, LatestID: 80421, LatestTime: now.Add(-2 * time.Minute)},
+			Tags:   []inspector.ContextTag{{Key: "cache-friendly", Tone: "good", Value: .896}, {Key: "steady", Tone: "good", Value: 0}}, Models: []string{d.Page.Models[0].ID, previewProviders[0].models[1].Name}, Shares: map[string]float64{"system": .08, "tools": .16, "files": .26, "results": .34, "chat": .16}, LatestID: 80422, LatestTime: now},
+		{Agent: "claude", Requests: 583, Sessions: 12, Calls: 586, Errors: 3, Median: 58481, P90: 138452, Baseline: 11411, Window: 200000, Cache: .91, Growth: 2483, Score: 93, Models: []string{d.Page.Models[1].ID}, LatestID: 80421, LatestTime: now.Add(-2 * time.Minute)},
 	}}
 	for i, title := range []string{"用量页首次打开优化", "修复窗口缩放与字体渲染", "整理供应商路由规则", "历史会话全文搜索", "对齐额度卡片与周期计算", "本机缓存读取性能测试"} {
 		a := ctx.Agents[i%2]
@@ -346,7 +455,7 @@ func fixtureAnalysis(d *desktop, now time.Time) {
 	}
 	x.List.Labels = []labels.Count{{Name: "桌面端", N: 3}}
 	x.Span.Repos = map[string]string{"C:/src/Relayouter": "workspace/Relayouter"}
-	x.Span.Others = []usage.RepoUse{{Computer: "Studio", Repo: "workspace/Relayouter", Agent: "codex", Model: "gpt-5.4", Tokens: sessions.Tokens{Input: 380923, Output: 82216}, Priced: true, Cost: 4.16}}
+	x.Span.Others = []usage.RepoUse{{Computer: "Studio", Repo: "workspace/Relayouter", Agent: "codex", Model: previewProviders[0].models[0].ID, Tokens: sessions.Tokens{Input: 380923, Output: 82216}, Priced: true, Cost: 4.16}}
 	x.Summarize()
 	d.Activity.Data = x
 	d.ActivityFilter = x.Filter
@@ -423,6 +532,55 @@ func mixedQuotaFixture() *desktop {
 	return d
 }
 
+func overviewFixture() *desktop {
+	d := fixtureAt(time.Date(2026, time.December, 30, 20, 59, 0, 0, time.Local))
+	d.Options.Lines = true
+	d.ReduceMotion = true
+	// Show the quota periods without wall-clock reset or expiry labels.
+	for i := range d.Quotas {
+		q := &d.Quotas[i]
+		q.AsOf = nil
+		for j := range q.Windows {
+			q.Windows[j].StartsAt, q.Windows[j].ResetsAt = nil, nil
+		}
+	}
+
+	// Hourly shares through 20:59 add up to 1000 for both days. Yesterday
+	// continues past the comparison window to the end of the chart.
+	p := d.Page
+	distribute := func(points []stats.Point, totals stats.Metrics, shares [24]int) {
+		start := 0
+		for i, share := range shares {
+			end := start + share
+			part := func(n int) int { return n*end/1000 - n*start/1000 }
+			v := &points[i]
+			v.Input, v.Output = part(totals.Input), part(totals.Output)
+			v.Read, v.Write = part(totals.Read), part(totals.Write)
+			v.Tokens = v.Input + v.Output + v.Read + v.Write
+			v.Cost = totals.Cost * float64(share) / 1000
+			start = end
+		}
+	}
+	distribute(p.Series, p.Sum, [24]int{
+		29, 23, 12, 8, 5, 7, 12, 24, 47, 73, 91, 74, 43, 53, 77, 64, 93, 81, 46, 62, 76,
+	})
+	previous := stats.Metrics{Input: p.ComparedIO - p.ComparedIO/5, Output: p.ComparedIO / 5, Read: p.Compared - p.ComparedIO}
+	distribute(p.Previous, previous, [24]int{
+		19, 14, 9, 5, 5, 11, 24, 45, 74, 60, 48, 61, 74, 82, 58, 46, 64, 68, 85, 82, 66, 42, 35, 23,
+	})
+
+	// Independent hourly readings for the summary sparklines.
+	calls := [...]int{93, 56, 32, 21, 18, 23, 54, 88, 183, 266, 219, 287, 153, 212, 250, 151, 274, 310, 135, 189, 204}
+	cachePct := [...]int{17, 20, 31, 11, 6, 8, 22, 14, 27, 36, 49, 32, 13, 23, 34, 21, 26, 32, 32, 18, 16}
+	ttft := [...]int64{360, 410, 470, 635, 265, 395, 560, 765, 620, 840, 1025, 725, 675, 590, 645, 940, 875, 1010, 680, 695, 530}
+	for i, count := range calls {
+		v := &p.Series[i]
+		v.Calls, v.TTFT = count, ttft[i]
+		v.HasCache, v.HitRate = true, float64(cachePct[i])/100
+	}
+	return d
+}
+
 func saveUIPreview(t *testing.T, tt *ui.Tester, name string) {
 	t.Helper()
 	folder := os.Getenv("RELAYOUTER_PREVIEWS")
@@ -451,7 +609,9 @@ func TestPreview(t *testing.T) {
 	if err := os.MkdirAll(folder, 0700); err != nil {
 		t.Fatal(err)
 	}
-	d := fixture()
+	// The guides follow the 17:42 request from the agent to the gateway.
+	previewTime := time.Date(2026, time.December, 31, 17, 42, 0, 0, time.Local)
+	d := fixtureAt(previewTime)
 	d.Options.Lines = true
 	d.Books.Data.ByID["1"] = sessions.Session{ID: "1", Agent: "claude", Title: "调整图表刻度"}
 	renderAt := func(name string, w, h int, scale float32) {
@@ -471,13 +631,14 @@ func TestPreview(t *testing.T) {
 		file.Close()
 	}
 	render := func(name string, w, h int) { renderAt(name, w, h, 1) }
-	renderNight := func(name string) {
+	renderNightAt := func(name string, w, h int) {
 		widgets.Theme(true)
+		defer widgets.Theme(false)
 		d.Night = true
-		render(name, defaultWidth, defaultHeight)
+		render(name, w, h)
 		d.Night = false
-		widgets.Theme(false)
 	}
+	renderNight := func(name string) { renderNightAt(name, defaultWidth, defaultHeight) }
 	d.trayToday.Data = d.Page
 	render("tray", trayWidth, trayHeight)
 	d.trayModels.All()
@@ -514,7 +675,12 @@ func TestPreview(t *testing.T) {
 			d.OpenResourceKind("技能")
 		}
 		d.Section, d.Sub = item.section, item.sub
-		render(item.name, defaultWidth, defaultHeight)
+		if item.name == "trace" {
+			render("trace", defaultWidth, 820)
+			render("trace-wide", 1120, 884)
+		} else {
+			render(item.name, defaultWidth, defaultHeight)
+		}
 		if item.name == "agents" || item.name == "providers" {
 			renderNight(item.name + "-night")
 		}
@@ -529,12 +695,20 @@ func TestPreview(t *testing.T) {
 		}
 		if item.name == "gateway" {
 			g := d.Gate.Data
+			if info, ok := debug.ReadBuildInfo(); ok {
+				for _, dep := range info.Deps {
+					if dep.Path == "github.com/yetone/magpie" {
+						g.Served.Version = dep.Version
+						break
+					}
+				}
+			}
 			d.Running = &core.LocalGateway{Server: &gateway.Server{}}
 			render("gateway-local", defaultWidth, defaultHeight)
 			d.Running = nil
 			was := g.Served
 			g.Served = gateway.Served{}
-			d.GatewayFailure, d.GatewayRetrying = "端口 9000 正由另一个应用使用", true
+			d.GatewayFailure, d.GatewayRetrying = fmt.Sprintf("端口 %d 正由另一个应用使用", settings.DefaultPort), true
 			render("gateway-busy", defaultWidth, defaultHeight)
 			render("gateway-busy-small", minWidth, minHeight)
 			d.GatewayFailure, d.GatewayRetrying = "", false
@@ -567,7 +741,6 @@ func TestPreview(t *testing.T) {
 			d.Quotas = accounts
 		}
 		if item.name == "trace" {
-			render("trace-wide", 1120, 884)
 			d.RouteFilter = "model"
 			render("trace-model", defaultWidth, defaultHeight)
 			render("trace-model-small", minWidth, minHeight)
@@ -654,7 +827,9 @@ func TestPreview(t *testing.T) {
 	render("session-find-small", minWidth, minHeight)
 	d.ResetBookNavigation()
 	d.Section, d.Sub = "03-Providers", ""
-	d.EditRule(d.Providers.Data.Groups["group-1"], d.Providers.Data.Groups["group-1"].Members, 0)
+	group := d.Providers.Data.Groups["group-1"]
+	group.Rules = []provider.Rule{{Use: group.Members[1], Images: true}}
+	d.EditRule(group, group.Members, 0)
 	render("edit-rule", defaultWidth, defaultHeight)
 	d.Dialog = nil
 	d.EditGroup("")
@@ -684,11 +859,14 @@ func TestPreview(t *testing.T) {
 	d.AddProvider()
 	render("edit-provider", defaultWidth, defaultHeight)
 	d.Dialog = nil
+	d.AddProviderPreset("openai")
+	render("provider-openai", defaultWidth, defaultHeight)
+	d.PromptSheet(nil)
 	d.openCommands()
 	render("palette", defaultWidth, defaultHeight)
 	d.find = "会话"
 	render("palette-search", defaultWidth, defaultHeight)
-	d.find = "openai/gpt-5.4"
+	d.find = "openai/" + originalProvider.Models[0].ID
 	render("palette-models", minWidth, minHeight)
 	d.scope, d.find = "资源", "技能 代码"
 	render("palette-resource", defaultWidth, defaultHeight)
@@ -703,15 +881,17 @@ func TestPreview(t *testing.T) {
 		}
 		if v.Name == "quota" {
 			renderNight("quota-night")
+			render(v.Name, 960, 820)
+		} else {
+			render(v.Name, defaultWidth, defaultHeight)
 		}
-		render(v.Name, defaultWidth, defaultHeight)
 		render(v.Name+"-client", 887, 593)
 		render(v.Name+"-small", minWidth, minHeight)
 		render(v.Name+"-wide", 1350, 910)
 	}
 	d.Tab = "会话"
 	original := d.Activity.Data.Filter
-	d.Activity.Data.Filter = sessionstats.ActivityFilter{Days: 30, Agent: "claude", Model: "claude-sonnet-4-5-20250929", Place: "Relayouter · Windows 桌面客户端", Label: "开发与性能调优"}
+	d.Activity.Data.Filter = sessionstats.ActivityFilter{Days: 30, Agent: "claude", Model: previewProviders[1].models[0].ID, Place: "Relayouter · Windows 桌面客户端", Label: "开发与性能调优"}
 	render("activity-filtered", defaultWidth, defaultHeight)
 	render("activity-filtered-small", minWidth, minHeight)
 	d.ActivityFilter, d.Activity.Data.Filter = original, original
@@ -814,7 +994,7 @@ func TestPreview(t *testing.T) {
 	render("budgets", defaultWidth, defaultHeight)
 	d = mixedQuotaFixture()
 	render("quota-mixed", 1004, 618)
-	d = fixture()
+	d = fixtureAt(previewTime)
 	d.Options.QuotaTable = false
 	d.Tab = "会话"
 	d.Options.SessionChart = "日历"
@@ -892,14 +1072,17 @@ func TestPreview(t *testing.T) {
 	d.Section = "02-Requests"
 	originalRows, originalSelection, originalTotal := d.Page.Rows, d.Page.Selection, d.Page.Total
 	d.Page.Rows = nil
+	d.Page.Selection = stats.KeyUse{}
 	for _, r := range originalRows {
-		if r.Model == "GPT-5.4" || r.Model == "Gemini 3.1 Pro" {
+		if r.Model == d.Page.Models[0].ID || r.Model == d.Page.Models[2].ID {
 			d.Page.Rows = append(d.Page.Rows, r)
+			d.Page.Selection.Tokens += r.Input + r.Output + r.Read + r.Write
+			d.Page.Selection.Cost += r.Cost
 		}
 	}
 	d.Page.Total = len(d.Page.Rows)
-	d.Page.Selection = stats.KeyUse{Calls: d.Page.Total, Tokens: d.Page.Total * 22782, Cost: float64(d.Page.Total) * .0118}
-	d.Query.Model = "GPT-5.4" + usage.PickSep + "Gemini 3.1 Pro"
+	d.Page.Selection.Calls = d.Page.Total
+	d.Query.Model = d.Page.Models[0].ID + usage.PickSep + d.Page.Models[2].ID
 	d.Page.Query = d.Query
 	d.Picker = widgets.UsagePicker{Key: "全部模型", Open: true}
 	render("request-picks", 887, 593)
@@ -951,7 +1134,7 @@ func TestPreview(t *testing.T) {
 	render("periods", defaultWidth, defaultHeight)
 	render("periods-small", minWidth, minHeight)
 	rate := &catalog.Price{Input: 3, Output: 15, CacheRead: .3, CacheWrite: 3.75, CacheWrite1h: 6}
-	d.Dialog = d.PriceEditor("studio-lab", ledger.ModelPricing{}, []ledger.PriceReference{{Model: "gpt-5.4", Price: rate}})
+	d.Dialog = d.PriceEditor("studio-lab", ledger.ModelPricing{}, []ledger.PriceReference{{Model: "studio-text", Price: rate}})
 	render("prices", defaultWidth, defaultHeight)
 	d.Dialog = nil
 	d.Options.Lines = true
@@ -990,6 +1173,11 @@ func TestPreview(t *testing.T) {
 	d.Section = "Gateway"
 	d.Gate.Data.Served = gateway.Served{}
 	render("gateway-stopped", minWidth, minHeight)
+
+	d = overviewFixture()
+	const overviewWidth, overviewHeight = 1104, 704
+	render("overview-light", overviewWidth, overviewHeight)
+	renderNightAt("overview-dark", overviewWidth, overviewHeight)
 }
 
 func fixtureRequestChart(d *desktop, heat bool) {

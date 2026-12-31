@@ -179,17 +179,18 @@ func TestUsagePicks(t *testing.T) {
 		tt := ui.NewTester(d.view, size[0], size[1])
 		clickOn(t, tt, "用量 请求")
 		clickOn(t, tt, "全部模型")
-		clickOn(t, tt, "选择模型 GPT-5.4")
-		if !d.Picker.Open || d.Query.Model != "GPT-5.4" {
+		first, second := d.Page.Models[0].ID, d.Page.Models[2].ID
+		clickOn(t, tt, "选择模型 "+first)
+		if !d.Picker.Open || d.Query.Model != first {
 			t.Fatalf("first pick %q open=%v", d.Query.Model, d.Picker.Open)
 		}
-		clickOn(t, tt, "选择模型 Gemini 3.1 Pro")
-		if d.Query.Model != "GPT-5.4"+usage.PickSep+"Gemini 3.1 Pro" || !tt.HasText("模型（2）") {
+		clickOn(t, tt, "选择模型 "+second)
+		if d.Query.Model != first+usage.PickSep+second || !tt.HasText("模型（2）") {
 			t.Fatalf("second pick %q", d.Query.Model)
 		}
-		clickOn(t, tt, "选择模型 GPT-5.4")
+		clickOn(t, tt, "选择模型 "+first)
 		tt.Key(0, ui.KeyEscape)
-		if d.Picker.Open || d.Query.Model != "Gemini 3.1 Pro" {
+		if d.Picker.Open || d.Query.Model != second {
 			t.Fatal("Escape must close the menu and keep the checked choices")
 		}
 		clickOn(t, tt, "全部供应商")
@@ -341,7 +342,8 @@ func TestChartDrillDown(t *testing.T) {
 	for _, size := range [][2]int{{minWidth, minHeight}, {887, 466}, {defaultWidth, defaultHeight}, {1440, 960}} {
 		d := fixture()
 		d.SelectTab("请求")
-		d.Query.Model = "GPT-5.4"
+		model := d.Page.Models[0].ID
+		d.Query.Model = model
 		d.Page.Query = d.Query
 		if size[0] == 887 {
 			d.Options.PinnedRanges = []string{"yesterday", "week", "month", "lastmonth", "90d"}
@@ -365,7 +367,7 @@ func TestChartDrillDown(t *testing.T) {
 		}
 		tt.ClickAt(canvas.X+canvas.W*.5, canvas.Y+canvas.H*.5)
 		pick := d.Query.Pick
-		if !pick.Active() || d.Query.Period != usage.Today || d.Query.Model != "GPT-5.4" {
+		if !pick.Active() || d.Query.Period != usage.Today || d.Query.Model != model {
 			t.Fatalf("pick failed %v %v", size, d.Query)
 		}
 		d.Page.Query = d.Query
@@ -383,7 +385,7 @@ func TestChartDrillDown(t *testing.T) {
 		}
 		tt.Frame()
 		clickOn(t, tt, "取消时段筛选")
-		if d.Query.Pick.Active() || d.Query.Model != "GPT-5.4" {
+		if d.Query.Pick.Active() || d.Query.Model != model {
 			t.Fatal("day removal lost filter")
 		}
 		d.Page.Query = d.Query

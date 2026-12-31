@@ -543,15 +543,16 @@ func TestChartNavigation(t *testing.T) {
 	d := fixture()
 	d.Page.Updated = d.Page.Series[23].At
 	tester := ui.NewTester(d.view, defaultWidth, defaultHeight)
-	rect, ok := tester.Find("模型 GPT-5.4")
+	model := d.Page.Models[0].ID
+	rect, ok := tester.Find("模型 " + model)
 	if !ok {
 		t.Fatal("missing model ranking")
 	}
 	d.OverviewScroll.Y = rect.Y - 150
 	tester.Frame()
 	scroll := d.OverviewScroll.Y
-	clickOn(t, tester, "模型 GPT-5.4")
-	if d.Section != "02-Requests" || d.Query.Model != "GPT-5.4" || d.Dialog != nil || d.ShowFilters {
+	clickOn(t, tester, "模型 "+model)
+	if d.Section != "02-Requests" || d.Query.Model != model || d.Dialog != nil || d.ShowFilters {
 		t.Fatal("model should lead directly to requests")
 	}
 	clickOn(t, tester, "后退")
@@ -1022,7 +1023,7 @@ func TestTrayModelColumns(t *testing.T) {
 	catalog := d.Agents.Data
 	for i, id := range catalog.Quick[:3] {
 		a := catalog.Agents[id]
-		a.Fields[0].Note = []string{"GPT-6.3 Astra", "provider/claude-model-long-name", "Orchestrator (Neon)"}[i]
+		a.Fields[0].Note = []string{previewProviders[0].models[0].Name, "provider/claude-model-long-name", "Orchestrator (Neon)"}[i]
 		if i == 2 {
 			a.Name = "Antigravity CLI"
 			delete(a.Options, "effort")
@@ -1104,9 +1105,9 @@ func TestConnectionShortcuts(t *testing.T) {
 		d := fixture()
 		d.Section, d.Sub = "03-Providers", ""
 		tt := ui.NewTester(d.view, width, 680)
-		_, models := tt.Find("模型查找")
-		if models != (width >= 1280) || !tt.HasText("添加密钥") {
-			t.Fatalf("width %d detail %v models %v credentials %v", width, d.DetailWidth(), models, tt.HasText("添加密钥"))
+		_, showModels := tt.Find("模型查找")
+		if showModels != (width >= 1280) || !tt.HasText("添加密钥") {
+			t.Fatalf("width %d detail %v models %v credentials %v", width, d.DetailWidth(), showModels, tt.HasText("添加密钥"))
 		}
 		clickOn(t, tt, "临时停用供应商")
 		if !tt.HasText("停用 1 小时") || !tt.HasText("停用 24 小时") {
@@ -1114,13 +1115,14 @@ func TestConnectionShortcuts(t *testing.T) {
 		}
 		tt.Key(0, ui.KeyEscape)
 		tt.Key(ui.Cmd, ui.KeyF)
-		tt.TypeKey(0, ui.KeyM, "mini")
+		models := d.Providers.Data.Sources["openai"].Models
+		tt.TypeKey(0, ui.KeyS, "sol")
 		tt.Frame()
-		if !tt.HasText("gpt-5.4-mini") || tt.HasText("gpt-5.4-nano") {
+		if !tt.HasText(models[1].ID) || tt.HasText(models[2].ID) {
 			t.Fatalf("width %d: model search did not filter", width)
 		}
 		clickOn(t, tt, "查看模型请求")
-		if d.Query.Provider != "openai" || d.Query.Model != "gpt-5.4-mini" || d.Section != "02-Requests" {
+		if d.Query.Provider != "openai" || d.Query.Model != models[1].ID || d.Section != "02-Requests" {
 			t.Fatalf("wrong model filter: %+v", d.Query)
 		}
 		clickOn(t, tt, "网关")
@@ -1340,9 +1342,10 @@ func TestCommandCatalog(t *testing.T) {
 		}
 	}
 	d.ProviderMenu.Search = "previous"
-	open("ANTHROPIC/gpt-5.4-mini")
+	models := d.Providers.Data.Sources["anthropic"].Models
+	open("ANTHROPIC/" + models[1].ID)
 	if d.Section != "03-Providers" || d.ProviderMenu.Selected != "anthropic" || d.ProviderMenu.Search != "" ||
-		d.ProviderTab != "可用模型" || !tt.HasText("gpt-5.4-mini") || tt.HasText("gpt-5.4-nano") {
+		d.ProviderTab != "可用模型" || !tt.HasText(models[1].ID) || tt.HasText(models[2].ID) {
 		t.Fatal("did not isolate the model of the requested provider")
 	}
 	open("OpenAI")
@@ -1373,12 +1376,13 @@ func TestCommandCatalog(t *testing.T) {
 	catalog := d.Providers.Data
 	d.Providers.Data = nil
 	tt.Key(ui.Cmd, ui.KeyK)
-	tt.Type("gpt-5.4-mini")
+	query := catalog.Sources["openai"].Models[1].ID
+	tt.Type(query)
 	tt.Key(0, ui.KeyDown)
 	d.Providers.Data = catalog
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
-	if d.Section != "Sessions" || d.Phrase != "gpt-5.4-mini" {
+	if d.Section != "Sessions" || d.Phrase != query {
 		t.Fatal("the asynchronous catalog changed the selected command")
 	}
 }

@@ -7,7 +7,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/backup"
 	"github.com/yetone/magpie/relayouter/changelog"
@@ -68,7 +70,53 @@ func TestAboutDocuments(t *testing.T) {
 
 func TestSettingsUpdates(t *testing.T) {
 	widgets.LoadDesign()
+	feed, repo, version := appupdate.Feed, appupdate.Repository, mygo.App.Version()
+	t.Cleanup(func() {
+		appupdate.Feed, appupdate.Repository = feed, repo
+		mygo.App.SetVersion(version)
+	})
+	const repository = "KHWLGH/Relayouter"
+	const project = "https://github.com/" + repository
+	const starLabel = "去 GitHub 给个 Star"
+	checkActions := func(tt *ui.Tester) {
+		t.Helper()
+		title, hasTitle := tt.Find("Relayouter")
+		star, hasStar := tt.Find(starLabel)
+		history, hasHistory := tt.Find("版本历史")
+		if !hasTitle || !hasStar || !hasHistory {
+			t.Fatal("missing About controls", tt.Texts())
+		}
+		centerY := title.Y + title.H/2
+		right := history.X + history.W - widgets.SettingInset
+		if title.X+title.W > star.X || math.Abs(float64(star.Y+star.H/2-centerY)) > 1 ||
+			math.Abs(float64(star.X+star.W-right)) > 1 {
+			t.Fatalf("misplaced Star button: title %v, star %v, history %v", title, star, history)
+		}
+		update, enabled := tt.Find("检查更新")
+		if enabled != (appupdate.Feed != "") || enabled && (update.Y < star.Y+star.H || update.Y+update.H > history.Y) {
+			t.Fatalf("misplaced update action: %v, feed %q", update, appupdate.Feed)
+		}
+		clickOn(t, tt, starLabel)
+		if urls := tt.OpenedURLs(); len(urls) != 1 || urls[0] != project {
+			t.Fatalf("Star opened %v for feed %q", urls, appupdate.Feed)
+		}
+		if enabled {
+			clickOn(t, tt, "检查更新")
+		}
+	}
+	var stable string
+	for _, release := range changelog.History() {
+		if !strings.Contains(release.Version, "-") {
+			stable = release.Version
+			break
+		}
+	}
+	if stable == "" {
+		t.Fatal("missing stable release notes")
+	}
+	mygo.App.SetVersion(stable)
 	for _, size := range [][2]int{{560, 420}, {660, 600}, {1140, 720}} {
+		appupdate.Feed, appupdate.Repository = "", ""
 		d := fixture()
 		d.OpenSettings("关于与更新")
 		tt := ui.NewTester(d.view, size[0], size[1])
@@ -77,19 +125,48 @@ func TestSettingsUpdates(t *testing.T) {
 			t.Fatal("offline about page", tt.Texts())
 		}
 		saveUIPreview(t, tt, "about-"+strconv.Itoa(size[0]))
+		checkActions(tt)
+
+		appupdate.Repository = repository
+		appupdate.Feed = project + "/releases/latest/download/update-windows-amd64.json"
+		d = fixture()
+		d.OpenSettings("关于与更新")
+		tt = ui.NewTester(d.view, size[0], size[1])
+		tt.Frame()
+		if _, ok := tt.Find(stable); !ok || !tt.HasText(repository) {
+			t.Fatal("release about page", tt.Texts())
+		}
+		saveUIPreview(t, tt, "about-release-"+strconv.Itoa(size[0]))
+		if size[0] == 660 {
+			// End the guide image after the two switches, before the channel selector.
+			tt.SetSize(660, 580)
+			saveUIPreview(t, tt, "about-release")
+			tt.SetSize(size[0], size[1])
+		}
+		checkActions(tt)
+		clickOn(t, tt, "版本历史")
+		tt.Key(0, ui.KeyEscape)
+		clickOn(t, tt, "开源许可")
 	}
-	original := appupdate.Feed
-	t.Cleanup(func() { appupdate.Feed = original })
+	appupdate.Repository = ""
 	appupdate.Feed = "http://localhost/update-windows-amd64.json"
 	d := fixture()
 	dir := t.TempDir()
 	t.Setenv("AppData", dir)
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	d.prefFile = filepath.Join(dir, "Relayouter", "window.json")
+	d.Updates.Options.LastCheck = time.Date(2026, 12, 31, 12, 0, 0, 0, time.Local).Unix()
 	d.OpenSettings("关于与更新")
 	tt := ui.NewTester(d.view, 560, 550)
 	tt.Frame()
 	saveUIPreview(t, tt, "about-updates")
+	checkActions(tt)
+	tt.FailOpenURL(context.Canceled)
+	clickOn(t, tt, starLabel)
+	if d.Notice != "无法打开浏览器" {
+		t.Fatal("missing browser failure message", d.Notice)
+	}
+	tt.Scroll(320, 350, 0, 1000)
 	clickOn(t, tt, "自动下载并安装")
 	clickOn(t, tt, "更新通道 预览版")
 	if !d.Updates.Options.AutoInstall || d.Updates.Options.Channel != "preview" {
