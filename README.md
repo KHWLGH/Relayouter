@@ -5,7 +5,7 @@
 
 # Relayouter
 
-Windows 本地 AI 网关，支持托盘切换模型和跨应用用量统计
+基于 Magpie 的 Windows 原生 AI 网关
 
 <!-- github-only -->
   <p>
@@ -30,25 +30,19 @@ Windows 本地 AI 网关，支持托盘切换模型和跨应用用量统计
 </div>
 <!-- /github-only -->
 
-## 为什么选 Relayouter
-
-- **在托盘里换模型。** 从[原生托盘面板](docs/ROUTING.md#从托盘切换模型)为 Claude Code、Codex 分别选模型，还能为支持的客户端调整推理强度。
-- **追查费用。** 点选[预估费用峰值](docs/ACTIVITY.md#查找费用峰值)，逐条核对实际模型、缓存读写和[限流后的转交记录](docs/ROUTING.md#核对实际模型)。
-- **减少后台联网。** 用量在本机统计，发行版移除了产品统计上报和合作推广请求。[联网与隐私](docs/REFERENCE.md#联网与隐私)
-
-[与 Magpie 对比](docs/COMPARISON.md) · [实测报告](docs/BENCHMARKS.md)
+## 与 Magpie 的主要差异
 
 <!-- benchmark:start -->
 
-Windows x64 同内核实测 · Magpie v0.1.8124 · 每组 3 轮，每轮 75 秒
+**托盘内存与启动速度**　Windows x64 下直接启动到托盘，Relayouter 的私有工作集为 **27.1 MiB**，网关就绪耗时 **351.5 ms**。同内核 Magpie v0.1.8124 默认模式为 69.0 MiB、378.1 ms，轻量模式为 31.1 MiB、384.4 ms。
 
-| 桌面版 | 主程序 | 托盘内存（私有工作集） | 平均 CPU | 网关就绪 |
-|---|---:|---:|---:|---:|
-| Relayouter | 125.4 MiB | 193.9 MiB | 0.046% | 837.6 ms |
-| Magpie 默认 | 133.5 MiB | 70.4 MiB | 0.314% | 388.5 ms |
-| Magpie 轻量 | 133.5 MiB | 31.3 MiB | 0.316% | 403.8 ms |
+**请求历史查询**　以 100,000 条合成记录为例，Relayouter 首次建立索引并返回首页耗时 3.80 秒。随后首次读取第 801 页，分页接口的耗时中位数为 Relayouter **2.35 ms**、Magpie **260.38 ms**。
 
 <!-- benchmark:end -->
+
+**移除产品遥测**　发行版在构建时移除产品统计上报、安装标识、合作推广请求和内置 OpenTelemetry 导出器。用量记录保存在本机。
+
+[设计与取舍](docs/COMPARISON.md) · [同内核性能测试](docs/BENCHMARKS.md) · [联网与隐私](docs/REFERENCE.md#联网与隐私)
 
 ## 快速开始
 

@@ -31,6 +31,8 @@
 
 请使用 `build.ps1` 构建和验证客户端。构建脚本通过 `internal/enginebuild` 为锁定版本的内核生成临时 Go overlay，选择辅助命令和本机管理接口，适配程序名、隐私和备份行为。升级内核后需复核匹配失败的源码位置。直接执行 `go build` 会绕过这些适配。
 
+[窗口适配模块](../internal/mygoview/)通过 MyGo 的内部窗口接口控制首次绘制和隐藏后的资源回收。升级 MyGo 时同步核对主模块、窗口适配模块和 `tools/update` 的版本，运行 `Check` 和 `NativeTray` 验证托盘启动、恢复和退出。
+
 正式构建通过 `packedassets` 和 `grpcnotrace` 精简体积。脚本在临时目录运行当前 Magpie 版本的打包工具，压缩供应商图标及清单、资源库快照、Codex 指令和网关聊天页。原生界面仅从原版网页目录取用图标及清单，插件页面由插件包提供，桥接脚本单独嵌入。临时模块文件和 Go overlay 在构建结束后自动清理。
 
 ### 维护版本历史与图文指南
@@ -47,7 +49,7 @@
 
 ### 维护上游对比和实测数据
 
-升级内核后，按新版本的源码和实际桌面行为复核[中文对比](COMPARISON.md)和[英文对比](COMPARISON.en.md)。在固定设备上运行 `.\tools\benchmark\run.ps1 -Mode Standard`，检查进程树采样、构建版本和网关结果，再用 [报告工具](../tools/benchmark/) 的 `-Publish` 一次更新双语首页、报告、图表和原始数据。托管运行器的结果用于当次对照。
+升级内核后，按新版本的源码和实际桌面行为复核[中文对比](COMPARISON.md)和[英文对比](COMPARISON.en.md)。在固定设备上运行 `.\tools\benchmark\run.ps1 -Mode Standard`，检查两端版本、进程树采样、网关负载和[请求历史](../tools/benchmark/history/)的首次与重复查询结果。使用[报告工具](../tools/benchmark/)的 `-Publish` 同步更新双语首页、报告、图表和两份原始数据。托管运行器的结果用于当次对照。
 
 ## 生成签名更新包
 

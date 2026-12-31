@@ -5,7 +5,7 @@
 
 # Relayouter
 
-Local AI gateway for Windows with tray controls and usage tracking
+Native Windows AI gateway built on Magpie
 
 <!-- github-only -->
   <p>
@@ -30,25 +30,19 @@ Local AI gateway for Windows with tray controls and usage tracking
 </div>
 <!-- /github-only -->
 
-## Why Relayouter
-
-- **Switch models from the tray.** Pick separate models for Claude Code and Codex in the [native tray panel](docs/ROUTING.md#从托盘切换模型). Adjust reasoning effort where supported.
-- **Trace a cost spike.** Select a peak on the [estimated cost chart](docs/ACTIVITY.md#查找费用峰值) to inspect each request's actual model, cache reads and writes, and [failover history](docs/ROUTING.md#核对实际模型).
-- **Reduce background traffic.** Relayouter tracks usage locally. Release builds omit product analytics and requests for partner listings. [Network activity and privacy](docs/REFERENCE.md#联网与隐私)
-
-[Compare with Magpie](docs/COMPARISON.en.md) · [Benchmark report](docs/BENCHMARKS.en.md)
+## How Relayouter differs from Magpie
 
 <!-- benchmark:start -->
 
-Windows x64 · Magpie v0.1.8124 · 3 rounds of 75 seconds per configuration
+**Tray memory and startup.** When started directly in the tray on Windows x64, Relayouter used **27.1 MiB** of private working set and its gateway was ready in **351.5 ms**. Magpie v0.1.8124 used 69.0 MiB and took 378.1 ms in default mode, or 31.1 MiB and 384.4 ms in light mode.
 
-| Desktop | EXE | Tray memory (private WS) | Mean CPU | Gateway ready |
-|---|---:|---:|---:|---:|
-| Relayouter | 125.4 MiB | 193.9 MiB | 0.046% | 837.6 ms |
-| Magpie (default) | 133.5 MiB | 70.4 MiB | 0.314% | 388.5 ms |
-| Magpie (light) | 133.5 MiB | 31.3 MiB | 0.316% | 403.8 ms |
+**Request history.** Relayouter took 3.80 s to index 100,000 synthetic requests and return the first page. The median time for the first query for page 801 was **2.35 ms** in Relayouter and **260.38 ms** in Magpie, measured at the pagination API.
 
 <!-- benchmark:end -->
+
+**Product telemetry removed.** Release builds omit analytics reporting, installation IDs, partner requests, and the built-in OpenTelemetry exporter. Usage records stay on the device.
+
+[Design and trade-offs](docs/COMPARISON.en.md) · [Same-version benchmarks](docs/BENCHMARKS.en.md) · [Network activity and privacy](docs/REFERENCE.md#联网与隐私)
 
 ## Quick start
 

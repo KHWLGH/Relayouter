@@ -1,29 +1,31 @@
-[← Relayouter](../README.en.md) · [简体中文](COMPARISON.md) · [Benchmark report](BENCHMARKS.en.md)
+[← Relayouter](../README.en.md) · [简体中文](COMPARISON.md) · [Benchmarks](BENCHMARKS.en.md)
 
 # Relayouter and Magpie
 
-Relayouter uses Magpie for its gateway, provider integrations and routing. Both support shared subscriptions, model switching from the tray, failover and usage tracking. The [benchmark report](BENCHMARKS.en.md) identifies the common Magpie version and test machine.
+Relayouter uses Magpie’s gateway, provider integrations, and routing logic. Both applications support model switching from the tray, failover, and usage tracking.
 
-## On Windows
+## Startup and memory
 
-| Task | Relayouter | Magpie |
-| --- | --- | --- |
-| Open the main window and tray | Native MyGo controls. [Web plugins](WORKSPACE.md#检查插件权限) load WebView2 on demand. | Wails and WebView2. Light mode can release hidden WebView2 windows. |
-| Browse request history | A separate process indexes the ledger and permitted local sessions in SQLite. The main window reads one page at a time. | Magpie uses its own ledger index and session request cache. |
-| Control background traffic | Release builds omit product analytics, the installation ID and requests for partner listings. | Privacy settings let you disable product analytics. |
+In the Windows x64 tray startup test, Relayouter used less private working set and CPU time and brought the gateway online sooner than either Magpie configuration. Forwarding throughput varied with concurrency and response type. [Tray memory, CPU, and gateway readiness](BENCHMARKS.en.md#tray-only-idle-memory-and-gateway-startup)
 
-In Relayouter, press `Ctrl+K` in the [tray panel](ROUTING.md#从托盘切换模型) to find a client, then use the arrow keys and `Enter` to pick a model. To investigate a [cost spike](ACTIVITY.md#查找费用峰值), select a peak, check cache reads and writes, then follow the [request ID](ROUTING.md#核对实际模型) through each retry.
+Magpie uses WebView2 on Windows. Light mode releases WebView2 after the window has been hidden for a while. Relayouter uses MyGo’s native Windows UI. Its gateway can start forwarding requests before the main window renders. Web plugins load WebView2 on demand.
 
-Model calls, update checks and plugins can still [access the network](REFERENCE.md#联网与隐私).
+Opening the main window for the first time initializes the renderer. After 20 seconds back in the tray, Relayouter releases rendering resources and keeps the current page and filters. UI state, font caches, and graphics drivers can keep memory use above the tray startup figures.
 
-## Which app fits your setup?
+## Request history
 
-Try Relayouter for native Windows x64 or ARM64 controls in Simplified Chinese, or to try a copy of your existing configuration and keep future changes separate.
+With 100,000 gateway records, Relayouter retrieved older records, filtered by provider or model, and revisited pages faster. Magpie loaded data on demand and returned the first page sooner on initial import. [Initial import and subsequent queries](BENCHMARKS.en.md#request-history)
 
-If tray memory matters most, check the [light mode results](BENCHMARKS.en.md). Choose Magpie if you run on macOS, Linux or Docker, or rely on the full CLI, the terminal or web interface, or the built-in OpenTelemetry exporter.
+Relayouter uses a separate process to read the gateway ledger and authorized sessions, compute usage totals, and build a local SQLite index. Queries scan from the end closest to the requested page and reuse totals across pages with the same filters.
 
-[Import a copy](MAINTENANCE.md#从-magpie-迁移) to keep future changes separate. Sharing a directory lets both apps write to the same configuration and ledger. Either way, connecting a client edits that client's local configuration.
+The test measures the pagination APIs. Magpie also prepares time series and rankings in the same call. Relayouter loads charts separately. The timings exclude rendering and conversation text search.
+
+## Product telemetry
+
+Magpie provides a setting to disable product analytics. Relayouter removes analytics reporting, installation IDs, partner requests, and the built-in OpenTelemetry exporter at build time. The build checks the final executable. Packaged tests also check for reporting during startup, request forwarding, and shutdown.
+
+Usage logs and indexes stay on the device. Model calls, update checks, and third-party plugins use the network according to their settings. [Network activity and privacy](REFERENCE.md#联网与隐私)
 
 <!-- github-only -->
-[Dependency versions](../go.mod) · [Release build changes](../internal/enginebuild/main.go) · [Usage index](../internal/stats/index.go)
+[Release build](../internal/enginebuild/main.go) · [Packaged tests](../internal/backend/packaged_test.go) · [Query implementation](../internal/stats/index.go) · [Reproduce the benchmarks](../tools/benchmark/)
 <!-- /github-only -->
