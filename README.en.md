@@ -34,9 +34,9 @@ Native Windows AI gateway built on Magpie
 
 <!-- benchmark:start -->
 
-**Tray memory and startup.** When started directly in the tray on Windows x64, Relayouter used **27.1 MiB** of private working set and its gateway was ready in **351.5 ms**. Magpie v0.1.8124 used 69.0 MiB and took 378.1 ms in default mode, or 31.1 MiB and 384.4 ms in light mode.
+**Tray memory and startup.** When started directly in the tray on Windows x64, Relayouter used **27.5 MiB** of private working set and its gateway was ready in **346.9 ms**. Magpie v0.1.8124 used 69.3 MiB and took 378.1 ms in default mode, or 31.6 MiB and 390.6 ms in light mode.
 
-**Request history.** Relayouter took 3.80 s to index 100,000 synthetic requests and return the first page. The median time for the first query for page 801 was **2.35 ms** in Relayouter and **260.38 ms** in Magpie, measured at the pagination API.
+**Request history.** Relayouter took 2.57 s to index 100,000 synthetic requests and return the first page. The median time for the first query for page 801 was **1.66 ms** in Relayouter and **253.49 ms** in Magpie, measured at the pagination API.
 
 <!-- benchmark:end -->
 
