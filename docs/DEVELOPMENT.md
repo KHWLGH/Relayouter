@@ -15,6 +15,8 @@
 | `.\build.ps1 -Task Package -Arch arm64` | 仅构建 ARM64 的两种发行包 |
 | `.\build.ps1 -Task Package -Arch amd64 -SkipInstaller` | 仅生成 x64 便携 ZIP 及校验文件 |
 | `.\build.ps1 -Task Screenshots` | 使用 MyGo 渲染双语首页和图文指南引用的截图 |
+| `.\tools\guide.ps1` | 单独导出带本地图片的 Markdown 手册到 `dist/Relayouter-Guide/` |
+| `.\tools\benchmark\run.ps1` | 快速验证同内核的 Magpie 默认模式、轻量模式和 Relayouter |
 | `.\build.ps1 -Task Licenses` | 升级依赖或修改许可后，刷新直接运行 Go 和界面测试使用的 [许可快照](../assets/licenses.gz) |
 | `.\build.ps1 -Task Background` | 在内存中验证托盘、雨滴和快捷键，再通过 MyGo 自动化插件在隐藏的主窗口和托盘面板中切换模型 |
 | `.\build.ps1 -Task Smoke` | 后台验证界面、独立启动、端口恢复与迁移、限流转交、预算拦截、路由与用量记录、索引更新和错误恢复 |
@@ -35,11 +37,17 @@
 
 在 [CHANGELOG.md](../CHANGELOG.md) 顶部增加版本索引，每个版本在 `changelog/<版本号>/` 维护 `zh-CN.md` 和 `en-US.md`。沿用 [0.1.0 中文](../changelog/0.1.0/zh-CN.md) 和 [English](../changelog/0.1.0/en-US.md) 的格式。第一段为版本号和日期，第二段为语言链接，后面用普通段落、二级标题和单行列表项写正文。客户端按语义版本倒序读取，签名更新清单取对应版本的双语正文。运行 `go test ./changelog` 检查索引、日期和双语文件。
 
-在 [build.ps1](../build.ps1) 的 `$guides` 中登记随程序发布的文档。首页使用 `docs/screenshots/`，指南使用 `screenshots/`。脚本识别 Markdown 图片和 HTML 的 `src`、`srcset`，从 `TestPreview`、`TestAboutDocuments`、`TestSettingsUpdates`、`TestBackupCompactRows` 和 `TestPluginLayout` 的原生预览中按文件名取图。仅在线展示的徽章和源码链接放在 `<!-- github-only -->` 与 `<!-- /github-only -->` 之间。
+在 [tools/guide.ps1](../tools/guide.ps1) 的 `$guides` 中登记随程序发布的文档。首页使用 `docs/screenshots/`，指南使用 `screenshots/`。脚本识别 Markdown 图片和 HTML 的 `src`、`srcset`，从 `TestPreview`、`TestAboutDocuments`、`TestSettingsUpdates`、`TestBackupCompactRows` 和 `TestPluginLayout` 的原生预览中按文件名取图。仅在线展示的徽章和源码链接放在 `<!-- github-only -->` 与 `<!-- /github-only -->` 之间。
+
+向其他文档平台发布时，运行 `.\tools\guide.ps1`，保留输出目录中的相对路径。导出只需要 PowerShell 7。它会移除在线徽章、源码入口和自动更新标记，并将自适应图片转为普通 Markdown 图片。安装器、便携 ZIP 和更新包调用同一个脚本，另附构建所用 Go 和第三方依赖的许可。
 
 示例模型集中在 [preview_test.go](../internal/desktop/preview_test.go) 的 `previewProviders`。每组首项用于概览、路由与 Agent 预览。更换示例前核对厂商的模型 ID 和上下文窗口，正文中的接入步骤用实际返回的模型列表。运行 `.\build.ps1 -Task Screenshots`，对照正文检查浅色、深色和窄窗口截图。设置 `RELAYOUTER_PREVIEWS` 后运行 `.\build.ps1 -Task Background`，可查看隐藏窗口和 F12 检查器的截图。
 
-构建脚本按发行依赖重新生成许可，压缩后通过 Go overlay 嵌入 EXE。同一批模块声明写入 `Relayouter-Guide/THIRD-PARTY.txt`。手册目录还包含项目许可、日志索引、双语正文、指南及其引用的截图。安装器、便携 ZIP 和更新包使用同一份手册。
+构建脚本按发行依赖重新生成许可，压缩后通过 Go overlay 嵌入 EXE。同一批模块声明写入 `Relayouter-Guide/THIRD-PARTY.txt`。
+
+### 维护上游对比和实测数据
+
+升级内核后，按新版本的源码和实际桌面行为复核[中文对比](COMPARISON.md)和[英文对比](COMPARISON.en.md)。在固定设备上运行 `.\tools\benchmark\run.ps1 -Mode Standard`，检查进程树采样、构建版本和网关结果，再用 [报告工具](../tools/benchmark/) 的 `-Publish` 一次更新双语首页、报告、图表和原始数据。托管运行器的结果用于当次对照。
 
 ## 生成签名更新包
 

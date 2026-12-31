@@ -1,8 +1,13 @@
+<!-- github-only -->
 <div align="center">
   <img src="assets/relayouter.png" width="76" alt="Relayouter" />
-  <h1>Relayouter</h1>
-  <p>Local AI gateway for Windows with tray controls and usage tracking</p>
-  <!-- github-only -->
+<!-- /github-only -->
+
+# Relayouter
+
+Local AI gateway for Windows with tray controls and usage tracking
+
+<!-- github-only -->
   <p>
     <a href="docs/USAGE.md#安装与启动"><img src="https://img.shields.io/badge/Windows-x64%20%7C%20ARM64-2563EB?style=flat-square&amp;labelColor=1E293B" alt="Windows x64 and ARM64 installation" /></a>
     <a href="https://github.com/egoist/mygo"><img src="https://img.shields.io/badge/MyGo-Native-0284C7?style=flat-square&amp;labelColor=1E293B" alt="MyGo native UI" /></a>
@@ -13,24 +18,37 @@
     <a href="https://github.com/KHWLGH/Relayouter/releases" title="Asset downloads across the last 30 GitHub releases"><img src="https://flat.badgen.net/github/assets-dl/KHWLGH/Relayouter/total?label=Downloads&amp;labelColor=1E293B&amp;color=059669" alt="Asset downloads across the last 30 GitHub releases" /></a>
     <a href="https://github.com/KHWLGH/Relayouter/issues"><img src="https://img.shields.io/github/issues-raw/KHWLGH/Relayouter?label=Issues&amp;color=C93B2B&amp;style=flat-square&amp;labelColor=1E293B" alt="Open GitHub issues" /></a>
   </p>
-  <!-- /github-only -->
-  <p>
-    <a href="docs/USAGE.md#安装与启动"><strong>Install</strong></a> ·
-    <a href="docs/README.md">Guide</a> ·
-    <a href="CHANGELOG.md">Changelog</a> ·
-    <a href="README.md">简体中文</a>
-  </p>
+<!-- /github-only -->
+
+[**Install**](docs/USAGE.md#安装与启动) · [Guide](docs/README.md) · [Changelog](CHANGELOG.md) · [简体中文](README.md)
+
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png" />
     <img src="docs/screenshots/overview-light.png" width="100%" alt="Hourly token usage, model shares and remaining account quotas" />
   </picture>
+<!-- github-only -->
 </div>
+<!-- /github-only -->
 
-## When to use Relayouter
+## Why Relayouter
 
-- **Share models across apps.** Set up a subscription, API key or local service once for Claude Code, Codex, OpenCode and [other apps and scripts](docs/GATEWAY.md).
-- **Route requests by task.** [Send images to a vision model](docs/ROUTING.md#按请求内容选择模型) or [try a backup](docs/ROUTING.md#设置备用模型) when the primary model hits a rate limit.
-- **Trace a spike in spending.** Select a peak on the [cost chart](docs/ACTIVITY.md#查找费用峰值) to see the requests, models and cache activity behind it.
+- **Switch models from the tray.** Pick separate models for Claude Code and Codex in the [native tray panel](docs/ROUTING.md#从托盘切换模型). Adjust reasoning effort where supported.
+- **Trace a cost spike.** Select a peak on the [estimated cost chart](docs/ACTIVITY.md#查找费用峰值) to inspect each request's actual model, cache reads and writes, and [failover history](docs/ROUTING.md#核对实际模型).
+- **Reduce background traffic.** Relayouter tracks usage locally. Release builds omit product analytics and requests for partner listings. [Network activity and privacy](docs/REFERENCE.md#联网与隐私)
+
+[Compare with Magpie](docs/COMPARISON.en.md) · [Benchmark report](docs/BENCHMARKS.en.md)
+
+<!-- benchmark:start -->
+
+Windows x64 · Magpie v0.1.8124 · 3 rounds of 75 seconds per configuration
+
+| Desktop | EXE | Tray memory (private WS) | Mean CPU | Gateway ready |
+|---|---:|---:|---:|---:|
+| Relayouter | 125.4 MiB | 193.9 MiB | 0.046% | 837.6 ms |
+| Magpie (default) | 133.5 MiB | 70.4 MiB | 0.314% | 388.5 ms |
+| Magpie (light) | 133.5 MiB | 31.3 MiB | 0.316% | 403.8 ms |
+
+<!-- benchmark:end -->
 
 ## Quick start
 

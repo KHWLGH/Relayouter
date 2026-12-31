@@ -1,0 +1,69 @@
+name: Windows Benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Compare the native x64 desktop builds'
+        type: choice
+        options: [Quick, Standard]
+        default: Quick
+        required: true
+  push:
+    branches: [main]
+    paths:
+      - 'go.mod'
+      - 'go.sum'
+      - 'main.go'
+      - 'internal/**/*.go'
+      - 'build.ps1'
+      - 'tools/benchmark/**'
+      - '.github/workflows/benchmark.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmark-${{ github.ref }}-${{ inputs.mode || 'Quick' }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+jobs:
+  compare:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tools/update/go.sum
+      - name: Build the native Relayouter desktop
+        shell: pwsh
+        run: |
+          $env:TMP = $env:TEMP = $env:RUNNER_TEMP
+          ./build.ps1 -Task Build -Arch amd64
+      - name: Run the matching Magpie desktop and Relayouter
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ inputs.mode || 'Quick' }}
+        run: |
+          $env:TMP = $env:TEMP = $env:RUNNER_TEMP
+          ./tools/benchmark/run.ps1 -Mode $env:MODE -Executable dist/Relayouter.exe
+          $report = Get-Item dist/benchmark/*/BENCHMARKS.en.md
+          Get-Content -LiteralPath $report.FullName | Where-Object { $_ -notmatch '^(!\[|<!--|\[)' } |
+            Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-benchmark-amd64
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            dist/benchmark/*/results.json
+            dist/benchmark/*/samples.csv
+            dist/benchmark/*/BENCHMARKS*.md
+            dist/benchmark/*/benchmark-memory.png

@@ -2,7 +2,9 @@
 
 # 使用手册
 
-第一次使用？从[快速上手](USAGE.md)开始，选一个模型，让你常用的客户端发出第一条请求。已经在用 Magpie，可以先[沿用现有配置](MAINTENANCE.md#从-magpie-迁移)。
+从[快速上手](USAGE.md)开始，让常用客户端发出第一条请求。已经在用 Magpie，可以先[导入配置副本](MAINTENANCE.md#从-magpie-迁移)。
+
+[与 Magpie 对比](COMPARISON.md) · [实测报告](BENCHMARKS.md)
 
 ## 连接模型
 

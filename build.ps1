@@ -25,11 +25,6 @@ if ($CodeSigningThumbprint) {
     $signTool = (Get-Command signtool.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 }
 $buildTags = 'nogui,mygo_noinspector,mygo_nodownload,grpcnotrace,packedassets'
-$guides = @(
-    'README.md', 'README.en.md', 'docs/README.md', 'docs/USAGE.md',
-    'docs/PROVIDERS.md', 'docs/GATEWAY.md', 'docs/ROUTING.md', 'docs/ACTIVITY.md',
-    'docs/WORKSPACE.md', 'docs/MAINTENANCE.md', 'docs/REFERENCE.md'
-)
 
 function Invoke-Go {
     Write-Host "go $args"
@@ -175,18 +170,6 @@ function Write-Licenses {
     } finally { $stream.Dispose() }
 }
 
-function Get-GuideScreenshots {
-    # Markdown images and the GitHub light/dark picture sources use the same fixtures.
-    $images = foreach ($path in $guides) {
-        $guide = [IO.File]::ReadAllText("$PSScriptRoot/$path")
-        foreach ($link in [regex]::Matches($guide, '[( "](?:docs/)?screenshots/([a-z0-9-]+\.png)[)"]')) {
-            $link.Groups[1].Value
-        }
-    }
-    if (!$images) { throw 'No screenshots referenced in the guides' }
-    $images | Sort-Object -Unique
-}
-
 function Write-GuideScreenshots {
     # Stage only isolated MyGo fixtures. Live window captures may show local paths.
     $previous = $env:RELAYOUTER_PREVIEWS
@@ -194,7 +177,7 @@ function Write-GuideScreenshots {
         $env:RELAYOUTER_PREVIEWS = "$work/previews"
         $tests = '^(TestPreview|TestAboutDocuments|TestSettingsUpdates|TestBackupCompactRows|TestPluginLayout)$'
         Invoke-Go test @packedArgs -trimpath -tags $buildTags -count=1 -run $tests ./internal/desktop ./internal/desktop/preferences
-        $frames = foreach ($name in Get-GuideScreenshots) {
+        $frames = foreach ($name in & "$PSScriptRoot/tools/guide.ps1" -ListScreenshots) {
             Get-Item -LiteralPath "$work/previews/$name"
         }
         [void][IO.Directory]::CreateDirectory("$PSScriptRoot/docs/screenshots")
@@ -202,32 +185,6 @@ function Write-GuideScreenshots {
             Copy-Item -LiteralPath $frame.FullName -Destination "$PSScriptRoot/docs/screenshots" -Force
         }
     } finally { $env:RELAYOUTER_PREVIEWS = $previous }
-}
-
-function Write-Guide($dir) {
-    # The updater owns this single directory. Never include a local profile,
-    # a portable marker, or files left over from a previous build.
-    [void][IO.Directory]::CreateDirectory($dir)
-    foreach ($file in 'LICENSE', 'LICENSE-Magpie', 'LICENSE-MyGo', 'assets/inter-OFL.txt', 'assets/dmmono-OFL.txt', 'CHANGELOG.md') {
-        Copy-Item -LiteralPath "$PSScriptRoot/$file" -Destination $dir
-    }
-    Copy-Item -LiteralPath "$goRoot/LICENSE" -Destination "$dir/LICENSE-Go"
-    Copy-Item -LiteralPath "$work/THIRD-PARTY.txt" -Destination $dir
-
-    $files = @('assets/relayouter.png') + @(Get-GuideScreenshots | ForEach-Object { "docs/screenshots/$_" })
-    $index = [IO.File]::ReadAllText("$PSScriptRoot/CHANGELOG.md")
-    foreach ($link in [regex]::Matches($index, '\((changelog/[0-9][0-9a-zA-Z.-]*/(zh-CN|en-US)\.md)\)')) {
-        $files += $link.Groups[1].Value
-    }
-    foreach ($file in $files) {
-        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName("$dir/$file"))
-        Copy-Item -LiteralPath "$PSScriptRoot/$file" -Destination "$dir/$file"
-    }
-    foreach ($file in $guides) {
-        $text = [IO.File]::ReadAllText("$PSScriptRoot/$file")
-        $text = $text -replace '(?s)<!-- github-only -->.*?<!-- /github-only -->', ''
-        [IO.File]::WriteAllText("$dir/$file", $text)
-    }
 }
 
 function Set-WindowsSignature($path) {
@@ -242,7 +199,9 @@ function Write-ReleasePackage($payload) {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $base = "$release/Relayouter-$Version-windows-$targetArch"
     $guide = "$payload/Relayouter-Guide"
-    Write-Guide $guide
+    & "$PSScriptRoot/tools/guide.ps1" -OutputRoot $payload
+    Copy-Item -LiteralPath "$goRoot/LICENSE" -Destination "$guide/LICENSE-Go"
+    Copy-Item -LiteralPath "$work/THIRD-PARTY.txt" -Destination $guide
     [IO.File]::WriteAllText("$payload/.mygo-files", "Relayouter-Guide`nRelayouter.exe`n")
 
     if (!$SkipInstaller) {
