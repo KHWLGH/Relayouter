@@ -20,6 +20,9 @@ func TestPortableMarker(t *testing.T) {
 	put(t, base, ".portable", "")
 	put(t, base, "data/settings.json", "{}")
 	UseExecutable(exe)
+	if err := state(t).Select(Shared); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := Start(true); err != nil || Portable() || settings.Dir() != magpie {
 		t.Fatal("a data folder or .portable changed the installed configuration", err)
 	}

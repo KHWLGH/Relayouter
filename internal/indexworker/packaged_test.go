@@ -72,6 +72,13 @@ func TestPackagedIndex(t *testing.T) {
 		t.Setenv(key, root)
 	}
 	testenv.IsolateMagpie(t)
+	s, err := datadir.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Select(datadir.Shared); err != nil {
+		t.Fatal(err)
+	}
 	logPath := usage.Path()
 	if filepath.Dir(logPath) != filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "magpie") {
 		t.Fatal("expected an isolated usage log")

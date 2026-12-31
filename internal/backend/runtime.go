@@ -84,14 +84,20 @@ func RunHelper(args []string, clientVersion string) bool {
 	case "version", "-v", "--version":
 		fmt.Printf("Relayouter %s (Magpie %s)\n", clientVersion, version())
 		return true
-	case agent.DryRunArg, claudetui.Command, claudetui.StatusCommand, codexrelay.Command,
+	case agent.DryRunArg:
+		// Resolve only the copied profile. The preview has no storage.json.
+		if len(args) != 2 || datadir.StartAgentPreview() != nil {
+			os.Exit(1)
+		}
+	case claudetui.Command, claudetui.StatusCommand, codexrelay.Command,
 		coderun.Command, skydive.EngineCommand, tuihelper.Command, tuitools.Command,
 		"claude-mcp-helper", "mcp", "fast-tools", "statusline", "tool", "tools", "healthcheck":
 		StartHelper()
-		cli.Main(version())
-		return true
+	default:
+		return provider.TookOpenedURL(args)
 	}
-	return provider.TookOpenedURL(args)
+	cli.Main(version())
+	return true
 }
 
 // Windows cannot distinguish app-servers by CODEX_HOME. Installing one

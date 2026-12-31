@@ -1,0 +1,33 @@
+package connections
+
+import (
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+)
+
+// Use the full Agents catalog, including hidden installations. Quick only
+// includes visible agents with a model picker.
+func (d *Manager) UninstallAgents(c *ui.Context, catalog *AgentCatalog) {
+	found := false
+	for _, item := range catalog.Items {
+		a := catalog.Agents[item.ID]
+		if !a.Connected {
+			continue
+		}
+		found = true
+		a.Name = widgets.MagpieCaption(a.Name)
+		row := c.Key(a.ID)
+		widgets.TitleRow(row, a.Name, a.ID, func() {
+			widgets.Button(row, "预览恢复", false, func() {
+				d.previewDisconnect(a, true)
+			}).Label("预览恢复 " + a.ID).Disabled(d.Saving || d.Agents.Busy || d.Agents.Issue != "")
+		})
+		if a.path != "" {
+			ui.Text(row, a.path).FillWidth().FontSize(13).TextColor(widgets.Body).Selectable().MarginBottom(10)
+		}
+		widgets.Rule(row)
+	}
+	if !found && !d.Agents.Busy && d.Agents.Issue == "" {
+		widgets.Paragraph(c, "当前未检测到已接入的 Agent。")
+	}
+}

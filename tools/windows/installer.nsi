@@ -17,6 +17,7 @@ VIAddVersionKey "LegalCopyright" "Copyright (c) 2026 KHWLGH and Relayouter contr
 
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
+!include "nsDialogs.nsh"
 !include "x64.nsh"
 !define MUI_ICON "..\..\assets\relayouter.ico"
 !define MUI_UNICON "..\..\assets\relayouter.ico"
@@ -27,6 +28,8 @@ VIAddVersionKey "LegalCopyright" "Copyright (c) 2026 KHWLGH and Relayouter contr
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
+UninstPage custom un.AgentPage
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "$(RemoveProgram)"
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
@@ -37,8 +40,20 @@ LangString WrongArch ${LANG_ENGLISH} "Choose the Relayouter installer for your p
 LangString WrongArch ${LANG_SIMPCHINESE} "请选择适合这台电脑的 Relayouter 安装包（x64 或 ARM64）。"
 LangString Occupied ${LANG_ENGLISH} "Choose an empty folder or the existing Relayouter installation."
 LangString Occupied ${LANG_SIMPCHINESE} "请选择空目录或现有的 Relayouter 安装目录。"
-LangString Busy ${LANG_ENGLISH} "Quit Relayouter from the system tray and finish any pending update first."
-LangString Busy ${LANG_SIMPCHINESE} "请先完成待处理的更新，再从托盘退出 Relayouter。"
+LangString Busy ${LANG_ENGLISH} "Finish any pending update, then close the review window or quit Relayouter from the system tray."
+LangString Busy ${LANG_SIMPCHINESE} "请先完成待处理的更新，再关闭检查窗口或从托盘退出 Relayouter。"
+LangString AgentTitle ${LANG_ENGLISH} "Review Agent connections"
+LangString AgentTitle ${LANG_SIMPCHINESE} "卸载前检查 Agent 接入"
+LangString AgentSubtitle ${LANG_ENGLISH} "Continue to keep your current settings and user data."
+LangString AgentSubtitle ${LANG_SIMPCHINESE} "直接继续可保留当前配置和用户数据。"
+LangString AgentNote ${LANG_ENGLISH} "Agents still using the local gateway may stop working after uninstall. Preview and confirm each disconnection in Relayouter. Keep connections you still use with Magpie.$\r$\n$\r$\nIf Relayouter is already running, choose Agents > Disconnect. Restore manually configured clients in their own settings."
+LangString AgentNote ${LANG_SIMPCHINESE} "卸载后，仍指向本机网关的 Agent 可能无法使用。可在 Relayouter 中逐个预览并确认断开，仍通过 Magpie 使用的接入可以保留。$\r$\n$\r$\n若已打开主窗口，请到「Agents」选择「断开接入」。手动填写的地址和密钥请在对应客户端中改回。"
+LangString AgentReview ${LANG_ENGLISH} "Open Relayouter to review connections"
+LangString AgentReview ${LANG_SIMPCHINESE} "打开 Relayouter 检查接入"
+LangString AgentFailed ${LANG_ENGLISH} "Could not open Relayouter. Cancel uninstall to check your Agent settings first."
+LangString AgentFailed ${LANG_SIMPCHINESE} "无法打开 Relayouter。可取消卸载，先检查 Agent 配置。"
+LangString RemoveProgram ${LANG_ENGLISH} "Close the review window or quit Relayouter from the tray first.$\r$\n$\r$\nUninstall removes the program and keeps user data, shared Magpie data and current Agent settings."
+LangString RemoveProgram ${LANG_SIMPCHINESE} "请先关闭检查窗口，或从托盘退出 Relayouter。$\r$\n$\r$\n卸载将移除程序，保留用户数据、共用的 Magpie 数据和当前 Agent 配置。"
 
 Function .onInit
   !if "${ARCH}" == "arm64"
@@ -142,12 +157,49 @@ locked:
 done:
 SectionEnd
 
-Section "Uninstall"
+; Check again at removal, since the review can outlive an update.
+Function un.CheckInstallation
   ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "InstallLocation"
   StrCmp $0 "$INSTDIR" 0 refused
   IfFileExists "$INSTDIR\portable.txt" refused
   IfFileExists "$INSTDIR\.relayouter-previous\release.json" refused
   ClearErrors
+  Return
+refused:
+  SetErrors
+FunctionEnd
+
+Function un.AgentPage
+  IfSilent done
+  !insertmacro MUI_HEADER_TEXT "$(AgentTitle)" "$(AgentSubtitle)"
+  nsDialogs::Create 1018
+  Pop $0
+  StrCmp $0 error 0 +2
+    Abort
+  ${NSD_CreateLabel} 0 0 100% 76u "$(AgentNote)"
+  Pop $0
+  ${NSD_CreateButton} 0 82u 100% 20u "$(AgentReview)"
+  Pop $0
+  ${NSD_OnClick} $0 un.OpenAgentReview
+  nsDialogs::Show
+done:
+FunctionEnd
+
+Function un.OpenAgentReview
+  Pop $0
+  IfSilent done
+  Call un.CheckInstallation
+  IfErrors failed
+  Exec '"$INSTDIR\Relayouter.exe" --review-uninstall'
+  IfErrors 0 done
+failed:
+  MessageBox MB_OK|MB_ICONSTOP "$(AgentFailed)" /SD IDOK
+done:
+FunctionEnd
+
+Section "Uninstall"
+  Call un.CheckInstallation
+  IfErrors refused
   Delete "$INSTDIR\Relayouter.exe"
   IfErrors 0 removed
 refused:

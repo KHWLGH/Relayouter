@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"errors"
 	"log"
 	"os"
 	"time"
@@ -27,15 +28,49 @@ func Run() {
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	d := newDesktop()
+	d.Ctx = ctx
+	d.start(nil, cancel)
+	if err := mygo.App.Run(); err != nil {
+		log.Fatal(err)
+	}
+	cancel()
+	if d.Win == nil {
+		return
+	}
+	defer backend.Shutdown()
+	d.Updates.Wait()
+	d.updatedStart.Confirm()
+	if d.gatewayDone != nil {
+		<-d.gatewayDone
+	}
+	if d.monitors != nil {
+		d.monitors.Wait()
+	}
+	if d.workerDone != nil {
+		<-d.workerDone
+	}
+	if d.Index != nil {
+		d.Index.Close()
+	}
+}
+
+func (d *desktop) start(chooser *mygo.Window, cancel context.CancelFunc) {
 	notice, err := datadir.Start(true)
+	var choice *datadir.ChoiceRequired
+	if chooser == nil && errors.As(err, &choice) {
+		mygo.App.WhenReady(func() {
+			openFirstStorage(choice.State, func(window *mygo.Window) { d.start(window, cancel) })
+		})
+		return
+	}
 	if err != nil {
 		mygo.App.WhenReady(func() {
 			mygo.Dialog.Error("无法打开 Relayouter 数据目录", err.Error())
 			mygo.App.Quit()
 		})
-		if runErr := mygo.App.Run(); runErr != nil {
-			log.Print(runErr)
-		}
 		return
 	}
 	version := preferences.ClientVersion()
@@ -49,28 +84,23 @@ func Run() {
 			// Relaunch closes the instance socket first. Starting the
 			// restored EXE directly would forward to this dying instance.
 			mygo.App.WhenReady(func() { mygo.App.Relaunch() })
-			if err := mygo.App.Run(); err != nil {
-				log.Print(err)
-			}
 			return
 		}
 	}
 	backend.Initialize()
 	appupdate.Configure(version)
-	defer backend.Shutdown()
-	widgets.LoadDesign()
+	if chooser == nil {
+		widgets.LoadDesign()
+	}
 	if err := preferences.RegisterPluginProtocol(); err != nil {
 		log.Print(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	d := newDesktop()
 	d.updatedStart = pending
 	gateway.WhileServing = append(gateway.WhileServing, d.KeepResourceSync)
 	if !backgroundAutomation {
 		gateway.WhileServing = append(gateway.WhileServing, preferences.RunAutoBackup)
 	}
-	d.Ctx, d.originalCache = ctx, os.Getenv("XDG_CACHE_HOME")
+	d.originalCache = os.Getenv("XDG_CACHE_HOME")
 	d.Section, d.Tab, d.Query = "01-Usage", "概览", stats.Query{Period: usage.Today}
 	mygo.App.OnSecondInstance(func([]string, string) { d.revealWindow() })
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { d.quitting = true })
@@ -104,11 +134,16 @@ func Run() {
 		d.Live = true
 		work := mygo.Screen.PrimaryDisplay().WorkArea
 		opts := d.initialWindow(work)
-		opts.Hidden, opts.AlwaysOnTop = prefs.OpenInTray || backgroundAutomation, prefs.OnTop
+		opts.Hidden = backgroundAutomation || chooser == nil && prefs.OpenInTray
+		opts.AlwaysOnTop = prefs.OnTop
 		opts.SkipTaskbar = backgroundAutomation
 		opts.BackgroundColor, opts.Content = d.paperColor(), ui.View(d.view)
 		d.Win = mygo.NewWindow(opts)
 		_ = d.Win.SetIcon(assets.Icon)
+		if chooser != nil {
+			// Closing the last MyGo window would quit the application.
+			chooser.Close()
+		}
 		if !backgroundAutomation {
 			d.installTray()
 			d.StartUpdates()
@@ -177,24 +212,6 @@ func Run() {
 		d.Win.OnRestore(show)
 		d.boot()
 	})
-	if err := mygo.App.Run(); err != nil {
-		log.Fatal(err)
-	}
-	cancel()
-	d.Updates.Wait()
-	d.updatedStart.Confirm()
-	if d.gatewayDone != nil {
-		<-d.gatewayDone
-	}
-	if d.monitors != nil {
-		d.monitors.Wait()
-	}
-	if d.workerDone != nil {
-		<-d.workerDone
-	}
-	if d.Index != nil {
-		d.Index.Close()
-	}
 }
 
 func (d *desktop) RestartUpdated() {

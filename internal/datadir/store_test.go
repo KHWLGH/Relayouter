@@ -40,11 +40,96 @@ func contents(t *testing.T, dir, name string) string {
 	return string(data)
 }
 
-func TestStorageSelection(t *testing.T) {
+func firstChoice(t *testing.T, desktop bool) State {
+	t.Helper()
+	var choice *ChoiceRequired
+	_, err := Start(desktop)
+	if !errors.As(err, &choice) || choice.Active != "" || choice.Pending != "" {
+		t.Fatalf("expected a data choice, got %v", err)
+	}
+	return choice.State
+}
+
+func TestStorageFirstChoice(t *testing.T) {
 	testenv.IsolateAccounts(t)
 	s := state(t)
-	if s.Active != Shared {
-		t.Fatal("existing XDG home should stay shared")
+	source := s.Dir(Shared)
+	put(t, s.root, "window.json", "{}")
+	put(t, s.root, "display.json", "{}")
+	put(t, source, "providers.json", "unreadable configuration")
+	for _, desktop := range []bool{false, true, true, false} {
+		firstChoice(t, desktop)
+	}
+	for _, path := range []string{s.path(), s.path() + ".lock", s.ProfilesDir()} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatal("wrote before a choice", path, err)
+		}
+	}
+	if err := s.Select(Shared); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Create(t.Context()); err == nil {
+		t.Fatal("stale choice overwrote explicit sharing")
+	}
+	for _, desktop := range []bool{false, true} {
+		if _, err := Start(desktop); err != nil || Independent() || state(t).Active != Shared {
+			t.Fatal("explicit shared selection was ignored", err)
+		}
+	}
+	if files, err := os.ReadDir(source); err != nil || len(files) != 1 || contents(t, source, "providers.json") != "unreadable configuration" {
+		t.Fatal("selection changed Magpie data", files, err)
+	}
+}
+
+func TestStorageFirstBlank(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Cleanup(func() { selectDir("") })
+	source := installedDir()
+	put(t, source, "settings.json", `{"noWSLAgents":true}`)
+	s := firstChoice(t, true)
+	if !supportsProfiles {
+		if err := s.Create(t.Context()); !errors.Is(err, errProfilesUnavailable) {
+			t.Fatal(err)
+		}
+		firstChoice(t, true)
+		return
+	}
+	if err := s.Create(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	after := state(t)
+	if after.Active == Shared || after.Pending != "" || len(after.Profiles) != 1 || after.Active != after.Profiles[0].ID {
+		t.Fatal(after)
+	}
+	if files, err := os.ReadDir(after.Dir(after.Active)); err != nil || len(files) != 0 {
+		t.Fatal(files, err)
+	}
+	if err := s.Select(Shared); err == nil {
+		t.Fatal("stale dialog overrode initial blank choice")
+	}
+	if _, err := Start(true); err != nil || !Independent() {
+		t.Fatal("did not open initial blank directory", err)
+	}
+}
+
+func TestStorageSelection(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	if err := state(t).Select(Shared); err != nil {
+		t.Fatal(err)
+	}
+	s := state(t)
+	if !supportsProfiles {
+		if err := s.Create(t.Context()); !errors.Is(err, errProfilesUnavailable) {
+			t.Fatal(err)
+		}
+		const existing = `{"active":"shared","profiles":[{"id":"0123456789abcdef","name":"Private"}]}`
+		put(t, s.root, "storage.json", existing)
+		put(t, s.Dir("0123456789abcdef"), "settings.json", "{}")
+		if err := state(t).Select("0123456789abcdef"); !errors.Is(err, errProfilesUnavailable) || contents(t, s.root, "storage.json") != existing {
+			t.Fatal("scheduled an unsupported switch", err)
+		}
+		return
 	}
 	if err := s.Create(t.Context()); err != nil {
 		t.Fatal(err)
@@ -69,12 +154,15 @@ func TestStorageSelection(t *testing.T) {
 	if err := os.Remove(first.Dir(first.Pending)); err != nil {
 		t.Fatal(err)
 	}
-	if supportsProfiles {
-		notice, err := Start(true)
-		if err != nil || notice == "" || state(t).Active != Shared || state(t).Pending != "" {
-			t.Fatal(notice, err)
-		}
+	notice, err := Start(true)
+	if err != nil || notice == "" || state(t).Active != Shared || state(t).Pending != "" {
+		t.Fatal(notice, err)
 	}
+}
+
+func TestStorageRejectInvalidRecord(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	s := state(t)
 	put(t, s.root, "storage.json", `{"active":"../other","profiles":[{"id":"../other","name":"bad"}]}`)
 	if _, err := Start(true); err == nil {
 		t.Fatal("invalid selector fell back to shared")
@@ -83,6 +171,9 @@ func TestStorageSelection(t *testing.T) {
 
 func TestStorageImport(t *testing.T) {
 	testenv.IsolateAccounts(t)
+	if err := state(t).Select(Shared); err != nil {
+		t.Fatal(err)
+	}
 	s := state(t)
 	source := s.Dir(Shared)
 	const config = `{"updateHook":"legacy","otel":{"enabled":true},"noUsageStats":false,"custom":123}`
@@ -112,6 +203,12 @@ func TestStorageImport(t *testing.T) {
 			t.Fatal(g.Issue)
 		}
 		p.Groups[i].Selected = !strings.HasPrefix(g.Title, "登录")
+	}
+	if !supportsProfiles {
+		if err := s.Import(t.Context(), p); !errors.Is(err, errProfilesUnavailable) || state(t).Pending != "" {
+			t.Fatal("scheduled an unsupported import", err)
+		}
+		return
 	}
 	if err := s.Import(t.Context(), p); err != nil {
 		t.Fatal(err)
@@ -157,11 +254,22 @@ func TestStorageImportInterrupted(t *testing.T) {
 	if err != nil || len(p.Groups) != 2 || p.Groups[1].Issue == "" || p.Groups[1].Selected {
 		t.Fatal(p, err)
 	}
+	if !supportsProfiles {
+		if err := s.Import(t.Context(), p); !errors.Is(err, errProfilesUnavailable) {
+			t.Fatal(err)
+		}
+		firstChoice(t, true)
+		if _, err := os.Stat(s.ProfilesDir()); !os.IsNotExist(err) {
+			t.Fatal("created an unsupported profile", err)
+		}
+		return
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if err := s.Import(ctx, p); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
+	firstChoice(t, true)
 	path := filepath.Join(src, "settings.json")
 	before, err := os.Stat(path)
 	if err != nil {
@@ -175,8 +283,17 @@ func TestStorageImportInterrupted(t *testing.T) {
 		t.Fatal(err)
 	}
 	items, err := os.ReadDir(s.ProfilesDir())
-	if err != nil || len(items) > 0 || state(t).Pending != "" {
+	if err != nil || len(items) > 0 || state(t).Active != "" || state(t).Pending != "" {
 		t.Fatal("partial directory", items, err)
+	}
+	firstChoice(t, false)
+	s = firstChoice(t, true)
+	p, err = Scan(t.Context(), src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Import(t.Context(), p); err != nil || state(t).Active == "" {
+		t.Fatal("could not retry a failed first import", err)
 	}
 }
 

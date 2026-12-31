@@ -102,9 +102,21 @@ func (d *Manager) wireAgent(a AgentInfo) {
 		})
 		return
 	}
+	d.previewDisconnect(a, false)
+}
+
+func (d *Manager) previewDisconnect(a AgentInfo, requirePreview bool) {
 	title := "断开接入（" + a.Name + "）"
 	d.Host.Prepare(title, func(ctx context.Context) (*core.Sheet, error) {
 		live, err := a.checkedConnection()
+		if requirePreview && errors.Is(err, core.ErrChanged) {
+			return &core.Sheet{Title: title, Submit: "重新检测", SubmitLocal: func() {
+				d.Host.PromptSheet(nil)
+				d.Host.Reload()
+			}, Body: func(c *ui.Context) {
+				widgets.Paragraph(c, "本机接入已变化，请重新检测并选择要恢复的 Agent。")
+			}}, ctx.Err()
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -112,32 +124,53 @@ func (d *Manager) wireAgent(a AgentInfo) {
 		if err != nil {
 			return nil, err
 		}
-		if preview.unavailable {
-			return d.unavailableRestore(title, a, preview), ctx.Err()
-		}
-		sheet := &core.Sheet{Title: title, Submit: "断开接入"}
-		sheet.Body = func(c *ui.Context) {
+		return d.disconnectSheet(title, a, preview, requirePreview), ctx.Err()
+	})
+}
+
+func (d *Manager) disconnectSheet(title string, a AgentInfo, preview *agentRestore, requirePreview bool) *core.Sheet {
+	retry := func() { d.previewDisconnect(a, requirePreview) }
+	if requirePreview && (preview.unavailable || len(preview.files) == 0 && preview.settings == 0) {
+		return &core.Sheet{Title: title, Submit: "重新预览", SubmitLocal: retry, Body: func(c *ui.Context) {
+			widgets.Paragraph(c, "没有可核对的恢复内容。请重试，或取消卸载后在「Agents」中核对本机配置。")
+			widgets.Paragraph(c, a.ID)
+		}}
+	}
+	if preview.unavailable {
+		return d.unavailableRestore(title, a, preview)
+	}
+	sheet := &core.Sheet{Title: title, Submit: "断开接入"}
+	sheet.Body = func(c *ui.Context) {
+		if requirePreview {
 			if sheet.Issue != "" {
-				widgets.Button(c, "重新预览", false, func() { d.wireAgent(a) })
+				// A failed attempt may have changed some files.
+				sheet.Apply = nil
+				sheet.Submit, sheet.SubmitLocal = "重新预览", retry
 			}
-			preview.view(c)
+			widgets.Paragraph(c, a.ID)
+		} else if sheet.Issue != "" {
+			widgets.Button(c, "重新预览", false, retry)
 		}
-		sheet.Apply = func(ctx context.Context) (string, error) {
-			current, err := a.checkedConnection()
-			if err != nil {
-				return "", err
-			}
-			if err := ctx.Err(); err != nil {
-				return "", err
-			}
-			err = preview.disconnect(current)
-			if errors.Is(err, core.ErrChanged) {
-				return "", errors.New("断开内容已变化，请重新预览后再确认")
-			}
+		preview.view(c)
+	}
+	sheet.Apply = func(ctx context.Context) (string, error) {
+		current, err := a.checkedConnection()
+		if err != nil {
 			return "", err
 		}
-		return sheet, ctx.Err()
-	})
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		err = preview.disconnect(current)
+		if errors.Is(err, core.ErrChanged) {
+			return "", errors.New("断开内容已变化，请重新预览后再确认")
+		}
+		return "", err
+	}
+	if requirePreview {
+		sheet.Success = func(string) { d.Tell("已断开 " + a.Name + "，请重新打开该客户端") }
+	}
+	return sheet
 }
 
 // Some installations (including WSL) cannot run a file preview. Retrying

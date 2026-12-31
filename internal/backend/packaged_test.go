@@ -30,6 +30,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/clientprefs"
+	"github.com/yetone/magpie/relayouter/internal/datadir"
 	"golang.org/x/sys/windows"
 )
 
@@ -71,6 +72,15 @@ func desktopProfile(t *testing.T) string {
 	t.Setenv("MYGO_AUTOMATION", "")
 	if appdir.Config() != filepath.Join(root, "magpie") || settings.Dir() != appdir.Config() {
 		t.Fatal("expected a disposable desktop profile")
+	}
+	// Both the tray and background automation fixtures open an existing
+	// Magpie profile, with the initial choice already made.
+	s, err := datadir.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Select(datadir.Shared); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "config.toml"), []byte("model = \"before\"\n"), 0600); err != nil {
 		t.Fatal(err)

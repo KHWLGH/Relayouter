@@ -99,6 +99,32 @@ func category(name string) (int, bool) {
 	return -1, false
 }
 
+// First launch only checks names. Opening files, parsing settings and
+// walking subdirectories wait for an explicit import preview.
+func hasMagpieData(dir string) (bool, error) {
+	info, err := os.Lstat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		// Leave a linked or occupied source for the user to decide.
+		return true, nil
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false, err
+	}
+	for _, entry := range entries {
+		if index, _ := category(strings.ToLower(entry.Name())); index >= 0 {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func openSource(path string) (*os.Root, error) {
 	info, err := os.Lstat(path)
 	if err != nil || !filepath.IsAbs(path) || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
@@ -282,7 +308,7 @@ func (s State) Import(ctx context.Context, p *Preview) error {
 	if n, _ := p.Total(); n == 0 {
 		return errors.New("请至少选择一项可导入的数据")
 	}
-	return s.create(ctx, "导入于 "+time.Now().Format("2006-01-02 15:04:05"), false, func(dir string) error {
+	return s.create(ctx, "导入于 "+time.Now().Format("2006-01-02 15:04:05"), func(dir string) error {
 		source, err := openSource(p.Source)
 		if err != nil {
 			return err

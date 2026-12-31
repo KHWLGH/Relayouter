@@ -21,16 +21,31 @@ import (
 
 const Shared = "shared"
 
+var errProfilesUnavailable = errors.New("开发版无法使用独立数据目录，请使用 build.ps1 构建 Relayouter 后再启动")
+
+// The upstream development engine can only redirect data in portable mode.
+func CanUseProfiles() bool { return supportsProfiles || Portable() }
+
 type Profile struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 }
 
 type State struct {
+	// An empty Active means there is no storage.json yet. In particular it
+	// is distinct from an explicit choice to share, even with no profiles.
 	Active   string    `json:"active"`
 	Pending  string    `json:"pending,omitempty"`
 	Profiles []Profile `json:"profiles,omitempty"`
 	root     string
+}
+
+// ChoiceRequired carries the uncommitted selector to the desktop. Helpers
+// report the error instead of opening Magpie while a choice is outstanding.
+type ChoiceRequired struct{ State }
+
+func (*ChoiceRequired) Error() string {
+	return "检测到已有 Magpie 数据，请先打开 Relayouter 选择数据目录"
 }
 
 func (s State) path() string                { return filepath.Join(s.root, "storage.json") }
@@ -85,9 +100,6 @@ func Read() (State, error) {
 	s := State{root: dir}
 	b, err := steady.ReadFile(s.path())
 	if errors.Is(err, os.ErrNotExist) {
-		if !Portable() {
-			s.Active = Shared
-		}
 		return s, nil
 	}
 	if err != nil {
@@ -120,7 +132,7 @@ func (s State) check(id string) error {
 
 // change serializes the short commit with startup and rejects stale dialogs.
 // File copies happen outside this lock so helpers can start during an import.
-func (s State) change(next State) error {
+func (s State) change(ctx context.Context, next State) error {
 	unlock, ok := filelock.Lock(s.path()+".lock", filelock.Wait)
 	if !ok {
 		return errors.New("无法锁定数据目录记录")
@@ -136,6 +148,9 @@ func (s State) change(next State) error {
 	if !next.valid() {
 		return errors.New("数据目录记录无效")
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	b, err := json.MarshalIndent(next, "", "  ")
 	if err != nil {
 		return err
@@ -150,8 +165,17 @@ func Start(desktop bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !Portable() && !supportsProfiles && (s.Active != Shared || s.Pending != "") {
-		return "", errors.New("请使用 build.ps1 构建 Relayouter 以加载独立数据目录")
+	if s.Active == "" && !Portable() {
+		found, err := hasMagpieData(installedDir())
+		if err != nil {
+			return "", err
+		}
+		if found {
+			return "", &ChoiceRequired{s}
+		}
+	}
+	if !CanUseProfiles() && (s.Active != Shared || s.Pending != "") {
+		return "", errProfilesUnavailable
 	}
 	notice := ""
 	if desktop && s.Pending != "" {
@@ -163,19 +187,18 @@ func Start(desktop bool) (string, error) {
 			next.Active = s.Pending
 			notice = "已切换至" + s.Name(s.Pending)
 		}
-		if err := s.change(next); err != nil {
+		if err := s.change(context.Background(), next); err != nil {
 			return "", err
 		}
 		s = next
-	} else if len(s.Profiles) == 0 && fresh(s) {
+	} else if s.Active == "" {
 		// A helper and the desktop can race on the first launch.
-		if err := s.create(context.Background(), "初始独立目录", true, nil); err != nil {
-			existing, readErr := Read()
-			if readErr != nil || existing.Active == "" || existing.Active == Shared {
-				return "", err
-			}
-			s = existing
-		} else if s, err = Read(); err != nil {
+		createErr := s.Create(context.Background())
+		s, err = Read()
+		if createErr != nil && s.Active == "" {
+			return "", createErr
+		}
+		if err != nil {
 			return "", err
 		}
 	}
@@ -193,39 +216,38 @@ func Start(desktop bool) (string, error) {
 	return notice, nil
 }
 
-func fresh(s State) bool {
-	if Portable() {
-		return true
-	}
-	if !supportsProfiles || os.Getenv("XDG_CONFIG_HOME") != "" {
-		return false
-	}
-	for _, p := range []string{s.path(), installedDir(), filepath.Join(s.root, "window.json"), filepath.Join(s.root, "display.json")} {
-		if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
-			return false
-		}
-	}
-	return true
-}
-
-// Select schedules a switch. Selecting the running profile cancels it.
+// Select commits the first choice immediately. With a running profile it
+// schedules a switch, or cancels it when selecting the current profile.
 func (s State) Select(id string) error {
+	if id != Shared && !CanUseProfiles() {
+		return errProfilesUnavailable
+	}
 	if err := s.check(id); err != nil {
 		return err
 	}
 	next := s
-	next.Pending = id
-	if id == s.Active {
+	switch s.Active {
+	case "":
+		next.Active = id
+	case id:
 		next.Pending = ""
+	default:
+		next.Pending = id
 	}
-	return s.change(next)
+	return s.change(context.Background(), next)
 }
 
 func (s State) Create(ctx context.Context) error {
-	return s.create(ctx, "空白目录 "+time.Now().Format("2006-01-02 15:04:05"), false, nil)
+	if s.Active == "" {
+		return s.create(ctx, "初始独立目录", nil)
+	}
+	return s.create(ctx, "空白目录 "+time.Now().Format("2006-01-02 15:04:05"), nil)
 }
 
-func (s State) create(ctx context.Context, name string, initial bool, fill func(string) error) error {
+func (s State) create(ctx context.Context, name string, fill func(string) error) error {
+	if !CanUseProfiles() {
+		return errProfilesUnavailable
+	}
 	if s.Pending != "" {
 		return errors.New("请先完成或取消待处理的切换")
 	}
@@ -268,12 +290,12 @@ func (s State) create(ctx context.Context, name string, initial bool, fill func(
 	}
 	next := s
 	next.Profiles = append(slices.Clone(s.Profiles), p)
-	if initial {
+	if s.Active == "" {
 		next.Active = p.ID
 	} else {
 		next.Pending = p.ID
 	}
-	if err := s.change(next); err != nil {
+	if err := s.change(ctx, next); err != nil {
 		return err
 	}
 	committed = true
