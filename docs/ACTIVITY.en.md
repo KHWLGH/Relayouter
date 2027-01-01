@@ -6,7 +6,7 @@
 
 ## Track direct requests
 
-When a client connects directly to a provider, Relayouter can read usage data from its local session files if the client records it there.
+Direct usage comes from data the client records in local session files. Grant read access first.
 
 1. Open **会话 → 读取权限** (Conversations → Read permissions) and enable access for the client.
 2. In the source menu under **用量 → 概览**, choose **全部来源** (All sources) to include gateway traffic, usage reported by apps, and local sessions.
@@ -22,26 +22,26 @@ In the request list, **经网关** includes both gateway traffic and reports fro
 
 ![Change the chart metric or click the curve to see requests for that period](screenshots/usage.png)
 
-Estimates use the applicable model prices. If you see **未计价** (Unpriced), select it under **筛选 → 用量指标** to find missing prices. Match the time range, sources, and filters when comparing reports.
+Estimates use model prices. Choose **筛选 → 用量指标 → 未计价** (Unpriced) to find missing prices. Match the time range, sources, and filters when comparing reports. With **指定时分** enabled, the end minute is excluded.
 
-**导出 CSV** saves every matching row. For tool calls, use **筛选 → MCP 工具统计** to view or export usage by server and tool.
+**导出 CSV** saves every matching row. For totals by server and tool, open **筛选 → MCP 工具统计** and click **导出统计 CSV**.
 
 ## Find slow requests
 
-In **用量 → 请求**, press `F` to open filters. **首字耗时** measures the wait for the first token. **实测输出速度** measures how quickly the remaining tokens arrive.
+Under **用量 → 请求**, click **筛选** or press `F` outside a text field.
 
 | Symptom | Example filter | Matches |
 | --- | --- | --- |
 | Long wait for the first token | 首字耗时 = `2000` | At least 2 seconds |
 | Slow output after the reply starts | 实测输出速度 = `20` | At most 20 measured tokens per second |
 
-When you fill in both fields, only requests that meet both conditions appear. Switching to MCP tools clears both filters.
+Enter a positive whole number of milliseconds for the first token. Output speed accepts positive decimals. Requests must meet both conditions if you fill both fields. Applying an MCP tool filter clears both.
 
 The speed filter uses measured values only. In the **Token/s** column, `≥` marks an estimated lower bound and `—` means data is missing. In narrow windows, open request details. CSV exports give measured speeds and lower bounds separate columns.
 
 A model search matches both the requested model and the one that answered. You can also search by provider, upstream, agent, reasoning effort, MCP server, or tool. Session IDs must be complete and match the original case.
 
-Click **趋势** for the distribution or **导出 CSV** for all matches. Click the record range at the bottom or press `Ctrl+G`, type a page number, and press Enter.
+Click **趋势** for the distribution. To jump to a page, click the record range at the bottom or press `Ctrl+G`, type a page number, and press Enter.
 
 ## Account quotas
 
@@ -61,9 +61,9 @@ Compare input size, cache reads and writes, and hit rates across requests in the
 
 ![Cache diagnostics distinguish misses from missing reports and compare the largest drop in hit rate](screenshots/context-cache.png)
 
-**未命中** means the provider reported zero cache reads. **未报告** means it supplied no reading. The session hit rate weights reported requests by input tokens.
+**未命中** means zero cache reads. **未报告** means the reading is missing and is excluded from the hit rate. For reported requests, divide cache reads by the sum of regular input, cache reads, and cache writes.
 
-**命中率最大降幅** compares adjacent reported requests with the same model, provider, account, provider key, and source. Click either timestamp to open the record.
+**命中率最大降幅** compares consecutive requests with distinct timestamps. They must match in requested and served model, provider, account, provider key, source, and local or remote status. A missing reading breaks the comparison. Click either timestamp to open the record.
 
 ## From a request to a conversation
 
@@ -80,7 +80,7 @@ A manually connected app may leave only gateway records. For clients with local 
 
 ## Search and export conversations
 
-Under **会话**, press `Ctrl+F` and enter a phrase. Narrow the results by client and project. Select **仅搜索我输入的正文** to search your own prompts. Press `Ctrl+F3` to jump to the next conversation with a matching message.
+Under **会话**, press `Ctrl+F` to search titles, folders, models, or labels. Enter at least two characters to search message text as well. Select **仅搜索我输入的正文** to search your own prompts. Use `Ctrl+F3` or `Ctrl+Shift+F3` for the next or previous conversation with a matching message.
 
 ![Matching conversations on the left and the selected message on the right](screenshots/session-search.png)
 
@@ -104,10 +104,10 @@ For gateway traffic, open **设置 → 运行诊断** (Diagnostics) and check th
 
 ![The index is ready, but the gateway is stopped](screenshots/diagnostics.png)
 
-In this example the index is ready but the gateway is stopped. Start it under **网关 → 网关状态**. Open **请求路由 → 实时**, make sure updates are running, press `Esc` to clear filters, and send another message.
+If the gateway is stopped, start it under **网关 → 网关状态**. Open **请求路由 → 实时**, make sure updates are running, press `Esc` to clear filters, and send another message.
 
 - **No new live request.** Look at the path in **Agents → 配置预览**. Check the client instance and look for a direct model marked **直连**. If needed, click **重新应用** and restart the client. For manual setups, check the [Base URL and port](GATEWAY.en.md#app-settings).
-- **Live entry but no usage record.** Clear time, agent, and source filters under **用量 → 请求**. If **最近同步** predates the request, click **重新同步** and look up the request number again.
+- **Live entry but no usage record.** Clear time, agent, and source filters under **用量 → 请求**. If **最近同步** predates the request, click **重新同步**. Select the record in **请求路由** and click **关联请求**.
 - **Failed request.** For 403, check [key permissions](GATEWAY.en.md#restrict-access). For 429, see [whether a retry succeeded](ROUTING.en.md#rate-limits).
 
 If you can reproduce the problem, click **复制诊断摘要**. Remove private details and include the steps, time, and status in your [issue](https://github.com/KHWLGH/Relayouter/issues).

@@ -2,13 +2,13 @@
 
 # Migrate from Magpie
 
-On first launch, select **导入副本** (Import a copy). Relayouter copies the selected Magpie data into a new folder. Each app then stores its own providers, routes, and usage history.
+Choose **导入副本** (Import a copy) to keep your original Magpie setup. Relayouter copies the selected data into a new folder. Each app then stores its own providers, routes, and usage history.
 
-**Client settings can still be shared.** For example, if both apps manage the same OpenCode configuration, a model change you make in Relayouter will still be there when you return to Magpie. Note the client configuration path, current model, and gateway URL. Let active requests finish and quit Magpie to free its port.
+**Client settings can still be shared.** If both apps manage the same OpenCode configuration, changing the model affects the next OpenCode launch. Note the client configuration path, current model, and gateway URL. Let active requests finish and quit Magpie from the tray to free the port and stop writes during the copy.
 
 ## Choose a data directory
 
-When Relayouter first detects Magpie data, it shows the source folder before starting the gateway and background tasks. This applies to installed copies and non-portable builds made with `build.ps1`. Choose **取消并退出** (Cancel and quit) to decide next time.
+On first launch, the installed app shows the source folder if it detects local Magpie data. Gateway services start after you choose a folder. Select **取消并退出** (Cancel and quit) to decide next time.
 
 ![Source directory and three options when Relayouter finds Magpie data](screenshots/first-storage.png)
 
@@ -26,19 +26,19 @@ By default, Relayouter imports providers, routes, and keys (**供应商、路由
 
 The following options start unchecked. Select them individually as needed.
 
-- **登录与账户状态** brings over subscription sign-ins.
+- **登录与账户状态** copies supported sign-in files. Check whether accounts need authorization again.
 - **会话路由与账号亲和性** preserves session routes and account choices when still valid. It includes session and account identifiers. If the source contains `providers.json`, import providers too. Expired bindings and unavailable accounts remain unavailable.
 - **会话、请求归档与回收站** includes conversations, request archives, and trash. For usage history alone, the default selection is enough.
 - **第三方插件与授权** brings over third-party plugins, permissions, and page order. The plugins and automatic updates start disabled. [Review permissions](WORKSPACE.en.md#review-plugin-permissions) before enabling them individually.
-- **备份计划与本机快照** brings over backup schedules and local snapshots.
+- **备份计划与本机快照** copies the schedule and snapshots stored in the source folder. Automatic backups use a new folder. Check external backup locations separately.
 
-Click **下一步** (Next) and review the source, destination, and selected items. On first launch, choose **导入副本并启动** (Import and start). Refresh the preview if the source changed.
+Click **下一步** (Next) and review the source, destination, and selected items. Relayouter creates a new folder under `profiles`. On first launch, choose **导入副本并启动** (Import and start). Refresh the preview if the source changed.
 
 ## Import from Settings
 
 1. Open **设置 → 备份与恢复 → 数据目录与迁移** (Settings → Backup and restore → Data directory and migration). Note **当前目录** so you can return to it.
-2. Choose **从 Magpie 导入** for a local installation. For an older or portable copy, click **选择其他目录** and find the folder containing `providers.json`, `settings.json`, or the usage records, such as the portable `data` folder.
-3. Choose the contents and destination, then click **复制到独立目录**. New data still goes to the original directory until you restart.
+2. Choose **从 Magpie 导入** for a local Magpie installation. For other sources, choose **选择其他目录** and open the folder that directly contains `providers.json`, `settings.json`, or usage records. For a portable Relayouter copy, check **当前目录** in the original app. The usual path is `data\profiles\<ID>\data`.
+3. Select the items, click **下一步** to check the destination, then choose **复制到独立目录**. New data still goes to the original directory until you restart.
 4. Click **立即重启**. Return here to see the new path under **当前目录**. Before restarting, **取消切换** cancels the switch and keeps the copy.
 
 ![Data directory and migration controls under Backup and restore](screenshots/backup-compact.png)
@@ -46,7 +46,7 @@ Click **下一步** (Next) and review the source, destination, and selected item
 ## Verify the connection
 
 1. Check **供应商** for your accounts, enabled models, and group members. If you imported projects, check their paths.
-2. Open **网关 → 网关状态**. The first import preserves Magpie’s paused state unless Relayouter already has a startup preference. Click **启动网关** to start forwarding. If the port is busy, quit the other gateway or [change ports](GATEWAY.en.md#ports-and-lan-access).
+2. Open **网关 → 网关状态**. Importing a copy on first launch preserves Magpie’s paused state unless Relayouter already has a startup preference. Click **启动网关** to start forwarding. If the port is busy, quit the other gateway or [change ports](GATEWAY.en.md#ports-and-lan-access).
 3. Check the URL under **Agents → 配置预览**. [Reconnect](USAGE.en.md#connect-a-client) any clients disconnected by a previous pause. If the port changed, also update manually configured apps.
 4. Reopen the client and [verify a gateway request](USAGE.en.md#verify-a-request) in a new conversation. If you imported usage history, switch back to **全部来源** (All sources) and choose an earlier date to check those records.
 

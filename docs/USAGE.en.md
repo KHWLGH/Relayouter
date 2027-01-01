@@ -2,18 +2,22 @@
 
 # Quick start
 
-Start with a model and a client. If you already use Magpie, [import a copy of your setup](MIGRATION.en.md) and skip to [connecting your client](#connect-a-client).
+Start with a model and a client, then send a message to verify the connection. To view usage from existing direct requests, go straight to [local session permissions](ACTIVITY.en.md#track-direct-requests).
 
 ## Install and start
 
-Current builds run on Windows x64 (`amd64`) and ARM64 (`arm64`). Check **Settings → System → About → System type** in Windows if you’re unsure which build to use.
+Check **Settings → System → About → System type** in Windows. Choose a package labeled `windows-amd64` for x64 or `windows-arm64` for ARM64.
 
 <!-- github-only -->
-Installers are not yet available. [Build and run Relayouter in PowerShell 7](../README.en.md#get-started) from the repository root. Use `build.ps1` for builds that support separate data directories and imports.
+[View GitHub Releases](https://github.com/KHWLGH/Relayouter/releases)
 <!-- /github-only -->
 
-- **Installer** — Run `*-setup.exe` and open Relayouter from the Start menu. The app stores settings in your [application data folder](REFERENCE.en.md#local-files).
-- **Portable** — Extract `*-portable.zip` to a writable folder and open `Relayouter.exe`. Data lives in the adjacent `data` folder. To move the app, quit first and move the whole directory, including `portable.txt` and `data`.
+Once you have the package, follow the steps for your file type.
+
+- **Installer** — Run `*-setup.exe` and open Relayouter from the Start menu. The default install folder is `%LOCALAPPDATA%\Programs\Relayouter`. Settings live separately in your [application data folder](REFERENCE.en.md#local-files).
+- **Portable** — Extract the entire `*-portable.zip` into its own writable folder. Leave `portable.txt` in place and open `Relayouter.exe`. To move the app, press `Ctrl+Q` to quit and move the entire folder, including `data`.
+
+If Relayouter asks you to choose a data directory on first launch, [check the Magpie source](MIGRATION.en.md#choose-a-data-directory). After importing existing models, skip to [connecting your client](#connect-a-client).
 
 ## Add a model
 
@@ -48,7 +52,7 @@ For apps with a custom API URL, save the original settings, then enter the [gate
 
 Start a new conversation in the client and send a short message such as “Reply with just OK.” Paid services may charge for this request.
 
-Open **用量 → 请求** (Usage → Requests). In the **全部来源** (All sources) menu at the top, choose **网关** (Gateway). Find the request by time and client, select it, and click **路由** (Route) to see which model answered and how each attempt ended.
+Open **用量 → 请求** (Usage → Requests). In **全部来源** (All sources), choose **网关** (Gateway). Find the request by time and client. For a local request with a route record, select it and click **路由** (Route) to see which model answered and how each attempt ended.
 
 ![Source filter at the top of the request list and Route button at the bottom](screenshots/requests-peek.png)
 

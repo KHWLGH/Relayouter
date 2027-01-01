@@ -2,7 +2,7 @@
 
 # Request history pagination and charts
 
-Use `engines.<engine>.page_and_chart` for comparisons across programs. Both engines must return matching request rows, totals, and usage trends grouped by model. The benchmark covers initial setup, pagination, filters, repeat visits, and a restart. Timing stops when the required Go calls return. The [UI benchmark](../README.en.md#request-list-rendering) measures the time from a click until the rows are drawn.
+To compare the two clients, open `history.json` in the [0.1.0 archive](../../../benchmarks/0.1.0/README.md) and use `engines.<engine>.page_and_chart`. Both engines must supply matching rows, totals, and model trends. Timing stops when the required Go calls return. See [offscreen rendering](../README.en.md#request-list-rendering) for input-to-draw measurements.
 
 Run from the repository root with the Go version in [go.mod](../../../go.mod). One binary includes both implementations and uses the same Magpie dependency.
 
@@ -21,7 +21,7 @@ go run -trimpath -tags nogui ./tools/benchmark/history -rows 2345 -rounds 1 -war
 
 ## Data and validation
 
-The parent generates one deterministic `usage.jsonl` and copies it into isolated portable directories. Child processes inherit an allowlist of environment variables. Home, XDG, AppData, Codex, and Claude paths point to temporary locations. The test checks configuration, cache, and ledger paths on startup. Synthetic settings disable local session reads, account discovery, and updates. Four fictional providers contain only IDs and names. Temporary data is removed on exit.
+The parent copies one deterministic `usage.jsonl` into isolated portable directories. Workers check the paths for settings, caches, and logs. The fixture disables local session reads, account discovery, and updates. Workers use temporary home, XDG, AppData, Codex, and Claude directories.
 
 Records are 30 seconds apart, ending at 2026-06-01 00:00:00 UTC. The file is chronological. Queries use `usage.All`, UTC, newest first, and `stats.PageSize` (currently 100). Timestamps and route IDs are unique. Each pass follows the order below. Deep queries take 80% of the matching count, round down to a page boundary, and start at least on page two.
 
@@ -34,15 +34,15 @@ Records are 30 seconds apart, ending at 2026-06-01 00:00:00 UTC. The file is chr
 | `failed` | Any failed attempt, including successful retries | 0 | 9,383 |
 | `provider_model_deep` | Same pair when more than one page matches | 4,000 | 5,000 |
 
-The parent calculates expected pages directly from the generator rules in reverse time order. It checks the period, offset, total rows, calls, token totals, page size, and row order. Each row is checked for timestamp, route ID, agent, provider, model, status, attempts, input, output, cache reads and writes, duration, and time to first token. Failed attempts correspond to Relayouter’s `Outcome="failed"` and Magpie’s `Failed=true`. Warmup uses the same checks. Read errors or mismatches cause a nonzero exit.
+The [generator](fixture.go) computes expected pages independently. Each call, including warmup, checks the period, offset, row count, calls, tokens, page size, and row order. Checks cover each row’s timestamp, route ID, agent, provider, model, status, attempts, input, output, cache reads and writes, duration, and time to first token. A mismatch fails the run.
 
-The chart covers all matching records regardless of the page offset. The parent calculates expected counts in UTC days, switching to Monday-aligned weeks when the time span from the first record through the test date exceeds 60 days. Workers check calls and tokens for each model in each nonempty bucket, ignoring all-zero padding. Wrong buckets, swapped models, duplicate points, and missing points fail the run even if totals match.
+The [chart check](chart.go) covers all matching records across pages. Buckets follow UTC days, switching to Monday-aligned weeks when the first record through the test date spans over 60 days. Every nonempty bucket and model pair must occur once with the expected call and token counts. All-zero padding is ignored.
 
 ## Interpret timings
 
-Each round runs the original pagination workload followed by the page and chart workload. Each workload starts in separate processes with empty application caches. Programs run sequentially, starting with Relayouter and reversing order each round. File copies may already have warmed the OS cache. Timings exclude data generation, process startup, validation, and report output.
+Each round runs pagination first, then the page and chart workload. Each starts with separate processes and empty application caches. Relayouter runs first in round one, then the order reverses each round. File copies may warm the OS cache. Data generation, process startup, validation, rendering, and report output are excluded.
 
-For the chart workload Relayouter follows the desktop path after `Index.Read`. It builds a `PlotSpec` grouped by `model`, keeps the displayed chart when only the page offset changes, and calls `Index.ReadPlot` when the specification changes. Further caching belongs to the product. Magpie's `usageapi.LedgerPageOf` returns both rows and multidimensional chart data in one call. Both engines must provide the same required results. Timings include any extra work done by their APIs.
+Relayouter builds a `PlotSpec` grouped by `model` after `Index.Read`. As on the desktop, an offset change keeps the displayed plot. Other changes go through `Index.ReadPlot` and its own cache. Magpie’s `usageapi.LedgerPageOf` returns the page, multidimensional chart, and rankings in one call. Both paths include their normal API overhead.
 
 All fields below are relative to `engines.<engine>.page_and_chart`.
 
@@ -57,9 +57,9 @@ All fields below are relative to `engines.<engine>.page_and_chart`.
 | `fresh_sequence` | Initialization plus every query in the first pass, starting from an empty application cache and counting the first page once |
 | `warm_sequence` | Sum all scenario timings within each measured repeat, then compute percentiles across those sums. Extra warmup passes are excluded. |
 
-The original pagination workload retains the schema 1 fields `engines.<engine>.pages`, `fresh_to_first_page`, and Relayouter's initialization fields for comparisons across versions of the same program. Relayouter reads the list and totals and can use a prepared first-page snapshot. Magpie still produces chart series and rankings. In both workloads Magpie calls include acquiring and releasing `provider.Hold`, `filememo.Hold`, and `sessions.Ask` as in `held` in upstream `internal/gui/api.go`.
+At 100,000 rows the six queries use four chart selections. The repeat results measure reuse for this fixed sequence on a static log. The separate `engines.<engine>.pages` workload omits Relayouter’s chart call while Magpie still prepares charts. Use those figures to track the same implementation across revisions.
 
-The ledger is static and synthetic. Timings exclude desktop startup, prefetching, GUI garbage collection scheduling, HTTP, tag and title lookups, response serialization, rendering, concurrent writes, and local session merging.
+[Workers](worker.go) include Magpie’s `provider.Hold`, `filememo.Hold`, and `sessions.Ask` on every call. Neither workload includes HTTP, serialization of the response, concurrent writes, or local session merging.
 
 ## Inspect the JSON
 

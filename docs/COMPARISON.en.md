@@ -8,8 +8,8 @@ Relayouter 0.1.0 runs independently with the gateway from [Magpie v0.1.8124](htt
 
 - **Providers, keys, and routing groups** are selected by default. Select **登录与账户状态** to include subscription sign-ins and **会话路由与账号亲和性** to preserve route and account choices for existing conversations.
 - **Clients and scripts** can keep their gateway URL if the original port is free. If you change ports, reconnect clients in **Agents** and [update manually entered URLs](GATEWAY.en.md#app-settings).
-- **Usage and quota history** remains searchable by date, source, and model. Relayouter builds an index in the background the first time it reads the imported records.
-- **Skills, MCP servers, and plugins** can move with your resources. Check local project and file paths. Imported third-party plugins start disabled. [Review permissions](WORKSPACE.en.md#review-plugin-permissions) and enable them individually.
+- **Usage and quota history** is selected by default. Filter request records by date, source, or model.
+- **Skills and MCP servers** can move with your library. Check project and file paths. Import third-party plugins separately with **第三方插件与授权**. They start disabled. [Review permissions](WORKSPACE.en.md#review-plugin-permissions) and enable them individually.
 
 ## Desktop UI and request history
 
@@ -20,7 +20,7 @@ Relayouter 0.1.0 runs independently with the gateway from [Magpie v0.1.8124](htt
 | [Slow requests](ACTIVITY.en.md#find-slow-requests) | Shows time to first token and output speed | Also filters by wait time or measured speed and charts the results |
 | CSV export | Time to first token and total time | Adds measured output speed and the estimated lower bound in separate columns |
 
-In the [development benchmarks](PERFORMANCE.en.md), Relayouter showed the usage preview sooner and was quicker to switch to Requests, jump between pages and apply filters. Across the tray, open, hide and reopen cycle, private working set averaged 53.1 MiB for Relayouter and 87.4 MiB for default Magpie. Magpie returned the first complete list and chart sooner on a fresh import of 100,000 records. Magpie lightweight used the least memory 70 seconds after closing the window.
+During a large import, you can preview usage while indexing continues in the background. See the [benchmarks](PERFORMANCE.en.md) for request history, opening from the tray, and restoring the main window.
 
 ## Compatibility differences
 
@@ -33,7 +33,7 @@ In the [development benchmarks](PERFORMANCE.en.md), Relayouter showed the usage 
 
 ## Migrating from Magpie
 
-After you [import a copy](MIGRATION.en.md), the apps store their gateway data separately. You can [switch back to Magpie](MIGRATION.en.md#switch-back-to-magpie) or [restore the original client settings](USAGE.en.md#restore-a-client).
+After you [import a copy](MIGRATION.en.md), the apps store their gateway data separately. Both can still modify the same client configuration. You can [switch back to Magpie](MIGRATION.en.md#switch-back-to-magpie) or [restore the original client settings](USAGE.en.md#restore-a-client).
 
 <!-- github-only -->
 For implementation details, see [compatibility coverage](DEVELOPMENT.en.md#compatibility-coverage), the [request index](../internal/stats/index.go), [build adaptations](../internal/enginebuild/main.go), and [packaged tests](../internal/backend/packaged_test.go).

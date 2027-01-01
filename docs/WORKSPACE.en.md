@@ -10,17 +10,17 @@ Open **资源库 → 技能** (Skills). Click **安装技能** to add a skill or
 
 ![Code review is enabled for two clients. Test reports has no global assignments.](screenshots/library.png)
 
-The two checked icons next to **代码审查** (Code review) mean those clients can use it in every project. Click a client icon to toggle this global setting.
+Checked icons next to **代码审查** (Code review) indicate global assignments. Click a client icon to toggle its assignment.
 
 ### Enable a skill for one project
 
 In the screenshot, **测试报告** (Test reports) has no global assignments. Leave those icons unchecked to enable the skill for a single repository.
 
-1. Choose the repository folder in **资源库 → 项目 → 添加项目**.
+1. Enter the local repository path under **资源库 → 项目 → 添加项目**.
 2. Return to the skill list. On the **测试报告** row, click the assignment button just left of the ellipsis. Select the repository under **项目分配**.
 3. Check the clients that need the skill and click **应用到项目** (Apply to project).
 
-To undo the assignment, clear the boxes and apply again. To exclude one project from a global skill, use **项目内禁用** in that project.
+To revoke an assignment, clear the boxes and apply again. For supported clients, exclude a project from a global skill with **项目内禁用 → 保存例外**.
 
 ## Assign MCP servers
 
@@ -28,11 +28,11 @@ Open **资源库 → MCP 服务** and click **添加服务**. Enter the connecti
 
 ![MCP servers with filters and controls for assignment, editing, and project settings](screenshots/library-mcp.png)
 
-If the server is missing in the client, check whether the client supports its connection method. Click **同步分配**, review the target files, and confirm. Reopen the project and call a tool. Look for it under **用量 → 请求 → 筛选 → MCP 工具统计**.
+If a server is missing, check that the client supports its connection method, then [sync assignments](#sync-and-restore-resources). Reopen the project, call a tool, and check recorded calls under **用量 → 请求 → 筛选 → MCP 工具统计**.
 
 ## Sync and restore resources
 
-After editing a file elsewhere, open **资源库 → 查看并同步** to compare the local file with the proposed changes. Click **重新检查** if the file changed after the preview. You can pause background sync under **设置 → 通用**.
+Click **同步分配** in **资源库**, or **查看并同步** when local changes are detected. **Sync covers the entire library, including resources outside the current filter.** Review file and worktree changes before clicking **同步**. If files changed after the preview, click **重新检查**. Pause background sync under **设置 → 通用 → 资源库后台同步**.
 
 Recover deleted skills and servers under **资源库 → 回收站**. Select the resources and assignments, resolve any filename conflicts, and confirm. Restore memories from **记忆 → 已归档**. Conversations have their own trash.
 
@@ -44,18 +44,22 @@ Find a page under **作品**. Click a version to preview it. **打开** at the t
 
 ![An artifact with three versions and controls to open or share it](screenshots/works.png)
 
-1. Review the latest version in **版本历史** before sharing it.
-2. Click **分享**, pick a server, and choose **发布最新版本**. To keep an existing link, find the page under **已分享** and choose **分享 → 更新分享**.
-3. Set the audience under **管理访问权限**. Selecting **撤下分享** revokes the link.
+1. Click **分享** and check the destination under **在线分享**. For self-hosting, set **分享服务器** first.
+2. Select **发布最新版本**, review the version and contents, then click **确认上传并发布**. The upload includes the title, summary, page files, attachments, and any database contents used by that version.
+3. **Anyone with the link can access a new online share by default.** To restrict access, set the audience and members under **管理访问权限** before distributing the link.
+
+When a newer version exists, select the artifact under **已分享** and choose **分享 → 更新分享** to keep the link and permissions. **撤下分享** revokes the link.
+
+For access on the current network, choose **开启局域网分享**. Anyone on that network with the link can open it. **停止局域网分享** revokes the LAN link.
 
 ## Review plugin permissions
 
-Imported third-party plugins and their automatic updates are disabled by default. Under **插件**, press `Ctrl+F` to search by plugin, page, or panel. Open **权限与恢复**, find the plugin, and choose **管理**. You can grant each permission separately, including access to usage data and provider lists, opening links in a browser, and automatic updates.
+Third-party plugins imported from Magpie and their automatic updates are disabled by default. Under **插件**, press `Ctrl+F` to search by plugin, page, or panel. Open **权限与恢复**, find the plugin, and click **管理** to review data access, external links, and automatic updates.
 
-**页面与面板** keeps the page order from Magpie. Once two or more enabled plugins have pages, open **页面排序**, use **上移** and **下移** to reorder them, and click **保存**. This list includes all enabled pages, even those outside your search results. Attached panels follow their plugins.
+Page permissions cover only the local read APIs and external links available to pages and panels. Plugin hosts and local services can still access the network. To stop a local service or Bun hook, disable the entire plugin.
+
+With at least two enabled standalone pages, open **页面与面板 → 页面排序**. Use **上移** or **下移** to reorder pages, then save. The list includes pages outside the search results. Attached panels have no separate position.
 
 ![An active usage plugin with a shortcut back to the built-in view](screenshots/plugins.png)
 
-Web plugins load WebView2 on demand. To stop a local service or Bun hook, disable the entire plugin.
-
-If a plugin replaces the usage page, click **原生用量** under its name to return to the built-in view. The **资源库与作品** switch controls both the library and artifacts. **模型路由组** controls the routing groups entry.
+Web plugins load WebView2 on demand. If a plugin replaces the usage page, click **原生用量** under its name to return to the built-in view. The **资源库与作品** switch controls both the library and artifacts. **模型路由组** controls the routing groups entry.

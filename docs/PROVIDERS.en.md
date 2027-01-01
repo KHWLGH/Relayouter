@@ -2,7 +2,7 @@
 
 # Providers and accounts
 
-Use a subscription, a pay-as-you-go API, or a server on your own computer. After adding a service, enable the models you want under **可用模型**. Several clients can use the same provider.
+Sign in with a subscription, add an API key, or connect a local server. Then [enable models](#enable-models). Several clients can share a provider.
 
 ## Sign in with a subscription
 
@@ -10,7 +10,7 @@ Use a subscription, a pay-as-you-go API, or a server on your own computer. After
 2. Authorize the app in your browser. For device sign-in, copy the code from Relayouter into the browser.
 3. Return to **供应商 → 订阅账号** (Subscription accounts). Give accounts nicknames to tell them apart under **用量 → 额度** (Usage → Quotas).
 
-If your browser reports success but Relayouter is still waiting, paste the full callback URL from the address bar into the sign-in panel. Codex also supports device codes. To pick your own browser, enable **登录时仅显示链接** (Show link only) under **设置 → 通用**.
+If the panel reports that the callback port is unavailable, finish authorization and paste the full URL from the browser into **回调地址**. For Codex, you can also choose **改用设备码** (Use a device code). To pick your own browser, enable **登录时仅显示链接** (Show link only) under **设置 → 通用**.
 
 When [importing from Magpie](MIGRATION.en.md#choose-what-to-import), select **登录与账户状态** separately to bring over sign-ins.
 
@@ -55,7 +55,9 @@ Keep required path prefixes such as `/proxy/v1`. Use **更多地址** to enter d
 
 ![Custom provider form with a protocol selector, API URL, key, and probe](screenshots/edit-provider.png)
 
-**协议探测** (Probe protocol) sends a short request that may incur a charge. Pick the appropriate URL from the results and save. For separate proxies, press `Ctrl+K` and search for **代理管理**.
+If you are unsure which protocol to use, open **协议探测** (Probe protocol), enter a model ID, and click **开始探测**. The probe may send requests over several protocols. The provider may charge for each request. To test several models, separate their IDs with commas and click **逐个探测**. System One accepts one model per probe.
+
+For separate proxies, press `Ctrl+K` in the main window and search for **代理管理**.
 
 ## Enable models
 
@@ -67,7 +69,7 @@ A checked box on the left enables a model. The right side shows which clients ha
 
 In the model row’s **… → 复制** menu, **复制模型 ID** copies the provider’s name for the model. **复制网关模型 ID** includes the provider prefix. If a gateway key has restrictions, use an ID from [the list returned for that key](GATEWAY.en.md#list-available-models).
 
-Choose **系列最新** to follow the newest version in a family. To pin a version, select **自选** and check its exact ID. When leaving that mode, you can clear selected IDs and matching rules.
+Choose **系列最新** to follow the newest version in a family. Under **自选**, pin specific IDs or add matching rules such as `gpt-*`. Confirming a switch to another scope clears those IDs and rules.
 
 ### Missing models
 
@@ -82,9 +84,9 @@ Model IDs and context limits are available from [OpenAI](https://developers.open
 
 Under **供应商 → 上游密钥** (Provider keys), open **更多** to test or replace a key, make it the preferred key, or see requests. Click the eye to reveal the key. It hides again after 30 seconds, when focus changes, or when you leave the page.
 
-**逐把测试** calls the provider with each enabled key. **测试匹配** tests only the filtered keys.
+**逐把测试** calls the provider with each enabled key. **测试匹配** tests only enabled keys in the filtered results.
 
-Right-click a key to pause it for 1, 4, 12, or 24 hours. If you pause the preferred key, the next available key becomes preferred. The old key returns as a backup. For a single key, the clock beside the provider can pause forwarding.
+Right-click a key and choose **临时停用** to pause it for 1, 4, 12, or 24 hours. If you pause the preferred key, the next enabled key becomes preferred. The old key returns as a backup. If only one key is enabled, enable another first or use the clock beside the provider to pause the entire provider.
 
 To pin a client to a key or subscription, open **路由与权限 → 可用 Agent**. Select **跟随路由策略** to resume automatic selection. For manually connected apps, set the account scope on the [gateway key](GATEWAY.en.md#restrict-access).
 
@@ -96,8 +98,8 @@ To pin a client to a key or subscription, open **路由与权限 → 可用 Agen
 | One provider key | Right-click → 消费上限 | Skip the key |
 | One app | 网关 → 网关密钥 → 添加限额 | Restrict requests using that gateway key |
 
-Set daily, weekly, or monthly caps on spending and token use for a provider. Token limits count regular input, output, and cache writes by default. You can include cache reads. Individual keys support daily, monthly, and lifetime spending caps. CNY amounts use the exchange rate in effect when you save. See progress and related requests under **用量 → 额度 → 预算与密钥限额**.
+Daily, weekly, and monthly caps on spending and token use can apply together. Weekly budgets reset on Monday. Token limits count regular input, output, and cache writes by default. You can include cache reads. Individual keys support daily, monthly, and lifetime spending caps. CNY amounts use the exchange rate in effect when you save. See progress and related requests under **用量 → 额度 → 预算与密钥限额**.
 
 **If the provider has a balance API**, test the preferred key under **上游密钥 → 余额查询**. For a custom endpoint, choose GET or POST, a polling interval, and a field. For example, use `$data.balance` for a balance at `data.balance`. Set **独立余额账号** on the key if the lookup needs separate credentials.
 
-**To track a balance yourself**, right-click a key and choose **手动余额**. Enter the amount, reset period, or expiring credits. The tray and quota page mark estimates with ≈. Relayouter deducts usage at model prices from the starting time, spending credits that expire soonest first. Recalibrating resets the starting time.
+**To track a balance yourself**, right-click a key and choose **手动余额**. Enter the amount, reset period, or expiring credits. The tray and quota page mark estimates with ≈. Relayouter deducts usage at model prices from the starting time, spending credits that expire soonest first. Recalibrating resets the starting time. Changing currency clears expiring credits in the previous currency.

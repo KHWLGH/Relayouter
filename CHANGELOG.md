@@ -4,6 +4,6 @@
 
 Choose a language for each version below, or open **设置 → 关于与更新 → 版本历史** in Relayouter to read the same notes.
 
-## [0.1.0] - 2026-12-31
+## [0.1.0] - 2027-01-01
 
 [简体中文](changelog/0.1.0/zh-CN.md) · [English](changelog/0.1.0/en-US.md)

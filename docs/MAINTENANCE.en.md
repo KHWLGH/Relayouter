@@ -2,7 +2,7 @@
 
 # Backups, sync, and updates
 
-Local snapshots restore settings and exclude keys. To transfer your settings and API keys to another computer, export an encrypted backup. Use remote sync to share settings across devices.
+Use a [snapshot](#back-up-and-restore) to restore local settings, an encrypted backup to [move keys to a new computer](#move-to-another-computer), or [remote sync](#sync-computers) to share settings across devices.
 
 <a name="migrate-from-magpie"></a>
 <a name="import-from-settings"></a>
@@ -11,12 +11,14 @@ Import existing Magpie data [on first launch](MIGRATION.en.md#choose-a-data-dire
 
 ## Back up and restore
 
-Open **设置 → 备份与恢复** (Backup and restore) and click **立即备份** to create a snapshot. To restore one, select it by date under **快照记录**, click **预览与恢复**, and choose the items to restore.
+Open **设置 → 备份与恢复** (Backup and restore) and click **立即备份**. Local snapshots exclude provider and gateway keys. To include transferable sign-ins, enable **备份登录状态** under **备份设置** and keep the snapshot passphrase safe.
+
+**A local snapshot restores all the settings it contains.** Find the snapshot by date in **快照记录** and click **预览与恢复**. Check the contents and any plugins to install, then choose **恢复此快照**. Relayouter saves a copy first so you can roll back from **快照记录**. It skips sign-ins the current passphrase cannot unlock.
 
 ### Move to another computer
 
-1. On the old computer, click **导出加密备份**. Choose settings, keys, usage history, or sign-ins, set a passphrase, and save the file. To include sign-ins, first enable **发现订阅账号** under **隐私与安全**.
-2. On the new computer, click **导入加密备份**, enter the passphrase, preview the contents, and restore your selection. Check external plugin paths, project files, and system credentials on the new machine.
+1. On the old computer, choose **导出加密备份**. Select **包含供应商、网关等密钥** to include provider and gateway keys. Usage history and transferable sign-ins have separate checkboxes. Set a passphrase and save the file.
+2. On the new computer, click **导入加密备份**, enter the passphrase, preview the contents, and restore your selection. Reading or restoring sign-ins requires **发现订阅账号** under **设置 → 隐私与安全**. Check external plugin paths, project files, and system credentials separately.
 3. Check the accounts under **供应商**, then [connect your clients](USAGE.en.md#connect-a-client) and [verify a request](USAGE.en.md#verify-a-request).
 
 <a name="missing-requests"></a>
@@ -25,37 +27,43 @@ If replies arrive after the restore but no new records appear, [check the gatewa
 
 ### Sync computers
 
-Under **远端同步 → 配置同步**, choose a service and enter connection details and a sync passphrase. Service credentials and the passphrase stay on this computer.
+Open **设置 → 备份与恢复 → 远端同步**. Before saving a connection, use **临时预览 → 读取预览** for a read-only comparison.
 
 | Service | Connection details |
 | --- | --- |
-| WebDAV | Service URL and account |
-| S3-compatible storage | Endpoint, including R2 or MinIO |
-| Private GitHub repository | Repository and a token with Contents read and write access |
-| Azure Blob | Full container SAS URL in **SAS 或账户密钥** |
+| WebDAV | Directory URL, username, and service password |
+| S3-compatible storage | Bucket, access key ID, and secret access key. Enter the endpoint for R2, MinIO, or a similar service. |
+| Private GitHub repository | `owner/repo` or `owner/repo/folder` and a token with Contents read and write access for that repository |
+| Azure Blob | Paste the complete container SAS URL into **SAS 或账户密钥**, or enter the container URL and account key separately. |
 
-The default is manual two-way sync. Start on the computer with the most complete setup. Click **临时预览** for a read-only comparison. Save the settings, click **同步预览**, and check the direction of each transfer before syncing. Preview on the other computer as well. Keys, sign-ins, and conversation titles each have their own option.
+1. Click **配置同步**. Enter the service credentials and a separate sync passphrase. Use the same sync passphrase on every computer connecting to this destination.
+2. Review the scope, including keys, transferable sign-ins, and redacted conversation titles. Select **确认保存在本机** and click **仅保存配置**. Relayouter saves the credentials and sync passphrase locally.
+3. The default is manual two-way sync. On each computer, click **同步预览** and check each transfer direction before syncing.
 
-Use **从远端恢复** to replace local settings. Relayouter keeps an encrypted copy first. You can undo the last configuration restore or sync. Handle sign-ins separately.
+**从远端恢复** replaces local settings after saving an encrypted copy. If an undo record exists, you can undo the most recent configuration restore or sync. Undoing a remote restore excludes sign-ins.
 
 ## Check for updates
 
-Press `Ctrl+K` and search for **关于与更新**. The current version appears under the app name. Click **检查更新** beside **软件更新**.
+Press `Ctrl+K` and search for **关于与更新**. The current version appears under the app name. Click **检查更新** beside **软件更新**. If this page says a manual update is required, follow the [manual update steps](#update-problems).
 
 ![About and updates with automatic checks on and automatic installation off](screenshots/about-release.png)
 
-Both packages check GitHub Releases for updates that match the installed architecture. The stable channel is the default. Relayouter checks about 10 seconds after launch and then every 24 hours after a successful check. A dot on Settings indicates an available update. Automatic installation is disabled by default.
+Installed and portable builds configured with the official feed check GitHub Releases for the matching architecture. Version 0.1.0 defaults to the stable channel. It checks about 10 seconds after launch and, while running, 24 hours after a successful check. Automatic installation is off by default.
 
-1. Read **更新日志** and choose **立即更新**. If you’re busy, use **更新选项** to defer for 24 hours or skip this version. A manual check shows skipped versions again.
-2. The updater takes a snapshot and keeps the old program. It tries a delta first and downloads a full archive if the patch is missing or fails. After verifying the signature, it replaces `Relayouter.exe` and `Relayouter-Guide`. Portable installs keep `data` and `portable.txt`.
+1. If an update appears, read **更新日志** and choose **立即更新**. You can also skip a version under **更新选项**. With automatic checks on, **24 小时后提醒** defers the reminder for a day. A manual check still shows skipped versions.
+2. The updater waits for usage indexing to finish, takes a snapshot, and keeps the old program. After verifying the package, it replaces `Relayouter.exe` and `Relayouter-Guide`. Portable copies keep `data` and `portable.txt`.
 3. Wait until the next launch or choose **立即重启**. Relayouter checks for active requests and tool calls before restarting. Return to this page to see the new version.
 
 ### Update problems
 
-- **Manifest unavailable.** Manifests appear with the first release. Check [Releases](https://github.com/KHWLGH/Relayouter/releases) for `update-windows-amd64.json` or `update-windows-arm64.json` on your channel. If present, check the network and **更新代理**.
+- **Manifest unavailable.** Check the network and **更新代理**. Confirm that your channel has a manifest matching your architecture, either `update-windows-amd64.json` or `update-windows-arm64.json`.
 - **Permission or filename error.** Use the name `Relayouter.exe` and make sure both its folder and the parent folder are writable.
 - **Manual update required.** Take a snapshot and quit with `Ctrl+Q`. Run the new installer for the same architecture. For a portable copy, back up the folder, keep `data` and `portable.txt`, and extract the entire new ZIP into the original directory.
 - **Crash on first launch after updating.** If the app wrote its startup marker and exited before desktop initialization finished, the next launch attempts to restore the previous version and skip the faulty one. If recovery fails, follow the prompt to retrieve the program from `.relayouter-previous`. Restore settings from the earlier snapshot if needed.
+
+<!-- github-only -->
+Check versions and assets on [GitHub Releases](https://github.com/KHWLGH/Relayouter/releases).
+<!-- /github-only -->
 
 ### Release history and licenses
 

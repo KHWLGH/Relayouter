@@ -1,119 +1,97 @@
-[← Developer guide](../../docs/DEVELOPMENT.en.md) · [简体中文](README.md)
+[← Development](../../docs/DEVELOPMENT.en.md) · [简体中文](README.md)
 
 # Windows desktop benchmarks
 
-The [benchmark summary](../../docs/PERFORMANCE.en.md) uses [three rounds of development measurements](../../benchmarks/development/2027-01-01/README.md). Use Quick to check the environment, Startup for a direct launch, EarlyTray to open as soon as the gateway is ready, Standard for memory and restore, and Soak for extended tray residency.
+[0.1.0 raw data](../../benchmarks/0.1.0/README.md) · [Performance results](../../docs/PERFORMANCE.en.md) · [History API methodology](history/README.en.md)
 
-On Windows x64 and ARM64 the suite records memory, CPU, GPU memory, and window response for Relayouter and Magpie in default and lightweight modes. The request list rendering test runs only in Relayouter.
+Compare Relayouter with Magpie in default and lightweight modes. Use `Startup` for direct launches, `EarlyTray` for the first tray click, and `Standard` for memory and recovery. Window response, screen matches, API calls, and offscreen rendering use separate clocks. Their durations cannot be added together.
 
 ## Run
 
-Use PowerShell 7.4 or later, [the project’s Go version](../../go.mod), an authenticated GitHub CLI, WebView2, and Windows with `PROCESS_MEMORY_COUNTERS_EX2` support. Run from the repository root. Leave the benchmark windows alone during the test.
+Use an interactive Windows x64 or ARM64 desktop with PowerShell 7.4+, the [project's Go version](../../go.mod), authenticated GitHub CLI, and WebView2. Memory sampling requires Windows support for `PROCESS_MEMORY_COUNTERS_EX2`. Run the desired commands from the repository root.
 
 ```powershell
-./tools/benchmark/run.ps1
-./tools/benchmark/run.ps1 -Mode Startup -ObserveContent
-./tools/benchmark/run.ps1 -Mode Startup -Rows 100000 -ObserveContent
-./tools/benchmark/run.ps1 -Mode EarlyTray -ObserveContent
-./tools/benchmark/run.ps1 -Mode Standard
+./tools/benchmark/run.ps1 -Mode Quick
 ./tools/benchmark/run.ps1 -Mode Standard -ObserveContent
-./tools/benchmark/run.ps1 -Mode Standard -Rows 100000 -Executable ./dist/Relayouter.exe
+./tools/benchmark/run.ps1 -Mode Startup -ObserveContent -Rows 10000
+./tools/benchmark/run.ps1 -Mode Startup -ObserveContent -Rows 100000
+./tools/benchmark/run.ps1 -Mode EarlyTray -ObserveContent
 ./tools/benchmark/run.ps1 -Mode Soak -Hours 8
 ```
 
-| Mode | Rounds per configuration | Tray | Open | Back in tray | Reopen |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Quick (default) | 1 | 10 s | 5 s | 5 s | 5 s |
-| Standard | 3 | 75 s | 10 s | 70 s | 5 s |
-| Soak | 1 | 8 hours each by default | — | — | — |
+| Mode | Runs per configuration | Each run |
+| --- | ---: | --- |
+| `Quick` (default) | 1 | Tray 10 s → open 5 s → hidden 5 s → reopen 5 s. Use this to check the environment |
+| `Standard` | 3 | Tray 75 s → open 10 s → hidden 70 s → reopen 5 s |
+| `Startup` | 3 | Open Usage directly, attempt to switch to Requests after 5 s of visibility, then observe for 2.5 s |
+| `EarlyTray` | 3 | Click as soon as the gateway and tray host are ready, then observe for 5 s of visibility |
+| `Soak` | 1 | Stay in the tray for `-Hours` per configuration, 8 hours by default, running all three sequentially |
 
-- **Quick** takes about two minutes. Both apps still hold rendering resources five seconds after closing.
-- **Standard** takes about 25 minutes and rotates launch order. Relayouter keeps GPU resources for 20 seconds after the first close. Returning after 20 to 60 seconds can extend retention on the next quick close to at most 60 seconds. Magpie’s lightweight mode releases WebView2 after 30 to 60 seconds.
-- **Soak** compares memory at 75 seconds and at the end. `-Hours` applies per configuration, so the default takes about 24 hours overall. It samples tray resources and checks gateway forwarding at the end.
+Launch order rotates each round. `-Rows` sets the desktop log size, defaulting to 10,000. Records are one second apart, ending one second before the overall test starts. Each process group gets a separate portable directory, the same synthetic records, mock credentials, and a local provider. The environment allowlist points `ALLUSERSPROFILE` and `ProgramData` to the same temporary folder. Automatic updates, account discovery, and analytics are disabled. OS, file, and GPU driver caches may be warm.
 
-The script builds Relayouter from source unless you pass an existing app with `-Executable`. Quick and Standard always build the offscreen UI and history tests from the current checkout. Reports flag a separately supplied desktop binary. Check the executable hashes and source revisions before comparing builds. The script downloads the matching Magpie architecture and version from `go.mod` and checks the release SHA-256, Go module version, gateway PID, and app version.
+The script builds Relayouter by default, downloads Magpie for the same architecture at the version in `go.mod`, and checks the upstream release SHA-256, module version, gateway PID, and client version. `-Executable` selects the desktop and gateway binary only. Quick and Standard still build the history and offscreen tests from the current checkout. Check the executable digests and source revisions before comparing builds.
+
+Magpie temporarily registers `magpie://` on startup. Normal cleanup restores the previous association. Force-stopping the test may interrupt restoration.
 
 ## Time to visible content
 
-Both profiles require `-ObserveContent`, at least one row, and an unlocked, unobscured desktop with the default Simplified Chinese layout. Each rotates launch order for three rounds using fresh portable directories. OS, driver and file caches can still be warm. See `startup.md` and `results.json` for local diagnostics.
+Startup and EarlyTray require `-ObserveContent` and at least one log entry. Quick and Standard optionally observe the screen. Soak keeps the window hidden. Leave the desktop unlocked, use the default Simplified Chinese layout, and keep the test windows untouched and unobstructed. The tool places them on top and compares pixels from the composed desktop in memory. Window order and screen readback can affect timing. Compare runs using the same options.
 
-- **Startup** measures the window and gateway concurrently from just before creating the process. Relayouter opens directly and Magpie uses `gui usage` to open the same Usage section. Five seconds after visibility, the tool attempts a Requests tab click and starts a separate 2.5 s observation. It checks geometry, window ancestry, input class and job membership before sending messages directly to the test control. The system pointer stays in place. Missing calibration or a missing count match skips the click.
-- **EarlyTray** posts a tray click as soon as the gateway and tray host are ready and samples for five seconds. Gateway, Event and LaunchReference start at process launch. Other columns start at the click. Default pages can differ. Quick and Standard allow additional time for preloading or resource disposal.
+- **Startup** measures from just before process creation. The gateway and window are observed independently. Relayouter launches directly and Magpie uses `gui usage`. `TodayRows` counts records for the current local day. Rerun if there are none or the day changes during the test. Requests has a separate clock starting at the posted click. The tool checks the count region, geometry, window hierarchy, input control, and process tree before posting. It leaves the pointer alone and reports skipped clicks.
+- **EarlyTray** opens each client's default landing page. Content differs. `Gateway`, `Event`, and `LaunchReference` include launch time. Other columns start at the tray click.
+- **Quick and Standard** set the tray left click to open the main window. Visibility, response, and content share one click timestamp. Reopening starts a new clock. The observer samples within the first two seconds after each click and uses a reference captured at the end of that phase. Reopening may initially show the previous view.
 
-Startup counts all log rows in `-Rows`. They are spaced one second apart, ending one second before the run starts. `TodayRows` counts records for the current local date. Rerun if there are no records for today or if the run crosses midnight. Older data may lack this field.
+| Report fields | Observation |
+| --- | --- |
+| `Visible`, `Response` | OS visibility flag and a reply to `WM_NULL` from the window thread |
+| `FirstSample`, `Detail` | First valid screen sample and first of two consecutive samples with sufficient interior contrast. Placeholders may qualify |
+| `Reference`, `Requests` | First of two consecutive matches to the main features of the final frame after opening or switching tabs |
+| `CountRegion`, `FirstCount` | The first checks the final count location. The second also checks 42 logical pixels lower in both apps and takes the earlier match, allowing previews below a progress row |
+| `RequestRegion` | First row's model and provider in Relayouter, request total in Magpie. Magpie's rows are below the fold. These targets differ |
 
-Visible records the OS visibility flag, Response a reply to a null message, and FirstSample the first usable capture. Detail requires contrast in two consecutive interior samples and can include placeholders. Reference and Requests use the full-window rule below. If the first sample matches, the exact onset may have been earlier.
+The Usage regions cover today's request count in Relayouter and today's unpriced count in Magpie. All synthetic requests are unpriced. The regions assume a client area of approximately 647 × 593 logical pixels. Pixel matching cannot verify the actual number, index completion, or interactivity. If the first sample matches, the content may already have been visible. A missing measurement in any run suppresses that metric's median.
 
-CountRegion uses the same pixel rule on today's request count in Relayouter and today's unpriced count in Magpie. All simulated requests are unpriced. FirstCount uses the same reference in both positions, at the final location and 42 logical pixels below it. The earlier match counts, including previews shifted down by a progress row. Each location independently requires two consecutive matches in both apps. RequestRegion tracks the first row's model and provider in Relayouter and the total in Magpie, where rows are below the fold. These regions assume a client size near 647 × 593 logical pixels. Layout changes, loading states and fixed labels can affect matches. The tool does no OCR and cannot verify the number, full data readiness or interactivity. A missing run suppresses that metric's median.
+The timer interval is 16 ms. Readbacks and scheduling affect the actual interval. Whole-window and region samples are scaled to 80 × 60, ignoring the outer 10%. Horizontal or vertical neighbors differing by at least 48 in any color channel form a feature pair. A reference needs at least 32 pairs. At least 80% of pairs must match within 20 per channel at both endpoints. Two consecutive matches at the same location give the first sample's completion time. Resized and visibly obstructed samples are rejected. Small overlays can escape the nine-point obstruction check.
 
 ## Read the desktop results
 
-Quick and Standard use a tray left click to open both main windows. Relayouter normally opens the quick panel. In these modes the tool only sends tray and close events to processes it launched. It checks the window about every 2 ms until it is visible, restored, and responsive to `WM_NULL`. Charts and screen refresh may finish later.
+`samples.csv` records roughly one sample per second by `app`, `round`, and `phase`. The `seconds` clock resets each phase. `tray` starts when the gateway returns the expected PID and version, `open` and `restored` when the window responds, and `hidden` when closing has returned it to the tray.
 
-Visibility, response and content times start at the same tray event. Use `-ObserveContent` on an unlocked interactive desktop to estimate when content appears. The observer keeps the test window on top and samples its client rectangle from the composed desktop with a 16 ms timer for up to two seconds. It compares 80 × 60 samples in memory without saving images. Keep the window unobscured. Sampling and window placement can affect composition costs, so compare runs with the same setting.
+- Sum private working set and private commit separately across processes in the Windows Job, including WebView2 and the indexer. These metrics overlap. Take the median of each phase's final five samples, then the median across runs. Soak compares seconds 71–75 with the last five samples.
+- Integrate each phase using trapezoids over actual sample intervals. Divide by total sampled time, excluding gaps between phases. Peaks are sampled maxima for each run. Take medians across runs for both measures.
+- Phase CPU usage divides the increase in Job CPU time by elapsed time and logical processor count. Cycle CPU seconds cover process creation through the last reopened sample, including exited child processes.
+- `GPU Process Memory` counters sum usage across processes and adapters. Shared allocations may count more than once. Report GPU memory separately from process memory and leave missing samples blank.
 
-The reference is the same window at the end of that phase. Excluding a 10% border, the observer looks for at least 32 adjacent horizontal or vertical pixel pairs with contrast of at least 48 in any color channel. It reports the end of the first of two consecutive samples matching at least 80% of those pairs within 20 levels per channel at both pixels. Frames must have the same dimensions and pass nine occlusion checks. Small overlays can escape detection. Readback and scheduling affect the actual sample interval. Animation, occlusion and driver behavior can prevent a match. This estimate cannot confirm data readiness. Missing or disabled measurements and fields absent in older archives appear as dashes.
-
-`-Rows` sets the desktop history size, defaulting to 10,000. Each launch uses a fresh portable directory, identical records, a local mock, temporary user directories, and synthetic credentials. Updates, account discovery, and product analytics are off. The tool saves and restores the previous `magpie://` association that Magpie registers at startup. Forcibly terminating the tool can interrupt restoration.
-
-Each trial points both `ALLUSERSPROFILE` and `ProgramData` to its own temporary directory. Results label this setup with `IsolatedAllUsersProfile`. Earlier benchmarks omitted `ALLUSERSPROFILE`. This changed first paint and memory after hiding on the tested Intel GPU. Rerun both binaries with the same harness for comparisons. OS and driver caches are left intact.
-
-Filter `samples.csv` by `app`, `round`, and `phase`. Rows are one second apart and `seconds` starts at the beginning of each phase.
-
-| Phase | Start |
-| --- | --- |
-| `tray` | The gateway first returns the expected PID and version |
-| `open` | The window first opens from the tray and can respond |
-| `hidden` | The window hides after the close message |
-| `restored` | The reopened window responds |
-
-- Sum private working sets and private commit separately across the Windows Job, including WebView2 and index workers. These metrics overlap. Take the median of the last five samples in each phase, then the median across rounds.
-- Cycle means integrate memory by the trapezoid rule within each phase using actual intervals, divided by total sampled time. Exclude gaps across phases. Peaks use the largest one-second sample. Cumulative job CPU seconds at the last sample include startup and exited processes. Compute each metric per run before taking the median.
-- CPU divides the process tree’s increase in CPU time by elapsed time and logical processor count. This includes background indexing.
-- GPU memory comes from Windows `GPU Process Memory` counters by process and adapter. Shared resources can count multiple times. Missing readings appear as empty CSV cells and dashes in the report. GPU memory is separate from private working set.
+Quick's five-second hide normally retains rendering resources. Relayouter releases GPU resources after the first 20-second hide and can extend the grace period to 60 seconds after recent switches. Magpie lightweight normally releases WebView2 after two consecutive hidden checks 30 seconds apart. Use Standard to test recovery after release.
 
 ## Request list rendering
 
-Quick and Standard also run the [Relayouter UI test](../../internal/desktop/bench_ui_test.go). It indexes 100,000 synthetic requests, opens the overview, switches to requests, pages to page 2, jumps to 801, filters failures, and scrolls down 20 rows. After one warmup, ten rounds check page number, order, and visible records.
+Quick and Standard also run the [Relayouter offscreen test](../../internal/desktop/bench_ui_test.go). With 100,000 synthetic requests already indexed, switch from Usage to Requests, turn to page 2, jump to page 801, filter failed attempts, then scroll one row 20 times. One warmup precedes 10 measured passes. Checks cover page numbers, row order, and visible records.
 
-MyGo draws on a 660 × 600 software canvas. Timing starts at the click or scroll event and ends when the target records are drawn. Paging and filtering include SQLite reads. The test uses its own message channel and excludes Windows composition and display refresh. Run it separately with the following commands.
-
-```powershell
-$previousUI = $env:RELAYOUTER_BENCH_UI
-try {
-    $env:RELAYOUTER_BENCH_UI = Join-Path $PWD 'dist/benchmark/ui-only/ui.json'
-    go test -trimpath -tags nogui -count=1 -run '^TestRelayouterBenchUI$' ./internal/desktop
-} finally {
-    $env:RELAYOUTER_BENCH_UI = $previousUI
-}
-```
+MyGo Tester draws to a 660 × 600 software canvas. Timing covers input through drawing the target records, including index reads where needed. Desktop composition and display refresh are excluded. Only Relayouter runs this test. The desktop application retains GPU rendering.
 
 ## API checks
 
-- The [history benchmark](history/README.en.md) runs two independent suites with 10,000 rows in Quick and 100,000 in Standard. The main comparison requires both a page and model series, verifies row order and calls and tokens per model and bucket, and separates setup, restart, first sequence and repeat sequence. Magpie also prepares rankings. The diagnostics retain the original API timings. Both suites exclude UI rendering.
-- After desktop sampling, the script sends JSON and SSE requests at concurrency levels 1, 8, and 32. After warmup, each group sends 32 requests in Quick or 128 in other modes. The mock responds immediately. The tool checks every response and records time to first byte, total time, and throughput.
+- The [history API test](history/README.en.md) uses a separate log with 10,000 entries for Quick and 100,000 for Standard. It checks matching rows, totals, and model trends and measures initial indexing, restart, and query sequences. Diagnostics also retain pagination timings.
+- After desktop sampling, Quick, Standard, and Soak send JSON and SSE requests to the local gateway at concurrency 1, 8, and 32. Each load gets a warmup followed by 32 requests for Quick or 128 for the other two modes. The mock replies immediately. Throughput uses the median across rounds. First-byte and full-response percentiles pool requests across rounds.
 
 ## Review and archive
 
-Each run gets a directory under `dist/benchmark/`. Both desktop reports share `benchmark-memory.png`. Read `diagnostics.md` for API results or inspect the raw files.
+Each run has its own folder under `dist/benchmark/`. `results.json` holds desktop data. Startup and EarlyTray also write `startup.md`. Other modes produce `samples.csv`, bilingual reports, a memory chart, and `diagnostics.md`. Quick and Standard add `history.json` and `ui.json`.
 
-| File | Contents |
-| --- | --- |
-| `results.json` | Executable versions and raw measurements per round for this mode |
-| `startup.md` | Window and content milestones in Startup or EarlyTray |
-| `samples.csv` | Desktop readings in time order |
-| `ui.json` | Relayouter UI actions and scroll samples |
-| `history.json` | Query samples and validation results for both APIs |
-
-Development measurements live separately from version archives. The [sample notes](../../benchmarks/development/2027-01-01/README.md) show how to regenerate reports from JSON.
-
-Build Relayouter and the pagination benchmark from the same clean commit. After reviewing Standard results, archive them with `report.ps1 -InputFile <run>/results.json -Publish`. You can also include `-Publish` when starting a run.
+To regenerate reports from the [0.1.0 archive](../../benchmarks/0.1.0/README.md), copy the launch samples to the preview folder. `startup.ps1` writes beside its input.
 
 ```powershell
-./tools/benchmark/run.ps1 -Mode Standard -Publish
-./tools/benchmark/report.ps1 -InputFile ./benchmarks/0.1.0/results.json
+$archive = './benchmarks/0.1.0'
+$preview = './dist/benchmark/0.1.0-preview'
+./tools/benchmark/report.ps1 -InputFile "$archive/results.json"
+foreach ($name in 'startup-10000', 'startup-100000', 'early-tray') {
+    [void][IO.Directory]::CreateDirectory("$preview/$name")
+    Copy-Item -LiteralPath "$archive/$name/results.json" -Destination "$preview/$name/results.json"
+    ./tools/benchmark/startup.ps1 -InputFile "$preview/$name/results.json"
+}
 ```
 
-The first command writes three JSON files and the API details to `benchmarks/<version>/`. The bilingual reports and chart stay in the run directory. Publishing the same version again replaces its archived data. The second command regenerates reports under `dist/benchmark/0.1.0-preview/`.
+For a new version, build the desktop and history tests from the same clean commit. After reviewing Standard results, `report.ps1 -InputFile <local-output>/results.json -Publish` writes three JSON files and API diagnostics to the version directory. **This replaces existing files for that version.** Archive launch tests separately. Use only the preview commands above to review the frozen 0.1.0 samples.
 
-[Windows Benchmark](../../.github/workflows/benchmark.yml) runs Quick on main-branch changes to Go code, dependencies, or test tools. Standard is available manually. Cloud results stay available for 14 days and are best compared within a run.
+[Windows Benchmark](../../.github/workflows/benchmark.yml) runs Quick on pushes to matching paths on the main branch and offers Standard on manual dispatch. Windows x64 artifacts are retained for 14 days.

@@ -10,7 +10,9 @@ Your app uses a **gateway key** to reach Relayouter. Relayouter uses a **provide
 
 1. Under **网关 → 网关状态** (Gateway → Status), check that the gateway is running. Click **新建密钥** and name the key after the app or device.
 2. Select **普通** (Regular) and **不分组** (No group). Leave **已有密钥** blank. Click **创建密钥** and copy the generated key.
-3. Open **网关密钥** (Gateway keys) and select the app. Under **模型范围 → 指定**, check the models it can use and save.
+3. Under **网关密钥** (Gateway keys), select the app. Open **模型范围 → 指定**, check the models it can use, and save.
+
+**只读** (Read only) keys can query usage, quotas, and routes. They cannot call models or MCP tools. **浏览器扩展** is reserved for the Magpie browser extension.
 
 ![Protocol URLs at the top of the gateway page and per-app usage below](screenshots/gateway-local.png)
 
@@ -46,7 +48,7 @@ If the Gemini SDK adds `/v1beta`, stop at the port. Interactions clients use `/v
 
 ### List available models
 
-Run this in PowerShell. Enter the full URL from **网关状态 → 模型列表** at the first prompt and the app’s gateway key at the second. PowerShell hides the key as you type.
+Run this in a new PowerShell window. Enter the full URL from **网关状态 → 模型列表**, then the app’s gateway key. PowerShell hides the key as you type. The script stores it in an environment variable for the examples below. Close the window after testing.
 
 ```powershell
 $modelsUri = Read-Host 'Model list URL'
@@ -60,7 +62,7 @@ Each line is a model ID available to this key. Keep any provider or routing grou
 
 ### Query by model type
 
-New regular keys list chat models by default. To query other types, add `?kind=` to the model list URL and rerun the command. For example, `/v1/models?kind=embedding` lists only embedding models. Omit this parameter when calling a model.
+New regular keys list chat models by default. Run the command again with a `?kind=` suffix from the table. Omit this parameter when calling a model.
 
 | Type | URL suffix |
 | --- | --- |
@@ -74,7 +76,7 @@ For apps that only read the default list, select the regular key under **网关 
 
 ### Test a request
 
-Under **网关状态 → 接入示例**, choose OpenAI Chat, OpenAI Responses, Anthropic Messages, or Gemini. Select a model from the list and click **复制示例**. Run it in the same PowerShell window so the example can read `MAGPIE_GATEWAY_KEY` from the previous step. Chat requests consume quota.
+Under **网关状态 → 接入示例**, choose the protocol your app uses and a model you just listed. Click **复制示例** and run it in the same PowerShell window. Requests consume quota.
 
 For Ollama, send a message in the app. System One uses `/v1/systemone` for tasks such as classification and requires a decision model or group.
 
@@ -88,15 +90,16 @@ For Ollama, send a message in the app. System One uses `/v1/systemone` for tasks
 
 ## Restrict access
 
-Select an app under **网关 → 网关密钥** and click **添加限额** to set a spending cap. The progress bar shows usage for the current period.
+Select an app under **网关 → 网关密钥** and click **添加限额**. Choose a reset period and enter a USD or token cap. A value of `0` leaves that field unlimited. A blank **模型范围** in this form counts all models toward the cap. Use the permissions below to control which models the app can call.
 
 ![Monthly usage, limits, and access controls for a gateway key](screenshots/keys.png)
 
 - **模型范围** (Model scope) accepts models, routing groups, or all models from a provider. Choose **禁用模型** for apps that only call MCP tools.
-- **账号范围** (Account scope) includes or excludes provider keys, subscriptions, and account groups. You can further limit the models for a selected account.
-- **密钥组** (Key groups) share limit settings, scopes, aliases, and request settings. Each key tracks its own usage.
+- **账号范围** (Account scope) includes or excludes provider keys, subscriptions, and account groups. Selecting accounts opens all models from their provider by default. Narrow the model scope as needed. Exclusions always apply.
+- **MCP 工具** grants access to individual tools or an entire server. Choose **禁用 MCP** to disable all tools.
+- **密钥组** (Key groups) share caps, permissions, aliases, and request settings. Each key tracks usage separately. A key adopts group settings on joining and keeps them on leaving.
 
-Use **手动** to enter IDs, wildcards, or model regular expressions on separate lines. **默认** clears that scope restriction. List models again after editing. If a service is still missing, check **供应商 → 路由与权限 → 网关密钥授权**.
+In **手动** mode, enter one rule per line. Prefix model regular expressions with `re:`. **默认** clears that scope restriction. List models again after editing. If a service is still missing, check **供应商 → 路由与权限 → 网关密钥授权**.
 
 ## Keep a stable model name
 
@@ -108,6 +111,6 @@ Refresh the app’s list and choose `daily-chat`. To switch later, change only *
 
 After changing the port under **网关状态**, follow the prompt to update connected clients. Update the Base URL yourself in manually configured apps. If set, `MAGPIE_ADDR` supplies the listening address.
 
-**To connect another device**, review **允许来源** (Allowed origins) and **远程连接** (Remote connections) before enabling **局域网共享** on the host. This listens on all network interfaces. Create a key for the device and copy the LAN address from **接入示例**. Mutual TLS also requires a client certificate.
+**To connect another device**, start the built-in gateway in this window. Open **局域网共享**, review **允许来源** (Allowed sources) and **远程连接** (Remote connections), then click **开启共享**. The gateway listens on all interfaces, including public ones. Use an enabled gateway key and the LAN address from **接入示例**. Mutual TLS requires a client certificate.
 
-To disconnect, restore the app’s previous URL, key, and model, then disable its gateway key. Rotating a key with **轮换密钥** invalidates the old value immediately.
+To disconnect, restore the app’s previous URL, key, and model, then disable its gateway key. **轮换密钥** immediately invalidates the old value and any temporary keys it issued.

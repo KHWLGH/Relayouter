@@ -2,7 +2,7 @@
 
 # 请求历史分页和图表接口测试
 
-横向比较请看 `engines.<程序>.page_and_chart`。两边都要返回相同的请求列表、汇总和按模型分组的用量趋势，依次测量首次建库、翻页、筛选、重复访问和重启后读取。计时到所需 Go 接口返回为止。点击到绘制完成的耗时见[界面绘制测试](../README.md#请求列表的绘制时间)。
+横向比较请打开 [0.1.0 归档](../../../benchmarks/0.1.0/README.md)下的 `history.json`，查看 `engines.<程序>.page_and_chart`。两边都要返回相同的请求列表、汇总和按模型分组的趋势。计时到所需 Go 接口返回为止。点击到绘制完成的耗时见[离屏绘制测试](../README.md#请求列表的绘制时间)。
 
 在 Relayouter 仓库根目录使用 [go.mod](../../../go.mod) 指定的 Go 版本运行。测试程序包含两套实现，使用同一版 Magpie。
 
@@ -21,7 +21,7 @@ go run -trimpath -tags nogui ./tools/benchmark/history -rows 2345 -rounds 1 -war
 
 ## 数据和校验
 
-主进程生成一份固定的 `usage.jsonl`，每次测量复制到独立的临时便携目录。子进程使用环境变量白名单，主目录、XDG、AppData、Codex 和 Claude 路径都指向临时空间。启动时检查配置、缓存和账本路径。合成配置关闭本机会话读取、账号发现和自动更新，四家虚构供应商只含 ID 和名称。程序结束时清理临时数据。
+主进程生成一份固定的 `usage.jsonl`，复制到独立的临时便携目录。子进程检查配置、缓存和账本路径，将主目录、XDG、AppData、Codex 和 Claude 路径指向临时空间。合成配置关闭本机会话读取、账号发现和自动更新。
 
 记录每 30 秒一条，最新一条固定在 2026-06-01 00:00:00 UTC。文件按时间递增，查询使用 `usage.All`、UTC、时间降序和 `stats.PageSize`（当前 100）。时间戳和路由 ID 唯一。每一轮都按下表的顺序查询。跳到靠后的页面时，先计算匹配数的 80%，再向下取整到页首偏移，至少从第二页开始。
 
@@ -34,15 +34,15 @@ go run -trimpath -tags nogui ./tools/benchmark/history -rows 2345 -rounds 1 -war
 | `failed` | 有失败尝试，含重试成功 | 0 | 9,383 |
 | `provider_model_deep` | 同一组合筛选，匹配数超过一页时执行 | 4,000 | 5,000 |
 
-主进程按生成规则从新到旧算出每页应该有哪些记录。两端每次返回后都校验时段、偏移、总行数、调用数、Token 合计、页长和每行所在位置。逐行比对时间、路由 ID、Agent、供应商、模型、状态码、尝试次数、输入、输出、缓存读写、耗时和首 Token 时间。失败筛选对应 Relayouter 的 `Outcome="failed"` 和 Magpie 的 `Failed=true`。预热也做同样校验。读取错误或结果不符时程序返回非零退出码。
+[生成器](fixture.go)独立算出预期结果。每次读取含预热都核对时段、偏移、总行数、调用数、Token 合计、页长和行序，逐行比对时间、路由 ID、Agent、供应商、模型、状态码、尝试次数、输入、输出、缓存读写、耗时和首 Token 时间。结果不符即失败。
 
-图表覆盖符合筛选条件的全部记录，与翻到哪一页无关。主进程按 UTC 自然日计算期望值，从首条记录到测试当天超过 60 天时按周一零点分桶。子进程逐一校验每个非空时间桶内每个模型的调用数和 Token 数，忽略全零占位点。即使总数相同，分桶错误、模型错位、重复或遗漏数据点也会导致测试失败。
+[图表校验](chart.go)覆盖所有符合条件的记录，翻页不影响图表。按 UTC 自然日分桶，从首条记录到测试当天超过 60 天时按周一零点分桶。逐一核对每个非空时间桶内每个模型的调用数和 Token 数，忽略全零占位点。重复、遗漏或错位都会导致测试失败。
 
 ## 如何解读时间
 
-每轮先跑原分页测试，再跑列表加图表测试。两套测试各用新进程和空应用缓存，程序依次运行，第一轮先跑 Relayouter，之后每轮交换顺序。文件复制可能已经预热操作系统缓存。数据生成、进程启动、结果校验和报告写入均在计时区间外。
+每轮先测分页，再测列表加图表。两套测试各用新进程和空应用缓存，程序依次运行，第一轮先跑 Relayouter，之后每轮交换顺序。文件复制可能预热系统缓存。数据生成、进程启动、校验、绘制和写报告均在计时区间外。
 
-列表加图表测试在 Relayouter 的 `Index.Read` 后按桌面端逻辑生成 `PlotSpec`，按 `model` 分组。仅翻页时保留当前图表，条件变化后调用 `Index.ReadPlot`，由产品决定是否命中缓存。Magpie 的 `usageapi.LedgerPageOf` 一次返回列表和多维图表等数据。两端对齐了所需结果，各自接口附带的其他计算仍计时。
+Relayouter 在 `Index.Read` 后生成按 `model` 分组的 `PlotSpec`。与桌面端一致，仅翻页时保留当前图表，条件变化则调用 `Index.ReadPlot`，由产品决定能否复用缓存。Magpie 的 `usageapi.LedgerPageOf` 一次返回列表、多维图表和排行。两端接口附带的计算都计时。
 
 下表字段均相对于 `engines.<程序>.page_and_chart`。
 
@@ -57,9 +57,9 @@ go run -trimpath -tags nogui ./tools/benchmark/history -rows 2345 -rounds 1 -war
 | `fresh_sequence` | 每轮从空应用缓存开始，合计初始化和首遍全部场景的时间，首页只计一次 |
 | `warm_sequence` | 每遍先将全部场景的耗时相加，再对各遍总耗时求分位数，排除额外预热 |
 
-原分页测试保留 schema 1 的 `engines.<程序>.pages`、`fresh_to_first_page` 和 Relayouter 的建库字段，供同一程序跨版本对照。这里 Relayouter 只读取列表及汇总，首页可读预生成快照。Magpie 的接口仍会生成图表和排行。两套测试中 Magpie 均按上游 `internal/gui/api.go` 的 `held` 启用并释放 `provider.Hold`、`filememo.Hold` 和 `sessions.Ask`，计时包含这些操作。
+默认 10 万行时，六步共用四组图表条件，重复结果只代表固定日志和这组操作的缓存复用。单独分页的 `engines.<程序>.pages` 不计 Relayouter 的图表调用，Magpie 仍会生成图表，适合跟踪同一程序跨版本的变化。
 
-这些结果来自固定的模拟网关账本。桌面启动、后台预读、GUI 的 GC 调度、HTTP、标签与标题补充、响应序列化、渲染、并发写入和本机会话合并均在范围外。
+[子进程](worker.go)计入 Magpie 每次调用时的 `provider.Hold`、`filememo.Hold` 和 `sessions.Ask`。两套测试均不含 HTTP、响应序列化、并发写入和本机会话合并。
 
 ## 复核 JSON
 
