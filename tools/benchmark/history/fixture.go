@@ -81,15 +81,18 @@ func writeFixture(dir string, rows int) (string, error) {
 }
 
 type query struct {
-	Name       string `json:"name"`
-	Offset     int    `json:"offset"`
-	Provider   string `json:"provider,omitempty"`
-	Model      string `json:"model,omitempty"`
-	Failed     bool   `json:"failed,omitempty"`
-	Total      int    `json:"total"`
-	Tokens     int    `json:"tokens"`
-	Returned   int    `json:"returned"`
-	RowsSHA256 string `json:"rows_sha256"`
+	Name              string `json:"name"`
+	Offset            int    `json:"offset"`
+	Provider          string `json:"provider,omitempty"`
+	Model             string `json:"model,omitempty"`
+	Failed            bool   `json:"failed,omitempty"`
+	Total             int    `json:"total"`
+	Tokens            int    `json:"tokens"`
+	Returned          int    `json:"returned"`
+	RowsSHA256        string `json:"rows_sha256"`
+	ModelBucket       string `json:"model_bucket"`
+	ModelPoints       int    `json:"model_points"`
+	ModelSeriesSHA256 string `json:"model_series_sha256"`
 }
 
 // Only compare fields with the same meaning in both products.
@@ -111,7 +114,8 @@ func recordRow(r *usage.Record) row {
 
 type scenario struct {
 	query
-	Want []row
+	Want       []row
+	WantModels modelSeries
 }
 
 func deepOffset(n int) int {
@@ -120,7 +124,7 @@ func deepOffset(n int) int {
 
 // Derive the answer directly from the generator, independently of either
 // ledger's parser, filters, index and pagination. Keep only the requested page.
-func scenarios(rows int) []scenario {
+func scenarios(rows int, now time.Time) []scenario {
 	queries := []query{
 		{Name: "first"},
 		{Name: "deep", Offset: deepOffset(rows)},
@@ -133,11 +137,25 @@ func scenarios(rows int) []scenario {
 		queries = append(queries, query{Name: "provider_model_deep", Provider: "bench-a", Model: "demo-small", Offset: deepOffset(matches)})
 	}
 	cases := make([]scenario, len(queries))
+	// Record zero matches every filter. Both All timelines start on its UTC
+	// day and switch to Monday-aligned weeks beyond 60 inclusive days.
+	unit := "day"
+	if !now.Before(record(0, rows).Time.Truncate(24*time.Hour).AddDate(0, 0, 60)) {
+		unit = "week"
+	}
 	for i, q := range queries {
 		cases[i].query = q
+		cases[i].ModelBucket = unit
+		cases[i].WantModels = make(modelSeries)
 	}
 	for i := rows - 1; i >= 0; i-- {
 		r := record(i, rows)
+		at := r.Time.Truncate(24 * time.Hour)
+		if unit == "week" {
+			at = at.AddDate(0, 0, -(int(at.Weekday())+6)%7)
+		}
+		key := modelKey(at, r.Model)
+		tokens := r.Input + r.Output + r.CacheRead + r.CacheWrite
 		for j := range cases {
 			c := &cases[j]
 			if c.Provider != "" && c.Provider != r.Provider || c.Model != "" && c.Model != r.Model {
@@ -151,7 +169,11 @@ func scenarios(rows int) []scenario {
 				c.Want = append(c.Want, recordRow(&r))
 			}
 			c.Total++
-			c.Tokens += r.Input + r.Output + r.CacheRead + r.CacheWrite
+			c.Tokens += tokens
+			point := c.WantModels[key]
+			point.Calls++
+			point.Tokens += tokens
+			c.WantModels[key] = point
 		}
 	}
 	for i := range cases {
@@ -159,6 +181,9 @@ func scenarios(rows int) []scenario {
 		c.Returned = len(c.Want)
 		b, _ := json.Marshal(c.Want) // only integers and strings
 		c.RowsSHA256 = fmt.Sprintf("%x", sha256.Sum256(b))
+		c.ModelPoints = len(c.WantModels)
+		b, _ = json.Marshal(c.WantModels) // JSON object keys are sorted
+		c.ModelSeriesSHA256 = fmt.Sprintf("%x", sha256.Sum256(b))
 	}
 	return cases
 }

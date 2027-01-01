@@ -29,6 +29,7 @@ type executable struct {
 	path                      string
 	Bytes                     int64
 	SHA256, GoVersion, Commit string
+	Modified                  bool
 }
 
 type report struct {
@@ -36,7 +37,11 @@ type report struct {
 	LogicalCPUs                            int
 	Started                                time.Time
 	Mode                                   string
+	ObserveContent                         bool
+	IsolatedAllUsersProfile                bool
+	ExternalDesktop                        bool `json:",omitempty"`
 	Seconds, Rows, Rounds                  int
+	TodayRows                              int `json:",omitempty"`
 	Relayouter, Magpie                     executable
 	Runs                                   []trial
 }
@@ -46,7 +51,8 @@ type trial struct {
 	Round   int
 	ReadyMS float64
 	Samples []sample
-	Window  *windowRun `json:",omitempty"`
+	Window  *windowRun  `json:",omitempty"`
+	Startup *startupRun `json:",omitempty"`
 	Gateway []gatewayResult
 }
 
@@ -76,6 +82,8 @@ func inspect(path, kernel string, relay bool) (executable, error) {
 		switch setting.Key {
 		case "vcs.revision":
 			binary.Commit = setting.Value
+		case "vcs.modified":
+			binary.Modified = setting.Value == "true"
 		case "GOARCH":
 			if setting.Value != runtime.GOARCH {
 				return binary, fmt.Errorf("expected native %s, got %s", runtime.GOARCH, setting.Value)
@@ -163,23 +171,31 @@ func (r *report) measure(ctx context.Context, t *trial, requests int) (err error
 		return err
 	}
 
+	class := "WailsWebviewWindow"
+	var args []string
+	if t.App == "relayouter" {
+		class = "MyGoWindow"
+	} else if r.Mode == "Startup" {
+		// A pristine Magpie profile would otherwise open Agents.
+		args = []string{"gui", "usage"}
+	}
 	start := time.Now()
-	d, err := launch(exe, env)
+	counter := readCounter(gatewayCounter)
+	d, err := launch(exe, env, args...)
 	if err != nil {
 		return err
 	}
 	defer d.close()
 	base := "http://" + addr
+	if r.startupMode() {
+		return r.measureStartup(ctx, d, t, class, base, counter, scheme)
+	}
 	if err = d.ready(ctx, base, t.App, r); err != nil {
 		return err
 	}
 	ready := time.Now()
 	t.ReadyMS = float64(ready.Sub(start).Microseconds()) / 1000
 	fmt.Printf("gateway %.1f ms, sampling for %ds\n", t.ReadyMS, r.Seconds)
-	class := "WailsWebviewWindow"
-	if t.App == "relayouter" {
-		class = "MyGoWindow"
-	}
 	if err = scheme.restore(); err != nil {
 		return err
 	}
@@ -189,7 +205,7 @@ func (r *report) measure(ctx context.Context, t *trial, requests int) (err error
 	}
 	if r.Mode != "Soak" {
 		t.Window = new(windowRun)
-		if err := d.windowCycle(ctx, class, r.Mode, t.Window); err != nil {
+		if err := d.windowCycle(ctx, class, r.Mode, r.ObserveContent, t.Window); err != nil {
 			return err
 		}
 	}
@@ -265,6 +281,8 @@ func (r *report) writeSamples(path string) error {
 func run() error {
 	var r report
 	flag.StringVar(&r.Mode, "mode", "Quick", "test profile")
+	flag.BoolVar(&r.ObserveContent, "observe-content", false, "keep the test window on top and sample its visible area")
+	flag.BoolVar(&r.ExternalDesktop, "external-desktop", false, "desktop executable supplied separately from the UI and history builds")
 	flag.StringVar(&r.AppVersion, "version", "", "Relayouter release")
 	flag.StringVar(&r.Kernel, "kernel", "", "Magpie module version")
 	flag.IntVar(&r.Rows, "rows", 10000, "synthetic ledger entries")
@@ -280,7 +298,17 @@ func run() error {
 		return errors.New("invalid benchmark parameters")
 	}
 
+	if r.startupMode() && (!r.ObserveContent || r.Rows < 1) {
+		return errors.New("startup runs require -observe-content and a populated ledger")
+	}
 	r.Started = time.Now().UTC().Truncate(time.Second)
+	if r.Mode == "Startup" {
+		r.TodayRows = startupTodayRows(r.Rows, r.Started, time.Now())
+		if r.TodayRows == 0 {
+			return errors.New("no fixture rows for today, rerun Startup after local midnight")
+		}
+	}
+	r.IsolatedAllUsersProfile = true
 	r.Arch = runtime.GOARCH
 	r.LogicalCPUs = runtime.NumCPU()
 	v := windows.RtlGetVersion()
@@ -326,6 +354,9 @@ func run() error {
 			if err := r.measure(ctx, &t, *requests); err != nil {
 				return fmt.Errorf("%s: %w", t.App, err)
 			}
+			if r.Mode == "Startup" && !sameStartupDay(r.Started, time.Now()) {
+				return errors.New("local day changed during Startup, rerun to compare the same daily counts")
+			}
 			r.Runs = append(r.Runs, t)
 		}
 	}
@@ -336,8 +367,10 @@ func run() error {
 	if err = os.MkdirAll(filepath.Dir(*output), 0755); err != nil {
 		return err
 	}
-	if err := r.writeSamples(filepath.Join(filepath.Dir(*output), "samples.csv")); err != nil {
-		return err
+	if !r.startupMode() {
+		if err := r.writeSamples(filepath.Join(filepath.Dir(*output), "samples.csv")); err != nil {
+			return err
+		}
 	}
 	file, err := os.OpenFile(*output, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
 	if err != nil {

@@ -24,7 +24,7 @@ function Get-Median([double[]]$Values) {
     ($Values[$middle] + $Values[$Values.Length - 1 - $middle]) / 2
 }
 
-function Read-Phase($Samples, $LogicalCPUs) {
+function Read-Phase($Samples, $LogicalCPUs, $IncludeCycle) {
     $count = $Samples.GetArrayLength()
     if ($count -lt 5) { throw 'Each phase needs at least five samples' }
     $first = $Samples[0].GetRawText() | ConvertFrom-Json
@@ -40,6 +40,9 @@ function Read-Phase($Samples, $LogicalCPUs) {
     $phase = @{
         Duration  = $count - 1
         PrivateWS = (Get-Median $tail.PrivateWS) / 1MB
+        Commit    = (Get-Median $tail.PrivateBytes) / 1MB
+        Processes = Get-Median $tail.Processes
+        TotalCPU  = $last.CPU100ns / [TimeSpan]::TicksPerSecond
         CPU       = 100 * $cpuTime / $elapsed / $LogicalCPUs
     }
     # For long tray runs, compare against a baseline after both renderers
@@ -54,35 +57,68 @@ function Read-Phase($Samples, $LogicalCPUs) {
         })
         if ($values.Count -eq $tail.Count) { $phase[$counter] = (Get-Median $values) / 1MB }
     }
-    if ($Publish) {
-        # Ensure a truncated run or a stalled sampler cannot pass as a complete phase.
+    if ($includeCycle -or $Publish) {
+        # Integrate each trial before taking medians. Time starts over in
+        # each phase and the gaps between phases have no samples.
+        $phase.Elapsed = $elapsed
+        $phase.WSArea = $phase.CommitArea = 0.0
+        $phase.PeakWS = $phase.PeakCommit = 0
         for ($i = 0; $i -lt $count; $i++) {
             $point = $Samples[$i]
-            if ([Math]::Abs($point.GetProperty('Seconds').GetDouble() - $i) -gt 0.9 -or
-                $point.GetProperty('PrivateWS').GetInt64() -le 0 -or $point.GetProperty('Processes').GetInt32() -lt 1) {
+            $time = $point.GetProperty('Seconds').GetDouble()
+            $ws = $point.GetProperty('PrivateWS').GetInt64()
+            $commit = $point.GetProperty('PrivateBytes').GetInt64()
+            if (($Publish -and [Math]::Abs($time - $i) -gt 0.9) -or ($i -and $time -le $previousTime) -or
+                $ws -le 0 -or $commit -le 0 -or $point.GetProperty('Processes').GetInt32() -lt 1) {
                 throw "Invalid desktop sample at second $i"
             }
+            if ($i) {
+                $phase.WSArea += ($time - $previousTime) * ($ws + $previousWS) / 2
+                $phase.CommitArea += ($time - $previousTime) * ($commit + $previousCommit) / 2
+            }
+            $phase.PeakWS = [Math]::Max([long]$phase.PeakWS, $ws)
+            $phase.PeakCommit = [Math]::Max([long]$phase.PeakCommit, $commit)
+            $previousTime, $previousWS, $previousCommit = $time, $ws, $commit
         }
     }
     return $phase
 }
 
 function Read-Trial($Trial, $LogicalCPUs) {
+    $window = [Text.Json.JsonElement]::new()
+    $includeCycle = $Trial.TryGetProperty('Window', [ref]$window)
     $run = [ordered]@{
         App     = $Trial.GetProperty('App').GetString()
         Round   = $Trial.GetProperty('Round').GetInt32()
         ReadyMS = $Trial.GetProperty('ReadyMS').GetDouble()
-        Tray    = Read-Phase $Trial.GetProperty('Samples') $LogicalCPUs
+        Tray    = Read-Phase $Trial.GetProperty('Samples') $LogicalCPUs $includeCycle
         Gateway = $Trial.GetProperty('Gateway').GetRawText() | ConvertFrom-Json -NoEnumerate
     }
-    $window = [Text.Json.JsonElement]::new()
-    if ($Trial.TryGetProperty('Window', [ref]$window)) {
+    if ($includeCycle) {
         foreach ($phase in 'Open', 'Hidden', 'Restored') {
-            $run[$phase] = Read-Phase $window.GetProperty($phase) $LogicalCPUs
+            $run[$phase] = Read-Phase $window.GetProperty($phase) $LogicalCPUs $includeCycle
         }
         $run.OpenMS = $window.GetProperty('OpenMS').GetDouble()
         $run.RestoreMS = $window.GetProperty('RestoreMS').GetDouble()
         if ($run.OpenMS -le 0 -or $run.RestoreMS -le 0) { throw 'Invalid window timings' }
+        $points = $run.Tray, $run.Open, $run.Hidden, $run.Restored
+        $duration = ($points.Elapsed | Measure-Object -Sum).Sum
+        $run.AverageWS = ($points.WSArea | Measure-Object -Sum).Sum / $duration / 1MB
+        $run.AverageCommit = ($points.CommitArea | Measure-Object -Sum).Sum / $duration / 1MB
+        $run.PeakWS = ($points.PeakWS | Measure-Object -Maximum).Maximum / 1MB
+        $run.PeakCommit = ($points.PeakCommit | Measure-Object -Maximum).Maximum / 1MB
+        foreach ($key in 'First','Reopen') {
+            $observation = [Text.Json.JsonElement]::new()
+            $run[$key] = @{}
+            if ($window.TryGetProperty($key, [ref]$observation)) {
+                $v = $observation.GetRawText() | ConvertFrom-Json -AsHashtable
+                if ($v.VisibleMS -le 0 -or ($v.Contains('ContentMS') -and
+                    ($v.ContentMS -lt $v.VisibleMS -or $v.ValidFrames -lt 2 -or $v.Width -lt 1 -or $v.Height -lt 1))) {
+                    throw "Invalid $key observation"
+                }
+                $run[$key] = $v
+            }
+        }
     }
     [pscustomobject]$run
 }
@@ -125,6 +161,9 @@ function Read-Benchmark([byte[]]$Bytes) {
 }
 
 function Assert-Publishable($Data) {
+    if ($Data.Relayouter.PSObject.Properties['Modified'] -and $Data.Relayouter.Modified) {
+        throw 'Publish requires a desktop build from a clean revision'
+    }
     if ($Data.Mode -ne 'Standard' -or $Data.Rounds -lt 3 -or $Data.Seconds -lt 75) {
         throw 'Publishing requires Standard mode with at least three rounds of 75 seconds per app'
     }
@@ -206,13 +245,54 @@ function Read-History([byte[]]$Bytes, $Desktop) {
     if (($report.validated_pages.name -join ',') -cne ($scenarios -join ',') -or $report.page_size -lt 1) {
         throw 'Expected all six validated request pages'
     }
+    $report.HasCharts = $report.engines.relayouter.Contains('page_and_chart')
+    if ($report.HasCharts -ne $report.engines.magpie.Contains('page_and_chart') -or ($Publish -and !$report.HasCharts)) {
+        throw 'The matched history comparison needs both clients'
+    }
+    if ($report.HasCharts) {
+        foreach ($query in $report.validated_pages) {
+            if ($query.model_bucket -notin 'day','week','hour' -or $query.model_points -lt 1 -or
+                $query.model_series_sha256 -cnotmatch '^[0-9a-f]{64}$') {
+                throw 'Missing verified model chart'
+            }
+        }
+        foreach ($pair in @(@(0, 1), @(3, 5))) {
+            $a, $b = $report.validated_pages[$pair[0]], $report.validated_pages[$pair[1]]
+            if ($a.model_bucket -cne $b.model_bucket -or $a.model_points -ne $b.model_points -or
+                $a.model_series_sha256 -cne $b.model_series_sha256) {
+                throw 'Changing page offsets changed the model chart'
+            }
+        }
+    }
     foreach ($key in 'relayouter', 'magpie') {
         $engine = $report.engines[$key]
-        Assert-HistorySamples $engine.fresh_to_first_page $config.rounds
-        foreach ($scenario in $scenarios) {
-            $page = $engine.pages[$scenario]
-            Assert-HistorySamples $page.first_visit $config.rounds
-            Assert-HistorySamples $page.warm ($config.rounds * $config.repeat)
+        $suites = @($engine)
+        if ($report.HasCharts) {
+            $suites += $engine.page_and_chart
+            Assert-HistorySamples $engine.page_and_chart.restart_to_first_page $config.rounds
+            Assert-HistorySamples $engine.page_and_chart.fresh_sequence $config.rounds
+            Assert-HistorySamples $engine.page_and_chart.warm_sequence ($config.rounds * $config.repeat)
+            $matched = $engine.page_and_chart
+            for ($i = 0; $i -lt $config.rounds; $i++) {
+                $elapsed = $matched.fresh_to_first_page.raw[$i]
+                foreach ($scenario in $scenarios[1..5]) {
+                    $elapsed += $matched.pages[$scenario].first_visit.raw[$i]
+                }
+                if ($elapsed -ne $matched.fresh_sequence.raw[$i]) { throw 'Inconsistent first sequence' }
+            }
+            for ($i = 0; $i -lt $config.rounds * $config.repeat; $i++) {
+                $elapsed = 0L
+                foreach ($scenario in $scenarios) { $elapsed += $matched.pages[$scenario].warm.raw[$i] }
+                if ($elapsed -ne $matched.warm_sequence.raw[$i]) { throw 'Inconsistent warm sequence' }
+            }
+        }
+        foreach ($suite in $suites) {
+            Assert-HistorySamples $suite.fresh_to_first_page $config.rounds
+            foreach ($scenario in $scenarios) {
+                $page = $suite.pages[$scenario]
+                Assert-HistorySamples $page.first_visit $config.rounds
+                Assert-HistorySamples $page.warm ($config.rounds * $config.repeat)
+            }
         }
     }
     return $report
@@ -250,20 +330,54 @@ function Read-UI([byte[]]$Bytes, $Desktop) {
     return $ui
 }
 
+function Get-HistoryReport([bool]$English) {
+    $config = $historyReport.options
+    $count = Format-Number $config.rows 'N0'
+    $r = $historyReport.engines.relayouter.page_and_chart
+    $m = $historyReport.engines.magpie.page_and_chart
+    if ($English) {
+        '## Request list and model chart'
+        ''
+        "Both clients return the same pages and model trends for $count synthetic requests. We verify row order and the calls and tokens for each model in each time bucket. Timings cover Go APIs, including index setup for a fresh directory. A restart reuses the directory in a new process. Process launch and rendering are excluded."
+        ''
+        '| Median (ms) | Relayouter | Magpie |'
+        $labels = 'Fresh directory to first page', 'Restart to first page', 'Fresh directory through all six queries', 'Repeat all six queries'
+    } else {
+        '## 请求列表和按模型趋势图'
+        ''
+        "两边使用相同的 $count 条模拟请求，核对每页的行序和每个时间桶、每个模型的请求数与 Token。计时覆盖 Go 接口，新目录包含建索引，重启则用新进程复用原目录。进程启动和界面绘制不计时。"
+        ''
+        '| 耗时中位数（毫秒） | Relayouter | Magpie |'
+        $labels = '新目录到首页', '重启到首页', '新目录完成全部六步', '重复全部六步'
+    }
+    '|---|---:|---:|'
+    $i = 0
+    foreach ($key in 'fresh_to_first_page','restart_to_first_page','fresh_sequence','warm_sequence') {
+        "| $($labels[$i]) | $(Format-Milliseconds $r[$key].p50) | $(Format-Milliseconds $m[$key].p50) |"
+        $i++
+    }
+    ''
+    if ($English) {
+        "The six queries use four distinct chart selections. The repeat test measures cache reuse for this sequence. Magpie also prepares rankings. Each client ran $($config.rounds) rounds with $($config.repeat) measured repeats per round."
+    } else {
+        "六步共用四组图表筛选条件。重复测试反映这组操作的缓存复用效果，Magpie 还生成排行。每款程序运行 $($config.rounds) 轮，每轮预热后重复 $($config.repeat) 次。"
+    }
+}
+
 function Get-UIReport([bool]$English) {
     $count = Format-Number $ui.rows 'N0'
     $page = $ui.deep_page
     $dimensions = "$($ui.width) × $($ui.height)"
     if ($English) {
         $actions = 'Open Requests from Overview', 'Go to the second page', "Jump to page $page", 'Show failed requests'
-        '## Request list performance'
+        '## Relayouter offscreen regression test'
         ''
         "The Relayouter test used $count indexed synthetic requests and a $dimensions offscreen canvas. MyGo rendered the list in software. The test repeated each action in the table $($ui.iterations) times."
         ''
         '| Action | Median | Range |'
     } else {
         $actions = '从概览切换到「请求」', '翻到第 2 页', "跳到第 $page 页", '只看失败的请求'
-        '## 请求列表性能'
+        '## Relayouter 离屏绘制回归测试'
         ''
         "Relayouter 使用 $count 条已建立索引的模拟请求。MyGo 在 $dimensions 画布上以软件方式离屏绘制列表，表中每项操作测试 $($ui.iterations) 次。"
         ''
@@ -309,6 +423,21 @@ function Get-Report([bool]$English) {
     ''
     "Relayouter $($data.AppVersion) · Magpie $($data.Kernel) · Windows $architecture · $($data.Mode)"
     ''
+    if ($historyReport -and $historyReport.runtime['vcs.modified'] -eq 'true') {
+        if ($English) { 'Local benchmark with uncommitted changes. These results are outside the release archive.' }
+        else { '本地测试包含未提交的修改，结果未归入正式发行版。' }
+        ''
+    }
+    $apiRevision = if ($historyReport) { $historyReport.runtime['vcs.revision'] }
+    if (($historyReport -or $ui) -and ($data['ExternalDesktop'] -or
+        ($apiRevision -and $data.Relayouter.Commit -and $apiRevision -cne $data.Relayouter.Commit))) {
+        if ($English) {
+            'The desktop and gateway measurements use a separately supplied executable. The UI and history tests use their own builds from the source checkout. These builds may differ.'
+        } else {
+            '桌面与网关测试使用单独提供的程序。界面操作和历史接口测试从工作区源码独立构建，代码版本可能不同。'
+        }
+        ''
+    }
     if ($data.HasWindow) {
         $openSeconds = $first.Open.Duration
         $hiddenSeconds = $first.Hidden.Duration
@@ -329,38 +458,62 @@ function Get-Report([bool]$English) {
         '|---|---:|---:|---:|---:|'
         foreach ($app in $apps) {
             $row = $desktop[$app]
-            "| $($labels[$app]) | $($row.Tray.Memory) MiB | $($row.Open.Memory) MiB | $($row.Hidden.Memory) MiB | $($row.RestoredMiB) MiB |"
+            "| $($labels[$app]) | $($row.Tray.Memory) MiB | $($row.Open.Memory) MiB | $($row.Hidden.Memory) MiB | $($row.Restored.Memory) MiB |"
         }
         ''
         if ($English) {
-            if ($data.Mode -eq 'Quick') {
-                'The Quick run ends before either application releases rendering resources. Use Standard to measure memory after cleanup.'
-            } else {
-                'Relayouter initializes its renderer on first open and releases rendering resources after 20 seconds in the tray. Magpie light mode releases WebView2 after 30–60 seconds.'
-            }
+            'Private commit measures memory committed to each process, including pages outside its working set. The two memory metrics overlap. Values below are in MiB.'
             ''
-            '## Window response time'
-            ''
-            'Both applications were configured to open the main window on a left click of the tray icon. Timing starts when the test sends the tray event and ends when the window is visible and responds to Windows messages. Charts and request data may still be loading.'
-            ''
-            '| Configuration | First open | Reopen |'
+            '| Configuration | Initial commit | Open commit | Hidden commit | Reopened commit | Hidden processes |'
         } else {
-            if ($data.Mode -eq 'Quick') {
-                'Quick 采样结束时，两款程序均未到释放渲染资源的时间。回收后的内存占用需使用 Standard 模式测量。'
-            } else {
-                'Relayouter 首次打开主窗口时初始化渲染器，返回托盘 20 秒后释放渲染资源。Magpie 轻量模式在返回托盘 30 至 60 秒后释放 WebView2。'
-            }
+            '私有提交量包括当前不在工作集中的已提交私有内存。两项内存指标有重叠，不能相加。下表内存单位为 MiB。'
             ''
-            '## 窗口响应时间'
-            ''
-            '测试时，两款程序均设为左键点击托盘图标打开主窗口。计时从发送托盘事件开始，到窗口可见且能响应 Windows 消息为止。此时图表和请求数据可能仍在加载。'
-            ''
-            '| 配置 | 首次打开 | 再次打开 |'
+            '| 配置 | 初始提交量 | 打开提交量 | 隐藏提交量 | 重开提交量 | 隐藏进程数 |'
         }
-        '|---|---:|---:|'
+        '|---|---:|---:|---:|---:|---:|'
         foreach ($app in $apps) {
             $row = $desktop[$app]
-            "| $($labels[$app]) | $($row.OpenMS) ms | $($row.RestoreMS) ms |"
+            "| $($labels[$app]) | $($row.Tray.Commit) | $($row.Open.Commit) | $($row.Hidden.Commit) | $($row.Restored.Commit) | $($row.Hidden.Processes) |"
+        }
+        ''
+        if ($English) {
+            'The cycle means weight samples by time within each phase, excluding gaps. Peaks use one-second samples. CPU time covers the full job from startup through the last reopen sample, including exited processes.'
+            ''
+            '| Configuration | Mean private WS (MiB) | Mean commit (MiB) | Peak private WS (MiB) | Peak commit (MiB) | CPU (s) |'
+        } else {
+            '整轮均值按各阶段内部的采样间隔加权，排除阶段间空档。峰值取每秒采样的最大值。CPU 时间从进程启动累计到重开末次采样，包含已经退出的子进程。'
+            ''
+            '| 配置 | 平均私有工作集（MiB） | 平均提交量（MiB） | 私有工作集峰值（MiB） | 提交量峰值（MiB） | CPU 秒 |'
+        }
+        '|---|---:|---:|---:|---:|---:|'
+        foreach ($app in $apps) {
+            $row = $desktop[$app]
+            "| $($labels[$app]) | $($row.AverageWS) | $($row.AverageCommit) | $($row.PeakWS) | $($row.PeakCommit) | $($row.TotalCPU) |"
+        }
+        ''
+        if ($English) {
+            if ($data.Mode -eq 'Quick') { 'Quick reopens after five seconds. Use Standard to measure recovery after cleanup.'; '' }
+            '## Window response time'
+            ''
+            'All times start at the same tray click event. Visible uses the window flag. Responsive requires a reply to WM_NULL. Content estimates when two consecutive samples match the main features of the final frame. It cannot confirm that data is ready. A dash means at least one observation was unavailable.'
+            ''
+            '| Configuration | Visible (ms) | Responsive (ms) | Content (ms) | Reopen visible (ms) | Reopen responsive (ms) | Reopen content (ms) |'
+        } else {
+            if ($data.Mode -eq 'Quick') { 'Quick 仅隐藏 5 秒。回收资源后的恢复耗时需用 Standard 测量。'; '' }
+            '## 窗口响应时间'
+            ''
+            '从同一托盘点击事件开始计时。可见以窗口标志为准，响应要求窗口回复 WM_NULL。画面时间估算连续两次采样符合阶段末画面主要特征的起点，无法确认数据已全部加载。任一轮缺测时显示横线。'
+            ''
+            '| 配置 | 首开可见（ms） | 首开响应（ms） | 首开画面（ms） | 重开可见（ms） | 重开响应（ms） | 重开画面（ms） |'
+        }
+        '|---|---:|---:|---:|---:|---:|---:|'
+        foreach ($app in $apps) {
+            $row = $desktop[$app]
+            "| $($labels[$app]) | $($row.FirstVisibleMS) | $($row.OpenMS) | $($row.FirstContentMS) | $($row.ReopenVisibleMS) | $($row.RestoreMS) | $($row.ReopenContentMS) |"
+        }
+        if ($historyReport -and $historyReport.HasCharts) {
+            ''
+            Get-HistoryReport $English
         }
         if ($ui) {
             ''
@@ -418,16 +571,23 @@ function Get-Report([bool]$English) {
     ''
     $machine = "Windows $($data.Windows) ($architecture) · $($data.CPU.Trim())"
     $revision = if ($data.Relayouter.Commit -match '^[a-f0-9]{40}$') { ", $($data.Relayouter.Commit.Substring(0, 7))" }
+    if ($data.Relayouter.PSObject.Properties['Modified'] -and $data.Relayouter.Modified) { $revision += ' + local changes' }
     if ($English) {
         '## Test setup'
         ''
         "Each desktop run used a fresh portable directory with the same $rows synthetic requests. Sampling began when the gateway was ready and covered the entire process tree once per second."
         if ($data.Rounds -gt 1) { "Launch order rotated between runs. Desktop results are medians across $($data.Rounds) runs per configuration." }
+        else { 'One desktop run per configuration. Treat timing differences as preliminary.' }
+        if ($data['IsolatedAllUsersProfile']) { 'ALLUSERSPROFILE and ProgramData both point to the trial directory. Driver behavior can differ from older runs that omitted ALLUSERSPROFILE.' }
+        if ($data['ObserveContent']) { 'The test windows stayed on top during content sampling. Screen readback can affect rendering time.' }
     } else {
         '## 测试环境'
         ''
         "每次启动使用独立的便携目录和相同的 $rows 条模拟请求。网关就绪后，每秒采集一次整个进程树的资源占用。"
         if ($data.Rounds -gt 1) { "每种配置测试 $($data.Rounds) 轮，轮换启动顺序。桌面测试结果取各轮中位数。" }
+        else { '每种配置仅测试一轮，桌面耗时差异仅供初步参考。' }
+        if ($data['IsolatedAllUsersProfile']) { 'ALLUSERSPROFILE 和 ProgramData 均指向本轮隔离目录。旧基准未设置前者，显卡驱动行为可能不同。' }
+        if ($data['ObserveContent']) { '画面采样期间测试窗置顶，屏幕回读可能影响绘制耗时。' }
     }
     ''
     "$machine · $started"
@@ -455,6 +615,22 @@ function Get-Diagnostics {
         $relay = $historyReport.engines.relayouter
         $upstream = $historyReport.engines.magpie
         $labels = 'First page', 'All requests', 'Provider', 'Provider and model', 'Failed attempt', 'Provider and model'
+        if ($historyReport.HasCharts) {
+            ''
+            '## 列表和模型图表 / Request pages with model charts'
+            ''
+            '同一轮逐步计时，首步包含建库。六步总计使用同一轮的耗时之和，重复列为预热后的中位数和第 95 百分位。'
+            ''
+            'The first step includes setup. Sequence samples sum all six operations within each pass. A restart uses a fresh process and the existing directory.'
+            ''
+            '| Query | Page | Relayouter first p50 (ms) | Magpie first p50 (ms) | Relayouter repeat p50 / p95 (ms) | Magpie repeat p50 / p95 (ms) |'
+            '|---|---:|---:|---:|---:|---:|'
+            $r = $relay.page_and_chart
+            $m = $upstream.page_and_chart
+            Get-QueryRows $r $m $labels $size
+            "| All six | — | $(Format-Milliseconds $r.fresh_sequence.p50) | $(Format-Milliseconds $m.fresh_sequence.p50) | $(Format-Milliseconds $r.warm_sequence.p50) / $(Format-Milliseconds $r.warm_sequence.p95) | $(Format-Milliseconds $m.warm_sequence.p50) / $(Format-Milliseconds $m.warm_sequence.p95) |"
+            "| Restart | 1 | $(Format-Milliseconds $r.restart_to_first_page.p50) | $(Format-Milliseconds $m.restart_to_first_page.p50) | — | — |"
+        }
         ''
         '## 请求历史分页 / Request history API'
         ''
@@ -464,20 +640,7 @@ function Get-Diagnostics {
         ''
         '| Query | Page | Relayouter first p50 (ms) | Magpie first p50 (ms) | Relayouter repeat p50 / p95 (ms) | Magpie repeat p50 / p95 (ms) |'
         '|---|---:|---:|---:|---:|---:|'
-        $i = 0
-        foreach ($query in $historyReport.validated_pages) {
-            $number = 1 + $query.offset / $size
-            $first = foreach ($engine in $relay, $upstream) {
-                $samples = if ($query.name -eq 'first') { $engine.fresh_to_first_page } else { $engine.pages[$query.name].first_visit }
-                Format-Milliseconds $samples.p50
-            }
-            $warm = foreach ($engine in $relay, $upstream) {
-                $samples = $engine.pages[$query.name].warm
-                "$(Format-Milliseconds $samples.p50) / $(Format-Milliseconds $samples.p95)"
-            }
-            "| $($labels[$i]) | $number | $($first[0]) | $($first[1]) | $($warm[0]) | $($warm[1]) |"
-            $i++
-        }
+        Get-QueryRows $relay $upstream $labels $size
     }
     ''
     '## 本机转发 / Loopback forwarding'
@@ -491,6 +654,23 @@ function Get-Diagnostics {
     foreach ($row in $gateway) {
         $type = if ($row.Stream) { 'SSE' } else { 'JSON' }
         "| $type | $($row.Concurrency) | $($names[$row.App]) | $($row.Rate) | $($row.Latency) | $($row.FirstByte) |"
+    }
+}
+
+function Get-QueryRows($Relay, $Upstream, $Labels, $Size) {
+    $i = 0
+    foreach ($query in $historyReport.validated_pages) {
+        $number = 1 + $query.offset / $Size
+        $first = foreach ($engine in $Relay, $Upstream) {
+            $samples = if ($query.name -eq 'first') { $engine.fresh_to_first_page } else { $engine.pages[$query.name].first_visit }
+            Format-Milliseconds $samples.p50
+        }
+        $warm = foreach ($engine in $Relay, $Upstream) {
+            $samples = $engine.pages[$query.name].warm
+            "$(Format-Milliseconds $samples.p50) / $(Format-Milliseconds $samples.p95)"
+        }
+        "| $($Labels[$i]) | $number | $($first[0]) | $($first[1]) | $($warm[0]) | $($warm[1]) |"
+        $i++
     }
 }
 
@@ -589,7 +769,7 @@ $phases = @('Tray')
 if ($data.HasWindow) {
     $chart.OpenMiB = [ordered]@{}
     $chart.HiddenMiB = [ordered]@{}
-    $phases += 'Open', 'Hidden'
+    $phases += 'Open', 'Hidden', 'Restored'
 }
 
 function Format-GPU($Runs, $Counter) {
@@ -610,15 +790,29 @@ foreach ($app in $apps) {
         $mib = Get-Median $runs.$phase.PrivateWS
         $row[$phase] = @{
             Memory = Format-Number $mib
+            Commit = Format-Number (Get-Median $runs.$phase.Commit)
+            Processes = Get-Median $runs.$phase.Processes
             CPU    = Format-Number (Get-Median $runs.$phase.CPU) 'N2'
         }
+        if ($phase -eq 'Restored') { continue }
         $series = if ($phase -eq 'Tray') { 'MemoryMiB' } else { $phase + 'MiB' }
         $chart[$series][$names[$app]] = $mib
     }
     if ($data.HasWindow) {
         $row.OpenMS = Format-Number (Get-Median $runs.OpenMS)
         $row.RestoreMS = Format-Number (Get-Median $runs.RestoreMS)
-        $row.RestoredMiB = Format-Number (Get-Median $runs.Restored.PrivateWS)
+        foreach ($key in 'AverageWS','AverageCommit','PeakWS','PeakCommit') {
+            $row[$key] = Format-Number (Get-Median $runs.$key)
+        }
+        $row.TotalCPU = Format-Number (Get-Median $runs.Restored.TotalCPU) 'N2'
+        foreach ($key in 'First','Reopen') {
+            foreach ($metric in 'VisibleMS','ContentMS') {
+                $values = @(foreach ($run in $runs) {
+                    if ($run.$key.Contains($metric)) { $run.$key[$metric] }
+                })
+                $row[$key + $metric] = if ($values.Count -eq $runs.Count) { Format-Number (Get-Median $values) } else { '—' }
+            }
+        }
         $row.Dedicated = Format-GPU $runs GPUDedicatedBytes
         $row.Shared = Format-GPU $runs GPUSharedBytes
     } elseif ($data.Seconds -ge 3600) {

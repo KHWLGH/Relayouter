@@ -12,8 +12,11 @@ const PageSize = 100
 
 // The page format may change without invalidating the expensive daily
 // projections. When a persisted fact or hour changes, bump both versions.
-const projectionVersion = 18
-const dailyVersion = 15
+// Binary hourly sums need distinct versions even though we still read
+// JSON. On downgrade the JSON-only reader must reject the publication
+// and rebuild its days from the ledger instead of reusing binary sums.
+const projectionVersion = 19
+const dailyVersion = 16
 
 type Query struct {
 	Period                         usage.Period

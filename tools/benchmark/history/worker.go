@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/filememo"
@@ -23,16 +24,22 @@ const (
 )
 
 type task struct {
-	Engine string
-	Warmup int
-	Repeat int
-	Cases  []scenario
+	Engine    string
+	WithChart bool
+	Warmup    int
+	Repeat    int
+	Cases     []scenario
 }
 
 type trial struct {
 	Open, Refresh int64
+	Restart       int64
 	First         []int64
 	Warm          [][]int64
+}
+
+func (t trial) timeToFirst() int64 {
+	return t.Open + t.Refresh + t.First[0]
 }
 
 // The launcher has already set the process environment and working directory.
@@ -105,10 +112,11 @@ func measure(job task) (result trial, err error) {
 
 	result.First = make([]int64, len(job.Cases))
 	result.Warm = make([][]int64, len(job.Cases))
+	reader := pageReader{index: index, withChart: job.WithChart}
 	// Visit every distinct page once before any additional warm-up or repeat.
 	for pass := 0; pass <= job.Warmup+job.Repeat; pass++ {
 		for i, c := range job.Cases {
-			ns, err := readPage(ctx, index, c)
+			ns, err := reader.readPage(ctx, c)
 			if err != nil {
 				return result, fmt.Errorf("%s pass %d: %w", c.Name, pass, err)
 			}
@@ -123,22 +131,42 @@ func measure(job task) (result trial, err error) {
 	return result, nil
 }
 
+type pageReader struct {
+	index     *stats.Index
+	withChart bool
+	shown     *stats.RequestPlot
+}
+
 // Stop the timer before normalization and validation. Never sort the answer:
 // the API must itself return the expected slice in newest-first order.
-func readPage(ctx context.Context, index *stats.Index, c scenario) (int64, error) {
-	if index != nil {
+func (reader *pageReader) readPage(ctx context.Context, c scenario) (int64, error) {
+	if reader.index != nil {
 		q := stats.Query{Period: usage.All, Offset: c.Offset, Provider: c.Provider, Model: c.Model}
 		if c.Failed {
 			q.Outcome = "failed"
 		}
 		start := tick()
-		p, err := index.Read(ctx, q)
+		p, err := reader.index.Read(ctx, q)
+		if err == nil && reader.withChart {
+			// Mirror Explorer.UsePlot for the visible trend. Changing only
+			// the offset keeps that chart. All other reuse belongs to ReadPlot.
+			spec := p.PlotSpec(false, 0, time.Now().In(usage.Zone("")))
+			spec.Split = "model"
+			if reader.shown == nil || reader.shown.Spec != spec {
+				reader.shown, err = reader.index.ReadPlot(ctx, spec)
+			}
+		}
 		ns := elapsedNS(start)
 		if err != nil {
 			return 0, err
 		}
 		if err := c.check(p.Query.Period, p.Query.Offset, p.Total, p.Selection.Calls, p.Selection.Tokens, len(p.Rows)); err != nil {
 			return 0, err
+		}
+		if reader.withChart {
+			if err := c.checkPlot(reader.shown); err != nil {
+				return 0, err
+			}
 		}
 		for i := range p.Rows {
 			r := &p.Rows[i]
@@ -166,6 +194,11 @@ func readPage(ctx context.Context, index *stats.Index, c scenario) (int64, error
 	}
 	if err := c.check(p.Period, p.Offset, p.Total, p.Calls, p.AllTokens(), len(p.Rows)); err != nil {
 		return 0, err
+	}
+	if reader.withChart {
+		if err := c.checkSeries(p.Bucket, p.Series); err != nil {
+			return 0, err
+		}
 	}
 	for i := range p.Rows {
 		if err := c.checkRow(i, recordRow(&p.Rows[i].Record)); err != nil {

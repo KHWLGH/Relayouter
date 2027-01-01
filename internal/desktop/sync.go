@@ -9,6 +9,7 @@ import (
 
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
+	"github.com/yetone/magpie/relayouter/internal/backend"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/ledger"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
@@ -18,11 +19,29 @@ import (
 
 func (d *desktop) Refresh() { d.startRefresh(true) }
 
+// The window can close before its queued startup callback installs d.Index.
+// Keep the handle with the worker until shutdown, even if that callback is
+// never delivered. Only the worker writes index, before closing done.
+type indexTask struct {
+	done  chan struct{}
+	index *stats.Index
+}
+
 func (d *desktop) IndexWorkerDone() <-chan struct{} {
-	if d.Refreshing {
-		return d.workerDone
+	if d.Refreshing && d.indexTask != nil {
+		return d.indexTask.done
 	}
 	return nil
+}
+
+func (d *desktop) waitAndCloseIndex() {
+	if task := d.indexTask; task != nil {
+		<-task.done
+		if task.index != nil {
+			task.index.Close()
+		}
+		d.indexTask = nil
+	}
 }
 
 func (d *desktop) UpdateFinished() {
@@ -72,7 +91,9 @@ func (d *desktop) refreshUsageClock(now time.Time) {
 	}
 }
 
-func (d *desktop) InvalidateUsage() {
+// Drop all views derived from a scope, including the pinned request
+// and session reader, before allowing a new read to replace them.
+func (d *desktop) discardUsage() {
 	d.refreshUsageClock(time.Now())
 	if d.CancelRead != nil {
 		d.CancelRead()
@@ -93,6 +114,10 @@ func (d *desktop) InvalidateUsage() {
 	d.LinkedSession = nil
 	d.ClearReader()
 	d.Reading = false
+}
+
+func (d *desktop) InvalidateUsage() {
+	d.discardUsage()
 	d.Refresh()
 	if d.Section == "01-Usage" && d.Index != nil {
 		d.LoadAnalysis(true)
@@ -111,18 +136,44 @@ func (d *desktop) startRefresh(force bool) {
 		d.refreshPending = d.refreshPending || force
 		return
 	}
+	d.runRefresh(force, nil)
+}
+
+func (d *desktop) runRefresh(force bool, startup chan<- func()) {
 	d.Refreshing = true
 	d.stopMonitor()
 	d.refreshStage = "正在核对本机用量索引…"
 	d.ReadError, d.RefreshError = "", ""
 	ctx, stop := context.WithCancel(d.Ctx)
 	d.cancelRefresh = stop
-	done := make(chan struct{})
-	d.workerDone = done
+	task := &indexTask{done: make(chan struct{})}
+	d.indexTask = task
 	idx, cache := d.Index, d.cache
 	worker := d.Updates.Worker
 	go func() {
-		defer close(done)
+		defer close(task.done)
+		defer func() { task.index = idx }()
+		if startup != nil {
+			defer close(startup)
+		}
+		post := func(fn func()) {
+			update := func() {
+				if d.Ctx.Err() == nil {
+					fn()
+				}
+			}
+			if startup == nil {
+				d.Win.Update(update)
+				return
+			}
+			// Before attach, d.Win may not exist yet. Use the application
+			// lifetime here: canceling an import must still deliver its
+			// completion and must not prevent the gateway from starting.
+			select {
+			case startup <- update:
+			case <-d.Ctx.Done():
+			}
+		}
 		if idx == nil {
 			var err error
 			if cache == nil {
@@ -132,19 +183,27 @@ func (d *desktop) startRefresh(force bool) {
 					cache = &opened
 				}
 			}
+			if startup != nil {
+				// Resolve the profile and cache before loading plugins. The
+				// gateway may start while the local index is still opening.
+				services := startupServices{cache: cache, pluginErr: backend.LoadPlugins()}
+				post(func() { d.startServices(services) })
+			}
 			if err == nil {
 				idx, err = cache.Index()
 			}
 			units := widgets.ReadUnits(settings.Ref())
-			d.Win.Update(func() {
+			post(func() {
 				d.ApplyUnits(units)
 				d.cache = cache
 				d.Index = idx
 				if idx == nil {
 					d.finishRefresh(indexworker.FailureMessage(err, "无法打开本机索引，点击重试"))
 				}
-				if !d.awaitingView {
-					d.Read()
+				d.Read()
+				if d.viewWork.hidden {
+					d.viewWork.section = true
+				} else {
 					d.loadSection()
 				}
 			})
@@ -157,7 +216,7 @@ func (d *desktop) startRefresh(force bool) {
 			if event.Watch != nil {
 				observed = event.Watch
 			}
-			d.Win.Update(func() {
+			post(func() {
 				if d.refreshPending || ctx.Err() != nil {
 					return
 				}
@@ -169,11 +228,16 @@ func (d *desktop) startRefresh(force bool) {
 					}
 					return
 				}
+				// The worker checked the scope before enqueueing. Preferences
+				// or the local date may have changed while the first frame drew.
+				if !p.Current() {
+					return
+				}
 				if d.Preview == nil {
 					d.Preview = make(map[usage.Period]*stats.Page)
 				}
 				d.Preview[p.Query.Period] = p
-				if !d.awaitingView && d.Query == p.Query {
+				if !d.viewWork.hidden && d.Query == p.Query {
 					d.Page = p
 				}
 			})
@@ -181,7 +245,7 @@ func (d *desktop) startRefresh(force bool) {
 		if d.Ctx.Err() != nil {
 			return
 		}
-		d.Win.Update(func() {
+		post(func() {
 			if ctx.Err() != nil {
 				d.finishRefresh("更新已取消，点击继续")
 			} else if err != nil {
@@ -190,7 +254,7 @@ func (d *desktop) startRefresh(force bool) {
 				// The initial catalog and ledger scans leave temporary buffers
 				// in the gateway heap. A tray-only process may then be idle
 				// for minutes before it allocates enough for another GC.
-				if d.awaitingView && d.lastScan.IsZero() {
+				if d.viewWork.hidden && d.lastScan.IsZero() {
 					go runtime.GC()
 				}
 				d.observed = observed
@@ -217,7 +281,7 @@ func (d *desktop) finishRefresh(issue string) {
 		d.Refresh()
 		return
 	}
-	if issue == "" && !d.awaitingView {
+	if issue == "" {
 		d.Read()
 	}
 	d.readTrayToday()
@@ -234,6 +298,14 @@ func (d *desktop) Read() {
 	}
 	if d.CancelRead != nil {
 		d.CancelRead()
+		d.CancelRead = nil
+	}
+	if d.viewWork.hidden {
+		// A tray refresh can publish a new revision while the main
+		// window is idle. Read only the latest one on restore.
+		d.viewWork.read = true
+		d.Reading = false
+		return
 	}
 	ctx, cancel := context.WithCancel(d.Ctx)
 	d.CancelRead = cancel

@@ -15,6 +15,9 @@ func (d *desktop) revealWindow() {
 	if d.Win == nil || d.quitting {
 		return
 	}
+	if d.prepareMainView != nil {
+		d.prepareMainView()
+	}
 	if d.trayPanel != nil {
 		d.trayPanel.Close()
 	}

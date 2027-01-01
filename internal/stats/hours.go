@@ -56,7 +56,7 @@ func encodeHours(rows []Request, zone *time.Location) ([]byte, error) {
 		b.Rows++
 		b.Sum.add(r)
 	}
-	return json.Marshal(bins)
+	return marshalHours(bins)
 }
 
 func readHours(ctx context.Context, tx *sql.Tx, all, gw *report) error {
@@ -99,27 +99,22 @@ func visitHours(ctx context.Context, tx *sql.Tx, from, until time.Time, visit fu
 		return err
 	}
 	defer rows.Close()
-	for rows.Next() {
-		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
-			return err
-		}
-		var bins []hourSum
-		if err := json.Unmarshal(raw, &bins); err != nil {
-			return err
-		}
-		for i := range bins {
-			bin := &bins[i]
-			if bin.Last < from.UnixNano() || bin.Last >= until.UnixNano() {
-				continue
-			}
+	start, end := from.UnixNano(), until.UnixNano()
+	inRange := func(bin *hourSum) {
+		if bin.Last >= start && bin.Last < end {
 			visit(bin)
 		}
 	}
-	if err := rows.Err(); err != nil {
-		return err
+	for rows.Next() {
+		var raw sql.RawBytes
+		if err := rows.Scan(&raw); err != nil {
+			return err
+		}
+		if err := decodeHours(raw, inRange); err != nil {
+			return err
+		}
 	}
-	return nil
+	return rows.Err()
 }
 
 func readPartial(ctx context.Context, tx *sql.Tx, all, gw *report, from, until time.Time) error {

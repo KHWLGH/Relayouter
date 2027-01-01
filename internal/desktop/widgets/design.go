@@ -10,7 +10,6 @@ import (
 	"log"
 	"strconv"
 	"strings"
-	"sync"
 	"unicode"
 
 	"github.com/egoist/mygo/ui"
@@ -30,18 +29,44 @@ var Tokens struct {
 	}
 }
 
-// Decode the overview illustration only when the banner is first painted.
-// ImageRegion multiplies the source colors by the tint. Keep just the
-// stroke coverage on white so one bitmap can take either theme's ink.
-var BannerArt = sync.OnceValue(func() *ui.Bitmap {
+// Only the main thread paints the banner. ImageRegion tints white by the
+// current theme, so the original stroke coverage is all we need to retain.
+var banner struct {
+	bitmap   *ui.Bitmap
+	coverage *image.Alpha
+}
+
+func BannerArt() *ui.Bitmap {
+	if banner.bitmap == nil {
+		banner.coverage = bannerCoverage()
+		banner.bitmap = ui.NewBitmap(banner.coverage)
+	} else if banner.coverage != nil {
+		// The first frame has used the pixels. Let MyGo keep the GPU
+		// texture and restore the image and mip levels from the 8-bit
+		// mask after a long hide, a scale change or a device reset.
+		banner.bitmap.ReleasePixels()
+		banner.coverage = nil
+	}
+	return banner.bitmap
+}
+
+func bannerCoverage() *image.Alpha {
 	src, err := png.Decode(bytes.NewReader(assets.Overhead))
 	if err != nil {
 		log.Fatal(err)
 	}
-	mask := image.NewRGBA(src.Bounds())
-	draw.DrawMask(mask, mask.Bounds(), image.White, image.Point{}, src, src.Bounds().Min, draw.Src)
-	return ui.NewBitmap(mask)
-})
+	mask := image.NewAlpha(src.Bounds())
+	if rgba, ok := src.(*image.NRGBA); ok {
+		for y := range mask.Rect.Dy() {
+			for x := range mask.Rect.Dx() {
+				mask.Pix[y*mask.Stride+x] = rgba.Pix[y*rgba.Stride+4*x+3]
+			}
+		}
+	} else {
+		draw.Draw(mask, mask.Bounds(), src, src.Bounds().Min, draw.Src)
+	}
+	return mask
+}
 
 var WindowTheme *ui.Theme
 

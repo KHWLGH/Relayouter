@@ -162,7 +162,7 @@ Relayouter 0.1.0 使用 [go.mod](../go.mod) 锁定的 Magpie 运行时。升级�
 
 1. 对照 [go.mod](../go.mod) 和[构建适配](../internal/enginebuild/main.go)，检查网关、客户端配置、数据目录和插件。升级时如果 overlay 里的代码匹配失败，回到上游查看对应实现。
 2. 同步更新[功能对照](COMPARISON.md)两种语言的版本号和行为差异。导入选项、默认值或切换时机变化时，同时更新[迁移指南](MIGRATION.md)。
-3. 按[测试说明](../tools/benchmark/README.md#复核与归档)从归档生成报告，对照[性能实测](PERFORMANCE.md)中的平台、条件和数值。分开报告桌面内存、窗口响应、分页接口和列表绘制。升级内核但尚未复测时，保留原测试版本和数据链接。
+3. 按[测试说明](../tools/benchmark/README.md#复核与归档)生成报告，核对[性能实测](PERFORMANCE.md)中的平台、条件和数值。用 `-Mode Startup -ObserveContent` 检查用量数字，用 `-Mode Standard -ObserveContent` 检查托盘开窗与内存。区分窗口响应、画面匹配、历史接口返回和离屏绘制。[开发样本](../benchmarks/development/2027-01-01/README.md)单独保存，正式版本归档时才用 `-Publish`。升级内核但尚未复测时，保留原测试版本和数据链接。
 4. 更新[中文首页](../README.md)和[英文首页](../README.en.md)中的网关版本。
 
 ## 维护版本历史与图文指南

@@ -28,7 +28,7 @@ import (
 // Choose larger pages before enabling WAL to reduce I/O on bulk writes and
 // index scans. Existing databases keep the page size in their file header.
 const schema = `
-PRAGMA page_size=8192;
+PRAGMA page_size=32768;
 PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS revision(id INTEGER PRIMARY KEY, generation INTEGER NOT NULL);
 INSERT OR IGNORE INTO revision VALUES(1,0);
@@ -56,17 +56,24 @@ type Index struct {
 	mu         sync.Mutex
 	generation int64
 	pages      map[Query]*Page
+	plots      plotCache
 }
 
 func (c Cache) Index() (*Index, error) {
 	if err := os.MkdirAll(c.dir, 0700); err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", filepath.Join(c.dir, "usage-v3.sqlite")+"?_pragma=busy_timeout(3000)")
+	// Keep roughly 128 of the larger pages per connection on demand.
+	// Negative cache_size is in KiB, including when opening older files.
+	db, err := sql.Open("sqlite", filepath.Join(c.dir, "usage-v3.sqlite")+"?_pragma=busy_timeout(3000)&_pragma=cache_size(-4096)")
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(4)
+	// The desktop may sit in the tray for hours after a large search.
+	// Retire idle SQLite connections and their page caches, never interrupt
+	// an active read or the publisher.
+	db.SetConnMaxIdleTime(time.Minute)
 	if _, err = db.Exec(schema); err != nil {
 		db.Close()
 		return nil, err
@@ -74,6 +81,20 @@ func (c Cache) Index() (*Index, error) {
 	return &Index{db: db, cache: c}, nil
 }
 func (x *Index) Close() error { return x.db.Close() }
+
+// ReleaseHistoryCache drops speculative history data after an extended
+// hide. The current view owns its immutable page and plot independently.
+// Keep preset summaries for the tray and for the next read on restore.
+func (x *Index) ReleaseHistoryCache() {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	for q := range x.pages {
+		if !q.Overview() || q.Period.IsRange() || q.Period.Last() > 0 {
+			delete(x.pages, q)
+		}
+	}
+	x.plots = plotCache{}
+}
 
 func clearDigest() [32]byte {
 	s := settings.Ref()
@@ -124,8 +145,21 @@ func (x *Index) Refresh(ctx context.Context, force bool, report func(Update)) er
 	if !force && readErr == nil {
 		var unchanged bool
 		stamp, unchanged, err = x.inputs(ctx, state, before)
-		if err != nil || unchanged {
+		if err != nil {
 			return err
+		}
+		if unchanged {
+			// An index-only upgrade must also reach inactive ledgers. It
+			// changes neither the published rows nor their revision.
+			tx, err := x.db.BeginTx(ctx, nil)
+			if err != nil {
+				return err
+			}
+			defer tx.Rollback()
+			if err := ensureHistoryMeasure(ctx, tx); err != nil {
+				return err
+			}
+			return tx.Commit()
 		}
 	}
 	var history []*sessions.CallSource
@@ -276,27 +310,40 @@ func (x *Index) publish(ctx context.Context, rows []usage.Row, now time.Time, cl
 	for _, period := range usage.Periods {
 		pending = append(pending, newSnapshot(period, now))
 	}
-	for i := range rows {
-		if i%1024 == 0 && ctx.Err() != nil {
-			return ctx.Err()
+	get := func(i int) Request { return project.request(rows[i]) }
+	writeDays := func(projected func(int) Request) error {
+		return replaceDays(ctx, tx, len(rows), projected, extra.rows, now.Location(), preview)
+	}
+	// Keep the eager preview on first import. During large refreshes share
+	// the exact same projected rows between summaries and day verification.
+	parallel := preview == nil && len(rows) >= 1024
+	if parallel {
+		if err := summarizeDuringWrite(pending, len(rows), get, writeDays); err != nil {
+			return err
 		}
-		r := project.request(rows[i])
-		k := groupOf(&r)
-		active := pending[:0]
-		for _, s := range pending {
-			if !s.start.IsZero() && r.At.Before(s.start) {
-				if err := store(s); err != nil {
-					return err
+	} else {
+		for i := range rows {
+			if i%1024 == 0 && ctx.Err() != nil {
+				return ctx.Err()
+			}
+			r := get(i)
+			k := groupOf(&r)
+			active := pending[:0]
+			for _, s := range pending {
+				if !s.start.IsZero() && r.At.Before(s.start) {
+					if err := store(s); err != nil {
+						return err
+					}
+					continue
 				}
-				continue
+				if s.end.IsZero() || r.At.Before(s.end) {
+					s.add(&r, k)
+				}
+				active = append(active, s)
 			}
-			if s.end.IsZero() || r.At.Before(s.end) {
-				s.add(&r, k)
-			}
-			active = append(active, s)
+			clear(pending[len(active):])
+			pending = active
 		}
-		clear(pending[len(active):])
-		pending = active
 	}
 	for _, s := range pending {
 		if err := store(s); err != nil {
@@ -313,8 +360,10 @@ func (x *Index) publish(ctx context.Context, rows []usage.Row, now time.Time, cl
 	if _, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO probe_cache VALUES(1,?,?)", extra.stamp, details); err != nil {
 		return err
 	}
-	if err := replaceDays(ctx, tx, rows, extra.rows, now.Location(), project, preview); err != nil {
-		return err
+	if !parallel {
+		if err := writeDays(get); err != nil {
+			return err
+		}
 	}
 	if err := ensureHistoryIndexes(ctx, tx); err != nil {
 		return err
@@ -323,6 +372,45 @@ func (x *Index) publish(ctx context.Context, rows []usage.Row, now time.Time, cl
 		return ErrScopeChanged
 	}
 	return tx.Commit()
+}
+
+// mergeRequests asks for ledger rows once in order. Only the writer touches
+// SQLite and the projector. The worker sees those rows before diagnostics
+// are merged. An unbuffered handoff lets the writer reuse the previous
+// batch as soon as the worker takes the next one, even on very long days.
+func summarizeDuringWrite(snapshots []*snapshot, count int, get func(int) Request, write func(func(int) Request) error) error {
+	const batchSize = 256
+	var buffers [2][batchSize]Request
+	batches := make(chan []Request)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for batch := range batches {
+			for i := range batch {
+				r := &batch[i]
+				k := groupOf(r)
+				for _, s := range snapshots {
+					if (s.start.IsZero() || !r.At.Before(s.start)) && (s.end.IsZero() || r.At.Before(s.end)) {
+						s.add(r, k)
+					}
+				}
+			}
+		}
+	}()
+	defer func() {
+		close(batches)
+		<-done
+	}()
+	return write(func(i int) Request {
+		r := get(i)
+		batch := &buffers[i/batchSize%2]
+		j := i % batchSize
+		batch[j] = r
+		if j+1 == batchSize || i+1 == count {
+			batches <- batch[:j+1]
+		}
+		return r
+	})
 }
 
 // Migrate an earlier index in the publication transaction. Readers keep
@@ -440,6 +528,9 @@ func ensureMeasures(ctx context.Context, tx *sql.Tx) error {
 // Build dense indexes in bulk after the first load. Existing indexes stay
 // in place for incremental updates. All DDL shares the publication commit.
 func ensureHistoryIndexes(ctx context.Context, tx *sql.Tx) error {
+	if err := ensureHistoryMeasure(ctx, tx); err != nil {
+		return err
+	}
 	_, err := tx.ExecContext(ctx, `
 		CREATE INDEX IF NOT EXISTS by_provider ON facts(provider,ts DESC,id);
 		CREATE INDEX IF NOT EXISTS by_agent ON facts(agent,ts DESC,id);
@@ -447,9 +538,22 @@ func ensureHistoryIndexes(ctx context.Context, tx *sql.Tx) error {
 		CREATE INDEX IF NOT EXISTS by_route ON facts(route_id,ts DESC,id) WHERE route_id!=0;
 		CREATE INDEX IF NOT EXISTS by_outcome ON facts(outcome,ts DESC,id);
 		CREATE INDEX IF NOT EXISTS by_through ON facts(ts DESC,id) WHERE source IN ('through','reported');
-		-- Cover free-text and source filters without reading every detail blob.
-		CREATE INDEX IF NOT EXISTS measure_history ON facts(ts DESC,id,tokens,usd,outcome,source,search_text);
 		CREATE INDEX IF NOT EXISTS measure_pair ON facts(model,provider,ts DESC,id,tokens,usd,outcome);`)
+	return err
+}
+
+// Older databases already have this index under the same name. Keep
+// slow-request filters and totals off the table containing detail blobs.
+func ensureHistoryMeasure(ctx context.Context, tx *sql.Tx) error {
+	var covered bool
+	if err := tx.QueryRowContext(ctx, `SELECT count(*)=3 FROM pragma_index_info('measure_history')
+		WHERE name IN ('search_text','ttft','tps')`).Scan(&covered); err != nil || covered {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `
+		DROP INDEX IF EXISTS measure_time;
+		DROP INDEX IF EXISTS measure_history;
+		CREATE INDEX measure_history ON facts(ts DESC,id,tokens,usd,outcome,source,ttft,tps,search_text);`)
 	return err
 }
 
@@ -466,7 +570,7 @@ func measures(r Request) (tokens, cost any, input bool) {
 	return r.Input + r.Output + r.Read + r.Write, cost, r.Status != "转交" && r.Input+r.Read+r.Write > 0
 }
 
-func replaceDays(ctx context.Context, tx *sql.Tx, rows []usage.Row, extra []Request, zone *time.Location, project *rowProjector, report func(Update)) error {
+func replaceDays(ctx context.Context, tx *sql.Tx, count int, get func(int) Request, extra []Request, zone *time.Location, report func(Update)) error {
 	old := map[string][]byte{}
 	saved, err := tx.Query("SELECT day,digest FROM daily")
 	if err != nil {
@@ -484,33 +588,20 @@ func replaceDays(ctx context.Context, tx *sql.Tx, rows []usage.Row, extra []Requ
 	if err := saved.Err(); err != nil {
 		return err
 	}
-	insert, err := tx.Prepare(`INSERT INTO facts(day,ts,model,provider,agent,source,outcome,session,caller,
+	// Any failed batch aborts the entire publication. Let SQLite skip
+	// statement-level undo logging inside the outer transaction.
+	const insertFact = `INSERT OR ROLLBACK INTO facts(day,ts,model,provider,agent,source,outcome,session,caller,
 		upstream_key,route_id,purpose,masked,detail,tokens,usd,has_input,account,remote,failed_try,
 		answer,unpriced,ttft,tps,up_bytes,down_bytes,cache_read,cache_write,cache_known,reasoning,computer,label_session,mcp_server,mcp_tool,search_text)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-	if err != nil {
-		return err
-	}
-	defer insert.Close()
-	next := mergeRequests(len(rows), func(i int) Request { return project.request(rows[i]) }, extra)
-	req, more := next()
-	var chunk []Request
-	// Reuse one buffer for a day's request details. Most days only need
-	// the digest; keep byte offsets so changed days don't encode twice.
-	var encoded bytes.Buffer
-	encoder := json.NewEncoder(&encoded)
-	var starts []int
-	h := sha256.New()
-	dayDigest := func(data []byte) []byte {
-		h.Reset()
-		fmt.Fprintf(h, "%d/%s/", dailyVersion, zone.String())
-		h.Write(data)
-		return h.Sum(nil)
-	}
+		VALUES`
+	const values = "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+	const batchSize = 16
+	var insert, batch *sql.Stmt
+	var args []any
 	// Include unchanged days and diagnostic requests in the same count.
 	// Bound redraws even on large imports and keep the committed page
 	// authoritative until the transaction succeeds.
-	total := len(rows) + len(extra)
+	total := count + len(extra)
 	step := max(1000, (total+19)/20)
 	processed, nextReport := 0, step
 	progress := func(count int) {
@@ -521,29 +612,16 @@ func replaceDays(ctx context.Context, tx *sql.Tx, rows []usage.Row, extra []Requ
 		report(Update{Stage: fmt.Sprintf("正在建立请求索引  %d / %d", processed, total)})
 		nextReport = processed + step
 	}
-	for more {
+	next := mergeRequests(count, get, extra)
+	for block, err := range prepareDays(ctx, next, zone, total >= 4096 && len(old) == 0) {
+		if err != nil {
+			return err
+		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		t := req.At.In(zone)
-		day := t.Format(time.DateOnly)
-		midnight := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, zone)
-		chunk = chunk[:0]
-		encoded.Reset()
-		starts = starts[:0]
-		for more && !req.At.Before(midnight) {
-			if len(chunk)%1024 == 0 && ctx.Err() != nil {
-				return ctx.Err()
-			}
-			starts = append(starts, encoded.Len())
-			if err := encoder.Encode(&req); err != nil {
-				return err
-			}
-			chunk = append(chunk, req)
-			req, more = next()
-		}
-		starts = append(starts, encoded.Len())
-		digest := dayDigest(encoded.Bytes())
+		day, chunk, digest := block.day, block.rows, block.digest
+		data, starts := block.data.Bytes(), block.starts
 		previous := old[day]
 		delete(old, day)
 		if bytes.Equal(previous, digest) {
@@ -561,7 +639,7 @@ func replaceDays(ctx context.Context, tx *sql.Tx, rows []usage.Row, extra []Requ
 			}
 			firstOld := len(chunk) - count
 			if count > 0 && firstOld > 0 && chunk[firstOld-1].At.After(chunk[firstOld].At) &&
-				bytes.Equal(previous, dayDigest(encoded.Bytes()[starts[firstOld]:])) {
+				bytes.Equal(previous, dayDigest(data[starts[firstOld]:], zone)) {
 				insertCount = firstOld
 				progress(count)
 			}
@@ -571,6 +649,24 @@ func replaceDays(ctx context.Context, tx *sql.Tx, rows []usage.Row, extra []Requ
 				return err
 			}
 		}
+		// Reuse one statement for full batches. Keep the single-row form
+		// for small appends and tails without preparing every possible size.
+		if insertCount%batchSize != 0 && insert == nil {
+			insert, err = tx.PrepareContext(ctx, insertFact+values)
+			if err != nil {
+				return err
+			}
+			defer insert.Close()
+		}
+		if insertCount >= batchSize && batch == nil {
+			batch, err = tx.PrepareContext(ctx, insertFact+values+strings.Repeat(","+values, batchSize-1))
+			if err != nil {
+				return err
+			}
+			defer batch.Close()
+			args = make([]any, 0, batchSize*strings.Count(values, "?"))
+		}
+		full := insertCount / batchSize * batchSize
 		for i, r := range chunk[:insertCount] {
 			outcome := "success"
 			switch r.Status {
@@ -597,18 +693,30 @@ func replaceDays(ctx context.Context, tx *sql.Tx, rows []usage.Row, extra []Requ
 			if r.Source == usage.SourceMCP {
 				server, tool = r.MCPServer, r.Requested
 			}
-			detail := encoded.Bytes()[starts[i] : starts[i+1]-1] // omit Encoder's newline
-			if _, err = insert.ExecContext(ctx, day, r.At.UnixNano(), strings.ToLower(r.Model), r.Provider, r.Agent, r.Source, outcome,
+			detail := data[starts[i] : starts[i+1]-1] // omit Encoder's newline
+			args = append(args, day, r.At.UnixNano(), strings.ToLower(r.Model), r.Provider, r.Agent, r.Source, outcome,
 				r.Session, r.Caller, r.UpstreamKey, r.Route, usage.PurposeOf(r.Kind), r.Masking > 0, detail, tokens, cost, input,
 				r.Account, r.Remote, r.FailedTry, strings.ToLower(answer), unpriced, ttft, r.TPS, r.UpBytes, r.DownBytes,
-				r.Read, r.Write, r.cacheKnown(), r.Reasoning, r.Computer, r.LabelSession, server, tool, r.searchText()); err != nil {
+				r.Read, r.Write, r.cacheKnown(), r.Reasoning, r.Computer, r.LabelSession, server, tool, r.searchText())
+			stmt, n := insert, 1
+			if i < full {
+				if (i+1)%batchSize != 0 {
+					continue
+				}
+				stmt, n = batch, batchSize
+			}
+			if _, err = stmt.ExecContext(ctx, args...); err != nil {
 				return err
 			}
-			progress(1)
+			args = args[:0]
+			progress(n)
 		}
-		sums, err := encodeHours(chunk, zone)
-		if err != nil {
-			return err
+		sums := block.sums
+		if sums == nil {
+			sums, err = encodeHours(chunk, zone)
+			if err != nil {
+				return err
+			}
 		}
 		if _, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO daily(day,digest,sums) VALUES(?,?,?)", day, digest, sums); err != nil {
 			return err
@@ -662,6 +770,7 @@ func (x *Index) remember(generation int64, q Query, p *Page) {
 	if generation != x.generation || x.pages == nil {
 		x.generation = generation
 		x.pages = make(map[Query]*Page)
+		x.plots = plotCache{}
 	}
 	if len(x.pages) >= 48 {
 		for key := range x.pages {

@@ -39,6 +39,7 @@ func Run() {
 	}
 	cancel()
 	if d.Win == nil {
+		d.waitAndCloseIndex()
 		return
 	}
 	defer backend.Shutdown()
@@ -50,12 +51,7 @@ func Run() {
 	if d.monitors != nil {
 		d.monitors.Wait()
 	}
-	if d.workerDone != nil {
-		<-d.workerDone
-	}
-	if d.Index != nil {
-		d.Index.Close()
-	}
+	d.waitAndCloseIndex()
 }
 
 func (d *desktop) start(chooser *mygo.Window, cancel context.CancelFunc) {
@@ -99,7 +95,7 @@ func (d *desktop) start(chooser *mygo.Window, cancel context.CancelFunc) {
 	if !backgroundAutomation {
 		gateway.WhileServing = append(gateway.WhileServing, preferences.RunAutoBackup)
 	}
-	services := prepareServices()
+	attachServices := d.prepareServices()
 	if chooser == nil {
 		widgets.LoadDesign()
 	}
@@ -212,8 +208,43 @@ func (d *desktop) start(chooser *mygo.Window, cancel context.CancelFunc) {
 		d.Win.OnMinimize(hide)
 		d.Win.OnShow(show)
 		d.Win.OnRestore(show)
-		d.boot(services)
+		attachServices()
 	})
+}
+
+// Only main-window reads can wait. The gateway, notifications and tray
+// panel continue to consume their own updates while the window is hidden.
+type viewWork struct {
+	hidden  bool
+	read    bool
+	section bool
+	quota   bool
+}
+
+func (d *desktop) resumeView() {
+	work := d.viewWork
+	d.viewWork = viewWork{}
+	// The foreground monitor sleeps while hidden and can be disabled
+	// entirely. Check even when no event requested a deferred read.
+	if work.hidden && d.Page != nil && !d.Page.Current() {
+		d.discardUsage()
+		work.read = true
+		if d.Index != nil && (d.Section == "01-Usage" || d.Section == "Sessions") {
+			work.section = true
+		}
+	}
+	if work.read {
+		if d.Page != nil && d.Page.Query != d.Query {
+			d.Page = nil
+		}
+		d.Read()
+	}
+	if work.quota && d.usesQuota() {
+		d.RefreshQuotaCache()
+	}
+	if work.section {
+		d.loadSection()
+	}
 }
 
 func (d *desktop) newMainWindow(opts mygo.WindowOptions) *mygo.Window {
@@ -221,25 +252,32 @@ func (d *desktop) newMainWindow(opts mygo.WindowOptions) *mygo.Window {
 		// The inspector needs the main view even when drawing offscreen.
 		return mygo.NewWindow(opts)
 	}
-	d.awaitingView = opts.Hidden
+	d.viewWork.hidden = opts.Hidden
 	view := mygoview.New(opts.Content, opts.Hidden)
+	view.OnRelease = func() {
+		if d.Index != nil {
+			d.Index.ReleaseHistoryCache()
+		}
+	}
+	d.prepareMainView = view.Prepare
 	opts.Content = view
 	win := mygo.NewWindow(opts)
-	win.OnHide(view.Hide)
-	win.OnMinimize(view.Hide)
-	win.OnRestore(view.CancelRelease)
-	win.OnClosed(view.CancelRelease)
-	win.OnShow(func() {
-		view.Show()
-		if !d.awaitingView {
+	hide := func() {
+		d.viewWork.hidden = true
+		view.Hide()
+	}
+	show := func() {
+		if !win.IsVisible() || win.IsMinimized() {
 			return
 		}
-		d.awaitingView = false
-		if d.Index != nil || d.RefreshError != "" {
-			d.Read()
-			d.loadSection()
-		}
-	})
+		view.Show()
+		d.resumeView()
+	}
+	win.OnHide(hide)
+	win.OnMinimize(hide)
+	win.OnRestore(show)
+	win.OnClosed(view.Close)
+	win.OnShow(show)
 	return win
 }
 

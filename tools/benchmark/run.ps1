@@ -1,10 +1,11 @@
 #requires -Version 7.4
 [CmdletBinding()]
 param(
-    [ValidateSet('Quick','Standard','Soak')][string]$Mode = 'Quick',
+    [ValidateSet('Quick','Standard','Soak','Startup','EarlyTray')][string]$Mode = 'Quick',
     [ValidateRange(0,1000000)][int]$Rows = 10000,
     [ValidateRange(1,168)][int]$Hours = 8,
     [string]$Executable,
+    [switch]$ObserveContent,
     [switch]$Publish
 )
 
@@ -12,8 +13,13 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 if (!$IsWindows) { throw 'Run on Windows with a desktop session' }
 $Mode = (Get-Culture).TextInfo.ToTitleCase($Mode.ToLowerInvariant())
+if ($Mode -eq 'EarlyTray') { $Mode = 'EarlyTray' }
+$startup = $Mode -in 'Startup','EarlyTray'
+if ($startup -and (!$ObserveContent -or $Rows -eq 0)) { throw 'Startup and EarlyTray need -ObserveContent and at least one row' }
 if ($Publish -and $Mode -ne 'Standard') { throw 'Publish requires Standard mode' }
+if ($ObserveContent -and $Mode -eq 'Soak') { throw 'Soak does not open a window' }
 $root = (Get-Item -LiteralPath "$PSScriptRoot/../..").FullName
+$externalDesktop = [bool]$Executable
 if ($Executable) { $Executable = (Get-Item -LiteralPath $Executable).FullName }
 
 Push-Location -LiteralPath $root
@@ -46,10 +52,14 @@ try {
         'Quick'    { '-seconds=10', '-rounds=1', '-requests=32' }
         'Standard' { '-seconds=75', '-rounds=3', '-requests=128' }
         'Soak'     { "-seconds=$($Hours * 3600)", '-rounds=1', '-requests=128' }
+        'Startup'  { '-seconds=5','-rounds=3' }
+        'EarlyTray' { '-seconds=5','-rounds=3' }
     }
+    if ($ObserveContent) { $options += '-observe-content' }
+    if ($externalDesktop -and !$startup -and $Mode -ne 'Soak') { $options += '-external-desktop' }
     $dir = "$root/dist/benchmark/$version-$arch-$Mode-" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff')
     $output = "$dir/results.json"
-    if ($Mode -ne 'Soak') {
+    if ($Mode -ne 'Soak' -and !$startup) {
         [void][IO.Directory]::CreateDirectory($dir)
         $previousUI = $env:RELAYOUTER_BENCH_UI
         try {
@@ -74,7 +84,11 @@ try {
     go run -mod=readonly ./tools/benchmark @options "-mode=$Mode" "-rows=$Rows" "-version=$version" "-kernel=$kernel" `
         "-magpie=$magpie" "-sha256=$sha" "-relayouter=$Executable" "-out=$output"
     Write-Host "Results: $output"
-    & "$PSScriptRoot/report.ps1" -InputFile $output -Publish:$Publish
+    if ($startup) {
+        & "$PSScriptRoot/startup.ps1" -InputFile $output
+    } else {
+        & "$PSScriptRoot/report.ps1" -InputFile $output -Publish:$Publish
+    }
 } finally {
     Pop-Location
 }

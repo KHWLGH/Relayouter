@@ -20,7 +20,7 @@ Relayouter 0.1.0 runs independently with the gateway from [Magpie v0.1.8124](htt
 | [Slow requests](ACTIVITY.en.md#find-slow-requests) | Shows time to first token and output speed | Also filters by wait time or measured speed and charts the results |
 | CSV export | Time to first token and total time | Adds measured output speed and the estimated lower bound in separate columns |
 
-In [these benchmarks](PERFORMANCE.en.md), Relayouter used less memory when started directly in the tray and more after opening and closing the window. Building the initial index took longer, but subsequent page jumps and filters were faster.
+In the [development benchmarks](PERFORMANCE.en.md), Relayouter showed the usage preview sooner and was quicker to switch to Requests, jump between pages and apply filters. Across the tray, open, hide and reopen cycle, private working set averaged 53.1 MiB for Relayouter and 87.4 MiB for default Magpie. Magpie returned the first complete list and chart sooner on a fresh import of 100,000 records. Magpie lightweight used the least memory 70 seconds after closing the window.
 
 ## Compatibility differences
 

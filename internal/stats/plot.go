@@ -117,7 +117,8 @@ func (plot *RequestPlot) prepare(p *Page, loc *time.Location) {
 
 // ReadPlot only runs when a reader opens a chart. Reuse the published
 // series for a whole period, and let SQLite group other filters in the
-// same read transaction as the summary. No raw log files are opened.
+// same read transaction as the summary. As with Read, the result and
+// its slices and maps are immutable.
 func (x *Index) ReadPlot(ctx context.Context, spec PlotSpec) (*RequestPlot, error) {
 	if spec.Query.Label != "" && spec.Query.labelMembers == "" {
 		if err := spec.Query.resolveLabel(); err != nil {
@@ -140,6 +141,13 @@ func (x *Index) ReadPlot(ctx context.Context, spec PlotSpec) (*RequestPlot, erro
 	p, err := x.summary(ctx, tx, revision, q.Period)
 	if err != nil {
 		return nil, err
+	}
+	// Validate the publication and current clear settings even on a hit.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if hit := x.cachedPlot(spec, p); hit != nil {
+		return hit, nil
 	}
 	zone := usage.Zone("")
 	plot := &RequestPlot{Spec: spec}
@@ -171,6 +179,10 @@ func (x *Index) ReadPlot(ctx context.Context, spec PlotSpec) (*RequestPlot, erro
 	if !p.Current() {
 		return nil, sql.ErrNoRows
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	x.rememberPlot(plot, p)
 	return plot, nil
 }
 

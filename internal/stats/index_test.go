@@ -18,7 +18,7 @@ import (
 	"github.com/yetone/magpie/internal/usage"
 )
 
-func testIndex(t *testing.T) *Index {
+func testIndex(t testing.TB) *Index {
 	t.Helper()
 	root := t.TempDir()
 	for _, key := range []string{"XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME"} {

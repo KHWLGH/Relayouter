@@ -41,6 +41,8 @@ Relayouter 内置 Magpie v0.1.8124 网关，无需另装 Magpie。已有的配�
 
 主窗口和托盘面板由 [MyGo](https://github.com/egoist/mygo) 原生绘制，网页插件按需加载 WebView2。Relayouter 使用本地 SQLite 索引来搜索、筛选和翻阅请求记录。发行版移除了上游的产品统计上报和推广请求。
 
+我们在同一台 Windows x64 电脑上用 1 万条模拟请求做了三轮测试。直接打开用量页，Relayouter 开发版首次显示用量数字的中位时间约为 **0.58 秒**，Magpie 默认模式约为 1.30 秒。首次导入大量历史记录时，Relayouter 可以在建索引期间先显示预览。
+
 [功能与兼容性对照](docs/COMPARISON.md) · [性能实测](docs/PERFORMANCE.md) · [联网与隐私](docs/REFERENCE.md#联网与隐私)
 
 ## 开始使用

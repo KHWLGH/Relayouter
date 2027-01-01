@@ -21,7 +21,7 @@ type desktop struct {
 	gpu          gpuSampler
 }
 
-func launch(exe string, env []string) (*desktop, error) {
+func launch(exe string, env []string, args ...string) (*desktop, error) {
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
 		return nil, err
@@ -41,7 +41,7 @@ func launch(exe string, env []string) (*desktop, error) {
 	var si windows.StartupInfo
 	si.Cb = uint32(unsafe.Sizeof(si))
 	flags := uint32(windows.CREATE_SUSPENDED | windows.CREATE_UNICODE_ENVIRONMENT)
-	err = windows.CreateProcess(windows.StringToUTF16Ptr(exe), windows.StringToUTF16Ptr(windows.ComposeCommandLine([]string{exe})),
+	err = windows.CreateProcess(windows.StringToUTF16Ptr(exe), windows.StringToUTF16Ptr(windows.ComposeCommandLine(append([]string{exe}, args...))),
 		nil, nil, false, flags, &block[0], windows.StringToUTF16Ptr(filepath.Dir(exe)), &si, &pi)
 	if err != nil {
 		windows.CloseHandle(job)

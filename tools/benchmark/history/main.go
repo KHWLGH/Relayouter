@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"time"
 
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
@@ -35,7 +36,7 @@ func run() error {
 	}
 	var opt options
 	flag.IntVar(&opt.Rows, "rows", 100000, fmt.Sprintf("synthetic gateway records (%d to 1000000)", stats.PageSize+1))
-	flag.IntVar(&opt.Rounds, "rounds", 3, "independent profile pairs")
+	flag.IntVar(&opt.Rounds, "rounds", 3, "independent profile pairs per workload")
 	flag.IntVar(&opt.Warmup, "warmup", 1, "extra untimed passes after first visits per profile")
 	flag.IntVar(&opt.Repeat, "repeat", 10, "measured warm passes per profile")
 	out := flag.String("out", "-", "JSON destination (- for stdout)")
@@ -74,7 +75,7 @@ func benchmark(opt options) (result report, err error) {
 	if err != nil {
 		return result, err
 	}
-	cases := scenarios(opt.Rows)
+	cases := scenarios(opt.Rows, time.Now().UTC())
 	result = newReport(opt, hash, cases)
 	result.ExecutableHash, err = executableHash(exe)
 	if err != nil {
@@ -83,13 +84,15 @@ func benchmark(opt options) (result report, err error) {
 	order := [2]string{relayouter, magpie}
 	for round := range opt.Rounds {
 		result.Order = append(result.Order, order)
-		for _, engine := range order {
-			job := task{Engine: engine, Warmup: opt.Warmup, Repeat: opt.Repeat, Cases: cases}
-			raw, err := runTrial(exe, root, seed, job)
-			if err != nil {
-				return result, fmt.Errorf("round %d %s: %w", round+1, engine, err)
+		for _, withChart := range []bool{false, true} {
+			for _, engine := range order {
+				job := task{Engine: engine, WithChart: withChart, Warmup: opt.Warmup, Repeat: opt.Repeat, Cases: cases}
+				raw, err := runTrial(exe, root, seed, job)
+				if err != nil {
+					return result, fmt.Errorf("round %d %s chart=%t: %w", round+1, engine, withChart, err)
+				}
+				result.add(job, raw)
 			}
-			result.add(engine, raw)
 		}
 		order[0], order[1] = order[1], order[0]
 	}
@@ -107,6 +110,24 @@ func runTrial(exe, root, seed string, job task) (trial, error) {
 	if err := os.CopyFS(dir, os.DirFS(seed)); err != nil {
 		return raw, err
 	}
+	raw, err = runWorker(exe, dir, job)
+	if err != nil {
+		return raw, err
+	}
+	if job.WithChart {
+		// Restart both engines with just their own on-disk state. The worker
+		// refreshes before reading exactly as it did with the empty profile.
+		restart, err := runWorker(exe, dir, task{Engine: job.Engine, WithChart: true, Cases: job.Cases[:1]})
+		if err != nil {
+			return raw, fmt.Errorf("restart: %w", err)
+		}
+		raw.Restart = restart.timeToFirst()
+	}
+	return raw, os.RemoveAll(dir)
+}
+
+func runWorker(exe, dir string, job task) (trial, error) {
+	var raw trial
 	b, err := json.Marshal(job)
 	if err != nil {
 		return raw, err
@@ -123,7 +144,7 @@ func runTrial(exe, root, seed string, job task) (trial, error) {
 	if err := json.Unmarshal(reply, &raw); err != nil {
 		return raw, err
 	}
-	return raw, os.RemoveAll(dir)
+	return raw, nil
 }
 
 // Allow-list the worker environment before package initialization.

@@ -20,38 +20,30 @@ type startupServices struct {
 	pluginErr error
 }
 
-// Overlap disk I/O with MyGo startup. No listener or query runs before the
-// cache paths have settled, and only the window thread installs monitors.
-func prepareServices() <-chan startupServices {
-	ready := make(chan startupServices, 1)
-	go func() {
-		var services startupServices
-		if cache, err := stats.Open(); err == nil {
-			services.cache = &cache
-		}
-		services.pluginErr = backend.LoadPlugins()
-		ready <- services
-	}()
-	return ready
+// Start the ordinary index worker before MyGo initializes the window. Its
+// subprocess can parse the ledger while Direct3D prepares the first frame.
+// Bind queued work only after all window and tray callbacks are installed.
+func (d *desktop) prepareServices() func() {
+	d.GatewayBusy = true
+	updates := make(chan func(), 16)
+	d.runRefresh(false, updates)
+	return func() {
+		attachStartup(updates, d.Win.Update)
+	}
 }
 
-func (d *desktop) boot(ready <-chan startupServices) {
-	d.GatewayBusy = true
-	d.Refreshing = true
-	d.refreshStage = "正在打开本机数据…"
-	select {
-	case services := <-ready:
-		d.startServices(services)
-	default:
-		// Slow storage must not block the first frame or tray commands.
-		done := make(chan struct{})
-		d.workerDone = done
-		go func() {
-			defer close(done)
-			services := <-ready
-			d.Win.Update(func() { d.startServices(services) })
-		}()
+// Deliver already available previews on the UI thread in one pass. Snapshot
+// the backlog so a busy importer cannot delay the first paint indefinitely.
+// Only this consumer forwards subsequent callbacks, preserving their order.
+func attachStartup(updates <-chan func(), post func(func())) {
+	for range len(updates) {
+		(<-updates)()
 	}
+	go func() {
+		for update := range updates {
+			post(update)
+		}
+	}()
 }
 
 func (d *desktop) startServices(services startupServices) {
@@ -68,15 +60,11 @@ func (d *desktop) startServices(services startupServices) {
 	} else {
 		d.runGateway(!d.manualGateway)
 	}
-	d.Refreshing = false
 	d.updatedStart.Confirm()
 	d.updatedStart = nil
 	if len(d.TrayPrefs.Picks) > 0 {
 		d.FetchTrayCards()
 	}
-	force := d.refreshPending
-	d.refreshPending = false
-	d.startRefresh(force)
 }
 
 func (d *desktop) StartGateway() {

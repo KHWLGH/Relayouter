@@ -41,6 +41,8 @@ Relayouter includes the gateway from Magpie v0.1.8124 and runs independently. Yo
 
 [MyGo](https://github.com/egoist/mygo) renders the main window and tray panel natively. Web plugins load WebView2 on demand. A local SQLite index powers search, filtering, and pagination in the request history. Release builds omit upstream product analytics and promotional requests.
 
+Across three launches into Usage with 10,000 synthetic requests on one Windows x64 PC, the median time to see the count was **0.58 seconds** in the Relayouter development build and 1.30 seconds in default Magpie. During a large initial import, Relayouter can show a preview while it builds the local index.
+
 [Feature comparison](docs/COMPARISON.en.md) · [Benchmarks](docs/PERFORMANCE.en.md) · [Network activity and privacy](docs/REFERENCE.en.md#network-activity-and-privacy)
 
 ## Get started

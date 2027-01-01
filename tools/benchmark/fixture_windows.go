@@ -66,7 +66,7 @@ func prepare(root, app string, binary executable, providerURL string, results *r
 			return "", err
 		}
 	}
-	settings := fmt.Sprintf(`{"openInTray":true,"tray":"window","lightweight":%t,"noAutoUpdate":true,"noWSLAgents":true,"noAccountDiscovery":true,"noStats":true,"noUsageStats":true,"agentOrder":["codex"]}`, app == "light")
+	settings := fmt.Sprintf(`{"openInTray":%t,"tray":"window","lightweight":%t,"noAutoUpdate":true,"noWSLAgents":true,"noAccountDiscovery":true,"noStats":true,"noUsageStats":true,"agentOrder":["codex"]}`, results.Mode != "Startup", app == "light")
 	providers := fmt.Sprintf(`{"providers":[{"id":"localtest","name":"Local","chat":"%s/v1","key":"sample-key","models":["demo"],"noBalanceProbe":true}]}`, providerURL)
 	if err := os.WriteFile(filepath.Join(data, "settings.json"), []byte(settings), 0600); err != nil {
 		return "", err
@@ -98,7 +98,10 @@ func environment(root, addr string) []string {
 			env = append(env, name+"="+v)
 		}
 	}
-	for _, name := range []string{"APPDATA", "LOCALAPPDATA", "HOME", "USERPROFILE", "TEMP", "TMP", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "ProgramData", "PUBLIC"} {
+	// Some Windows GPU drivers change shader compilation and memory
+	// behavior when ALLUSERSPROFILE is absent. Keep both aliases equal
+	// and private to this trial, even when the host values differ.
+	for _, name := range []string{"APPDATA", "LOCALAPPDATA", "HOME", "USERPROFILE", "TEMP", "TMP", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "ProgramData", "ALLUSERSPROFILE", "PUBLIC"} {
 		env = append(env, name+"="+root)
 	}
 	return env

@@ -162,7 +162,7 @@ Relayouter 0.1.0 uses the Magpie runtime pinned in [go.mod](../go.mod). Use the 
 
 1. Compare [go.mod](../go.mod) with [build adaptations](../internal/enginebuild/main.go). Check gateway, client configuration, profiles, and plugins. Inspect upstream code if an overlay match fails.
 2. Update versions and behavior in both languages of the [comparison](COMPARISON.en.md). Reflect changes to import options, defaults, or timing in the [migration guide](MIGRATION.en.md).
-3. [Regenerate the reports](../tools/benchmark/README.en.md#review-and-archive) and compare the platform, conditions, and figures with the [benchmarks](PERFORMANCE.en.md). Keep desktop memory, window response, pagination, and rendering separate. Retain the measured version and data links until you rerun the tests.
+3. [Regenerate the reports](../tools/benchmark/README.en.md#review-and-archive) and check the platform, conditions, and figures against the [benchmarks](PERFORMANCE.en.md). Use `-Mode Startup -ObserveContent` for visible counts and `-Mode Standard -ObserveContent` for tray opens and memory. Distinguish message responses, screen matches, history API calls and offscreen rendering. Keep [development samples](../benchmarks/development/2027-01-01/README.md) separate and reserve `-Publish` for release archives. Retain the measured version and data links until you rerun the tests.
 4. Update the gateway version in the [Chinese](../README.md) and [English](../README.en.md) READMEs.
 
 ## Maintain release notes and guides

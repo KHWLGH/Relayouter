@@ -84,6 +84,126 @@ func TestDayAppend(t *testing.T) {
 	}
 }
 
+func TestBatchedPublication(t *testing.T) {
+	x := testIndex(t)
+	now := time.Now().In(usage.Zone(""))
+	rows := make([]usage.Row, 1287)
+	for i := range rows {
+		rows[i] = usage.Row{Record: usage.Record{
+			Time: now.Add(-time.Duration(i/2) * 2 * time.Hour), Model: "demo", Status: 200,
+			Agent: "test", Provider: "provider", Input: i + 1, Output: 15, TTFT: 200, Millis: 1800,
+		}, Source: usage.SourceGateway}
+	}
+	extra := probes{rows: []Request{
+		{At: now, Source: usage.SourceProbe, LogAhead: 1},
+		{At: rows[512].Time, Source: usage.SourceProbe},
+	}}
+	publish := func(preview func(Update)) error {
+		return x.publish(t.Context(), rows, now, clearDigest(), extra, nil, preview)
+	}
+	if err := publish(func(Update) {}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.db.Exec(`CREATE TABLE expected AS SELECT * FROM publication;
+		CREATE TRIGGER keep_old BEFORE DELETE ON facts BEGIN SELECT RAISE(ABORT,'rewrote old rows'); END;`); err != nil {
+		t.Fatal(err)
+	}
+	if err := publish(nil); err != nil {
+		t.Fatal(err)
+	}
+	var same bool
+	if err := x.db.QueryRow(`SELECT NOT EXISTS (SELECT * FROM expected EXCEPT SELECT * FROM publication)`).Scan(&same); err != nil || !same {
+		t.Fatal("batching changed the publication", err)
+	}
+	// A correction in an old batch must still invalidate its day. Abort
+	// that write and verify that the previous revision remains readable.
+	before := allRows(t, x, Query{})
+	rows[1024].Input++
+	if err := publish(nil); err == nil || !strings.Contains(err.Error(), "rewrote old rows") {
+		t.Fatalf("missed correction in a reused buffer: %v", err)
+	}
+	if after := allRows(t, x, Query{}); after.Revision != before.Revision || after.Sum != before.Sum {
+		t.Fatal("partial batch escaped the failed publication")
+	}
+}
+
+// Measure publication of one additional request after ledger reconciliation.
+// Cold loading the fixture and opening the database are outside the timer.
+func BenchmarkAppendPublication(b *testing.B) {
+	x := testIndex(b)
+	now := time.Now().In(usage.Zone(""))
+	rows := make([]usage.Row, 40_000+b.N)
+	for i := range rows {
+		rows[i] = usage.Row{Record: usage.Record{
+			Time: now.Add(-time.Duration(i) * 5 * time.Minute), Status: 200, Provider: "bench", Agent: "test",
+			Model: "demo", Session: fmt.Sprintf("opaque-%d", i/25), Input: 3500, Output: 100,
+			TTFT: 200, Millis: 1800, Source: usage.SourceGateway,
+		}, Cost: .007, Priced: true}
+	}
+	publish := func(rows []usage.Row) {
+		if err := x.publish(b.Context(), rows, now, clearDigest(), probes{}, nil, nil); err != nil {
+			b.Fatal(err)
+		}
+	}
+	publish(rows[b.N:])
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := b.N - 1; i >= 0; i-- {
+		publish(rows[i:])
+	}
+}
+
+func TestHistoryTimingIndexUpgrade(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	x := testIndex(t)
+	refresh := func() int64 {
+		t.Helper()
+		if err := x.Refresh(t.Context(), false, nil); err != nil {
+			t.Fatal(err)
+		}
+		return allRows(t, x, Query{}).Revision
+	}
+	version := func() int {
+		t.Helper()
+		var v int
+		if err := x.db.QueryRow("PRAGMA schema_version").Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	revision := refresh()
+	if _, err := x.db.Exec(`DROP INDEX measure_history;
+		CREATE INDEX measure_history ON facts(ts DESC,id,tokens,usd,outcome,source,search_text);
+		DROP INDEX measure_pair; CREATE TABLE measure_pair(blocker INTEGER);`); err != nil {
+		t.Fatal(err)
+	}
+	before := version()
+	if err := x.Refresh(t.Context(), true, nil); err == nil || !strings.Contains(err.Error(), "measure_pair") {
+		t.Fatalf("expected failed publication after index upgrade, got %v", err)
+	}
+	if version() != before || allRows(t, x, Query{}).Revision != revision {
+		t.Fatal("failed upgrade changed the schema or revision")
+	}
+	if _, err := x.db.Exec(`DROP TABLE measure_pair;
+		CREATE INDEX measure_pair ON facts(model,provider,ts DESC,id,tokens,usd,outcome);`); err != nil {
+		t.Fatal(err)
+	}
+	if refresh() != revision {
+		t.Fatal("unchanged ledger was republished to upgrade the index")
+	}
+	var id, parent, unused int
+	var plan string
+	err := x.db.QueryRow(`EXPLAIN QUERY PLAN SELECT count(*),sum(tokens),sum(usd),count(outcome)
+		FROM facts WHERE ttft>=150 AND tps>0 AND tps<=20`).Scan(&id, &parent, &unused, &plan)
+	if err != nil || !strings.Contains(plan, "COVERING INDEX measure_history") {
+		t.Fatalf("slow-request totals still read details: %s, %v", plan, err)
+	}
+	upgraded := version()
+	if refresh() != revision || version() != upgraded {
+		t.Fatal("current index was rebuilt unnecessarily")
+	}
+}
+
 func TestSessionIncrementalRefresh(t *testing.T) {
 	root := testenv.IsolateAccounts(t)
 	idx := testIndex(t)

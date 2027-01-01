@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"time"
@@ -12,10 +13,12 @@ import (
 
 type windowRun struct {
 	OpenMS, RestoreMS      float64
+	First, Reopen          windowTiming
 	Open, Hidden, Restored []sample
 }
 
 var (
+	errNoTray   = errors.New("tray host missing")
 	user32      = windows.NewLazySystemDLL("user32.dll")
 	findWindow  = user32.NewProc("FindWindowExW")
 	isIconic    = user32.NewProc("IsIconic")
@@ -61,7 +64,7 @@ func (d *desktop) post(window, message, id, event uintptr) error {
 
 // Post the notification-area callback instead of forcing visibility with
 // ShowWindow. This runs each application's normal renderer setup and teardown.
-func (d *desktop) show(ctx context.Context, class string) (uintptr, float64, error) {
+func (d *desktop) trayEvent(class string) (int64, error) {
 	const hwndMessage = ^uintptr(2)
 	var host, id, message uintptr
 	if class == "MyGoWindow" {
@@ -74,31 +77,49 @@ func (d *desktop) show(ctx context.Context, class string) (uintptr, float64, err
 		message = 0x401 // Wails wmUserSystray
 	}
 	if host == 0 {
-		return 0, 0, fmt.Errorf("tray host missing for %s", class)
+		return 0, errNoTray
 	}
 	start := readCounter(gatewayCounter)
 	if err := d.post(host, message, id, 0x202); err != nil { // WM_LBUTTONUP
-		return 0, 0, err
+		return 0, err
+	}
+	return start, nil
+}
+
+func (d *desktop) show(ctx context.Context, class string, duration int, observe bool, timing *windowTiming, response *float64) (uintptr, []sample, error) {
+	start, err := d.trayEvent(class)
+	if err != nil {
+		return 0, nil, err
 	}
 	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		if err := ctx.Err(); err != nil {
-			return 0, 0, err
+			return 0, nil, err
 		}
 		if err := d.alive(); err != nil {
-			return 0, 0, err
+			return 0, nil, err
 		}
 		if window := d.find(0, class, true); window != 0 {
+			if timing.VisibleMS == 0 {
+				timing.VisibleMS = sinceEvent(start)
+				// Observe in parallel so a busy message loop cannot hold up
+				// screen sampling. Stop before sending the close event.
+				if observe {
+					defer d.observe(window, start, timing)()
+				}
+			}
 			// WM_NULL confirms the window thread is answering messages.
 			// It cannot tell us when WebView or MyGo has finished painting.
 			if ok, _, _ := sendTimeout.Call(window, 0, 0, 0, 2, 100, 0); ok != 0 {
-				ms := 1000 * float64(readCounter(gatewayCounter)-start) / float64(gatewayHz)
-				return window, ms, nil
+				*response = sinceEvent(start)
+				fmt.Printf("  visible %.1f ms, responsive %.1f ms\n", timing.VisibleMS, *response)
+				samples, err := d.samplePhase(ctx, class, true, time.Now(), duration)
+				return window, samples, err
 			}
 		}
 		time.Sleep(2 * time.Millisecond)
 	}
-	return 0, 0, fmt.Errorf("%s did not become visible and responsive", class)
+	return 0, nil, fmt.Errorf("%s did not become visible and responsive", class)
 }
 
 func (d *desktop) hide(ctx context.Context, window uintptr) error {
@@ -118,18 +139,13 @@ func (d *desktop) hide(ctx context.Context, window uintptr) error {
 	return d.alive()
 }
 
-func (d *desktop) windowCycle(ctx context.Context, class, mode string, w *windowRun) error {
+func (d *desktop) windowCycle(ctx context.Context, class, mode string, observe bool, w *windowRun) error {
 	openSeconds, hiddenSeconds := 10, 70
 	if mode == "Quick" {
 		openSeconds, hiddenSeconds = 5, 5
 	}
-	window, ms, err := d.show(ctx, class)
-	if err != nil {
-		return err
-	}
-	w.OpenMS = ms
-	fmt.Printf("  open %.1f ms\n", ms)
-	w.Open, err = d.samplePhase(ctx, class, true, time.Now(), openSeconds)
+	window, samples, err := d.show(ctx, class, openSeconds, observe, &w.First, &w.OpenMS)
+	w.Open = samples
 	if err != nil {
 		return err
 	}
@@ -140,12 +156,7 @@ func (d *desktop) windowCycle(ctx context.Context, class, mode string, w *window
 	if err != nil {
 		return err
 	}
-	window, w.RestoreMS, err = d.show(ctx, class)
-	if err != nil {
-		return err
-	}
-	fmt.Printf("  reopen %.1f ms\n", w.RestoreMS)
-	w.Restored, err = d.samplePhase(ctx, class, true, time.Now(), 5)
+	window, w.Restored, err = d.show(ctx, class, 5, observe, &w.Reopen, &w.RestoreMS)
 	if err != nil {
 		return err
 	}

@@ -40,11 +40,12 @@ type desktop struct {
 	updatedStart                         *appupdate.Previous
 	cache                                *stats.Cache
 	refreshPending                       bool
-	workerDone                           chan struct{}
+	indexTask                            *indexTask
 	monitors                             *backend.Monitors
 	noticeSlot                           int
 	tray                                 *mygo.Tray
-	awaitingView                         bool
+	viewWork                             viewWork
+	prepareMainView                      func()
 	trayPanel                            *mygo.Window
 	trayToday                            core.Dataset[stats.Page]
 	trayTimer                            *time.Timer

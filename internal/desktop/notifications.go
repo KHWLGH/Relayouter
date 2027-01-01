@@ -26,18 +26,31 @@ func (d *desktop) AccessRestored() {
 	d.QuotaUpdatedInCache()
 }
 
+func (d *desktop) usesQuota() bool {
+	return d.Section == "01-Usage" && (d.Tab == "额度" || d.Tab == "概览") || d.Section == "02-Requests" && d.Sub == ""
+}
+
 func (d *desktop) QuotaUpdatedInCache() {
-	d.Win.Update(func() {
-		if d.Ctx.Err() != nil {
+	d.Win.Update(d.quotaCacheChanged)
+}
+
+func (d *desktop) quotaCacheChanged() {
+	if d.Ctx.Err() != nil {
+		return
+	}
+	d.QuotaReadAt = time.Time{}
+	d.QuotaHistory.Stale = true
+	if d.trayPanel == nil && len(d.TrayPrefs.Picks) == 0 {
+		if !d.usesQuota() {
 			return
 		}
-		d.QuotaReadAt = time.Time{}
-		d.QuotaHistory.Stale = true
-		usesQuota := d.Section == "01-Usage" && (d.Tab == "额度" || d.Tab == "概览") || d.Section == "02-Requests" && d.Sub == ""
-		if d.trayPanel != nil || len(d.TrayPrefs.Picks) > 0 || !d.awaitingView && usesQuota {
-			d.RefreshQuotaCache()
+		if d.viewWork.hidden {
+			d.viewWork.quota = true
+			return
 		}
-	})
+	}
+	d.viewWork.quota = false
+	d.RefreshQuotaCache()
 }
 
 // Keep only a bounded set of click handlers. Windows may leave a balloon in

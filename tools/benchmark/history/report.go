@@ -36,12 +36,24 @@ type report struct {
 }
 
 type results struct {
+	timings
+	PageAndChart chartTimings `json:"page_and_chart"`
+}
+
+type timings struct {
 	API       string                `json:"api"`
 	FreshPath string                `json:"fresh_path"`
 	Open      samples               `json:"open_and_index,omitempty"`
 	Refresh   samples               `json:"initial_refresh,omitempty"`
 	ToFirst   samples               `json:"fresh_to_first_page"`
 	Pages     map[string]*pageTimes `json:"pages"`
+}
+
+type chartTimings struct {
+	timings
+	Restart       samples `json:"restart_to_first_page"`
+	FreshSequence samples `json:"fresh_sequence"`
+	WarmSequence  samples `json:"warm_sequence"`
 }
 
 type pageTimes struct {
@@ -73,14 +85,14 @@ func newReport(opt options, hash string, cases []scenario) report {
 			"logical_cpus": strconv.Itoa(runtime.NumCPU()), "gomaxprocs": strconv.Itoa(runtime.GOMAXPROCS(0)),
 		},
 		Engines: map[string]*results{
-			relayouter: {
+			relayouter: {timings: timings{
 				API: "stats.Index.Read", Pages: make(map[string]*pageTimes),
 				FreshPath: "stats.Open + Cache.Index + Index.Refresh + first Index.Read",
-			},
-			magpie: {
+			}},
+			magpie: {timings: timings{
 				API: "usageapi.LedgerPageOf", Pages: make(map[string]*pageTimes),
 				FreshPath: "first LedgerPageOf, including lazy setup and per-request provider.Hold, filememo.Hold, sessions.Ask",
-			},
+			}},
 		},
 	}
 	for _, key := range []string{"GOGC", "GOMEMLIMIT"} {
@@ -106,22 +118,45 @@ func newReport(opt options, hash string, cases []scenario) report {
 			}
 		}
 	}
+	for _, engine := range r.Engines {
+		engine.PageAndChart.timings = timings{API: engine.API, FreshPath: engine.FreshPath, Pages: make(map[string]*pageTimes)}
+	}
+	r.Engines[relayouter].PageAndChart.API += " + Index.ReadPlot (model, reuse visible plot for pagination)"
+	r.Engines[relayouter].PageAndChart.FreshPath += " + first Index.ReadPlot"
 	for _, c := range cases {
 		r.Queries = append(r.Queries, c.query)
 		for _, engine := range r.Engines {
 			engine.Pages[c.Name] = &pageTimes{}
+			engine.PageAndChart.Pages[c.Name] = &pageTimes{}
 		}
 	}
 	return r
 }
 
-func (r *report) add(engine string, t trial) {
-	result := r.Engines[engine]
-	if engine == relayouter {
+func (r *report) add(job task, t trial) {
+	engine := r.Engines[job.Engine]
+	result := &engine.timings
+	if job.WithChart {
+		chart := &engine.PageAndChart
+		result = &chart.timings
+		chart.Restart = append(chart.Restart, t.Restart)
+		// Sum one entire pass before computing percentiles across passes.
+		fresh := t.Open + t.Refresh
+		warm := make(samples, job.Repeat)
+		for i, ns := range t.First {
+			fresh += ns
+			for pass, elapsed := range t.Warm[i] {
+				warm[pass] += elapsed
+			}
+		}
+		chart.FreshSequence = append(chart.FreshSequence, fresh)
+		chart.WarmSequence = append(chart.WarmSequence, warm...)
+	}
+	if job.Engine == relayouter {
 		result.Open = append(result.Open, t.Open)
 		result.Refresh = append(result.Refresh, t.Refresh)
 	}
-	result.ToFirst = append(result.ToFirst, t.Open+t.Refresh+t.First[0])
+	result.ToFirst = append(result.ToFirst, t.timeToFirst())
 	for i, c := range r.Queries {
 		p := result.Pages[c.Name]
 		p.First = append(p.First, t.First[i])
