@@ -23,28 +23,34 @@ func (d *Library) newSkill(lib *ResourceLibrary) {
 	dir := d.projectFilter
 	options := installTargets(lib, "技能", dir)
 	initial := chosenAgents(options)
+	validate := func() string {
+		return skillDraftIssue(lib, name, description, dir, chosenAgents(options))
+	}
 	d.Host.PromptSheet(&core.Sheet{Title: "新建技能", Submit: "创建", Dirty: func() bool {
 		return name != "" || description != "" || !slices.Equal(initial, chosenAgents(options))
-	}, Body: func(c *ui.Context) {
-		installScope(c, dir, chosenAgents(options))
+	}, Validate: validate, Body: func(c *ui.Context) {
+		widgets.DetailHeader(c, "技能", "创建 SKILL.md", "创建后可继续编辑技能正文和使用步骤。", "")
 		widgets.Input(c, "技能名称", "例如 code-review", &name)
-		widgets.Area(c, "说明", &description, 165)
+		widgets.FormSection(c, "使用条件", "说明技能能做什么、什么时候使用。客户端会据此判断是否加载技能。")
+		widgets.Area(c, "说明", &description, 118)
+		widgets.Label(c, fmt.Sprintf("%d / 1024 字", skillDescriptionSize(description)), 13, widgets.Body).FillWidth().TextAlign(ui.End).MarginTop(5)
 		pickAgents(c, options)
+		installScope(c, dir, chosenAgents(options))
 	}, Apply: func(ctx context.Context) (string, error) {
-		if strings.TrimSpace(name) == "" || strings.TrimSpace(description) == "" {
-			return "", fmt.Errorf("请填写技能名称和说明")
+		if issue := validate(); issue != "" {
+			return "", errors.New(issue)
 		}
 		ids := chosenAgents(options)
-		name = strings.TrimSpace(name)
+		key := strings.TrimSpace(name)
 		create := func() (*library.Result, error) {
 			global := ids
 			if dir != "" {
 				global = []string{}
 			}
-			return library.CreateSkill(name, description, global)
+			return library.CreateSkill(key, description, global)
 		}
 		if dir != "" {
-			return changeResult("", lib.createInProject(ctx, "技能", dir, name, ids, create))
+			return changeResult("", lib.createInProject(ctx, "技能", dir, key, ids, create))
 		}
 		if err := bundleCurrent(ctx, lib); err != nil {
 			return "", err
@@ -118,29 +124,64 @@ func (d *Library) editSkill(name, file string) {
 		external := linkedSkill(name)
 		canUpdate := !external && skill.Bundle == "" && remoteSkill(skill)
 		original := strings.ReplaceAll(f.Text, "\r\n", "\n")
-		value := original
-		return &core.Sheet{Back: true, Title: name, Width: 815, Dirty: func() bool { return value != original }, Body: func(c *ui.Context) {
+		value, draft := original, original
+		source := "资源库技能"
+		switch {
+		case external:
+			source = "外部链接"
+		case skill.Bundle != "":
+			source = "插件包技能"
+		case canUpdate:
+			source = "仓库技能"
+		}
+		subtitle := fmt.Sprintf("%d 个文本文件 · %s", len(f.Files), skillAssignmentNote(skill))
+		status := widgets.EnabledText(!skill.OffHere)
+		files := widgets.Values(f.Files)
+		return &core.Sheet{Back: true, Title: name, Width: 815, Dirty: func() bool { return value != original }, Validate: func() string {
+			if len(value) > 1<<20 {
+				return "技能文件不得超过 1 MB"
+			}
+			return ""
+		}, Body: func(c *ui.Context) {
+			state := status
+			if value != original {
+				state = "未保存"
+			}
+			widgets.DetailHeader(c, "技能", source, subtitle, state)
+			if external {
+				widgets.Paragraph(c, "保存会直接修改链接指向的来源文件。")
+			}
 			widgets.Row(c, 36).Gap(8).Children(func() {
-				if lib := d.Shelf.Data; lib != nil {
-					widgets.Button(c, "技能设置", false, func() { d.skillSettings(lib, name) }).Disabled(value != original)
-				}
-				if external {
-					widgets.Flex(widgets.Label(c, "外部链接，保存将修改来源文件", 13, widgets.Body))
+				if value != original {
+					widgets.Button(c, "还原原文", false, func() { draft, value = value, original })
+					widgets.Flex(widgets.Label(c, "保存后可继续切换文件", 13, widgets.Body))
 					return
 				}
-				widgets.IconButton(c, "export", "导出技能", false, func() { d.exportSkill(name) }).Disabled(value != original)
+				if lib := d.Shelf.Data; lib != nil {
+					widgets.Button(c, "技能设置", false, func() { d.skillSettings(lib, name) })
+				}
+				if external {
+					return
+				}
+				widgets.Button(c, "导出技能", false, func() { d.exportSkill(name) })
 				if canUpdate {
-					widgets.IconButton(c, "refresh", "查看更新", false, func() {
+					widgets.Button(c, "查看更新", false, func() {
 						d.viewSkillUpdate(name)
-					}).Disabled(value != original)
+					})
 				}
 			})
-			widgets.Area(c, f.File, &value, 440)
-			if value != original {
-				widgets.Paragraph(c, "请先保存编辑，再切换文件、导出或查看更新。")
-				return
+			if len(files) > 5 && value == original {
+				widgets.SelectValue(c, "切换技能文件", f.File, files, func(next string) {
+					if next != f.File {
+						d.editSkill(name, next)
+					}
+				}).FillWidth().MarginTop(12)
 			}
-			if len(f.Files) > 1 {
+			widgets.Area(c, f.File, &value, 380)
+			if value == original && draft != original {
+				widgets.Button(c, "恢复编辑", false, func() { value, draft = draft, original }).MarginTop(8)
+			}
+			if value == original && len(files) > 1 && len(files) <= 5 {
 				widgets.SectionLabel(c, "其他文件")
 				for _, path := range f.Files {
 					if path != f.File {
@@ -148,7 +189,10 @@ func (d *Library) editSkill(name, file string) {
 					}
 				}
 			}
-		}, Apply: func(context.Context) (string, error) {
+		}, Apply: func(ctx context.Context) (string, error) {
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
 			if value == original {
 				return "技能文件未修改", nil
 			}

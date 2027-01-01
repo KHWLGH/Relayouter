@@ -140,13 +140,33 @@ func (d *Library) trashRow(c *ui.Context, lib *ResourceLibrary, r Resource) {
 	} else if r.trash.Pending {
 		note = "移入中断，请恢复原文件"
 	}
-	widgets.Row(c, 56).Gap(5).Children(func() {
-		widgets.Flex(widgets.Action(c, "查看回收记录 "+r.Name, restore)).Disabled(r.trash.Purging || d.Saving || d.Shelf.Busy).Height(49).PaddingX(5).Justify(ui.Start).Children(func() {
+	if d.trashOrder != "" && d.resourceFilter == "" {
+		note = r.kindLabel(r.trash.Kind) + "  ·  " + note
+	}
+	sel := &d.trashSelection
+	row := widgets.Row(c, 56).Gap(5)
+	if sel.Has(r.trash.ID) {
+		row.Background(widgets.Shade)
+	}
+	row.Children(func() {
+		sel.Checkbox(c, r.trash.ID, r.Name)
+		item := widgets.Flex(widgets.Action(c, "查看回收记录 "+r.Name, nil))
+		item.OnClick(func() {
+			mods := item.ClickModifiers()
+			if sel.Count() > 0 || mods&(ui.Shift|ui.Cmd) != 0 || r.trash.Purging {
+				sel.Pick(r.trash.ID, !sel.Has(r.trash.ID), mods&ui.Shift != 0)
+			} else {
+				restore()
+			}
+		}).Disabled(d.Saving || d.Shelf.Busy).Height(49).PaddingX(5).Justify(ui.Start).Children(func() {
 			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 				widgets.Tip(c, widgets.Label(c, r.Name, 15, widgets.Ink).FontWeight(600), r.Name)
 				widgets.Tip(c, widgets.Label(c, note, 13, widgets.Body), note)
 			})
 		})
+		if sel.Count() > 0 {
+			return
+		}
 		widgets.Button(c, "恢复", false, restore).Disabled(r.trash.Purging || d.Saving || d.Shelf.Busy)
 		widgets.IconButton(c, "trash", "彻底删除", false, func() {
 			text := "永久删除本机回收站中的" + r.kindLabel(r.trash.Kind) + "「" + r.Name + "」及其回收文件。"

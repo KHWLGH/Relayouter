@@ -37,6 +37,7 @@ type ProviderInfo struct {
 	keyLimits                            map[string]provider.SpendCap
 	budgetCount                          int
 	allowedAgents, assignedAgents        int
+	trafficSummary                       string
 	fallbacks, globalFallbacks           int
 	accounts                             []provider.Login
 	Models                               []widgets.Item
@@ -45,8 +46,10 @@ type ProviderInfo struct {
 	Allowed                              map[string]bool
 	matched, noAPI, accountAdded         map[string]bool
 	listsOff, privateHost                bool
+	marksKinds                           bool
 	contexts, outputs                    map[string]int
 	aliases                              map[string]string
+	accountLanes                         map[string]string
 	Mode                                 string
 	plugin                               bool
 	CanDetectProtocol                    bool
@@ -72,6 +75,7 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 		info.CanDetectProtocol = p.Account == nil && provider.Preset(p.Preset) == nil && !p.IsVertex() && !p.IsRemoteMagpie()
 		info.privateHost = containsCredential(&p, info.Host)
 		info.allowedAgents, info.assignedAgents = len(p.OnlyAgents), len(p.AgentAccounts)
+		info.trafficSummary = trafficSummary(&p)
 		info.fallbacks = len(p.Fallback)
 		info.globalFallbacks = len(provider.Fallbacks(p)) - info.fallbacks
 		info.offUntil = p.OffUntilAt()
@@ -423,6 +427,7 @@ func (d *Manager) providerRouting(c *ui.Context, p ProviderInfo) {
 	ui.Column(c).FillWidth().Shrink(0).Background(widgets.Soft).Radius(7).Padding(2, 4).Children(func() {
 		d.agentAccessRow(c, p)
 		d.fallbackRow(c, p)
+		d.providerRule(c, "clock", "并发与排队", p.trafficSummary, "限制每个账号或密钥的并发请求、同时使用的数量与排队时间", func() { d.editTraffic(p) })
 		d.providerRule(c, "网关密钥", "网关密钥授权", "", "选择可调用此供应商的网关密钥", func() { d.ProviderKeyAccess(p) })
 		d.providerRule(c, "switch", "代理管理", "供所有供应商使用", "管理命名代理和故障切换组", d.ManageProxies)
 	})

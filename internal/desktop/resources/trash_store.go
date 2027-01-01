@@ -324,20 +324,35 @@ func (lib *ResourceLibrary) recycleOne(kind string, r Resource) error {
 func (lib *ResourceLibrary) restore(r Resource, withProjects bool) error {
 	trashMu.Lock()
 	defer trashMu.Unlock()
-	raw, err := lib.current()
+	cursor := &ResourceLibrary{dir: lib.dir, revision: lib.revision}
+	e, err := cursor.restoreOne(r, withProjects)
 	if err != nil {
 		return err
+	}
+	syncErr := syncCommitted(e.Parts[0].Kind, "已恢复")
+	if err := cursor.finishRestore(r, e); err != nil {
+		return err
+	}
+	return syncErr
+}
+
+// Like recycleOne, this works on a private revision cursor with trashMu held.
+// Sync only after the last commit so Magpie can reconcile all assignments once.
+func (lib *ResourceLibrary) restoreOne(r Resource, withProjects bool) (*trashRecord, error) {
+	raw, err := lib.current()
+	if err != nil {
+		return nil, err
 	}
 	e, err := lib.record(r)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if e.filename == purgingFile {
-		return errors.New("彻底删除已开始，部分文件可能已清理，请继续彻底删除")
+		return nil, errors.New("彻底删除已开始，部分文件可能已清理，请继续彻底删除")
 	}
 	saved, err := decodeLibrary(raw)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	next := raw
 	// An interrupted removal may have moved only some files and left the
@@ -345,14 +360,17 @@ func (lib *ResourceLibrary) restore(r Resource, withProjects bool) error {
 	if e.filename != pendingFile || e.Before != lib.revision {
 		next, err = e.apply(saved, raw, true, withProjects)
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
-	dir := filepath.Join(trashDir(), e.ID)
 	if err := e.commitChange(lib, next, true); err != nil {
-		return err
+		return nil, err
 	}
-	syncErr := syncCommitted(e.Parts[0].Kind, "已恢复")
+	lib.revision = sha256.Sum256(next)
+	return e, nil
+}
+
+func (lib *ResourceLibrary) finishRestore(r Resource, e *trashRecord) error {
 	// Native sync can withdraw a service whose providing plugin or remote
 	// hub is gone. In that case keep its only recoverable definition.
 	if e.Parts[0].Kind == "MCP 服务" {
@@ -360,10 +378,14 @@ func (lib *ResourceLibrary) restore(r Resource, withProjects bool) error {
 			return committedIssue("同步后未找到该服务，已保留回收站记录。请检查关联插件或远程服务")
 		}
 	}
-	if err := discardRecord(dir, e.filename); err != nil {
+	current, err := lib.record(r)
+	if err != nil || current.filename != e.filename {
+		return committedIssue("资源已恢复，回收站记录发生变化，已保留")
+	}
+	if err := discardRecord(filepath.Join(trashDir(), e.ID), e.filename); err != nil {
 		return committedIssue("资源已恢复，回收站记录清理失败")
 	}
-	return syncErr
+	return nil
 }
 
 func (lib *ResourceLibrary) purge(r Resource) error {

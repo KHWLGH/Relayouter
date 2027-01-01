@@ -18,6 +18,7 @@ import (
 type pluginRuntimeSnapshot struct {
 	flagged    map[string]plugin.Malware
 	lastErrors map[string]string
+	clashes    map[string][]plugin.Clash
 }
 
 // LastLoaded validates the saved report against plugins.json. It can come
@@ -25,6 +26,7 @@ type pluginRuntimeSnapshot struct {
 func cachedPluginRuntime() pluginRuntimeSnapshot {
 	s := pluginRuntimeSnapshot{flagged: plugin.Flagged(), lastErrors: make(map[string]string)}
 	if loaded, ok := plugin.LastLoaded(); ok {
+		s.clashes = plugin.Clashes(loaded)
 		for _, item := range loaded {
 			if issue := pluginLoadError(item); issue != "" {
 				s.lastErrors[item.Spec] = issue
@@ -96,6 +98,7 @@ func readHostPlugins(ctx context.Context) ([]plugin.Loaded, error) {
 type pluginRuntimeReport struct {
 	status, hooks, skills string
 	failed                bool
+	clashes               []plugin.Clash
 }
 
 func (i *pluginInfo) runtimeEntry(ctx context.Context) (plugin.Entry, error) {
@@ -132,6 +135,7 @@ func (i *pluginInfo) checkRuntime(ctx context.Context, load func(context.Context
 		report := &pluginRuntimeReport{status: pluginLoadError(item)}
 		report.failed = report.status != ""
 		if !report.failed {
+			report.clashes = plugin.Clashes(loaded)[entry.Spec]
 			report.status = "宿主已加载此插件"
 			if i.hookFile != "" {
 				report.hooks = pluginHookStatus(plugin.GatewayStates(ctx), entry.Spec)

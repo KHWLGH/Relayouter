@@ -41,7 +41,7 @@ func openTestMarket(t *testing.T) (*pluginMarket, *marketProbe) {
 	m.catalog.Data = &marketResults{}
 	m.github.Data = &marketResults{}
 	m.hits.Data = &marketResults{}
-	m.installed.Data = &map[string]bool{"previous": true}
+	m.installed.Data = &marketInstalls{"previous": {}}
 	m.checks.Data = &plugin.VersionChecks{At: time.Date(2026, 1, 2, 11, 30, 0, 0, time.Local)}
 	for i := range 14 {
 		name := fmt.Sprintf("audit-%02d", i)
@@ -170,6 +170,7 @@ func TestPluginMarketConfirmationExit(t *testing.T) {
 				item := marketItem{spec: "audit-01", market: m}
 				d.promptPluginInstall(&item, item.spec, &skillscan.Report{})
 			default:
+				m.tab = "检查更新"
 				m.confirmPluginUpgrade(m.checks.Data.Plugins[0])
 			}
 			s := h.sheet
@@ -186,9 +187,9 @@ func TestPluginMarketConfirmationExit(t *testing.T) {
 				d.Sub = "Magpie 设置"
 			}
 			h.flush()
-			if exit == "scan" {
+			if exit == "scan" || exit == "commit" {
 				if h.sheet == nil || h.sheet.Title != "插件市场" {
-					t.Fatal("scan confirmation lost market origin")
+					t.Fatal("confirmation lost market origin")
 				}
 			} else if h.sheet != next {
 				t.Fatal("market reopened over another action")

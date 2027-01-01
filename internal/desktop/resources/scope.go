@@ -271,7 +271,7 @@ func (d *Library) filtered(kind string, lib *ResourceLibrary, items []Resource) 
 		case "off":
 			inScope = r.exceptionIn(d.AgentFilter, d.projectFilter)
 		}
-		if inScope && lib.matches(r, d.ResourceQuery) {
+		if inScope && (lib.matches(r, d.ResourceQuery) || kind == "技能" && !lib.skillTexts.original && widgets.Matches(d.ResourceQuery, lib.skillTexts.byText[r.Note])) {
 			shown = append(shown, r)
 		}
 	}

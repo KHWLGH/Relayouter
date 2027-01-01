@@ -253,6 +253,7 @@ func (d *Manager) keyDetailsSheet(p ProviderInfo, k provider.KeyInfo, live *prov
 		protocols = append(slices.Clone(protocols), widgets.NamedValue{Value: proto, Name: "保留原有协议"})
 	}
 	options := d.keySettings(p, k, live)
+	lane := laneLabel(live, k.ID, live.Concurrency())
 	query := failedKeyQuery(p.ID, k.ID)
 	var history core.Dataset[stats.Page]
 	originalWeight := k.Weight
@@ -309,6 +310,12 @@ func (d *Manager) keyDetailsSheet(p ProviderInfo, k provider.KeyInfo, live *prov
 		})
 		widgets.Rule(c)
 		d.keyFailureLink(c, query, &history, canLeave)
+		widgets.LinkRow(c, "并发上限", lane, func() {
+			if canLeave() {
+				target := keyTarget{info: p, key: k, ref: k.ID}
+				d.editLane(target, target.keyName())
+			}
+		})
 		limit := "设置每日、每月或累计上限"
 		if value, ok := p.keyLimits[k.ID]; ok {
 			limit = limitLabel(value)

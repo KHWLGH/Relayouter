@@ -2,6 +2,7 @@ package preferences
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -19,20 +20,48 @@ type pluginMarket struct {
 	search                func(context.Context, string) ([]plugin.Hit, error)
 	afterClose            func(func())
 	tab, query, kind      string
+	scope, order          string
 	catalog, github, hits core.Dataset[marketResults]
-	installed             core.Dataset[map[string]bool]
+	installed             core.Dataset[marketInstalls]
 	checks                core.Dataset[plugin.VersionChecks]
 	list                  ui.ListState
 	updates               ui.ScrollState
+	updateReport          []string
 	detail                *marketDetail
 }
 
 type marketItem struct {
 	spec, title, source, kind string
 	summary, keywords, owner  string
+	icon, replaces            string
+	providers                 []string
+	stars                     int
+	pushed                    time.Time
 	npm                       plugin.NPM
 	malware                   *plugin.Malware
 	market                    *pluginMarket // set only on the detail's install action
+}
+
+type marketInstall struct {
+	icon string
+	off  bool
+}
+
+type marketInstalls map[string]marketInstall
+
+func (m *pluginMarket) local(spec string) marketInstall {
+	if m.installed.Data == nil {
+		return marketInstall{}
+	}
+	return (*m.installed.Data)[strings.ToLower(spec)]
+}
+
+func (m *pluginMarket) has(spec string) bool {
+	if m.installed.Data == nil {
+		return false
+	}
+	_, ok := (*m.installed.Data)[strings.ToLower(spec)]
+	return ok
 }
 
 type marketResults struct {
@@ -50,6 +79,14 @@ var marketKinds = []widgets.NamedValue{
 	{Value: "privacy", Name: "隐私"},
 	{Value: "hooks", Name: "Hooks"},
 	{Value: "unknown", Name: "其他"},
+}
+
+var marketScopes = []widgets.NamedValue{
+	{Name: "全部状态"}, {Value: "new", Name: "未安装"}, {Value: "installed", Name: "已安装"},
+}
+
+var marketOrders = []widgets.NamedValue{
+	{Name: "默认排序"}, {Value: "name", Name: "按名称"}, {Value: "installed", Name: "已安装优先"},
 }
 
 var marketIcons = map[string]string{
@@ -87,10 +124,11 @@ func readMarket(ctx context.Context, refresh bool) (*marketResults, error) {
 		if l.Community {
 			source = "Magpie 社区"
 		}
+		npm := known[l.Package]
 		results.items = append(results.items, marketItem{
 			spec: l.Package, title: l.Name, source: source, kind: marketKind(l.Kind),
 			summary: marketSummary(l.Summary), keywords: strings.Join(l.Providers, " ") + " " + l.Replaces,
-			npm: known[l.Package],
+			icon: pluginIcon(l.Icon, npm.Icon), npm: npm, replaces: l.Replaces, providers: l.Providers,
 		})
 	}
 	return results, ctx.Err()
@@ -114,6 +152,7 @@ func readGitHubMarket(ctx context.Context, refresh bool) (*marketResults, error)
 		results.items = append(results.items, marketItem{
 			spec: r.Spec, title: widgets.Fallback(r.Name, r.Repo), source: "GitHub", kind: marketKind(r.Kind),
 			summary: marketSummary(r.Summary), keywords: r.Package, owner: r.Owner,
+			icon: pluginIcon(r.Icon), stars: r.Stars, pushed: r.Pushed,
 			npm: plugin.NPM{Version: r.Version, Description: r.Description, Repository: r.Repo,
 				License: widgets.Fallback(r.License, r.PkgLicense), BanRisk: r.BanRisk},
 		})
@@ -143,6 +182,7 @@ func (m *pluginMarket) searchNPM() {
 			}
 			results.items = append(results.items, marketItem{
 				spec: h.Package, title: h.Package, source: "npm", kind: kind, npm: h.NPM, malware: h.Malware,
+				icon: pluginIcon(h.NPM.Icon),
 			})
 		}
 		return results, nil
@@ -157,11 +197,11 @@ func (m *pluginMarket) source() *core.Dataset[marketResults] {
 }
 
 func (m *pluginMarket) load(refresh bool) {
+	core.LoadData(m.editor.Runtime, &m.installed, refresh, marketInstalled)
 	if m.tab == "检查更新" {
 		m.checkUpdates(refresh)
 		return
 	}
-	core.LoadData(m.editor.Runtime, &m.installed, refresh, marketInstalled)
 	read := readMarket
 	if m.tab == "GitHub" {
 		read = readGitHubMarket
@@ -201,16 +241,20 @@ func (m *pluginMarket) dismiss() {
 
 // A command can open the market before Settings has ever been visited.
 // Use package names, including those installed from local directories.
-func marketInstalled(ctx context.Context) (*map[string]bool, error) {
+func marketInstalled(ctx context.Context) (*marketInstalls, error) {
 	list, err := plugin.LoadNow()
 	if err != nil {
 		return nil, err
 	}
-	names := make(map[string]bool, len(list.Plugins))
+	names := make(marketInstalls, len(list.Plugins))
 	for _, e := range list.Plugins {
-		names[plugin.PackageName(e.Spec)] = true
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		state := marketInstall{icon: installedPluginIcon(e.Spec), off: e.Off}
+		names[strings.ToLower(plugin.PackageName(e.Spec))] = state
 		if repo := githubPluginName(e.Spec); repo != "" {
-			names[repo] = true
+			names[repo] = state
 		}
 	}
 	return &names, ctx.Err()
@@ -298,31 +342,22 @@ func (m *pluginMarket) body(c *ui.Context) {
 			Disabled(m.hits.Busy || utf8.RuneCountInString(strings.TrimSpace(m.query)) < 2)
 	})
 	items := m.filtered()
-	widgets.Row(c, 36).Gap(8).Children(func() {
-		ui.ButtonBase(c.Key("插件类别")).Label("插件类别").Cursor(ui.CursorPointer).Height(28).Gap(5).PaddingX(4).
-			PopoverMenuButton(func(menu *ui.Menu) {
-				for _, kind := range marketKinds {
-					if menu.Item(kind.Name).ID(kind.Name).Chosen() {
-						m.kind = kind.Value
-						m.list.ScrollTo(0, ui.Start)
-					}
-				}
-			}).Children(func() {
-			widgets.Label(c, widgets.NameOf(marketKinds, m.kind), 13, widgets.Ink)
-			ui.Icon(c, widgets.DownIcon).Size(14, 14).TextColor(widgets.Body)
-		})
-		status := widgets.Number(len(items)) + " 个插件"
+	widgets.Row(c, 40).Gap(5).Children(func() {
+		m.picker(c, "插件类别", &m.kind, marketKinds)
+		m.picker(c, "安装状态", &m.scope, marketScopes)
+		m.picker(c, "排序方式", &m.order, marketOrders)
+		status := widgets.Number(len(items)) + " 项"
 		switch {
 		case m.hits.Busy:
 			status = "正在搜索 npm…"
 		case m.source().Busy:
 			status = "正在读取" + m.tab + "…"
 		case m.hits.Data != nil:
-			status += "（含 npm 结果）"
+			status += " · 含 npm"
 		case m.query != "" && utf8.RuneCountInString(strings.TrimSpace(m.query)) < 2:
 			status = "搜索 npm 至少需要两个字符"
 		}
-		widgets.Flex(widgets.Label(c, status, 12, widgets.Body)).TextAlign(ui.End)
+		widgets.Tip(c, widgets.Flex(widgets.Label(c, status, 12, widgets.Body)).TextAlign(ui.End), status)
 	})
 	widgets.Rule(c)
 	source := m.source()
@@ -342,9 +377,9 @@ func (m *pluginMarket) body(c *ui.Context) {
 		})
 	}
 	if len(items) == 0 && !source.Busy && !m.hits.Busy && issue == "" && m.hits.Issue == "" {
-		if m.query != "" || m.kind != "" {
+		if m.query != "" || m.kind != "" || m.scope != "" {
 			pluginEmpty(c, "没有匹配的插件", "清除筛选", func() {
-				m.kind, m.query = "", ""
+				m.kind, m.query, m.scope = "", "", ""
 				m.queryChanged()
 			})
 		} else {
@@ -354,6 +389,24 @@ func (m *pluginMarket) body(c *ui.Context) {
 	}
 	widgets.List(c.Key("市场结果"), &m.list, len(items), func(i int) {
 		m.row(c, *items[i])
+	})
+}
+
+func (m *pluginMarket) picker(c *ui.Context, label string, value *string, choices []widgets.NamedValue) {
+	b := ui.ButtonBase(c.Key(label)).Label(label).Cursor(ui.CursorPointer).Height(28).Gap(4).PaddingX(5).Radius(5).Shrink(0)
+	if b.Hovered() || *value != "" {
+		b.Background(widgets.Shade)
+	}
+	b.PopoverMenuButton(func(menu *ui.Menu) {
+		for _, option := range choices {
+			if menu.Item(option.Name).ID(option.Name).Checked(option.Value == *value).Chosen() {
+				*value = option.Value
+				m.list.ScrollTo(0, ui.Start)
+			}
+		}
+	}).Children(func() {
+		widgets.Label(c, widgets.NameOf(choices, *value), 13, widgets.Ink)
+		ui.Icon(c, widgets.DownIcon).Size(14, 14).TextColor(widgets.Body)
 	})
 }
 
@@ -374,7 +427,7 @@ func (m *pluginMarket) filtered() []*marketItem {
 			if m.kind != "" && p.kind != m.kind || query == "" && p.source == "作者发布" {
 				continue
 			}
-			if !widgets.Matches(query, p.title, p.spec, p.summary, p.keywords, p.npm.Description, p.npm.Publisher, p.npm.Repository, widgets.NameOf(marketKinds, p.kind)) {
+			if !widgets.Matches(query, p.title, p.spec, p.summary, p.keywords, p.owner, p.npm.Description, p.npm.Publisher, p.npm.Repository, widgets.NameOf(marketKinds, p.kind)) {
 				continue
 			}
 			if _, ok := seen[p.spec]; !ok {
@@ -388,6 +441,7 @@ func (m *pluginMarket) filtered() []*marketItem {
 			hit := &m.hits.Data.items[j]
 			if i, ok := seen[hit.spec]; ok {
 				merged := items[i].withMetadata(hit.npm)
+				merged.icon = widgets.Fallback(merged.icon, hit.icon)
 				merged.malware = hit.malware
 				items[i] = &merged
 			} else if m.kind == "" || hit.kind == m.kind {
@@ -395,6 +449,28 @@ func (m *pluginMarket) filtered() []*marketItem {
 				items = append(items, hit)
 			}
 		}
+	}
+	if m.scope != "" && m.installed.Data != nil {
+		items = slices.DeleteFunc(items, func(p *marketItem) bool {
+			return m.has(p.spec) != (m.scope == "installed")
+		})
+	}
+	switch m.order {
+	case "name":
+		slices.SortStableFunc(items, func(a, b *marketItem) int {
+			return strings.Compare(strings.ToLower(widgets.Fallback(a.title, a.spec)), strings.ToLower(widgets.Fallback(b.title, b.spec)))
+		})
+	case "installed":
+		slices.SortStableFunc(items, func(a, b *marketItem) int {
+			left, right := m.has(a.spec), m.has(b.spec)
+			if left == right {
+				return 0
+			}
+			if left {
+				return -1
+			}
+			return 1
+		})
 	}
 	return items
 }
@@ -417,28 +493,46 @@ func (p marketItem) blocked() string {
 
 func (m *pluginMarket) row(c *ui.Context, p marketItem) {
 	status := p.npm.Version
-	if m.installed.Data != nil && (*m.installed.Data)[strings.ToLower(p.spec)] {
+	local := m.local(p.spec)
+	if local.off {
+		status = "已停用"
+	} else if m.has(p.spec) {
 		status = "已安装"
 	} else if p.blocked() != "" {
 		status = "不可安装"
 	}
 	title := widgets.Fallback(p.title, p.spec)
-	widgets.Action(c, "市场详情 "+p.spec, func() { m.openDetail(p) }).FillWidth().Height(76).PaddingX(6).Gap(11).Children(func() {
-		pluginMark(c, marketIcons[p.kind])
-		widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
-			widgets.Tip(c, widgets.Label(c, title, 14, widgets.Ink).FillWidth().FontWeight(650), title)
+	widgets.Action(c, "市场详情 "+p.spec, func() { m.openDetail(p) }).FillWidth().Height(82).PaddingX(6).Gap(11).Children(func() {
+		pluginMark(c, widgets.Fallback(local.icon, p.icon), marketIcons[p.kind])
+		widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
+			widgets.Row(c, 22).Gap(8).Children(func() {
+				widgets.Tip(c, widgets.Flex(widgets.Label(c, title, 15, widgets.Ink)).FontWeight(650), title)
+				if status != "" {
+					if m.has(p.spec) || p.blocked() != "" {
+						ui.Box(c).Height(21).PaddingX(7).Radius(5).Background(widgets.Soft).Center().Children(func() {
+							widgets.Label(c, status, 12, widgets.Ink)
+						})
+					} else {
+						widgets.Tip(c, widgets.Label(c, status, 12, widgets.Body).MaxWidth(80).Shrink(0), status)
+					}
+				}
+			})
 			if summary := widgets.Fallback(p.summary, p.npm.Description); summary != "" {
 				widgets.Tip(c, widgets.Label(c, summary, 13, widgets.Body).FillWidth(), summary)
 			}
-			meta := widgets.NameOf(marketKinds, p.kind) + "  " + p.source
-			if title != p.spec {
-				meta += "  " + p.spec
+			meta := widgets.NameOf(marketKinds, p.kind) + "  ·  " + p.source
+			if p.source == "GitHub" {
+				meta += "  ·  " + widgets.Number(p.stars) + " Stars"
+			} else if p.npm.Weekly > 0 {
+				meta += "  ·  周下载 " + widgets.Number(p.npm.Weekly)
+			}
+			if p.owner != "" {
+				meta += "  ·  " + p.owner
+			} else if title != p.spec {
+				meta += "  ·  " + p.spec
 			}
 			widgets.Tip(c, widgets.Label(c, meta, 12, widgets.Body).FillWidth(), meta)
 		})
-		if status != "" {
-			widgets.Tip(c, widgets.Label(c, status, 12, widgets.Body).MaxWidth(92).Shrink(0), status)
-		}
 		widgets.Icon(c, "next", 16, widgets.Body)
 	})
 	widgets.Rule(c)

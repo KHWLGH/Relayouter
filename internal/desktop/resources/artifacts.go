@@ -165,7 +165,7 @@ func (d *Library) Artifacts(c *ui.Context, art *ArtCollection) {
 				address := gateway.ArtifactLocalURL(id, version)
 				d.Win.Update(func() {
 					if err := mygo.Shell.OpenExternal(address); err != nil {
-						d.Tell(core.ErrorText(err))
+						d.ReportError(err)
 					}
 				})
 			}()

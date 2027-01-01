@@ -154,7 +154,8 @@ func TestKeySettingsConcurrentChanges(t *testing.T) {
 	}
 }
 
-func TestKeySettingsSubscriptionProxy(t *testing.T) {
+func subscriptionSettingsFixture(t *testing.T) (*provider.Provider, ProviderInfo) {
+	t.Helper()
 	testenv.IsolateAccounts(t)
 	widgets.LoadDesign()
 	if err := os.MkdirAll(settings.Dir(), 0700); err != nil {
@@ -182,6 +183,12 @@ func TestKeySettingsSubscriptionProxy(t *testing.T) {
 	if len(info.accounts) != 2 {
 		t.Fatal("missing subscription account")
 	}
+	return p, info
+}
+
+func TestKeySettingsSubscriptionProxy(t *testing.T) {
+	p, info := subscriptionSettingsFixture(t)
+	id := p.ID
 	account := info.accounts[1]
 	h := &providerEditorHost{t: t}
 	d := Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}

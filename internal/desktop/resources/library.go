@@ -33,6 +33,9 @@ type ResourceLibrary struct {
 	remote      []string
 	omp         *library.OmpPlugins
 	canRegroup  bool
+	skillTexts  translations
+	skillOrder  string
+	skillRows   []Resource
 	revision    [32]byte
 	dir         string
 	trashError  string
@@ -52,6 +55,8 @@ type Resource struct {
 	bundleKind string
 	native     *nativeItem
 	group      string
+	origin     string
+	originRank int
 	mark       ui.ImageSource
 	toolTerms  string
 	model      string
@@ -162,17 +167,21 @@ func ReadLibrary(ctx context.Context) (*ResourceLibrary, error) {
 		}
 		out.Categories[kind] = append(out.Categories[kind], row)
 	}
-	groups := map[string]string{}
-	for _, group := range saved.SkillGroups {
+	groups := map[string]int{}
+	for index, group := range saved.SkillGroups {
 		for _, name := range group.Skills {
-			groups[name] = group.Name
+			groups[name] = index
 		}
 	}
 	for _, v := range saved.Skills {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		r := Resource{Name: v.Name, Note: v.Note, Agents: v.Agents, disabled: v.OffHere, bundle: v.Bundle, group: groups[v.Name], external: linkedSkill(v.Name)}
+		r := Resource{Name: v.Name, Note: v.Note, Agents: v.Agents, disabled: v.OffHere, bundle: v.Bundle, external: linkedSkill(v.Name)}
+		r.origin, r.originRank = skillOrigin(v)
+		if i, ok := groups[v.Name]; ok {
+			r.group, r.originRank = saved.SkillGroups[i].Name, i-len(saved.SkillGroups)
+		}
 		r.returnable = v.Bundle == "" && v.Home != nil && (v.Home.Dir != "" || r.external && len(v.Home.Entries) > 0)
 		if v.Bundle == "" && v.Source == nil {
 			out.canRegroup = true
@@ -187,8 +196,8 @@ func ReadLibrary(ctx context.Context) (*ResourceLibrary, error) {
 		note := v.Transport
 		if v.Hub == library.HubDirect {
 			note += "（直连）"
-		} else if saved.MCPHub {
-			note += "（通过 Hub 连接）"
+		} else if saved.MCPHub && !v.Hidden && len(v.Agents) > 0 {
+			note += "（优先使用 Hub）"
 		}
 		if v.Note != "" {
 			if note != "" {
@@ -336,6 +345,9 @@ func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 			return
 		}
 		items := lib.Categories[kind]
+		if kind == "技能" {
+			items = lib.orderedSkills(d.skillOrder)
+		}
 		shown := d.filtered(kind, lib, items)
 		summary := fmt.Sprintf("本机资源   /   %d 项", len(shown))
 		if kind == "技能" && d.DetailWidth() < 492 {
@@ -359,6 +371,12 @@ func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 					}
 					if m.Item("技能管理").Subtitle("整个资源库").Chosen() {
 						d.OpenLibraryManager(lib, kind)
+					}
+					if m.Item("翻译简介").Subtitle("当前筛选结果").Disabled(len(shown) == 0).Chosen() {
+						d.translateDescriptions(&lib.skillTexts, true, skillAbouts(shown))
+					}
+					if len(lib.skillTexts.byText) > 0 && m.Item(lib.skillTexts.toggleLabel()).Chosen() {
+						lib.skillTexts.original = !lib.skillTexts.original
 					}
 					if lib.canRegroup && m.Item("重新识别来源").Subtitle("整个资源库").Chosen() {
 						d.regroupSkills(lib)
@@ -417,7 +435,11 @@ func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 				quick = quickTargets(targets, room)
 			}
 		}
-		widgets.List(c.Key(d.listKey(kind)), nil, len(shown), func(i int) {
+		listKey := d.listKey(kind)
+		if kind == "技能" {
+			listKey[0] += d.skillOrder
+		}
+		widgets.List(c.Key(listKey), nil, len(shown), func(i int) {
 			d.resourceRow(c, lib, kind, shown[i], quick)
 		})
 	})
@@ -429,7 +451,7 @@ func (lib *ResourceLibrary) SearchTerms(r Resource) string {
 		info := lib.bundles[r.Name]
 		return info.description + " " + info.components
 	}
-	return strings.Join([]string{r.group, r.bundle, r.toolTerms, r.model}, " ")
+	return strings.Join([]string{r.group, r.bundle, r.toolTerms, r.model, r.origin}, " ")
 }
 
 func (lib *ResourceLibrary) matches(r Resource, query string) bool {
@@ -439,7 +461,7 @@ func (lib *ResourceLibrary) matches(r Resource, query string) bool {
 			return true
 		}
 	}
-	if widgets.Matches(query, r.Name, r.Note, r.bundle, r.group, r.model, r.toolTerms) {
+	if widgets.Matches(query, r.Name, r.Note, r.bundle, r.group, r.model, r.toolTerms, r.origin) {
 		return true
 	}
 	for _, p := range r.projects {
@@ -509,12 +531,18 @@ func (d *Library) resourceRow(c *ui.Context, lib *ResourceLibrary, kind string, 
 			}
 			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 				widgets.Tip(c, widgets.Label(c, r.Name, 15, widgets.Ink).FontWeight(600), r.Name)
-				note := d.rowNote(kind, r, quick)
+				display := r
+				if kind == "技能" {
+					display.Note = lib.skillTexts.show(r.Note)
+				}
+				note := d.rowNote(kind, display, quick)
 				if kind == "子 Agent" {
 					note = widgets.Fallback(r.model, "模型由 Agent 选择") + "，" + note
 				}
 				if r.group != "" {
 					note = "分组「" + r.group + "」，" + note
+				} else if kind == "技能" && d.skillOrder == "source" && r.bundle == "" {
+					note = r.origin + "  ·  " + note
 				}
 				if r.bundle != "" {
 					note = widgets.Fallback(lib.bundles[r.bundle].kind, "扩展") + "「" + r.bundle + "」，" + note

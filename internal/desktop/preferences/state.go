@@ -15,6 +15,7 @@ type Host interface {
 	ChangeDisplay(key, message string, apply func() error)
 	ClearContext()
 	EditGlobalFallbacks()
+	ManageProxies()
 	OpenMCPPrivacy()
 	GatewayRecording()
 	GatewayStatus() string
@@ -51,4 +52,6 @@ type Editor struct {
 	LegacyNight    bool
 	settingsGroup  string
 	settingsFilter string
+
+	pluginOptionOwners map[string]string
 }

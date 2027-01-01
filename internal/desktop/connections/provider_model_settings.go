@@ -113,6 +113,56 @@ func (d *Manager) modelMapping(p ProviderInfo, m widgets.Item) {
 	})
 }
 
+var outputKinds = []widgets.NamedValue{
+	{Name: "自动识别"},
+	{Value: provider.KindImage, Name: "图像生成"},
+	{Value: provider.KindVideo, Name: "视频生成"},
+	{Value: provider.KindSpeech, Name: "文字转语音"},
+	{Value: provider.KindTranscription, Name: "语音转文字"},
+}
+
+func (d *Manager) modelKind(p ProviderInfo, m widgets.Item) {
+	const title = "模型用途"
+	d.Host.Prepare(title, func(ctx context.Context) (*core.Sheet, error) {
+		live, err := p.selectedModel(ctx, m.ID)
+		if err != nil {
+			return nil, err
+		}
+		if !live.MarksKinds() {
+			return nil, core.ErrChanged
+		}
+		ref := p.ID + "/" + m.ID
+		before := settings.Ref().ModelKinds[ref]
+		kind := before
+		return &core.Sheet{Back: true, Title: title, Body: func(c *ui.Context) {
+			widgets.KeyValue(c, "模型", ref)
+			widgets.Paragraph(c, "Magpie 根据供应商列表和模型名称自动识别。列表缺少信息时，可指定一种用途，让对应的模型选择器找到它。")
+			for _, option := range outputKinds {
+				b := widgets.Action(c, "用途 "+option.Name, func() { kind = option.Value }).FillWidth().Height(36).PaddingX(10)
+				if kind == option.Value {
+					b.Background(widgets.Shade)
+				}
+				b.Children(func() {
+					widgets.Flex(widgets.Label(c, option.Name, 14, widgets.Ink))
+					if kind == option.Value {
+						widgets.Icon(c, "ok", 16, widgets.Ink)
+					}
+				})
+			}
+			widgets.Paragraph(c, "请确认供应商支持对应接口。图像生成用于出图，读取图片请单独设置「图片输入」。")
+		}, Apply: func(ctx context.Context) (string, error) {
+			latest, err := p.selectedModel(ctx, m.ID)
+			if err != nil {
+				return "", err
+			}
+			if !latest.MarksKinds() || settings.Ref().ModelKinds[ref] != before {
+				return "", core.ErrChanged
+			}
+			return "", provider.SetModelKind(ref, kind)
+		}}, ctx.Err()
+	})
+}
+
 func (d *Manager) modelImages(p ProviderInfo, m widgets.Item) {
 	const title = "图片输入"
 	d.Host.Prepare(title, func(ctx context.Context) (*core.Sheet, error) {
@@ -187,9 +237,23 @@ func (d *Manager) modelReasoning(p ProviderInfo, m widgets.Item) {
 		} else if len(before) != 0 {
 			mode = "自选"
 		}
-		return &core.Sheet{Back: true, Title: title, Body: func(c *ui.Context) {
+		initial, original := mode, maps.Clone(kept)
+		return &core.Sheet{Back: true, Title: title, Saved: "已更新推理等级", Dirty: func() bool {
+			return mode != initial || mode == "自选" && slices.ContainsFunc(levels, func(level string) bool { return kept[level] != original[level] })
+		}, Validate: func() string {
+			if mode == "自选" && !slices.ContainsFunc(levels, func(level string) bool { return kept[level] }) {
+				return "请至少选择一个推理等级，或改为自动或禁用"
+			}
+			return ""
+		}, Body: func(c *ui.Context) {
 			widgets.KeyValue(c, "模型", m.ID)
 			widgets.Choice(c, "推理等级", &mode, []string{"自动", "自选", "禁用"})
+			if by := cfg.ModelEffortDeciders[ref]; by != "" {
+				widgets.KeyValue(c, "推理决策模型", by)
+				if mode == "禁用" {
+					providerHint(c, "禁用推理会保留按轮决策配置。如需停止额外的决策请求，请在「按轮选择推理强度」中恢复跟随客户端。")
+				}
+			}
 			switch mode {
 			case "禁用":
 				widgets.Paragraph(c, "网关将省略推理参数，Agent 也会隐藏推理等级。")

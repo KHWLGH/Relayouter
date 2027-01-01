@@ -48,6 +48,8 @@ type Runtime struct {
 	Previous      []Location
 	Next          []Location
 	Notice        string
+	NoticeIcon    string
+	WriteStarted  time.Time
 	Expires       time.Time
 	Clients       usageClients
 	ProviderIcons map[string]string

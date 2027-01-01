@@ -524,33 +524,43 @@ func (d *Browser) topSessionDetail(c *ui.Context, key string, summary sessions.S
 func (d *Browser) sessionUsageDetails(c *ui.Context, s *sessionstats.LocalConversation, active int64, work *core.Dataset[sessions.Work]) {
 	whole := s.Conversation()
 	if !s.Start.IsZero() && !s.Last.IsZero() {
-		widgets.KeyValue(c, "起止时间", s.Start.Local().Format("01/02 15:04")+" – "+s.Last.Local().Format("01/02 15:04"))
+		sessionFact(c, "起止时间", s.Start.Local().Format("01/02 15:04")+" – "+s.Last.Local().Format("01/02 15:04"))
 	}
 	if active > 0 {
-		widgets.KeyValue(c, "区间内活跃", widgets.FormatDuration(active))
+		sessionFact(c, "区间内活跃", widgets.FormatDuration(active))
 	}
 	if s.Cwd != "" {
-		widgets.KeyValue(c, "目录", s.Cwd)
+		sessionFact(c, "目录", s.Cwd)
 	}
 	if s.WSL != "" {
-		widgets.KeyValue(c, "WSL", s.WSL)
+		sessionFact(c, "WSL", s.WSL)
 	}
-	widgets.KeyValue(c, "整段会话", widgets.Number(d.sessionTokens(whole.Tokens))+" Token，"+widgets.SessionCost(whole.Cost, whole.Unpriced > 0))
+	sessionFact(c, "整段会话", widgets.Number(d.sessionTokens(whole.Tokens))+" Token，"+widgets.SessionCost(whole.Cost, whole.Unpriced > 0))
 	if s.Whole != nil {
 		own := d.sessionTokens(s.Tokens)
-		widgets.KeyValue(c, "当前 Agent", widgets.Number(own)+" Token，"+widgets.SessionCost(s.Cost, s.Unpriced > 0))
-		widgets.KeyValue(c, widgets.Number(whole.Subagents)+" 个子 Agent", widgets.Number(d.sessionTokens(whole.Tokens)-own)+" Token")
+		sessionFact(c, "当前 Agent", widgets.Number(own)+" Token，"+widgets.SessionCost(s.Cost, s.Unpriced > 0))
+		sessionFact(c, widgets.Number(whole.Subagents)+" 个子 Agent", widgets.Number(d.sessionTokens(whole.Tokens)-own)+" Token")
 	}
-	widgets.KeyValue(c, "输入 / 输出", widgets.Number(whole.Input)+" / "+widgets.Number(whole.Output))
-	widgets.KeyValue(c, "缓存读 / 写", widgets.Number(whole.CacheRead)+" / "+widgets.Number(whole.CacheWrite))
+	sessionFact(c, "输入 / 输出", widgets.Number(whole.Input)+" / "+widgets.Number(whole.Output))
+	sessionFact(c, "缓存读 / 写", widgets.Number(whole.CacheRead)+" / "+widgets.Number(whole.CacheWrite))
+	if len(s.Models) > 0 {
+		title := "模型用量"
+		if s.Whole != nil {
+			title = "当前 Agent 的模型用量"
+		}
+		widgets.FormSection(c, title, "")
+	}
 	for _, model := range s.Models {
 		parts := []string{"输入 " + widgets.ShortNum(model.Input), "输出 " + widgets.ShortNum(model.Output)}
 		if model.CacheRead+model.CacheWrite > 0 {
 			parts = append(parts, "缓存读写 "+widgets.ShortNum(model.CacheRead+model.CacheWrite))
 		}
-		widgets.KeyValue(c, widgets.Fallback(model.Model, "未命名模型"), strings.Join(append(parts, widgets.SessionCost(model.Cost, !model.Priced)), "，"))
+		sessionMetric(c, widgets.Fallback(model.Model, "未命名模型"), strings.Join(append(parts, widgets.SessionCost(model.Cost, !model.Priced)), "，"))
 	}
 	calls := 0
+	if len(s.Via) > 0 {
+		widgets.FormSection(c, "网关请求", "")
+	}
 	for _, via := range s.Via {
 		calls += via.Calls
 		note := fmt.Sprintf("%d 次，%s Token", via.Calls, widgets.Number(via.Tokens))
@@ -560,11 +570,13 @@ func (d *Browser) sessionUsageDetails(c *ui.Context, s *sessionstats.LocalConver
 		if via.Credited > 0 {
 			note += fmt.Sprintf("，%.2f 积分", via.Credits)
 		}
-		widgets.KeyValue(c, via.Provider+" / "+via.Model, note)
+		sessionMetric(c, via.Provider+" / "+via.Model, note)
 	}
-	d.sessionWork(c, s, calls, work)
+	if work != nil {
+		d.sessionWork(c, s, calls, work)
+	}
 	if s.Path != "" {
-		widgets.KeyValue(c, "文件", s.Path)
+		sessionFact(c, "文件", s.Path)
 	}
 }
 
@@ -582,14 +594,14 @@ func (d *Browser) sessionWork(c *ui.Context, s *sessionstats.LocalConversation, 
 	}
 	if w := target.Data; w != nil {
 		if w.Requests > 0 {
-			widgets.KeyValue(c, "模型请求", widgets.Number(w.Requests)+" 次")
+			sessionFact(c, "模型请求", widgets.Number(w.Requests)+" 次")
 		}
 		if w.ToolCalls > 0 {
 			parts := []string{widgets.Number(w.ToolCalls) + " 次"}
 			for _, tool := range w.Tools {
 				parts = append(parts, tool.Name+" "+widgets.Number(tool.Calls))
 			}
-			widgets.KeyValue(c, "工具调用", strings.Join(parts, "，"))
+			sessionFact(c, "工具调用", strings.Join(parts, "，"))
 		}
 	}
 }

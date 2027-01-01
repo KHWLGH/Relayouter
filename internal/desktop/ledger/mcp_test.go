@@ -91,6 +91,53 @@ func TestMCPRequestsAndSheet(t *testing.T) {
 	}
 }
 
+func TestMCPServerStats(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
+	d, host := mcpFixture(t)
+	before := d.Query
+	d.ContentWidth = 300
+	d.OpenMCPStats("beta")
+	if host.sheet != nil || d.Notice == "" {
+		t.Fatal("missing index did not show a notice")
+	}
+	q := stats.Query{Period: usage.Week, Purpose: usage.PurposeOf(usage.KindMCP), MCPServer: "beta"}
+	d.Page.Query = q
+	d.OpenMCPStats("beta")
+	sheet := host.sheet
+	if sheet == nil || !sheet.Back {
+		t.Fatal("service sheet cannot return to the selected service")
+	}
+	panel := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(widgets.WindowTheme)
+		ui.Column(c).Fill().Children(func() { sheet.FullBody(c) })
+	}, 300, 440)
+	if !panel.HasText("近 7 天") || !panel.HasText("8 次调用") || panel.HasText("查看调用 read  alpha") {
+		t.Fatal("the selected server was not isolated", panel.Texts())
+	}
+	for _, action := range []string{"查看失败 read  beta", "导出统计 CSV", "查看失败", "查看调用"} {
+		if r, ok := panel.Find(action); !ok || r.X < 0 || r.X+r.W > 301 || r.W < 16 {
+			t.Fatalf("%s is clipped at 300 dp: %v", action, r)
+		}
+	}
+	if err := panel.Click("查看失败 read  beta"); err != nil {
+		t.Fatal(err)
+	}
+	q.MCPTool, q.Outcome = "read", "failed"
+	if d.Query != before || host.query != q || host.sheet != nil {
+		t.Fatal("service drill inherited unrelated filters or replaced browser state")
+	}
+	d.Page.Tools = nil
+	d.OpenMCPStats("beta")
+	empty := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(widgets.WindowTheme)
+		ui.Column(c).Fill().Children(func() { host.sheet.FullBody(c) })
+	}, 300, 440)
+	if !empty.HasText("beta") || !empty.HasText("没有符合条件的 MCP 调用") {
+		t.Fatal("empty results lost the server filter", empty.Texts())
+	}
+}
+
 func TestMCPFilterAndRequestIdentity(t *testing.T) {
 	testenv.IsolateAccounts(t)
 	widgets.LoadDesign()

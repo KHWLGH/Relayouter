@@ -199,6 +199,8 @@ func TestResourceEditorServerFeedback(t *testing.T) {
 		want   string
 	}{
 		{library.ServerHealth{State: "auth", Code: 401}, "认证"},
+		{library.ServerHealth{State: "auth", Code: 401, Why: "own"}, "直连"},
+		{library.ServerHealth{State: "auth", Code: 401, AgentSignIn: []string{"claude", "codex"}}, "claude、codex 已自行登录"},
 		{library.ServerHealth{State: "error", Why: "http", Code: 503}, "HTTP 503"},
 		{library.ServerHealth{State: "error", Why: "exited", Code: 2}, "退出码 2"},
 		{library.ServerHealth{State: "error", Why: "timeout", Step: "tools/list", Waited: 2500}, "读取工具列表超时（2.5s）"},

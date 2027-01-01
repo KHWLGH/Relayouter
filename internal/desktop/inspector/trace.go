@@ -227,6 +227,11 @@ func (d *Inspector) TracePage(c *ui.Context, v *TraceView) {
 			if r.rule != "" {
 				widgets.KeyValue(c, "匹配规则", r.rule)
 			}
+			if detail := r.decision; detail != nil {
+				widgets.LinkRow(c, "选模依据", detail.summary, func() {
+					d.Host.PromptSheet(r.decisionSheet())
+				})
+			}
 			widgets.KeyValue(c, "首字 / 总耗时", widgets.Seconds(r.Ttft)+"   /   "+widgets.Seconds(r.Millis))
 			if r.queued > 0 || r.retried > 0 {
 				widgets.KeyValue(c, "排队 / 重试", widgets.Seconds(r.queued)+"   /   "+widgets.Seconds(r.retried))

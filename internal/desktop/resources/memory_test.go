@@ -65,6 +65,52 @@ func readBook(t *testing.T, lib *ResourceLibrary) *memoryBook {
 	return b
 }
 
+func TestMemoryDigestOptionsAndProcedure(t *testing.T) {
+	d, h := agentEditorFixture(t, &library.Library{})
+	b := readBook(t, readCatalog(t))
+	if _, err := b.save(t.Context(), nil, memoryDraft{text: "Check local fixtures", kind: memory.Procedure, scope: memory.Global, why: "Keep the sandbox offline"}); err != nil {
+		t.Fatal(err)
+	}
+	book := func() *memoryBook { return readBook(t, readCatalog(t)) }
+	b = book()
+	d.memoryDigest(b)
+	clickAccount(t, h, "在摘要中包含原因")
+	original := h.sheet
+	h.submit("确认更改")
+	if _, err := original.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("stale confirmation accepted", err)
+	}
+	if digest, err := memory.Digest("codex"); err != nil || strings.Contains(digest, "offline") {
+		t.Fatal("digest still includes the reason", err)
+	}
+	b = book()
+	if !b.omitWhy || b.rows[memory.Active][0].item.Why == "" {
+		t.Fatal("removing the reason from instructions must keep it in memory")
+	}
+	d.memoryDigest(b)
+	clickAccount(t, h, "写入 Agent 指令")
+	h.submit("确认更改")
+	b = book()
+	if !b.digestOff {
+		t.Fatal("still publishing")
+	}
+	m := b.rows[memory.Active][0].item
+	d.memoryDetail(b, m)
+	clickAccount(t, h, "转为技能")
+	text := strings.Join(editorView(h.sheet).Texts(), " ")
+	if !strings.Contains(text, "全局分配") || !strings.Contains(text, "offline") || !strings.Contains(text, "codex") {
+		t.Fatal("missing assignment or content warning", text)
+	}
+	h.submit("创建技能并归档")
+	archived, err := memory.Get(m.ID)
+	if err != nil || archived.Status != memory.Archived || archived.Skill == "" {
+		t.Fatal("memory not linked to the new skill", err)
+	}
+	if r := onlyRow(t, readCatalog(t), "技能"); r.Name != archived.Skill || !slices.Contains(r.Agents, "codex") {
+		t.Fatal("unexpected skill or recipients", r.Name, r.Agents)
+	}
+}
+
 func TestMemoryLifecycle(t *testing.T) {
 	isolateResources(t)
 	h := &resourceDialog{t: t}

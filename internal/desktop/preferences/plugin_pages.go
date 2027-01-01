@@ -69,6 +69,10 @@ func disabledPages(runtime *pluginrt.Runtime) core.DisabledPages {
 func (d *Editor) LoadPluginPages(force bool) {
 	core.LoadData(d.Runtime, &d.PluginPages, force, func(ctx context.Context) (*[]magpieapi.PluginPage, error) {
 		pages, err := magpieapi.Local.PluginPages(ctx)
+		var owners map[string]string
+		if err == nil && ctx.Err() == nil {
+			owners = pluginOptionOwners()
+		}
 		off := disabledPages(pluginrt.Running())
 		d.Win.Update(func() {
 			if ctx.Err() != nil {
@@ -79,11 +83,13 @@ func (d *Editor) LoadPluginPages(force bool) {
 				d.Host.Visit("01-Usage", "")
 			}
 			if err == nil {
+				d.pluginOptionOwners = owners
 				d.reconcilePluginViews(pages)
 			} else if errors.Is(err, plugin.ErrListUnreadable) {
 				// LoadData normally keeps the previous catalog on failure.
 				// Here its routes and keepAlive views may have been revoked.
 				d.PluginPages.Data = nil
+				d.pluginOptionOwners = nil
 				d.reconcilePluginViews(nil)
 			}
 		})
@@ -497,6 +503,7 @@ func (d *Editor) reconcilePluginViews(pages []magpieapi.PluginPage) {
 
 func (d *Editor) ClosePluginPages() {
 	core.DiscardData(&d.PluginPages)
+	d.pluginOptionOwners = nil
 	for _, v := range d.pluginViews {
 		d.releasePlugin(v)
 	}
@@ -550,6 +557,9 @@ func (d *Editor) PluginActions(c *ui.Context, kind, id, name string) {
 		open  func()
 	}
 	var list []option
+	if spec := d.pluginOptionOwners[id]; kind == "provider" && spec != "" {
+		list = append(list, option{"供应商插件选项", func() { d.openProviderOptions(spec, id) }})
+	}
 	var subject map[string]any
 	if id != "" {
 		subject = map[string]any{"id": id, "name": name}

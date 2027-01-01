@@ -78,22 +78,71 @@ func writeSessionArchive(ctx context.Context, list []sessions.Session, said bool
 	return os.Rename(tmp.Name(), path)
 }
 
+func sessionExportScope(c *ui.Context, said *bool) {
+	ui.Checkbox(c.Key("仅导出对话消息"), said, "仅导出对话消息").MarginTop(15)
+	hint := "只保存用户消息和助手答复。"
+	if !*said {
+		hint = "包含已记录的工具调用、工具结果、思考和上下文，可能含有密钥或本机文件内容。"
+	}
+	ui.Text(c, hint).FillWidth().Font(c.Theme().Font).FontSize(13).LineHeight(1.5).TextColor(widgets.Body).MarginTop(8)
+}
+
+func (d *Browser) reviewSessionExport(s sessions.Session) {
+	said := true
+	d.Host.PromptSheet(&core.Sheet{
+		Title: "导出会话", Submit: "选择保存位置", Back: true, Resume: true, Transient: true,
+		Body: func(c *ui.Context) {
+			widgets.DetailHeader(c, "Sessions", widgets.SessionName(s), widgets.ContextAgentName(widgets.Fallback(s.App, s.Agent)), "Markdown")
+			sessionExportScope(c, &said)
+		},
+		Progress: func(c *ui.Context) { widgets.Pending(c, "正在导出会话…") },
+		Apply: func(ctx context.Context) (string, error) {
+			message, err := d.saveSessionMarkdown(ctx, s, said)
+			if message == "" && err == nil {
+				return "", core.ErrPickerCanceled
+			}
+			return message, err
+		},
+		Success: d.SavedNotice,
+	})
+}
+
 func (d *Browser) exportSessions(list []sessions.Session) {
 	said := true
 	done := 0
+	var preview widgets.TrashReview
 	sheet := &core.Sheet{Title: "批量导出会话", Submit: "选择保存位置"}
+	sheet.Validate = func() string {
+		if len(list) == 0 {
+			return "请先选择会话"
+		}
+		return ""
+	}
 	sheet.Body = func(c *ui.Context) {
 		if sheet.SubmitLocal == nil {
 			widgets.KeyValue(c, "正在导出", fmt.Sprintf("%d / %d", done, len(list)))
-			widgets.Meter(c, float64(done)/float64(len(list)), 5)
+			widgets.Meter(c, float64(done)/float64(max(1, len(list))), 5)
+			if done < len(list) {
+				widgets.Paragraph(c, markdownName(done, list[done]))
+			}
 			return
 		}
-		widgets.KeyValue(c, "已选会话", widgets.Number(len(list)))
-		widgets.Paragraph(c, "每个会话保存为一份 Markdown 文件，按列表顺序打包为 ZIP。")
-		ui.Checkbox(c.Key("仅导出对话消息"), &said, "仅导出对话消息").MarginTop(18)
-		if !said {
-			widgets.Paragraph(c, "包含已记录的工具调用、工具结果、思考和上下文。")
+		if len(list) == 0 {
+			widgets.Empty(c, "没有可导出的会话")
+			return
 		}
+		widgets.DetailHeader(c, "Sessions", fmt.Sprintf("已选 %d 个会话", len(list)), "每个会话保存为一份 Markdown 文件", "ZIP")
+		sessionExportScope(c, &said)
+		widgets.FormSection(c, "压缩包清单", "按列表顺序编号，文件名会包含会话标题。")
+		preview.List(c, len(list), func(i int) {
+			s := list[i]
+			name := markdownName(i, s)
+			widgets.Row(c, 36).Gap(9).Children(func() {
+				widgets.Tip(c, widgets.Flex(widgets.Label(c, name, 14, widgets.Ink)).TruncateMiddle(), name)
+				agent := widgets.ContextAgentName(widgets.Fallback(s.App, s.Agent))
+				widgets.Tip(c, widgets.Label(c, agent, 13, widgets.Body).MaxWidthPercent(32), agent)
+			})
+		})
 	}
 	sheet.SubmitLocal = func() {
 		if d.Win == nil || len(list) == 0 || sheet.SubmitLocal == nil {
@@ -132,7 +181,7 @@ func (d *Browser) exportSessions(list []sessions.Session) {
 					sheet.Issue = core.ErrorText(err)
 				case path != "":
 					d.Host.PromptSheet(nil)
-					d.Tell(fmt.Sprintf("已导出 %d 个会话到 %s", len(list), filepath.Base(path)))
+					d.SavedNotice(fmt.Sprintf("已导出 %d 个会话到 %s", len(list), filepath.Base(path)))
 				}
 			})
 		}()

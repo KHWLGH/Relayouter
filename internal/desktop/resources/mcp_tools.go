@@ -18,7 +18,7 @@ import (
 
 type toolEntry struct {
 	library.Tool
-	listed, enabled bool
+	listed, enabled, pinned bool
 }
 
 type toolPanel struct {
@@ -38,7 +38,7 @@ func newToolPanel(s *library.Server, health *library.ServerHealth) *toolPanel {
 	for _, name := range s.DisabledTools {
 		byName[name] = &toolEntry{Tool: library.Tool{Name: name, Takes: tooldefaults.Unknown}}
 	}
-	for name := range s.ToolDefaults {
+	for _, name := range slices.Concat(s.ShownTools, slices.Collect(maps.Keys(s.ToolDefaults))) {
 		if byName[name] == nil {
 			byName[name] = &toolEntry{Tool: library.Tool{Name: name, Takes: tooldefaults.Unknown}, enabled: true}
 		}
@@ -54,12 +54,35 @@ func newToolPanel(s *library.Server, health *library.ServerHealth) *toolPanel {
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(byName)) {
+		byName[name].pinned = slices.Contains(s.ShownTools, name)
 		p.entries = append(p.entries, byName[name])
 		if byName[name].listed {
 			p.listed++
 		}
 	}
 	return p
+}
+
+// Keep a disabled tool's preference, as Magpie does. Only enabled tools
+// are advertised, and turning one back on restores its previous position.
+func (p *toolPanel) pinned() []string {
+	names := []string{}
+	for _, e := range p.entries {
+		if e.pinned {
+			names = append(names, e.Name)
+		}
+	}
+	return names
+}
+
+// The panel is alphabetical. Magpie can preserve the order in which
+// another client originally pinned a tool.
+func sameTools(sorted, saved []string) bool {
+	return slices.Equal(sorted, saved) || slices.Equal(sorted, slices.Sorted(slices.Values(saved)))
+}
+
+func (p *toolPanel) dirty() bool {
+	return len(p.edits) != 0 || !sameTools(p.disabled(), p.server.DisabledTools) || !sameTools(p.pinned(), p.server.ShownTools)
 }
 
 func (p *toolPanel) disabled() []string {
@@ -78,7 +101,8 @@ func (p *toolPanel) save(ctx context.Context, lib *ResourceLibrary) (string, err
 	}
 	s := *p.server
 	off := p.disabled()
-	perms := !slices.Equal(off, s.DisabledTools)
+	pins := p.pinned()
+	perms, changedPins := !sameTools(off, s.DisabledTools), !sameTools(pins, s.ShownTools)
 	var tool, arg, value string
 	changes := 0
 	if len(p.edits) > 0 {
@@ -103,16 +127,23 @@ func (p *toolPanel) save(ctx context.Context, lib *ResourceLibrary) (string, err
 	var result *library.Result
 	var err error
 	switch {
+	case changes == 0 && !perms && changedPins:
+		result, err = library.ServerShownTools(s.Name, pins)
 	case changes == 0 && !perms:
 		return "工具设置已是最新", nil
-	case changes == 0:
+	case changes == 0 && !changedPins:
 		result, err = library.ServerTools(s.Name, off)
-	case changes == 1 && !perms:
+	case changes == 1 && !perms && !changedPins:
 		result, err = library.ServerToolDefault(s.Name, tool, arg, value)
 	default:
 		// Apply a mixed edit with one sync. An explicit empty slice/map
 		// tells SaveServer to clear the last setting.
-		s.DisabledTools = off
+		if changedPins {
+			s.ShownTools = pins
+		}
+		if perms {
+			s.DisabledTools = off
+		}
 		result, err = library.SaveServer(s.Name, s)
 	}
 	return changeResult("已保存工具设置", libraryResult(result, err))
@@ -127,8 +158,9 @@ func (d *Library) serverTools(lib *ResourceLibrary, name string, health *library
 		if err != nil {
 			return nil, err
 		}
+		own := ownMCPInfo(installedMCPID(s))
 		var p *toolPanel
-		form := &core.Sheet{Back: true, Title: "工具与参数", Success: d.reopenServer(lib, name)}
+		form := &core.Sheet{Back: true, Title: "工具与参数", Success: d.reopenServer(lib, name), Dirty: func() bool { return p.dirty() }}
 		refresh := func(result *library.ServerHealth) {
 			p = newToolPanel(s, result)
 			form.Apply = nil
@@ -147,17 +179,22 @@ func (d *Library) serverTools(lib *ResourceLibrary, name string, health *library
 					note += fmt.Sprintf("，另有 %d 个历史配置", kept)
 				}
 				widgets.KeyValue(c, s.Name, note)
+				if own.title != "" {
+					widgets.KeyValue(c, own.title, own.summary())
+					widgets.Paragraph(c, "本次只读取工具列表，未调用模型。")
+				}
 			} else {
 				widgets.Paragraph(c, "检查连接可从 "+s.Name+" 读取工具列表和参数定义。下方列出已保存设置的工具。")
 			}
 			if !p.checked || len(p.entries) == 0 {
 				widgets.Button(c, "检查并读取工具", true, func() { d.checkTools(lib, name, refresh) }).
-					Disabled(len(p.edits) > 0 || !slices.Equal(p.disabled(), s.DisabledTools)).MarginBottom(12)
+					Disabled(p.dirty()).MarginBottom(12)
 			}
 			if len(p.entries) == 0 {
 				return
 			}
 			widgets.SearchField(c, "搜索工具", &p.query, "搜索名称、描述或参数")
+			widgets.Paragraph(c, "Hub 按需列出工具时，常驻工具会直接提供给模型。禁用工具后保留常驻选择。")
 			var shown []*toolEntry
 			for _, e := range p.entries {
 				if widgets.Matches(p.query, e.Name, e.Description) || slices.ContainsFunc(e.Takes.Args, func(a tooldefaults.Arg) bool { return widgets.Matches(p.query, a.Name) }) {
@@ -207,14 +244,14 @@ func (p *toolPanel) toolRow(c *ui.Context, e *toolEntry, edit func()) {
 			})
 			widgets.Icon(c, "next", 16, widgets.Body)
 		})
+		ui.Checkbox(c.Key("pin"), &e.pinned, "常驻").Label("常驻 " + e.Name).Disabled(!e.enabled && !e.pinned)
 		widgets.Switch(c, &e.enabled).Label("启用 " + e.Name)
 	})
 	widgets.Rule(c)
 }
 
 // An empty edit clears a default. The JSON string "" is a distinct value.
-func (p *toolPanel) setDefault(e *toolEntry, key, value string) error {
-	key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+func checkToolDefault(e *toolEntry, key, value string) error {
 	if key == "" {
 		return errors.New("请先选择或填写参数名")
 	}
@@ -229,8 +266,16 @@ func (p *toolPanel) setDefault(e *toolEntry, key, value string) error {
 			return errors.New("默认值与参数类型或允许值不符")
 		}
 		if _, err := (tooldefaults.Tools{e.Name: {key: json.RawMessage(value)}}).Clean(); err != nil {
-			return err
+			return errors.New("请检查参数名称和默认值长度，默认值最大为 64 KB")
 		}
+	}
+	return nil
+}
+
+func (p *toolPanel) setDefault(e *toolEntry, key, value string) error {
+	key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+	if err := checkToolDefault(e, key, value); err != nil {
+		return err
 	}
 	if value == string(p.server.ToolDefaults[e.Name][key]) {
 		delete(p.edits[e.Name], key)
@@ -262,8 +307,7 @@ func (d *Library) editToolDefaults(p *toolPanel, e *toolEntry) {
 		if e.Description != "" {
 			widgets.Paragraph(c, e.Description)
 		}
-		widgets.Paragraph(c, "经网关转发时，默认值只填入调用方省略的参数。返回工具列表后统一保存。")
-		widgets.SectionLabel(c, "参数默认值")
+		widgets.FormSection(c, "参数默认值", "网关只填入调用方省略的参数。返回工具列表后统一保存。")
 		for _, key := range slices.Sorted(maps.Keys(args)) {
 			a := args[key]
 			note := widgets.Fallback(strings.Join(a.Types, " / "), "JSON")
@@ -296,39 +340,48 @@ func (d *Library) toolValue(p *toolPanel, e *toolEntry, a tooldefaults.Arg, prev
 	if v, ok := p.edits[e.Name][key]; ok {
 		value = v
 	}
-	reveal := false
+	draft := newToolValue(a, value)
 	form := &core.Sheet{Back: true, Title: "编辑默认值", Submit: "确认修改"}
+	form.Dirty = func() bool { return key != a.Name || draft.raw() != value }
+	form.Validate = func() string {
+		name := strings.TrimSpace(key)
+		if a.Name == "" {
+			_, pending := p.edits[e.Name][name]
+			if len(p.server.ToolDefaults[e.Name][name]) > 0 || pending || slices.ContainsFunc(e.Takes.Args, func(v tooldefaults.Arg) bool { return v.Name == name }) {
+				return "参数已存在，请从列表中选择并编辑"
+			}
+		}
+		raw := draft.raw()
+		if name != "" && raw == "" && value == "" {
+			return "请填写默认值"
+		}
+		if err := checkToolDefault(e, name, raw); err != nil {
+			if draft.kind == "integer" {
+				return "请输入符合参数要求的整数"
+			}
+			if draft.kind == "number" {
+				return "请输入符合参数要求的数值"
+			}
+			return err.Error()
+		}
+		return ""
+	}
 	form.Body = func(c *ui.Context) {
-		widgets.KeyValue(c, "工具", e.Name)
+		widgets.DetailHeader(c, "MCP 服务", e.Name, widgets.Fallback(a.Name, "自定义参数"), strings.Join(a.Types, " / "))
 		if a.Name == "" {
 			widgets.Input(c, "参数名", "", &key)
-		} else {
-			widgets.KeyValue(c, "参数名", key)
 		}
-		if len(a.Types) > 0 {
-			widgets.KeyValue(c, "类型", strings.Join(a.Types, " / "))
-		}
-		if len(a.Enum) > 0 {
-			var allowed []string
-			for _, v := range a.Enum {
-				allowed = append(allowed, string(v))
-			}
-			widgets.KeyValue(c, "允许值", strings.Join(allowed, "、"))
-		}
-		if len(a.Default) > 0 && reveal {
+		draft.body(c)
+		if len(a.Default) > 0 && draft.reveal {
 			widgets.KeyValue(c, "服务默认值", string(a.Default))
 		}
-		field := widgets.Input(c, "JSON 默认值", "如 10、true 或 \"json\"，留空清除", &value)
-		if !reveal {
-			field.Password()
-		}
-		widgets.Checked(c, "显示默认值", &reveal)
-		widgets.Row(c, 54).Gap(10).Children(func() {
-			widgets.Button(c, "清除默认值", false, func() { value = "" })
-		})
 	}
 	form.SubmitLocal = func() {
-		if err := p.setDefault(e, key, value); err != nil {
+		if issue := form.Validate(); issue != "" {
+			form.Issue = issue
+			return
+		}
+		if err := p.setDefault(e, key, draft.raw()); err != nil {
 			form.Issue = err.Error()
 			return
 		}

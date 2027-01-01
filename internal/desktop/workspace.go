@@ -1,6 +1,8 @@
 package desktop
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/relayouter/internal/desktop/connections"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
@@ -311,6 +313,7 @@ func (d *desktop) writeChange(message string, apply func() error, done func(bool
 		return
 	}
 	d.Saving = true
+	d.WriteStarted = time.Now()
 	go func() {
 		err := apply()
 		if d.Ctx.Err() != nil {
@@ -318,10 +321,11 @@ func (d *desktop) writeChange(message string, apply func() error, done func(bool
 		}
 		d.Win.Update(func() {
 			d.finishSave(err)
+			d.WriteStarted = time.Time{}
 			if err != nil {
-				d.Tell(core.ErrorText(err))
+				d.ReportError(err)
 			} else {
-				d.Tell(message)
+				d.SavedNotice(message)
 			}
 			done(err == nil)
 		})

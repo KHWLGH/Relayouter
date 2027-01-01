@@ -61,6 +61,7 @@ func installedExtension(entry plugin.Entry) extension {
 func (snapshot pluginRuntimeSnapshot) installedExtension(entry plugin.Entry) extension {
 	name := widgets.Fallback(plugin.InstalledName(entry.Spec), plugin.PackageName(entry.Spec))
 	p := extension{name: widgets.Fallback(name, plugin.Name(entry.Spec)), id: entry.Spec, enabled: !entry.Off}
+	p.icon = installedPluginIcon(entry.Spec)
 	p.moved = provider.MovedOnto(entry.Spec)
 	p.advisory, p.flagged = pluginAdvisory(entry, snapshot.flagged)
 	if p.enabled {
@@ -151,6 +152,8 @@ func (d *Editor) confirmPluginStop(p extension, verb, explanation string, stop f
 		d.pluginChanged(p.id)
 		if warning != "" {
 			d.Tell(warning)
+		} else {
+			d.SavedNotice("已" + verb + "「" + widgets.Fallback(p.pageTitle, p.name) + "」")
 		}
 	}
 	d.Host.PromptSheet(s)
@@ -171,6 +174,11 @@ func (d *Editor) refreshPluginState() {
 // catalog here too when a linked install completes outside Plugins.
 func (d *Editor) pluginChanged(spec string) {
 	core.DiscardData(&d.Plugins)
+	for id, owner := range d.pluginOptionOwners {
+		if owner == spec {
+			delete(d.pluginOptionOwners, id)
+		}
+	}
 	for _, v := range d.pluginViews {
 		if v.frame.Page().Spec == spec {
 			d.releasePlugin(v)
@@ -495,14 +503,20 @@ func pluginEmpty(c *ui.Context, title, action string, run func()) {
 	})
 }
 
-func pluginMark(c *ui.Context, icon string) {
-	glyph := widgets.Icons[icon]
-	if icon == "search" {
+func pluginMark(c *ui.Context, icon, fallback string) {
+	if icon != "" {
+		ui.Box(c).Size(34, 34).Shrink(0).Radius(8).Border(1, widgets.Line).Center().Children(func() {
+			widgets.Brand(c, icon, icon, 32)
+		})
+		return
+	}
+	glyph := widgets.Icons[fallback]
+	if fallback == "search" {
 		glyph = widgets.SearchIcon
 	} else if glyph == nil {
 		glyph = widgets.Icons["插件"]
 	}
-	ui.Box(c).Size(34, 34).Shrink(0).Radius(8).Border(1, widgets.Line).Center().Children(func() {
+	ui.Box(c).Size(34, 34).Shrink(0).Radius(8).Border(1, widgets.Line).Background(widgets.Soft).Center().Children(func() {
 		ui.Icon(c, glyph).Size(19, 19).TextColor(widgets.Ink)
 	})
 }
@@ -560,7 +574,7 @@ func (d *Editor) pluginRow(c *ui.Context, p pluginListing, compact bool) {
 	}
 	ui.Column(c.Key(key)).FillWidth().Shrink(0).Children(func() {
 		ui.Row(c).FillWidth().MinHeight(56).Shrink(0).AlignItems(ui.Center).Padding(6, 8).Gap(10).Children(func() {
-			pluginMark(c, icon)
+			pluginMark(c, p.icon, icon)
 			widgets.Flex(ui.Column(c)).Gap(2).Children(func() {
 				widgets.Tip(c, ui.Text(c, title).FillWidth().FontSize(14).FontWeight(650).LineHeight(1.25).MaxLines(2).TextColor(widgets.Ink), title)
 				widgets.Row(c, 20).Gap(6).Children(func() {
@@ -656,7 +670,7 @@ func (d *Editor) changePluginState(p extension, title string, refresh func()) {
 		})
 		return
 	}
-	d.Host.ChangeAfter("已更新 "+title, func() error { return p.toggle(d.Ctx) }, func() {
+	d.Host.ChangeAfter(widgets.EnabledText(!p.enabled)+"「"+title+"」", func() error { return p.toggle(d.Ctx) }, func() {
 		if !p.builtin {
 			d.pluginChanged(p.id)
 		}

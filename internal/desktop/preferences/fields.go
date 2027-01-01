@@ -87,6 +87,13 @@ func settingsFields(s settings.Settings, display *clientprefs.Display) []Prefere
 			continue
 		}
 		f := Preference{Key: key, Category: meta.Category, Title: meta.Title}
+		if f.Category == "模型与路由" {
+			f.aliases = modelAliases[key]
+			if prepareModelField(&f, &s, raw) {
+				fields = append(fields, f)
+				continue
+			}
+		}
 		switch key {
 		case "searcherThen":
 			f.aliases = "备用模型 搜索引擎 联网搜索 备选 搜索顺序"
@@ -129,7 +136,7 @@ func settingsFields(s settings.Settings, display *clientprefs.Display) []Prefere
 			if _, limit := alertLimits[key]; limit || len(settingsapi.Choices[key]) > 0 || len(f.options) > 0 {
 				f.Inline = raw
 			} else {
-				f.Value = preferenceValue(key, raw)
+				prepareAdvancedField(&f, &s, raw)
 			}
 		}
 		fields = append(fields, f)

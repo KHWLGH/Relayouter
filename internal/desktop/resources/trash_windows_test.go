@@ -344,6 +344,96 @@ func (h *recycleDialog) Confirm(title, note, verb string, apply func() error) {
 	h.sheet = core.Confirmation(title, note, verb, apply)
 }
 
+func TestTrashSelectionOnlyProcessesReviewedIDs(t *testing.T) {
+	isolateResources(t)
+	widgets.LoadDesign()
+	writeCatalog(t, &library.Library{Rules: []*library.Rule{{Name: "one", Body: "1"}, {Name: "two", Body: "2"}, {Name: "three", Body: "3"}}})
+	lib := readCatalog(t)
+	for range 3 {
+		if err := lib.remove("规则", lib.Categories["规则"][0]); err != nil {
+			t.Fatal(err)
+		}
+		lib = readCatalog(t)
+	}
+	host := &recycleDialog{}
+	d := &Library{Runtime: &core.Runtime{ContentWidth: 536}, Host: host}
+	d.Shelf.Data = lib
+	d.Sub = trashKind
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(widgets.WindowTheme)
+		d.ResourceTrashKeys(c)
+		ui.Column(c).Fill().PaddingX(12).Children(func() { d.LibraryView(c, lib) })
+	}, 560, 420)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err, tt.Texts())
+		}
+		tt.Frame()
+	}
+	rows := lib.Categories[trashKind]
+	click("选择回收记录 " + rows[0].trash.ID)
+	last, ok := tt.Find("选择回收记录 " + rows[2].trash.ID)
+	if !ok {
+		t.Fatal(tt.Texts())
+	}
+	tt.ClickAtWith(ui.Shift, last.X+last.W/2, last.Y+last.H/2)
+	tt.Frame()
+	if d.trashSelection.Count() != 3 {
+		t.Fatal("range", d.trashSelection.Count())
+	}
+	d.trashOrder = "name"
+	tt.Frame()
+	if d.trashSelection.Count() != 3 {
+		t.Fatal("lost selection on sort")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if d.trashSelection.Count() != 0 {
+		t.Fatal("escape failed")
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	if d.trashSelection.Count() != 3 {
+		t.Fatal("select all failed")
+	}
+	d.ResourceQuery = "three"
+	tt.Frame()
+	if d.trashSelection.Count() != 0 {
+		t.Fatal("filter kept hidden items")
+	}
+	click("全选回收记录")
+	for _, label := range []string{"恢复所选", "永久删除所选", "取消选择"} {
+		if r, ok := tt.Find(label); !ok || r.X < 0 || r.X+r.W > 560 || r.W < 20 {
+			t.Fatal("button clipped", label, r)
+		}
+	}
+	click("永久删除所选")
+	if host.sheet == nil || host.sheet.Submit != "永久删除" {
+		t.Fatal("no confirmation")
+	}
+	d.ResourceQuery = ""
+	tt.Frame()
+	if _, err := host.sheet.Apply(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	lib = readCatalog(t)
+	if len(lib.Categories[trashKind]) != 2 {
+		t.Fatal("hidden records deleted")
+	}
+	writeCatalog(t, &library.Library{Rules: []*library.Rule{{Name: "one", Body: "replacement"}}})
+	if _, err := lib.processTrash(t.Context(), lib.Categories[trashKind], true, true, nil); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("stale restore", err)
+	}
+	lib = readCatalog(t)
+	out, err := lib.processTrash(t.Context(), lib.Categories[trashKind], true, true, nil)
+	if err != nil || out.done != 1 || len(out.issues) != 1 {
+		t.Fatal("partial restore", out, err)
+	}
+	lib = readCatalog(t)
+	if len(lib.Categories["规则"]) != 2 || onlyRow(t, lib, trashKind).Name != "one" {
+		t.Fatal("collision overwritten")
+	}
+}
+
 func TestTrashMinimumSize(t *testing.T) {
 	isolateResources(t)
 	widgets.LoadDesign()

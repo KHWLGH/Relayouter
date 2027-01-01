@@ -254,9 +254,13 @@ func (d *Library) manageResource(lib *ResourceLibrary, kind string, r Resource) 
 		d.Tell("项目已移除，请刷新并重新选择项目")
 		return
 	}
+	d.Host.PromptSheet(d.assignmentSheet(lib, kind, r))
+}
+
+func (d *Library) assignmentSheet(lib *ResourceLibrary, kind string, r Resource) *core.Sheet {
 	options := lib.resourceAssignments(kind, r.Agents, false)
 	initial := chosenAgents(options)
-	d.Host.PromptSheet(&core.Sheet{Back: true, Title: r.Name, Submit: "保存分配", Dirty: func() bool {
+	return &core.Sheet{Back: true, Title: r.Name, Submit: "保存分配", Dirty: func() bool {
 		return !slices.Equal(initial, chosenAgents(options))
 	}, Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "资源类型", r.kindLabel(kind))
@@ -333,7 +337,7 @@ func (d *Library) manageResource(lib *ResourceLibrary, kind string, r Resource) 
 			return "", fmt.Errorf("此资源没有可编辑的分配")
 		}
 		return changeResult("已更新分配", libraryResult(save(r.Name, ids)))
-	}, Success: d.Tell})
+	}, Success: d.Tell}
 }
 
 func (d *Library) confirmEnabled(lib *ResourceLibrary, kind string, r Resource) {

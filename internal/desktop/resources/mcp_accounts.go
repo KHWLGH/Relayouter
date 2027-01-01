@@ -227,34 +227,48 @@ func (p *mcpAccounts) checkLabel(label string, oauth bool) error {
 func (p *mcpAccounts) addHeader(d *Library) {
 	var label string
 	fields := serverFields{{name: "Authorization"}}
-	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "添加请求头账号", Submit: "添加并使用", Body: func(c *ui.Context) {
-		widgets.Paragraph(c, "将为 "+p.name+" 保存并启用此账号，随资源库分配同步到 Agent。请填写完整的请求头值，如 Bearer 加空格和令牌。")
+	collect := func() (map[string]string, error) {
+		if err := p.checkLabel(strings.TrimSpace(label), false); err != nil {
+			return nil, err
+		}
+		headers, err := fields.values(nil, true)
+		if err != nil {
+			return nil, err
+		}
+		if len(headers) == 0 {
+			return nil, errors.New("请至少添加一个请求头")
+		}
+		for _, value := range headers {
+			if strings.TrimSpace(value) == "" {
+				return nil, errors.New("请填写每个请求头的值")
+			}
+		}
+		return headers, nil
+	}
+	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "添加请求头账号", Submit: "添加并使用", Dirty: func() bool {
+		return label != "" || len(fields) != 1 || fields[0] != (serverField{name: "Authorization"})
+	}, Validate: func() string {
+		if _, err := collect(); err != nil {
+			return err.Error()
+		}
+		return ""
+	}, Body: func(c *ui.Context) {
+		widgets.DetailHeader(c, "MCP 服务", p.name, "保存后将立即使用该账号并同步到已分配的 Agent。", "")
+		widgets.Paragraph(c, "请填写完整的请求头值，例如 Bearer 加空格和令牌。")
 		if len(p.signIns) > 0 && !p.otherURL {
 			widgets.Paragraph(c, "OAuth 登录期间，网关优先使用 OAuth 的 Authorization。")
 		}
 		widgets.Input(c, "账号名称", "例如工作账号", &label)
 		fields.edit(c, "请求头")
 	}, Dismiss: func() { fields = nil }, Apply: func(ctx context.Context) (string, error) {
-		name := strings.TrimSpace(label)
-		if err := p.checkLabel(name, false); err != nil {
-			return "", err
-		}
-		headers, err := fields.values(nil, true)
+		headers, err := collect()
 		if err != nil {
 			return "", err
-		}
-		if len(headers) == 0 {
-			return "", errors.New("请至少添加一个请求头")
-		}
-		for _, value := range headers {
-			if strings.TrimSpace(value) == "" {
-				return "", errors.New("请填写每个请求头的值")
-			}
 		}
 		if err := p.current(ctx); err != nil {
 			return "", err
 		}
-		return changeResult("已添加并启用请求头账号", mcpAccountResult(library.AddServerAccount(p.name, name, headers)))
+		return changeResult("已添加并启用请求头账号", mcpAccountResult(library.AddServerAccount(p.name, strings.TrimSpace(label), headers)))
 	}, Success: p.saved(d)})
 }
 

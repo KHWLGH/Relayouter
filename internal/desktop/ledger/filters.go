@@ -410,7 +410,7 @@ func (d *Explorer) exportCSV(q stats.Query, tools bool) {
 		d.Win.Update(func() {
 			d.exporting = false
 			if err != nil {
-				d.Tell(core.ErrorText(err))
+				d.ReportError(err)
 			} else if path != "" {
 				d.Tell("已导出 " + widgets.Number(count) + unit + "至 " + filepath.Base(path))
 			}

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/gui"
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -49,6 +50,24 @@ func (c Client) ResetQuota(ctx context.Context, vendor, user, credit string) (pr
 	input := map[string]string{"provider": vendor, "user": user, "credit": credit}
 	err := c.Call(ctx, "usage/codex-reset", nil, input, &result)
 	return result, err
+}
+
+// ModelJob runs only against the gateway owned by this desktop. Never pass
+// private descriptions to an external process just because it holds the port.
+func (c Client) ModelJob(ctx context.Context, gw *gateway.Server, path string, input, output any) error {
+	if path != "library/market/translate" && path != "groups/draft" || input == nil {
+		return errors.New("未知的模型任务")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if c.Handler == nil {
+		if gw == nil || gw.Addr() == "" {
+			return errors.New("请先启动内置网关")
+		}
+		c.Handler = gui.Handler(nil, gw)
+	}
+	return c.Call(ctx, path, nil, input, output)
 }
 
 // Call reads JSON with GET, or posts a non-nil input as JSON.

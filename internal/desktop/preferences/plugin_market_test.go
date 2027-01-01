@@ -2,6 +2,7 @@ package preferences
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"io"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -16,6 +18,7 @@ import (
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 	"github.com/yetone/magpie/relayouter/internal/testenv"
 )
 
@@ -26,7 +29,7 @@ func TestPluginMarket(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		reads.Add(1)
 		_, _ = io.WriteString(w, `{"plugins":[
-			{"package":"@example/glance","community":true,"kind":"page","name":"概览","summary":{"zh":"本地样本"}},
+			{"package":"@example/glance","community":true,"kind":"page","name":"概览","icon":"opencode","summary":{"zh":"本地样本"}},
 			{"package":"@example/author","community":false,"name":"作者样例"},
 			{"package":"../invalid","name":"invalid"}
 		]}`)
@@ -52,7 +55,7 @@ func TestPluginMarket(t *testing.T) {
 		t.Fatalf("market read %d: %v", reads.Load(), err)
 	}
 	m.catalog.Data = catalog
-	if items := m.filtered(); len(items) != 1 || items[0].summary != "本地样本" {
+	if items := m.filtered(); len(items) != 1 || items[0].summary != "本地样本" || items[0].icon != "opencode" {
 		t.Fatalf("unexpected browse result: %+v", items)
 	}
 	m.query = "作者"
@@ -129,6 +132,232 @@ func TestPluginMarket(t *testing.T) {
 	}
 }
 
+func TestPluginMarketArtwork(t *testing.T) {
+	isolatedPluginEditor(t)
+	t.Setenv("RELAYOUTER_ICON_PROXY", "off")
+	var reads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reads.Add(1)
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer server.Close()
+	t.Setenv("MAGPIE_ICON_PROXY", server.URL)
+	if icon := pluginIcon("file:../icons/other.png", "https://example.org/icon.png", "unknown-bundled-icon", "kiro-color"); icon != "kiro-color" {
+		t.Fatal("did not use the bundled fallback", icon)
+	}
+	if pluginIcon("data:image/png;base64,%%%%", "file:local") != "" {
+		t.Fatal("invalid icon displaced the category mark")
+	}
+	raw := magpieapi.Icon("zcode")
+	data := "data:image/png;base64," + base64.StdEncoding.EncodeToString(raw)
+	icon := pluginIcon(data)
+	if len(raw) == 0 || !strings.HasPrefix(icon, "file:") || !slices.Equal(magpieapi.Icon(icon), raw) || pluginIcon(data) != icon {
+		t.Fatal("inline image was not served by the content-addressed cache")
+	}
+	if reads.Load() != 0 {
+		t.Fatal("offline catalog contacted a proxy")
+	}
+}
+
+func TestPluginMarketFilters(t *testing.T) {
+	d, _ := isolatedPluginEditor(t)
+	defer widgets.Theme(false)
+	m := &pluginMarket{editor: d, tab: "发现"}
+	m.installed.Data = &marketInstalls{"beta": {off: true}}
+	m.catalog.Data = &marketResults{items: []marketItem{
+		{spec: "zoom", title: "Zoom", source: "Magpie 社区", kind: "page", summary: "发布本周的用量报告与趋势。", icon: "kiro-color"},
+		{spec: "beta", title: "Beta", source: "Magpie 社区", kind: "provider", icon: "opencode"},
+	}}
+	m.hits.Data = &marketResults{items: []marketItem{
+		{spec: "beta", title: "beta", source: "npm", malware: &plugin.Malware{ID: "sample"}},
+		{spec: "alpha", title: "alpha", source: "npm", kind: "tools"},
+	}}
+	m.order = "name"
+	if items := m.filtered(); len(items) != 3 || items[0].spec != "alpha" || items[1].icon != "opencode" || items[1].blocked() == "" {
+		t.Fatalf("metadata lost during sort and merge: %+v", items)
+	}
+	m.scope = "new"
+	if items := m.filtered(); len(items) != 2 || items[1].spec != "zoom" {
+		t.Fatal("inactive plugin appeared in uninstalled results")
+	}
+	m.scope, m.order = "", "installed"
+	if items := m.filtered(); items[0].spec != "beta" || items[1].spec != "zoom" {
+		t.Fatal("installed-first sort failed")
+	}
+	tt := pluginTester(m.body, 366, 425, true, 1.5)
+	pluginScreenshot(t, tt, "plugins-market-compact")
+	for _, label := range []string{"排序方式", "安装状态", "插件类别", "已停用", "市场详情 beta"} {
+		if r, ok := tt.Find(label); !ok || r.X < 12 || r.X+r.W > 378 {
+			t.Fatal("missing or clipped", label, r, tt.Texts())
+		}
+	}
+	if err := tt.Click("安装状态"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("未安装"); err != nil {
+		t.Fatal(err, tt.Texts())
+	}
+	tt.Frame()
+	if m.scope != "new" || tt.HasText("已停用") {
+		t.Fatal("installation filter did not update the results", tt.Texts())
+	}
+}
+
+func TestPluginMarketAfterInstall(t *testing.T) {
+	m, h := openTestMarket(t)
+	defer widgets.Theme(false)
+	dir := t.TempDir()
+	writePluginFixture(t, filepath.Join(dir, "package.json"), `{"name":"audit-01","version":"1.0.0","magpie":{"options":{"mode":"sample"},"page":{"file":"index.html","title":"用量速览"}}}`)
+	writePluginFixture(t, filepath.Join(dir, "index.html"), "<h1>Local</h1>")
+	item := m.hits.Data.items[1]
+	item.market = m
+	f := pluginInstallForm{item: &item, spec: item.spec, add: func(ctx context.Context, spec string) (plugin.Entry, error) {
+		if spec != "npm:audit-01" {
+			t.Fatal("unexpected install source", spec)
+		}
+		return plugin.Add(ctx, dir)
+	}}
+	f.show(m.editor)
+	s := h.sheet
+	result, err := s.Apply(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.PromptSheet(nil)
+	s.Success(result)
+	h.flush()
+	if h.sheet == nil || h.sheet.Title != "插件市场" || m.detail == nil || m.detail.info.Data.installed.id != dir || !m.has(item.spec) {
+		t.Fatal("install did not return to the installed package")
+	}
+	pages, err := magpieapi.Local.PluginPages(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.editor.PluginPages.Data = &pages
+	tt := pluginTester(h.render, 366, 420, false, 1)
+	pluginScreenshot(t, tt, "plugins-market-installed")
+	for _, label := range []string{"打开插件", "配置已安装插件", "返回市场", "在插件管理中查看"} {
+		if r, ok := tt.Find(label); !ok || r.X+r.W > 378 {
+			t.Fatal("missing installed action", label, tt.Texts())
+		}
+	}
+	p := *m.detail.info.Data.installed
+	if err := tt.Click("返回市场"); err != nil || m.query != "audit" || m.tab != "GitHub" || m.detail != nil {
+		t.Fatal("failed to return to search", err)
+	}
+	m.editor.editPluginOptions(p)
+	tt = pluginTester(h.render, 366, 380, false, 1)
+	if err := tt.Click("填入插件示例"); err != nil || !h.sheet.Dirty() {
+		t.Fatal("cannot preview package options", err)
+	}
+	tt.Frame()
+	pluginScreenshot(t, tt, "plugins-option-example")
+	if entry, err := p.entry(); err != nil || entry.Options != nil {
+		t.Fatal("preview saved settings", err)
+	}
+	if err := tt.Click("还原"); err != nil || h.sheet.Dirty() {
+		t.Fatal("revert lost initial settings", err)
+	}
+}
+
+func TestPluginInstallAndUpdateFeedback(t *testing.T) {
+	m, h := openTestMarket(t)
+	defer widgets.Theme(false)
+	m.editor.installPlugin()
+	if h.sheet.Problem() == "" || h.sheet.Progress == nil {
+		t.Fatal("manual install accepted empty source or lacked progress")
+	}
+	tt := pluginTester(h.render, 366, 380, false, 1)
+	if err := tt.Click("输入插件来源"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("github:example/plugin")
+	tt.Frame()
+	if h.sheet.Problem() != "" {
+		t.Fatal("valid source still blocked")
+	}
+	pluginScreenshot(t, tt, "plugins-manual-install")
+	m.afterInstall(m.hits.Data.items[0], nil, "插件已安装")
+	tt = pluginTester(h.render, 366, 480, false, 1)
+	if tt.HasText("安装插件…") || !tt.HasText("重试") || !tt.HasText("返回市场") {
+		t.Fatal("missing details allowed retrying a committed install", tt.Texts())
+	}
+	check := plugin.VersionCheck{Spec: "@magpie-community/test", Package: "@magpie-community/test", Status: "update", Version: "1", Latest: "2"}
+	m.confirmPluginUpgrade(check)
+	tt = pluginTester(h.render, 366, 380, true, 1.5)
+	if !tt.HasText("查看更新说明") || h.sheet.Progress == nil {
+		t.Fatal("missing community notes or progress", tt.Texts())
+	}
+	pluginScreenshot(t, tt, "plugins-upgrade")
+	if status := pluginVersionStatus(plugin.VersionCheck{Status: "unknown", Limited: &plugin.GitHubLimit{Until: "2027-01-01T08:30:00Z"}}); !strings.Contains(status, "GitHub 请求受限") || !strings.Contains(status, "后重试") {
+		t.Fatal("rate limit recovery time missing", status)
+	}
+	check.Off = true
+	m.chooseUpgrades([]plugin.VersionCheck{check}, nil)
+	if h.sheet.Problem() == "" {
+		t.Fatal("empty batch passed validation")
+	}
+}
+
+func TestPluginMarketBatch(t *testing.T) {
+	m, h := openTestMarket(t)
+	defer widgets.Theme(false)
+	m.tab = "检查更新"
+	checks := []plugin.VersionCheck{
+		{Package: "alpha", Spec: "alpha", Status: "update", Version: "1", Latest: "2"},
+		{Package: "beta", Spec: "beta", Status: "update", Version: "1", Latest: "2", Off: true},
+		{Package: "pinned", Spec: "pinned@1", Status: "update", Version: "1", Latest: "2"},
+		{Package: "other", Spec: "other", Status: "update", Version: "1", Latest: "2"},
+	}
+	var called []string
+	m.chooseUpgrades(checks, func(_ context.Context, check plugin.VersionCheck) error {
+		called = append(called, check.Spec)
+		if check.Package == "other" {
+			return core.ErrChanged
+		}
+		return nil
+	})
+	tt := pluginTester(h.render, 366, 425, true, 1.5)
+	pluginScreenshot(t, tt, "plugins-update-batch")
+	if err := tt.Click("选择更新 alpha"); err != nil {
+		t.Fatal(err, tt.Texts())
+	}
+	if err := tt.Click("选择更新 beta"); err != nil {
+		t.Fatal(err, tt.Texts())
+	}
+	s := h.sheet
+	result, err := s.Apply(t.Context())
+	if err != nil || !slices.Equal(called, []string{"beta", "other"}) {
+		t.Fatal("updated unselected packages", called, err)
+	}
+	h.PromptSheet(nil)
+	s.Success(result)
+	h.flush()
+	if h.sheet == nil || len(m.updateReport) != 2 || !strings.Contains(m.updateReport[1], "other") {
+		t.Fatal("lost failure after partial update", m.updateReport)
+	}
+}
+
+func TestPluginReadme(t *testing.T) {
+	isolatedPluginEditor(t)
+	defer widgets.Theme(false)
+	page := plugin.Page{Readme: "# 本地说明\r\n\r\n- 支持多种模型\n- 不自动加载图片\n\n## 安装\n\n~~~json\n  {\"mode\":\"sample\"}\n~~~\n\n![图片](https://example.invalid/image)"}
+	var doc pluginDocument
+	tt := pluginTester(func(c *ui.Context) { doc.render(c, &page) }, 366, 400, false, 1)
+	pluginScreenshot(t, tt, "plugins-readme")
+	if !tt.HasText("本地说明") || !tt.HasText("• 支持多种模型") || !tt.HasText("  {\"mode\":\"sample\"}") {
+		t.Fatal(tt.Texts())
+	}
+	if err := tt.Click("查看原文"); err != nil || !doc.raw {
+		t.Fatal("raw Markdown inaccessible", err)
+	}
+	long := readmeBlocks(strings.Repeat("# a\n", 250) + "末尾")
+	if len(long) > 202 || !strings.HasSuffix(long[len(long)-1].text, "末尾") {
+		t.Fatal("readme block cap lost the tail")
+	}
+}
+
 func TestPluginMarketInstalledNamesake(t *testing.T) {
 	d, _ := isolatedPluginEditor(t)
 	dir := t.TempDir()
@@ -141,7 +370,7 @@ func TestPluginMarketInstalledNamesake(t *testing.T) {
 	m.catalog.Data = &marketResults{items: []marketItem{{spec: name, kind: "page", source: "Magpie 社区"}}}
 	var err error
 	m.installed.Data, err = marketInstalled(t.Context())
-	if err != nil || !(*m.installed.Data)[name] || len(m.filtered()) != 1 {
+	if err != nil || !m.has(name) || !m.local(name).off || len(m.filtered()) != 1 {
 		t.Fatal("installed namesake disappeared from the market", err)
 	}
 	info, err := readPluginInfo(name, false)
@@ -179,7 +408,7 @@ func TestPluginMarketSourceAndUpdates(t *testing.T) {
 		t.Fatal(err)
 	}
 	installed, err := marketInstalled(t.Context())
-	if err != nil || !(*installed)["sample"] || !pluginMatchesLink("git+https://github.com/Demo/Sample.git#main", "github:demo/sample") {
+	if _, found := (*installed)["sample"]; err != nil || !found || !pluginMatchesLink("git+https://github.com/Demo/Sample.git#main", "github:demo/sample") {
 		t.Fatal("market did not recognize a local checkout or repository", err)
 	}
 	if _, err := (marketItem{spec: "sample"}).installSource(); err == nil {

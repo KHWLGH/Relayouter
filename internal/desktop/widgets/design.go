@@ -208,6 +208,7 @@ var Icons = map[string]*ui.SVG{
 	"next":           Symbol("M4 12h16 M14 6l6 6-6 6"),
 	"prev":           Symbol("M4 12h16 M10 6l-6 6 6 6"),
 	"ok":             Symbol("M4 12l5 5L20 6"),
+	"alert":          Symbol("M10.3 4a2 2 0 0 1 3.4 0l8 14a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3z M12 9v5 M12 17v.3"),
 	"refresh":        Symbol("M21 11a9 9 0 1 0-2 7 M21 4v7h-7"),
 	"账本":             Symbol("M6 3h14v18H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2 M4 19a2 2 0 0 1 2-2h14 M8 7h8 M8 11h5"),
 	"reveal":         Symbol("M2 12Q6 5 12 5T22 12Q18 19 12 19T2 12Z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"),

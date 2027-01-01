@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -16,13 +15,12 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
-	"github.com/yetone/magpie/relayouter/internal/sessionstats"
 )
 
 type sessionManagement struct {
-	Trash     core.Dataset[[]sessions.Trashed]
-	trashList ui.ListState
-	MoveUndo  []sessions.CodexMove
+	Trash    core.Dataset[[]sessions.Trashed]
+	removed  sessionTrash
+	MoveUndo []sessions.CodexMove
 }
 
 func (d *Browser) codexSelected() bool {
@@ -39,8 +37,8 @@ func (d *Browser) codexSelected() bool {
 func (d *Browser) BookActions(c *ui.Context) {
 	if d.Sub == "回收站" {
 		widgets.Tip(c, widgets.Button(c, "返回会话", false, d.LeaveTrash), "返回会话   Esc")
-		if rows := d.Trash.Data; rows != nil && len(*rows) != 0 {
-			widgets.Button(c, "清空回收站", false, func() { d.AskPurge(*rows) }).Disabled(d.SessionWorking || d.Trash.Busy)
+		if rows := d.Trash.Data; rows != nil && len(*rows) != 0 && d.removed.query == "" && d.removed.agent == "" && d.removed.sel.Count() == 0 {
+			widgets.Button(c, "清空回收站", false, func() { d.AskPurge(*rows) }).Disabled(d.SessionWorking || d.Trash.Busy || d.Saving || d.Trash.Issue != "")
 		}
 		return
 	}
@@ -361,52 +359,6 @@ func (d *Browser) LeaveTrash() {
 	d.Host.Visit("Sessions", "")
 }
 
-func (d *Browser) TrashView(c *ui.Context, rows *[]sessions.Trashed) {
-	items := *rows
-	if len(items) == 0 {
-		widgets.Empty(c, "回收站为空")
-		return
-	}
-	widgets.Row(c, 56).Gap(14).Children(func() {
-		widgets.Heading(c, widgets.Number(len(items))+" 个会话")
-		ui.Spacer(c)
-		widgets.Tip(c, widgets.Action(c, "复制回收站路径", func() { d.CopyText(sessions.TrashDir()) }).Height(32).Gap(7), sessions.TrashDir()).Children(func() {
-			widgets.Icon(c, "folder", 16, widgets.Body)
-			widgets.Label(c, "复制回收站路径", 14, widgets.Body)
-		})
-	})
-	widgets.Rule(c)
-	d.trashList.Key = func(i int) any { return items[i].Key }
-	widgets.List(c.Key("已删除的会话"), &d.trashList, len(items), func(i int) {
-		s := items[i]
-		name := widgets.Fallback(s.Title, s.ID)
-		info := []string{widgets.ContextAgentName(s.Agent), s.Deleted.Local().Format("2006/01/02 15:04")}
-		if s.Gateway {
-			info = append(info, "网关记录")
-		} else if s.Forgot {
-			info = append(info, "已从列表移除")
-		} else if s.Cwd != "" {
-			info = append(info, sessionstats.PlaceName(s.Cwd))
-		}
-		widgets.Row(c, 78).Gap(16).Children(func() {
-			widgets.Flex(ui.Column(c)).Gap(7).Children(func() {
-				widgets.Tip(c, widgets.Label(c, name, 15, widgets.Ink).FontWeight(640), name)
-				widgets.Tip(c, widgets.Label(c, strings.Join(info, "，"), 13, widgets.Body), s.Cwd)
-			})
-			if s.Size > 0 {
-				widgets.Label(c, widgets.ByteLabel(s.Size), 13, widgets.Body)
-			}
-			busy := d.SessionWorking || d.Trash.Busy || d.Saving
-			widgets.Tip(c, widgets.Button(c, "还原", false, func() { d.restoreSession(s) }).Disabled(busy), "还原到原位置")
-			widgets.Action(c, "永久删除 "+s.Key, func() { d.AskPurge([]sessions.Trashed{s}) }).Disabled(busy).Height(32).PaddingX(6).Children(func() { widgets.Label(c, "永久删除", 14, widgets.Body) })
-		})
-		widgets.Rule(c)
-	})
-	if slices.ContainsFunc(items, func(s sessions.Trashed) bool { return s.Gateway }) {
-		widgets.Row(c, 42).Children(func() { widgets.Label(c, "网关对话正文仍按记录保留期限清理。", 13, widgets.Body) })
-	}
-}
-
 func (d *Browser) restoreSession(s sessions.Trashed) {
 	d.runSessionAction(func(ctx context.Context) (string, error) {
 		return "会话已还原", magpieapi.Local.Call(ctx, "sessions/restore", nil, map[string]string{"key": s.Key}, nil)
@@ -424,11 +376,10 @@ func (d *Browser) AskPurge(rows []sessions.Trashed) {
 		titles[row.Key] = widgets.Fallback(row.Title, row.ID)
 	}
 	var out sessionOutcome
+	var review widgets.TrashReview
 	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "永久删除会话", Submit: "永久删除", Transient: true, Body: func(c *ui.Context) {
 		widgets.Paragraph(c, fmt.Sprintf("将从回收站永久删除 %d 个会话及其文件。此操作无法撤销。", len(keys)))
-		for _, key := range keys[:min(8, len(keys))] {
-			widgets.KeyValue(c, "会话", titles[key])
-		}
+		review.List(c, len(rows), func(i int) { trashSessionReview(c, rows[i]) })
 	}, Apply: func(ctx context.Context) (string, error) {
 		// Send the exact set the user reviewed, even for Empty Trash.
 		var reply struct {
@@ -465,7 +416,7 @@ func (d *Browser) GatewayRecording() {
 		}
 		on := cfg.GatewayConversations
 		return &core.Sheet{Title: "网关会话记录", Submit: widgets.SwitchText(on) + "记录", Transient: true, Body: func(c *ui.Context) {
-			widgets.KeyValue(c, "在本机记录", widgets.EnabledText(on))
+			widgets.DetailHeader(c, "Gateway", "在本机记录", "经本机网关转发的对话正文", widgets.EnabledText(on))
 			widgets.LinkRow(c, "保留策略", keep+"  "+limit, func() {
 				d.editGatewayRetention(cfg.GatewayKeepDays, cfg.GatewayKeepMB)
 			})
@@ -498,18 +449,77 @@ func retentionLimit(raw string, maximum int, name string) (int, error) {
 	return value, nil
 }
 
+type retentionField struct {
+	title, unit         string
+	limit, defaultValue int
+	mode, custom        string
+}
+
+func newRetentionField(title, unit string, initial, defaultValue, limit int) retentionField {
+	mode := "custom"
+	if initial <= 0 {
+		mode = strconv.Itoa(initial)
+		initial = defaultValue
+	}
+	return retentionField{title, unit, limit, defaultValue, mode, strconv.Itoa(initial)}
+}
+
+func (f retentionField) value() (int, error) {
+	if f.mode == "custom" {
+		return retentionLimit(f.custom, f.limit, f.title)
+	}
+	return retentionLimit(f.mode, f.limit, f.title)
+}
+
+func (f *retentionField) view(c *ui.Context) {
+	options := []widgets.NamedValue{{Value: "0", Name: fmt.Sprintf("默认 %d %s", f.defaultValue, f.unit)}, {Value: "-1", Name: "不限"}, {Value: "custom", Name: "自定义"}}
+	widgets.FormSection(c, f.title, "")
+	widgets.ChoiceTabs(c, f.title, f.mode, options, func(mode string) { f.mode = mode })
+	if f.mode == "custom" {
+		widgets.Row(c, 40).MarginTop(8).Gap(8).Children(func() {
+			widgets.Flex(ui.TextInput(c.Key(f.title), &f.custom).Label("网关会话"+f.title).Placeholder(fmt.Sprintf("1 至 %d", f.limit))).
+				Height(36).PaddingX(10).Border(1, widgets.Line).Background(widgets.Soft).Radius(5)
+			widgets.Label(c, f.unit, 14, widgets.Body)
+		})
+	}
+}
+
 func (d *Browser) editGatewayRetention(days, mb int) {
-	duration, size := strconv.Itoa(days), strconv.Itoa(mb)
-	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "网关会话保留策略", Submit: "保存策略", Body: func(c *ui.Context) {
-		widgets.Paragraph(c, fmt.Sprintf("填 0 使用默认值（%d 天、%d MiB），填 -1 取消对应限制。缩短期限或降低上限后，网关会清理超出范围的旧记录。", settings.GatewayKeepDaysDefault, settings.GatewayKeepMBDefault))
-		widgets.Input(c, "保留天数", "", &duration).Label("网关会话保留天数")
-		widgets.Input(c, "空间上限（MiB）", "", &size).Label("网关会话空间上限")
+	duration := newRetentionField("保留天数", "天", days, settings.GatewayKeepDaysDefault, settings.GatewayKeepDaysMost)
+	size := newRetentionField("空间上限", "MiB", mb, settings.GatewayKeepMBDefault, settings.GatewayKeepMBMost)
+	initialDays, initialSize := duration, size
+	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "网关会话保留策略", Submit: "保存策略", Dirty: func() bool {
+		return duration != initialDays || size != initialSize
+	}, Validate: func() string {
+		for _, f := range []retentionField{duration, size} {
+			if _, err := f.value(); err != nil {
+				return core.ErrorText(err)
+			}
+		}
+		return ""
+	}, Body: func(c *ui.Context) {
+		widgets.Paragraph(c, "超过任一限制，网关就会清理旧记录。缩短期限或降低上限可能删除已保存的对话正文。")
+		duration.view(c)
+		size.view(c)
+		n, a := duration.value()
+		m, b := size.value()
+		if a == nil && b == nil {
+			next := settings.Settings{GatewayKeepDays: n, GatewayKeepMB: m}
+			keep, limit := "长期保留", "空间不限"
+			if span, ok := next.GatewayKeep(); ok {
+				keep = fmt.Sprintf("%d 天", int(span/(24*time.Hour)))
+			}
+			if bytes, ok := next.GatewayKeepBytes(); ok {
+				limit = widgets.ByteLabel(bytes)
+			}
+			widgets.KeyValue(c, "保存后", keep+" · "+limit)
+		}
 	}, Apply: func(context.Context) (string, error) {
-		nextDays, err := retentionLimit(duration, settings.GatewayKeepDaysMost, "保留天数")
+		nextDays, err := duration.value()
 		if err != nil {
 			return "", err
 		}
-		nextSize, err := retentionLimit(size, settings.GatewayKeepMBMost, "空间上限")
+		nextSize, err := size.value()
 		if err != nil {
 			return "", err
 		}

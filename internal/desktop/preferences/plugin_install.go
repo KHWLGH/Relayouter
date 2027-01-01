@@ -3,6 +3,7 @@ package preferences
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -139,22 +140,22 @@ func (f *pluginInstallForm) body(c *ui.Context) {
 	case f.approved != nil:
 		f.approved.body(c)
 	case f.report != nil:
-		widgets.Paragraph(c, plugin.WithoutUser(f.spec))
+		pluginIdentity(c, "", "alert", plugin.WithoutUser(f.spec), "")
 		widgets.Paragraph(c, "安全检查发现 "+widgets.Number(f.report.Warns())+" 项警告。请核实来源和以下文件后再继续。")
 		for _, finding := range f.report.Findings {
 			if finding.Level == skillscan.Warn {
-				where := finding.File
-				if finding.Line > 0 {
-					where += "，第 " + widgets.Number(finding.Line) + " 行"
-				}
-				widgets.KeyValue(c, finding.Kind, where)
+				pluginFact(c, widgets.Fallback(pluginFindingNames[finding.Kind], "其他发现"), pluginFindingLocation(finding))
 			}
+		}
+		if f.report.More > 0 {
+			widgets.Paragraph(c, fmt.Sprintf("另有 %d 项发现未列出。", f.report.More))
 		}
 	case f.item == nil:
 		widgets.Input(c, "插件来源", "包名、仓库地址或本机目录", &f.spec).Label("输入插件来源")
+		widgets.FormSection(c, "支持的来源", "可填写 npm 包名和版本、GitHub 仓库地址，或包含 package.json 的本机目录。")
+		widgets.Paragraph(c, "仅安装可信来源的插件。包含本机代码的插件可在页面沙箱外访问本机文件。")
 	default:
-		widgets.Paragraph(c, "安装「"+widgets.Fallback(f.item.title, f.spec)+"」？")
-		widgets.Paragraph(c, f.spec)
+		pluginIdentity(c, f.item.icon, marketIcons[f.item.kind], f.item.title, f.spec)
 		f.item.facts(c)
 		widgets.Paragraph(c, "将从以上来源安装最新版本。包含本机代码的插件可在页面沙箱外运行。")
 	}
@@ -201,10 +202,21 @@ func (f *pluginInstallForm) show(d *Editor) {
 		s.Title, s.Submit = "替换插件来源", "替换"
 	case f.report != nil:
 		s.Title, s.Submit = "插件检查", "仍然安装"
+	case f.item == nil:
+		s.Validate = func() string {
+			if strings.TrimSpace(f.spec) == "" {
+				return "请填写插件来源"
+			}
+			return ""
+		}
+	}
+	s.Progress = func(c *ui.Context) {
+		widgets.Pending(c, "正在检查并安装插件…")
 	}
 	var held *skillscan.Report
 	var change *pluginReplacement
 	var notice string
+	var installed *pluginInfo
 	s.Apply = func(ctx context.Context) (string, error) {
 		held = nil
 		entry, replacement, err := f.install(library.HoldPackage(ctx, f.report.Warns(), &held))
@@ -223,6 +235,10 @@ func (f *pluginInstallForm) show(d *Editor) {
 			notice = "插件已安装，恢复供应商模型选择失败，请检查供应商配置"
 		} else {
 			notice = pluginHandoverNotice(ctx, "插件已安装")
+		}
+		if f.item != nil && f.item.market != nil {
+			// A failure to read details must never retry a committed install.
+			installed, _ = readMarketInfo(entry.Spec, true)
 		}
 		return entry.Spec, nil
 	}
@@ -246,8 +262,16 @@ func (f *pluginInstallForm) show(d *Editor) {
 			d.pluginChanged(change.previous.id)
 		}
 		d.pluginChanged(result)
+		if f.item != nil && f.item.market != nil {
+			f.item.market.afterInstall(*f.item, installed, notice)
+			return
+		}
 		d.pluginScope, d.pluginFilter = "已安装", ""
-		d.Tell(notice)
+		if notice == "插件已安装" {
+			d.SavedNotice(notice)
+		} else {
+			d.Tell(notice)
+		}
 	}
 	if f.item != nil && f.item.market != nil {
 		f.item.market.returnOnCancel(s)

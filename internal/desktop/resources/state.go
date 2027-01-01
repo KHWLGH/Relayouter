@@ -16,6 +16,7 @@ type Host interface {
 	Confirm(title, explanation, verb string, apply func() error)
 	EditText(title, field, value string, private bool, save func(string) error)
 	Visit(section, sub string)
+	OpenMCPStats(server string)
 }
 
 type Library struct {
@@ -30,7 +31,10 @@ type Library struct {
 	AgentFilter       string
 	projectFilter     string
 	resourceFilter    string
+	skillOrder        string
 	selection         *resourceSelection
+	trashSelection    resourceTrash
+	trashOrder        string
 	memoryScope       string
 	PauseResourceSync atomic.Bool
 	reviewing         atomic.Bool
@@ -45,6 +49,7 @@ type Library struct {
 // returns to the whole library, including unassigned items.
 func (d *Library) SetAgentFilter(agentID string) {
 	d.selection = nil
+	d.ResetResourceTrash()
 	d.AgentFilter = agentID
 	d.projectFilter, d.resourceFilter, d.ResourceQuery, d.memoryScope = "", "", "", ""
 }

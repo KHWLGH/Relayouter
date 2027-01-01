@@ -40,7 +40,7 @@ func (d *Browser) runSessionAction(work func(context.Context) (string, error), a
 		d.Win.Update(func() {
 			d.SessionWorking = false
 			if err != nil {
-				d.Tell(core.ErrorText(err))
+				d.ReportError(err)
 				return
 			}
 			if result != "" {
@@ -270,13 +270,17 @@ func WriteSessionMarkdown(ctx context.Context, s sessions.Session, said bool, pa
 	return edit.WritePrivate(path, data)
 }
 
+func (d *Browser) saveSessionMarkdown(ctx context.Context, s sessions.Session, said bool) (string, error) {
+	name := "Relayouter-" + time.Now().Format("20060102-150405") + ".md"
+	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: d.Win, Title: "导出会话", DefaultPath: name, Filters: []mygo.FileFilter{{Name: "Markdown", Extensions: []string{"md"}}}})
+	if err != nil || path == "" {
+		return "", err
+	}
+	return "已导出 " + filepath.Base(path), WriteSessionMarkdown(ctx, s, said, path)
+}
+
 func (d *Browser) exportSession(s sessions.Session, said bool) {
 	d.sessionAction(func(ctx context.Context) (string, error) {
-		name := "Relayouter-" + time.Now().Format("20060102-150405") + ".md"
-		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: d.Win, Title: "导出会话", DefaultPath: name, Filters: []mygo.FileFilter{{Name: "Markdown", Extensions: []string{"md"}}}})
-		if err != nil || path == "" {
-			return "", err
-		}
-		return "已导出 " + filepath.Base(path), WriteSessionMarkdown(ctx, s, said, path)
+		return d.saveSessionMarkdown(ctx, s, said)
 	})
 }

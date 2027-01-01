@@ -19,17 +19,35 @@ import (
 
 func (d *Library) OpenHubOptions() {
 	before := settings.Ref()
-	note, all, code := before.RouterNote, before.RouterAllTools, !before.RouterNoCode
+	previousCode := !before.RouterNoCode
+	note, all, code := before.RouterNote, before.RouterAllTools, previousCode
 	dir := settings.Dir()
-	d.Host.PromptSheet(&core.Sheet{Back: true, Resume: true, Title: "Hub 工具与说明", Body: func(c *ui.Context) {
+	length := func() int {
+		return utf8.RuneCountInString(strings.Join(strings.Fields(note), " "))
+	}
+	validate := func() string {
+		if length() > settings.RouterNoteMost {
+			return fmt.Sprintf("本机标识最多 %d 个字符", settings.RouterNoteMost)
+		}
+		return ""
+	}
+	d.Host.PromptSheet(&core.Sheet{Back: true, Resume: true, Title: "Hub 工具与说明", Width: 560, Validate: validate, Dirty: func() bool {
+		return note != before.RouterNote || all != before.RouterAllTools || code != previousCode
+	}, Body: func(c *ui.Context) {
+		mode := "按需列出"
+		if all {
+			mode = "全部列出"
+		}
+		widgets.DetailHeader(c, "MCP 服务", "MCP Hub", "仅影响本机，下次连接时生效。", mode)
+		widgets.FormSection(c, "工具列表", "关闭后，如果工具较多且 Agent 无法自行搜索，Hub 会提供查找和调用入口。常驻工具仍会直接列出。")
 		widgets.SheetSwitch(c, "始终列出全部工具", all, false, func(on bool) { all = on })
 		widgets.Rule(c)
-		widgets.Paragraph(c, "关闭后，工具较多时 Hub 会为缺少搜索能力的 Agent 提供按需查找和调用入口。")
+		widgets.FormSection(c, "组合调用", "允许 Agent 通过 run_code 执行脚本，组合调用已分配的工具，只返回脚本结果。")
 		widgets.SheetSwitch(c, "允许代码模式", code, false, func(on bool) { code = on })
 		widgets.Rule(c)
-		widgets.Paragraph(c, "允许 Agent 通过 run_code 执行脚本，在脚本中组合调用 Hub 工具。")
-		widgets.Input(c, "本机标识", "留空时，远程客户端看到计算机名", &note)
-		widgets.Paragraph(c, fmt.Sprintf("显示在 Hub 说明及工具描述中，最多 %d 个字符。", settings.RouterNoteMost))
+		widgets.FormSection(c, "区分设备", "标识会显示在 Hub 说明和工具描述中。留空时，只有远程客户端会看到计算机名。")
+		widgets.Input(c, "本机标识", "例如 办公电脑", &note)
+		widgets.Label(c, fmt.Sprintf("%d / %d 字", length(), settings.RouterNoteMost), 13, widgets.Body).FillWidth().TextAlign(ui.End).MarginTop(5)
 	}, Apply: func(ctx context.Context) (string, error) {
 		if err := ctx.Err(); err != nil {
 			return "", err
@@ -37,15 +55,14 @@ func (d *Library) OpenHubOptions() {
 		if dir != settings.Dir() {
 			return "", core.ErrChanged
 		}
-		clean := strings.Join(strings.Fields(note), " ")
-		if utf8.RuneCountInString(clean) > settings.RouterNoteMost {
-			return "", fmt.Errorf("本机标识最多 %d 个字符", settings.RouterNoteMost)
+		if issue := validate(); issue != "" {
+			return "", errors.New(issue)
 		}
 		err := settings.Edit(func(s *settings.Settings) error {
 			if s.RouterNote != before.RouterNote || s.RouterAllTools != before.RouterAllTools || s.RouterNoCode != before.RouterNoCode {
 				return core.ErrChanged
 			}
-			s.RouterNote, s.RouterAllTools, s.RouterNoCode = settings.CleanRouterNote(clean), all, !code
+			s.RouterNote, s.RouterAllTools, s.RouterNoCode = settings.CleanRouterNote(note), all, !code
 			return nil
 		})
 		return "已更新 Hub，下次连接时生效", err

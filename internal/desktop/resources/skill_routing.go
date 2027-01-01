@@ -2,6 +2,8 @@ package resources
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -63,6 +65,7 @@ func (d *Library) skillRouting(lib *ResourceLibrary, saved *library.Library) {
 		})
 		widgets.Rule(c)
 		widgets.SectionLabel(c, "技能路由")
+		widgets.SheetLink(c, "查看 Agent 路由", "同步方式与独立入口原因", func() { d.agentRoutes(lib, true, "") })
 		widgets.SheetSwitch(c, "使用统一技能入口", saved.SkillRouter, false, func(on bool) {
 			note := "恢复符合条件的 Agent 目录中的单独技能入口。"
 			if on {
@@ -103,36 +106,67 @@ func (d *Library) agentSkillHow(lib *ResourceLibrary, saved *library.Library, op
 
 func (d *Library) skillSettings(lib *ResourceLibrary, name string) {
 	d.Host.Prepare("技能设置", func(ctx context.Context) (*core.Sheet, error) {
-		saved, err := lib.skillCatalog(ctx)
-		if err != nil {
-			return nil, err
-		}
-		i := slices.IndexFunc(saved.Skills, func(s *library.Skill) bool { return s.Name == name })
-		if i < 0 {
-			return nil, core.ErrChanged
-		}
-		s := saved.Skills[i]
-		return &core.Sheet{Back: true, Title: name, Body: func(c *ui.Context) {
-			widgets.SheetLink(c, "个人备注", widgets.Fallback(s.Note, "添加备注"), func() {
-				next := s.Note
-				d.skillPolicy(lib, "个人备注", func(c *ui.Context) {
-					widgets.Input(c, "备注", "留空使用技能描述", &next)
-				}, func() (*library.Result, error) { return library.SkillNote(name, strings.TrimSpace(next)) })
-			})
-			widgets.SheetLink(c, "本机扫描", "检查本机技能文件", func() { d.scanResource(lib, "技能", name) })
-			widgets.SheetLink(c, "技能依赖", "查看同源调用，补全缺失的技能和分配", func() {
-				d.OpenSkillDependencies(lib, name)
-			})
-			widgets.SheetLink(c, "同名技能副本", "扫描 Agent 目录，比较并选择保留的版本", func() { d.openSkillCopies(lib, name) })
-			widgets.SheetSwitch(c, "始终使用独立入口", s.Router == library.SkillDirect, false, func(on bool) {
-				note := "跟随全局技能路由设置，允许将此技能放入统一入口。"
-				if on {
-					note = "即使开启了技能路由，也为 " + name + " 保留单独入口。"
-				}
-				d.skillPolicy(lib, "独立技能入口", func(c *ui.Context) { widgets.Paragraph(c, note) }, func() (*library.Result, error) { return library.SkillRouterHow(name, on) })
-			})
-			widgets.Rule(c)
-			widgets.SheetLink(c, "同步与路由", widgets.EnabledText(saved.SkillRouter), func() { d.skillRouting(lib, saved) })
-		}}, nil
+		return d.skillSettingsSheet(ctx, lib, name)
 	})
+}
+
+func (d *Library) skillSettingsSheet(ctx context.Context, lib *ResourceLibrary, name string) (*core.Sheet, error) {
+	saved, err := lib.skillCatalog(ctx)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(saved.Skills, func(s *library.Skill) bool { return s.Name == name })
+	if i < 0 {
+		return nil, core.ErrChanged
+	}
+	s := saved.Skills[i]
+	return &core.Sheet{Back: true, Title: name, Body: func(c *ui.Context) {
+		widgets.DetailHeader(c, "技能", "技能设置", skillAssignmentNote(s), widgets.EnabledText(!s.OffHere))
+		widgets.SheetLink(c, "个人备注", widgets.Fallback(s.Note, "添加备注"), func() {
+			d.editSkillNote(lib, s)
+		})
+		widgets.FormSection(c, "本机检查", "")
+		widgets.SheetLink(c, "本机扫描", "检查本机技能文件", func() { d.scanResource(lib, "技能", name) })
+		widgets.SheetLink(c, "技能依赖", "查看同源调用，补全缺失的技能和分配", func() {
+			d.OpenSkillDependencies(lib, name)
+		})
+		widgets.SheetLink(c, "同名技能副本", "扫描 Agent 目录，比较并选择保留的版本", func() { d.openSkillCopies(lib, name) })
+		widgets.FormSection(c, "技能入口", "")
+		widgets.SheetSwitch(c, "始终使用独立入口", s.Router == library.SkillDirect, false, func(on bool) {
+			note := "跟随全局技能路由设置，允许将此技能放入统一入口。"
+			if on {
+				note = "即使开启了技能路由，也为 " + name + " 保留单独入口。"
+			}
+			d.skillPolicy(lib, "独立技能入口", func(c *ui.Context) { widgets.Paragraph(c, note) }, func() (*library.Result, error) { return library.SkillRouterHow(name, on) })
+		})
+		widgets.Rule(c)
+		widgets.SheetLink(c, "同步与路由", widgets.EnabledText(saved.SkillRouter), func() { d.skillRouting(lib, saved) })
+	}}, nil
+}
+
+func (d *Library) editSkillNote(lib *ResourceLibrary, skill *library.Skill) {
+	note := skill.Note
+	validate := func() string {
+		if skillDescriptionSize(note) > 200 {
+			return "个人备注最多 200 字"
+		}
+		return ""
+	}
+	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "个人备注", Submit: "应用", Validate: validate,
+		Dirty: func() bool { return note != skill.Note },
+		Body: func(c *ui.Context) {
+			widgets.DetailHeader(c, "技能", skill.Name, "备注只用于资源库展示，保留 SKILL.md 中的说明。", "")
+			widgets.Input(c, "备注", "留空使用技能描述", &note)
+			widgets.Label(c, fmt.Sprintf("%d / 200 字", skillDescriptionSize(note)), 13, widgets.Body).FillWidth().TextAlign(ui.End).MarginTop(5)
+		}, Apply: func(ctx context.Context) (string, error) {
+			if issue := validate(); issue != "" {
+				return "", errors.New(issue)
+			}
+			if err := bundleCurrent(ctx, lib); err != nil {
+				return "", err
+			}
+			return changeResult("已更新技能备注", libraryResult(library.SkillNote(skill.Name, strings.TrimSpace(note))))
+		}, Success: d.reopen(lib, skill.Name, func(ctx context.Context, fresh *ResourceLibrary) (*core.Sheet, error) {
+			return d.skillSettingsSheet(ctx, fresh, skill.Name)
+		})})
 }

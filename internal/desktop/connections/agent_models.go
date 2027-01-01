@@ -278,7 +278,7 @@ func (l *agentModelList) view(c *ui.Context) {
 				source := widgets.MagpieCaption(m.Note)
 				hint := source
 				if m.locked {
-					source, hint = "全局隐藏", "已对所有 Agent 隐藏"
+					source, hint = "全局隐藏", "已对所有 Agent 隐藏，可在 Agent 页的「全局模型显隐」中恢复"
 				}
 				widgets.Tip(c, widgets.Label(c, source, 13, widgets.Body).MaxWidthPercent(35).TruncateMiddle(), hint)
 			})

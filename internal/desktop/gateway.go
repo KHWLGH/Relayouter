@@ -98,7 +98,7 @@ func (d *desktop) StopGateway() {
 		d.Win.Update(func() {
 			d.checkingStop = false
 			if err != nil {
-				d.Tell(core.ErrorText(err))
+				d.ReportError(err)
 				return
 			}
 			d.reviewGatewayStop(run, catalog)

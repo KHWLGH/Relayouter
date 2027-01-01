@@ -3,6 +3,7 @@ package core
 import (
 	"slices"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo"
 	"github.com/yetone/magpie/relayouter/internal/stats"
@@ -83,7 +84,19 @@ type Location struct {
 
 func (d *Runtime) Tell(msg string) {
 	d.Notice = msg
-	d.Expires = time.Now().Add(3500 * time.Millisecond)
+	d.NoticeIcon = ""
+	d.Expires = time.Now().Add(max(3500*time.Millisecond, min(10*time.Second, time.Duration(utf8.RuneCountInString(msg))*100*time.Millisecond)))
+}
+
+func (d *Runtime) SavedNotice(msg string) {
+	d.Tell(msg)
+	d.NoticeIcon = "ok"
+}
+
+func (d *Runtime) ReportError(err error) {
+	d.Tell(ErrorText(err))
+	d.NoticeIcon = "alert"
+	d.Expires = time.Now().Add(12 * time.Second)
 }
 
 func (d *Runtime) CopyText(s string) {
@@ -91,5 +104,5 @@ func (d *Runtime) CopyText(s string) {
 		return
 	}
 	mygo.Clipboard.WriteText(s)
-	d.Tell("已复制到剪贴板")
+	d.SavedNotice("已复制到剪贴板")
 }

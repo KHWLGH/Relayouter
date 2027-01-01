@@ -46,6 +46,10 @@ func (d *desktop) settingCommands(f *commandFinder) {
 	f.add(command{title: preferences.AboutGroup, note: "设置 → Relayouter", icon: "details", run: func() { d.OpenSettings(preferences.AboutGroup) }}, preferences.AboutTerms())
 	f.add(command{title: "局域网共享", note: "网关 → LAN", icon: "Gateway", run: d.EditGatewayLAN}, "端口 监听地址 共享网关 内网 远程 手机")
 	f.add(command{title: "代理管理", note: "供应商 命名代理与代理组", icon: "03-Providers", run: d.ManageProxies}, "proxy proxies 网络代理 VPN SOCKS")
+	// Unscoped searches already include the dedicated MCP commands.
+	if d.scope == "设置" {
+		f.add(command{title: "MCP Hub", note: "网络与共享 → MCP 管理", icon: "Gateway", run: d.OpenMCPPrivacy}, "接入 MCP Hub 工具与说明 本机标识 代码模式 run_code")
+	}
 }
 
 func (d *desktop) connectionCommands(f *commandFinder, src commandSource) {

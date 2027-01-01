@@ -193,9 +193,17 @@ var changes = map[string]func(string) string{
 	"stats/plugins.go": func(s string) string {
 		return "package stats\n" + section(s, "type Counts struct {", "// PluginCounts asks")
 	},
-	"stats/usage.go":   func(string) string { return "package stats" },
-	"cli/main.go":      adaptHelpers,
-	"gui/api.go":       adaptAPI,
+	"stats/usage.go": func(string) string { return "package stats" },
+	"cli/main.go":    adaptHelpers,
+	"gui/api.go":     adaptAPI,
+	"gui/memory_distill.go": func(s string) string {
+		// Keep the embedded server local to a confirmed model job. A stopped
+		// gateway must not become the process-wide owner of later requests.
+		const start = "func completeAs(gw *gateway.Server, agent, ua string, ctx context.Context, model, effort, system, user string) (string, error) {"
+		return replace(s, start, start+`
+		if local,ok:=ctx.Value(relayGatewayKey{}).(*gateway.Server);ok { gw=local }
+		`)
+	},
 	"gui/providers.go": adaptProviders,
 	"gui/settings_follow.go": func(s string) string {
 		// Built-in plugin switches still need settingsChanged. The native
@@ -209,7 +217,10 @@ var changes = map[string]func(string) string{
 	"gui/library.go": func(s string) string {
 		return s + `
 		func relayAdminLibrary(mux *http.ServeMux, w Windows) {
-			` + routes(s, "libraryRoutes", "POST", "library/{what}/{action}") + "}\n"
+			` + routes(s, "libraryRoutes", "POST", "library/{what}/{action}") + `
+		}
+		func relayTranslateRoute(mux *http.ServeMux) {
+			` + routes(s, "libraryRoutes", "POST", "library/market/translate") + "}\n"
 	},
 }
 
@@ -306,9 +317,18 @@ func routes(s, function, method string, paths ...string) string {
 func adaptAPI(s string) string {
 	s = replace(s, "func Handler(w Windows, gw *gateway.Server)", "func fullDesktopHandler(w Windows, gw *gateway.Server)")
 	return s + `
+	type relayGatewayKey struct{}
+
 	func Handler(w Windows, gw *gateway.Server) http.Handler {
-		if gw != nil { served.Store(gw) }
 		mux := http.NewServeMux()
+		if gw != nil {
+			relayTranslateRoute(mux)
+			groupDraftRoute(mux)
+			jobs:=noFramedAPI(held(mux))
+			return http.HandlerFunc(func(rw http.ResponseWriter,r *http.Request){
+				jobs.ServeHTTP(rw,r.WithContext(context.WithValue(r.Context(),relayGatewayKey{},gw)))
+			})
+		}
 		mux.Handle("/", http.FileServer(http.FS(staticFS())))
 		pluginPageRoutes(mux, isWeb(w))
 		builtinRoutes(mux)

@@ -356,11 +356,11 @@ func TestPluginLayoutMarket(t *testing.T) {
 	m := &pluginMarket{editor: d, tab: "发现"}
 	m.catalog.Data = &marketResults{items: []marketItem{
 		{title: "用量速览", spec: "magpie-usage-glance", kind: "page", source: "Magpie 社区", summary: "在一个页面上查看本周的请求、费用和剩余额度。"},
-		{title: "供应商便签", spec: "magpie-provider-notes", kind: "provider", source: "Magpie 社区", summary: "在每个供应商的详情旁记录备注。", npm: plugin.NPM{Version: "1.2.0", Publisher: "example", License: "MIT"}},
+		{title: "供应商便签", spec: "magpie-provider-notes", kind: "provider", icon: "opencode", source: "Magpie 社区", summary: "在每个供应商的详情旁记录备注。", npm: plugin.NPM{Version: "1.2.0", Publisher: "example", License: "MIT"}},
 		{title: longPluginTitle, spec: "@example/request-inspector", kind: "middleware", source: "Magpie 社区", summary: "根据项目筛选请求日志，并将结果导出到本机目录。", npm: plugin.NPM{Version: "2.3.1-beta.6+build.4556"}},
 		{title: "隐私规则", spec: "@example/privacy", kind: "privacy", source: "Magpie 社区", summary: "管理项目的脱敏规则。"},
 	}}
-	m.installed.Data = &map[string]bool{"magpie-usage-glance": true}
+	m.installed.Data = &marketInstalls{"magpie-usage-glance": {icon: "kiro-color"}}
 	tt := pluginTester(m.body, 508, 426, false, 1)
 	pluginScreenshot(t, tt, "plugins-market")
 	if !tt.HasText("已安装") || !tt.HasText(longPluginTitle) {

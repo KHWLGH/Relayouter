@@ -57,7 +57,7 @@ func (d *Library) importSource(lib *ResourceLibrary, kind, project string, done 
 			widgets.KeyValue(c, "分配给项目", project)
 		}
 		if kind == "技能" {
-			widgets.LinkRow(c, "技能市场", "搜索并安装 skills.sh 和推荐技能", func() { d.openMarket(lib, kind, project, done) })
+			widgets.LinkRow(c, "技能市场", "推荐技能、skills.sh 和 GitHub 仓库", func() { d.openMarket(lib, kind, project, done) })
 		}
 		widgets.Input(c, kind+"来源", "GitHub、Git 仓库地址或本机路径", &input).Label("输入资源来源")
 		widgets.Row(c, 54).Gap(8).Children(func() {
@@ -83,22 +83,26 @@ func (d *Library) importSource(lib *ResourceLibrary, kind, project string, done 
 			return
 		}
 		form.Issue = ""
-		prepare := d.Host.Prepare
-		if kind == "技能" && !filepath.IsAbs(source) {
-			prepare = d.prepareSkillDownload
-		}
-		prepare("读取来源", func(ctx context.Context) (*core.Sheet, error) {
-			if err := bundleCurrent(ctx, lib); err != nil {
-				return nil, err
-			}
-			plan := &sourceImport{kind: kind, source: source, project: project}
-			if err := plan.read(ctx); err != nil {
-				return nil, err
-			}
-			return plan.picker(d, lib, done), bundleCurrent(ctx, lib)
-		})
+		d.readSource(lib, kind, source, project, done)
 	}
 	d.Host.PromptSheet(form)
+}
+
+func (d *Library) readSource(lib *ResourceLibrary, kind, source, project string, done func(string)) {
+	prepare := d.Host.Prepare
+	if kind == "技能" && !filepath.IsAbs(source) {
+		prepare = d.prepareSkillDownload
+	}
+	prepare("读取来源", func(ctx context.Context) (*core.Sheet, error) {
+		if err := bundleCurrent(ctx, lib); err != nil {
+			return nil, err
+		}
+		plan := &sourceImport{kind: kind, source: source, project: project}
+		if err := plan.read(ctx); err != nil {
+			return nil, err
+		}
+		return plan.picker(d, lib, done), bundleCurrent(ctx, lib)
+	})
 }
 
 type sourceImport struct {

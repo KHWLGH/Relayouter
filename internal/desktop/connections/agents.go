@@ -44,6 +44,7 @@ func (d *Manager) AgentView(c *ui.Context, catalog *AgentCatalog) {
 				widgets.Button(c, "手动接入网关", false, d.ConnectGuide)
 				widgets.IconButton(c, "refresh", "重新检测", true, d.Host.Reload).Disabled(d.Agents.Busy)
 			})
+			widgets.IconButton(c, "model", "全局模型显隐", false, d.EditGlobalAgentModels).Disabled(d.Saving || d.Agents.Busy)
 		})
 		return
 	}

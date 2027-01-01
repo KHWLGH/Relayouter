@@ -162,8 +162,17 @@ func catalogSessions(ctx context.Context, list []sessions.Session) (*Conversatio
 }
 
 func (book *Conversations) indexLabels(id string, s *sessions.Session) {
-	if book.Marked.None() {
-		return
+	if names := sessionLabelNames(book.Marked, s); len(names) > 0 {
+		if book.Tags == nil {
+			book.Tags = make(map[string][]string)
+		}
+		book.Tags[id] = names
+	}
+}
+
+func sessionLabelNames(view labels.View, s *sessions.Session) []string {
+	if view.None() {
+		return nil
 	}
 	var keys [8]labels.Ref
 	refs := keys[:0]
@@ -171,12 +180,7 @@ func (book *Conversations) indexLabels(id string, s *sessions.Session) {
 		refs = append(refs, labels.Ref{Agent: agent, ID: id})
 		return true
 	})
-	if names := book.Marked.OfAny(refs...); len(names) > 0 {
-		if book.Tags == nil {
-			book.Tags = make(map[string][]string)
-		}
-		book.Tags[id] = names
-	}
+	return view.OfAny(refs...)
 }
 
 func (d *Browser) OpenConversation(id string) {

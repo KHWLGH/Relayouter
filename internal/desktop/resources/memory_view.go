@@ -169,6 +169,11 @@ func (d *Library) memoryDetail(b *memoryBook, m *memory.Memory) {
 		if m.Why != "" {
 			widgets.Paragraph(c, "原因　"+m.Why)
 		}
+		if m.Skill != "" {
+			widgets.KeyValue(c, "已转为技能", m.Skill)
+		} else if m.Kind == memory.Procedure && m.Status == memory.Active {
+			widgets.SheetLink(c, "转为技能", "预览全局分配并归档原记忆", func() { d.memorySkill(b, m) })
+		}
 		widgets.KeyValue(c, "类型", widgets.NameOf(memoryKinds, m.Kind))
 		widgets.KeyValue(c, "适用范围", b.names[m.Scope])
 		if len(m.Tags) > 0 {
@@ -229,18 +234,27 @@ func (d *Library) confirmMemory(b *memoryBook, m *memory.Memory, verb, note stri
 
 func (d *Library) memoryDigest(b *memoryBook) {
 	s := &core.Sheet{Title: "指令摘要", Body: func(c *ui.Context) {
-		widgets.KeyValue(c, "写入 Agent 指令", widgets.EnabledText(!b.digestOff))
+		widgets.SheetSwitch(c, "写入 Agent 指令", !b.digestOff, false, func(on bool) {
+			d.confirmDigest(b, true, on)
+		})
+		widgets.Rule(c)
+		widgets.SheetSwitch(c, "在摘要中包含原因", !b.omitWhy, false, func(on bool) {
+			d.confirmDigest(b, false, on)
+		})
+		widgets.Rule(c)
 		widgets.Paragraph(c, "使用中的记忆按适用范围进入摘要，置顶内容优先。手动修改后立即发布，Agent 写入的记忆随后台同步每天发布。")
 		d.backgroundStatus(c)
 		if len(b.digestAgents) > 0 {
 			widgets.Paragraph(c, "指令分配　"+strings.Join(b.digestAgents, "、"))
+		} else {
+			widgets.Paragraph(c, "尚未分配指令，可到「指令集 → 编辑共享指令」选择 Agent。")
 		}
 	}}
 	if !b.digestOff && len(b.digestAgents) > 0 {
 		s.Submit = "重新发布"
 		s.Apply = func(ctx context.Context) (string, error) {
-			if memory.Dir() != b.dir {
-				return "", core.ErrChanged
+			if err := b.checkDigest(ctx); err != nil {
+				return "", err
 			}
 			res, err := library.PublishMemory(false)
 			if err == nil && res == nil {

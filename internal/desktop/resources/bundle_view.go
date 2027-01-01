@@ -74,6 +74,35 @@ func nativeRows(projects []*library.Project, claude []nativePackage, pis []libra
 }
 
 func (d *Library) resourceSearch(c *ui.Context, lib *ResourceLibrary, kind, hint string, shown []Resource) {
+	canSort := kind == "技能" && len(lib.Categories[kind]) > 1
+	separate := canSort && d.DetailWidth() < 380
+	controls := func() {
+		if canSort {
+			sort := widgets.SelectValue(c, "技能排序", d.skillOrder, skillOrders, func(order string) {
+				d.skillOrder = order
+			})
+			if separate {
+				widgets.Flex(sort)
+			} else {
+				sort.Width(100)
+			}
+		}
+		if kind != "项目" {
+			filters := []widgets.NamedValue{{Name: "全部"}, {Value: "assigned", Name: "已分配"}, {Value: "free", Name: "未分配"}}
+			if supportsExceptions(kind) && (len(lib.projects) > 0 || d.resourceFilter == "off") {
+				filters[1].Name, filters[2].Name = "已配置", "未配置"
+				filters = append(filters, widgets.NamedValue{Value: "off", Name: "项目内禁用"})
+			}
+			choose := func(value string) { d.resourceFilter = value }
+			if separate {
+				widgets.Flex(widgets.SelectValue(c, "资源分配", d.resourceFilter, filters, choose))
+			} else if d.DetailWidth() < 420 || canSort && d.DetailWidth() < 540 {
+				widgets.SelectValue(c, "资源分配", d.resourceFilter, filters, choose).Width(112)
+			} else {
+				widgets.ChoiceBar(c, "资源分配", d.resourceFilter, filters, false, choose)
+			}
+		}
+	}
 	widgets.Row(c, 43).Gap(6).Children(func() {
 		search := widgets.Tip(c, widgets.Flex(widgets.SearchField(c, "本机资源查询", &d.ResourceQuery, hint)), "搜索资源   Ctrl F")
 		if d.FocusResource {
@@ -83,20 +112,13 @@ func (d *Library) resourceSearch(c *ui.Context, lib *ResourceLibrary, kind, hint
 		if d.ResourceQuery != "" {
 			widgets.Quick(c, "close", "清空资源搜索", func() { d.ResourceQuery = "" })
 		}
-		if kind != "项目" {
-			filters := []widgets.NamedValue{{Name: "全部"}, {Value: "assigned", Name: "已分配"}, {Value: "free", Name: "未分配"}}
-			if supportsExceptions(kind) && (len(lib.projects) > 0 || d.resourceFilter == "off") {
-				filters[1].Name, filters[2].Name = "已配置", "未配置"
-				filters = append(filters, widgets.NamedValue{Value: "off", Name: "项目内禁用"})
-			}
-			choose := func(value string) { d.resourceFilter = value }
-			if d.DetailWidth() < 420 {
-				widgets.SelectValue(c, "资源分配", d.resourceFilter, filters, choose).Width(112)
-			} else {
-				widgets.ChoiceBar(c, "资源分配", d.resourceFilter, filters, false, choose)
-			}
+		if !separate {
+			controls()
 		}
 	})
+	if separate {
+		widgets.Row(c, 36).Gap(6).Children(controls)
+	}
 	if d.selection != nil && (d.selection.key != d.listKey(kind) || d.selection.catalog != lib) {
 		d.selection = nil
 	}

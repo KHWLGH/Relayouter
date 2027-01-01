@@ -542,7 +542,17 @@ func (ui *automation) checkResourceTrash(previews string) {
 		ui.t.Fatal("mixed trash categories")
 	}
 	ui.snapshot(previews, "background-trash-pi.png")
+	ui.press(ui.find("全选回收记录"))
+	ui.find("恢复所选")
+	ui.press(ui.find("永久删除所选"))
+	ui.find("永久删除")
+	ui.press(ui.find("取消"))
+	ui.find("取消选择")
 	ui.press(ui.find("回收站类型 技能"))
+	ui.find("彻底删除 " + name)
+	if ui.element("恢复所选") != "" {
+		ui.t.Fatal("selection survived category change")
+	}
 	ui.press(ui.find("查看回收记录 " + name))
 	ui.press(ui.find("恢复"))
 	waitUntil(ui.t, "restored skill file changed", func() bool {
@@ -552,6 +562,13 @@ func (ui *automation) checkResourceTrash(previews string) {
 	ui.press(ui.find("回收站类型 全部"))
 	ui.find("查看回收记录 review-tools")
 	ui.find("查看回收记录 notes-kit")
+	ui.press(ui.find("全选回收记录"))
+	ui.find("永久删除所选")
+	ui.snapshot(previews, "background-trash-selected.png")
+	ui.press(ui.find("恢复所选"))
+	ui.find("恢复")
+	ui.press(ui.find("取消"))
+	ui.press(ui.find("取消选择"))
 	ui.press(ui.find("返回资源库"))
 	ui.find("安装 Pi 包")
 	ui.press(ui.find("选择 技能"))
@@ -877,7 +894,7 @@ func (ui *automation) element(label string) string {
 			continue
 		}
 		switch node.Role {
-		case "button", "menuButton", "menuItem", "textField", "switch":
+		case "button", "menuButton", "menuItem", "textField", "switch", "checkBox":
 			return node.ID
 		}
 	}

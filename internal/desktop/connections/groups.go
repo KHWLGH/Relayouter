@@ -2,11 +2,9 @@ package connections
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"reflect"
 	"slices"
-	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/agent"
@@ -93,12 +91,17 @@ func (d *Manager) OpenRouteGroup(id string) {
 func (d *Manager) groupView(c *ui.Context, cat *ProviderCatalog) {
 	if len(cat.GroupItems) == 0 {
 		widgets.Empty(c, "创建路由组后，Agent 可以通过同一个模型 ID 使用多个上游。")
-		widgets.Button(c, "创建第一个路由组", true, func() { d.EditGroup("") })
+		widgets.Row(c, 46).Gap(8).Justify(ui.Center).Children(func() {
+			widgets.Button(c, "创建第一个路由组", true, func() { d.EditGroup("") })
+			widgets.Button(c, "从模板新建", false, d.OpenGroupTemplates)
+			widgets.Button(c, "智能新建", false, func() { d.openGroupDraft(cat, "") })
+		})
 		return
 	}
 	d.Split(c, &d.GroupMenu, "路由组", cat.GroupItems, nil, func(id string) {
 		g := cat.Groups[id]
 		original, stored := cat.Stored[id]
+		follows := original.Template != ""
 		busy := d.Saving || d.Providers.Busy
 		ref := g.Ref()
 		assign := func() {
@@ -134,11 +137,30 @@ func (d *Manager) groupView(c *ui.Context, cat *ProviderCatalog) {
 			if narrow && (!g.Disabled || stored) {
 				widgets.Row(c, 50).Gap(10).Children(assign)
 			}
-			if stored {
+			widgets.Row(c, 46).Gap(8).Children(func() {
+				widgets.Button(c, "从模板新建", false, d.OpenGroupTemplates).Disabled(busy)
+				ui.Spacer(c)
+				widgets.Button(c, "智能新建", false, func() { d.openGroupDraft(cat, "") }).Disabled(busy)
+				if stored {
+					widgets.Button(c, "智能编辑", false, func() { d.openGroupDraft(cat, id) }).Disabled(busy)
+				}
+			})
+			widgets.Rule(c)
+			if follows {
+				widgets.LinkRow(c, "正在跟随模板", routeTemplates[original.Template].title, func() { d.EditGroup(id) })
+			}
+			if stored && !follows {
 				widgets.Row(c, 74).Gap(12).Children(func() {
 					widgets.Flex(ui.Column(c)).Gap(5).Children(func() {
 						widgets.Label(c, "分配策略", 13, widgets.Body)
-						widgets.SelectValue(c, "分配策略", g.Routing, widgets.Routes, func(value string) {
+						widgets.SelectValue(c, "分配策略", g.Routing, widgets.GroupRoutes, func(value string) {
+							if value == g.Routing {
+								return
+							}
+							if value == provider.Dynamic || g.Routing == provider.Dynamic {
+								d.editGroupStrategy(id, &value)
+								return
+							}
 							next := original
 							next.Routing = value
 							if value == provider.Manual && next.Pick == "" {
@@ -166,6 +188,13 @@ func (d *Manager) groupView(c *ui.Context, cat *ProviderCatalog) {
 				widgets.KeyValue(c, "分配策略", widgets.RouteLabel(g.Routing))
 				widgets.KeyValue(c, "会话亲和性", widgets.NameOf(affinities, g.Affinity))
 			}
+			if stored {
+				note := "查看候选与排除原因"
+				if g.Routing == provider.Dynamic {
+					note = widgets.NameOf(widgets.DynamicGoals, g.Dynamic.EffectiveGoal()) + " · 模型分层"
+				}
+				widgets.LinkRow(c, "路由预览", note, func() { d.previewGroup(original, id, true) })
+			}
 			d.groupRedaction(c, cat, g)
 			if g.Note != "" {
 				widgets.Paragraph(c, g.Note)
@@ -176,7 +205,7 @@ func (d *Manager) groupView(c *ui.Context, cat *ProviderCatalog) {
 			widgets.Row(c, 48).Gap(14).Children(func() {
 				widgets.Heading(c, "成员与优先级")
 				ui.Spacer(c)
-				if stored {
+				if stored && !follows {
 					memberPicker(c, cat, g.ID, g.Members, func(ref string) {
 						next := original
 						next.Members = append(slices.Clone(original.Members), ref)
@@ -185,11 +214,15 @@ func (d *Manager) groupView(c *ui.Context, cat *ProviderCatalog) {
 				}
 			})
 			widgets.Rule(c)
-			for i, m := range g.Members {
+			if len(g.Matched) > 0 {
+				providerHint(c, fmt.Sprintf("共 %d 个成员，其中 %d 个由模式自动匹配。可在高级设置中排除模型。", len(g.Members), len(g.Matched)))
+			}
+			groupRows(c, "搜索成员 "+id, len(g.Members), func(i int) string { return g.Members[i] }, func(i int) {
+				m := g.Members[i]
 				ui.Row(c.Key(m)).FillWidth().MinHeight(42).PaddingY(6).Shrink(0).AlignItems(ui.Center).Gap(6).Children(func() {
 					widgets.Label(c, fmt.Sprintf("%02d", i+1), 13, widgets.Body).Font(widgets.Tokens.Font.Mo)
 					widgets.Tip(c, widgets.Flex(ui.Text(c, m)).FontSize(14).TextColor(widgets.Ink).LineHeight(1.3), m)
-					if stored && slices.Contains(original.Members, m) {
+					if stored && !follows && slices.Contains(original.Members, m) {
 						d.memberControls(c, original, m)
 						widgets.Tip(c, widgets.Action(c, "移除成员 "+m, func() {
 							d.Host.Confirm("移除成员", "从 "+widgets.Fallback(g.Name, id)+" 移除 "+m+"。", "移除", func() error {
@@ -204,9 +237,16 @@ func (d *Manager) groupView(c *ui.Context, cat *ProviderCatalog) {
 					}
 				})
 				widgets.Rule(c)
-			}
+			})
 			if stored {
-				d.groupRules(c, original, g.Members)
+				if (g.Routing == provider.Dynamic || g.Routing == provider.Manual) && len(original.Rules) > 0 {
+					providerHint(c, "当前策略暂停条件规则，切换到其他策略后恢复。")
+				}
+				if follows {
+					widgets.LinkRow(c, "成员与规则", fmt.Sprintf("编辑 %d 条规则", len(g.Rules)), func() { d.EditGroup(id) })
+				} else {
+					d.groupRules(c, original, g.Members)
+				}
 				widgets.LinkRow(c, "删除路由组", id, func() {
 					d.Host.Confirm("删除路由组", "移除 "+g.Name+"，并调整引用此组的任务。", "删除", func() error {
 						_, err := agent.DeleteGroup(id)
@@ -219,6 +259,10 @@ func (d *Manager) groupView(c *ui.Context, cat *ProviderCatalog) {
 }
 
 func memberPicker(c *ui.Context, cat *ProviderCatalog, id string, members []string, add func(string)) ui.Element {
+	return widgets.PickValue(c, "添加路由成员", "plus", "搜索模型或路由组", "", memberChoices(cat, id, members), add)
+}
+
+func memberChoices(cat *ProviderCatalog, id string, members []string) []widgets.NamedValue {
 	skip := map[string]bool{provider.GroupPrefix + id: true}
 	for _, ref := range members {
 		skip[ref] = true
@@ -239,7 +283,7 @@ func memberPicker(c *ui.Context, cat *ProviderCatalog, id string, members []stri
 			}
 		}
 	}
-	return widgets.PickValue(c, "添加路由成员", "plus", "搜索模型或路由组", "", widgets.Values(choices), add)
+	return widgets.Values(choices)
 }
 
 func (d *Manager) memberControls(c *ui.Context, g provider.Group, member string) {
@@ -332,27 +376,43 @@ func saveGroup(original, proposed provider.Group, stored bool) (string, error) {
 }
 
 func (d *Manager) EditGroup(id string) {
+	d.editGroupStrategy(id, nil)
+}
+
+func (d *Manager) editGroupStrategy(id string, route *string) {
 	cat := d.Providers.Data
 	if cat == nil {
 		return
 	}
 	// Headless previews have no window to deliver a prepared sheet to.
-	if id == "" && d.Runtime != nil && d.Win != nil {
-		d.Host.Prepare("新建路由组", func(ctx context.Context) (*core.Sheet, error) {
-			cfg, err := settings.RefChecked()
-			if err != nil {
-				return nil, err
+	if d.Runtime != nil && d.Win != nil {
+		title := "编辑路由组"
+		if id == "" {
+			title = "新建路由组"
+		}
+		d.Host.Prepare(title, func(ctx context.Context) (*core.Sheet, error) {
+			redact := false
+			if id == "" {
+				cfg, err := settings.RefChecked()
+				if err != nil {
+					return nil, err
+				}
+				redact = cfg.RedactNewGroups
 			}
-			return d.groupSheet(cat, id, cfg.RedactNewGroups), ctx.Err()
+			return d.groupForm(cat, id, redact, nil, route), ctx.Err()
 		})
 		return
 	}
-	d.Host.PromptSheet(d.groupSheet(cat, id, false))
+	d.Host.PromptSheet(d.groupForm(cat, id, false, nil, route))
 }
 
 func (d *Manager) groupSheet(cat *ProviderCatalog, id string, redactNew bool) *core.Sheet {
+	return d.groupForm(cat, id, redactNew, nil, nil)
+}
+
+func (d *Manager) groupForm(cat *ProviderCatalog, id string, redactNew bool, draft *groupDraftReply, route *string) *core.Sheet {
 	original, stored := cat.Stored[id]
-	g := original
+	g := groupEditSeed(original, cat.Groups[id])
 	title := "新建路由组"
 	if id != "" {
 		title = "编辑路由组"
@@ -364,18 +424,30 @@ func (d *Manager) groupSheet(cat *ProviderCatalog, id string, redactNew bool) *c
 	} else if redactNew {
 		g.Redact = provider.RedactOn
 	}
-	members := strings.Join(g.Members, "\n")
-	data, _ := json.MarshalIndent(g.Rules, "", "  ")
-	rules := string(data)
-	if len(g.Rules) == 0 {
-		rules = ""
+	if draft != nil {
+		title = "复核路由组草稿"
+		g = draft.proposal(g)
 	}
-	showRules := false
-	initial, initialMembers, initialRules := g, members, rules
+	e := newGroupEditor(g, cat)
+	if route != nil {
+		e.group.Routing = *route
+	}
+	if d.Runtime != nil && d.Win != nil {
+		defer provider.Hold()()
+		e.classifiers = classifierChoices(id)
+		e.suggested = provider.SuggestedClassifier(id, g.Members...)
+	} else {
+		e.classifiers = memberChoices(cat, id, nil)
+	}
 	const labelWidth = 64
-	return &core.Sheet{Title: title, Dirty: func() bool {
-		return members != initialMembers || rules != initialRules || !reflect.DeepEqual(initial, g)
-	}, Body: func(c *ui.Context) {
+	return &core.Sheet{Title: title, Back: draft != nil, CommitsParent: draft != nil, Dirty: e.dirty, Validate: e.validate, Body: func(c *ui.Context) {
+		g := &e.group
+		if draft != nil {
+			draft.review(c, original)
+		}
+		if original.Template != "" {
+			providerHint(c, "此组正在跟随「"+routeTemplates[original.Template].title+"」。修改成员、规则、策略或分类模型并保存后，将停止自动跟随。")
+		}
 		ui.Row(c).FillWidth().Gap(12).Children(func() {
 			widgets.Flex(ui.Column(c)).Children(func() { widgets.Input(c, "名称", "路由组名称", &g.Name).Height(34) })
 			widgets.Flex(ui.Column(c)).Children(func() {
@@ -386,7 +458,7 @@ func (d *Manager) groupSheet(cat *ProviderCatalog, id string, redactNew bool) *c
 			})
 		})
 		ui.Row(c).FillWidth().Gap(12).Children(func() {
-			widgets.Flex(ui.Column(c)).Children(func() { widgets.NamedChoice(c, "路由策略", &g.Routing, widgets.Routes) })
+			widgets.Flex(ui.Column(c)).Children(func() { widgets.NamedChoice(c, "路由策略", &g.Routing, widgets.GroupRoutes) })
 			widgets.Flex(ui.Column(c)).Children(func() { widgets.NamedChoice(c, "会话亲和性", &g.Affinity, affinities) })
 		})
 		widgets.Row(c, 34).MarginTop(10).Gap(12).Children(func() {
@@ -398,43 +470,27 @@ func (d *Manager) groupSheet(cat *ProviderCatalog, id string, redactNew bool) *c
 			}).Description(widgets.NameOf(groupRedactions, current))
 		})
 		providerHint(c, groupRedactionHint(g.Redact))
-		widgets.Row(c, 30).MarginTop(10).Gap(12).Children(func() {
-			widgets.Label(c, "添加成员", 14, widgets.Body).Width(labelWidth)
-			widgets.Flex(memberPicker(c, cat, id, widgets.SplitList(members), func(ref string) {
-				members = strings.Join(append(widgets.SplitList(members), ref), "\n")
-			}))
-		})
-		widgets.Area(c, "按优先级排列成员（每行一个模型或路由组 ID）", &members, 86)
-		if g.Routing == provider.Manual {
-			widgets.Choice(c, "指定成员", &g.Pick, widgets.SplitList(members))
+		if g.Routing == provider.Dynamic {
+			e.dynamicSettings(c)
 		}
+		e.poolHint(c)
+		e.members(c, labelWidth)
 		widgets.Row(c, 34).MarginTop(12).Gap(12).Children(func() {
 			widgets.Label(c, "备注", 14, widgets.Body).Width(labelWidth)
 			widgets.Flex(providerInput(c, "备注", "选填", &g.Note))
 		})
-		widgets.Checked(c, fmt.Sprintf("编辑条件规则 %d 条", len(g.Rules)), &showRules)
-		if showRules {
-			widgets.Area(c, "Magpie 路由规则（JSON 数组）", &rules, 168)
-		}
-	}, Apply: func(context.Context) (string, error) {
-		proposed := g
-		proposed.Members = widgets.SplitList(members)
-		if showRules {
-			proposed.Rules = nil
-			if strings.TrimSpace(rules) != "" {
-				dec := json.NewDecoder(strings.NewReader(rules))
-				dec.DisallowUnknownFields()
-				if !json.Valid([]byte(rules)) || dec.Decode(&proposed.Rules) != nil {
-					return "", fmt.Errorf("请检查路由规则的 JSON 数组与字段名称")
-				}
+		e.rules(c, d)
+		e.advanced(c)
+		widgets.SheetLink(c, "预览草稿路由", "本地试算，不保存", func() {
+			if proposed, err := e.proposal(); err == nil {
+				d.previewGroup(proposed, id, false)
 			}
-		}
-		if proposed.Routing == provider.Manual && proposed.Pick == "" && len(proposed.Members) > 0 {
-			proposed.Pick = proposed.Members[0]
-		}
-		if proposed.Routing != provider.Manual {
-			proposed.Pick = ""
+		}).Disabled(e.validate() != "")
+	}, Apply: func(context.Context) (string, error) {
+		proposed, err := e.proposal()
+		if err != nil {
+			return "", err
 		}
 		return saveGroup(original, proposed, stored)
-	}, Success: func(id string) { d.GroupMenu = core.Collection{Selected: id}; d.Tell("已保存路由组") }}
+	}, Success: func(id string) { d.GroupMenu = core.Collection{Selected: id}; d.SavedNotice("已保存路由组") }}
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/library"
+	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"golang.org/x/net/http/httpguts"
@@ -34,7 +35,7 @@ func storedServer(name string) (*library.Server, error) {
 // swap. Only replacements enter text controls, never the saved values.
 type serverField struct {
 	original, name, replacement string
-	remove                      bool
+	remove, clear               bool
 }
 
 type serverFields []serverField
@@ -48,12 +49,19 @@ func newServerFields(values map[string]string) serverFields {
 }
 
 func (rows *serverFields) edit(c *ui.Context, kind string) {
-	widgets.SectionLabel(c, kind)
+	hint := ""
+	if len(*rows) > 0 {
+		hint = "值默认隐藏，请填写完整内容。"
+		if slices.ContainsFunc(*rows, func(f serverField) bool { return f.original != "" }) {
+			hint = "值默认隐藏。已保存的值留空保留，填写新值即可替换。"
+		}
+	}
+	widgets.FormSection(c, kind, hint)
 	for i := range *rows {
 		field := &(*rows)[i]
 		label := fmt.Sprintf("%s %d", kind, i+1)
 		if field.remove {
-			widgets.LinkRow(c, "撤销移除"+label, field.name, func() { field.remove = false })
+			widgets.SheetLink(c, "撤销移除"+label, field.name, func() { field.remove = false })
 			continue
 		}
 		ui.Row(c.Key(label)).FillWidth().AlignItems(ui.End).Gap(8).Children(func() {
@@ -65,10 +73,16 @@ func (rows *serverFields) edit(c *ui.Context, kind string) {
 				if field.original != "" {
 					hint = "留空保留原值"
 				}
-				widgets.Input(c, "值", hint, &field.replacement).Password()
+				if field.clear {
+					hint = "保存为空值"
+				}
+				widgets.Input(c, "值", hint, &field.replacement).Password().Disabled(field.clear)
 			})
 			widgets.Quick(c, "trash", "移除"+label, func() { field.remove = true }).MarginBottom(5)
 		})
+		if field.original != "" && field.replacement == "" {
+			ui.Checkbox(c.Key(label+"clear"), &field.clear, "设为空值").Label(label + "设为空值").MarginTop(6)
+		}
 	}
 	widgets.IconButton(c, "plus", "添加"+kind, false, func() {
 		*rows = append(*rows, serverField{})
@@ -78,7 +92,7 @@ func (rows *serverFields) edit(c *ui.Context, kind string) {
 func (rows serverFields) values(saved map[string]string, headers bool) (map[string]string, error) {
 	// Preserve imported names and values exactly on unrelated edits.
 	if len(rows) == len(saved) && !slices.ContainsFunc(rows, func(f serverField) bool {
-		return f.remove || f.name != f.original || f.replacement != ""
+		return f.remove || f.clear || f.name != f.original || f.replacement != ""
 	}) {
 		return maps.Clone(saved), nil
 	}
@@ -98,7 +112,7 @@ func (rows serverFields) values(saved map[string]string, headers bool) (map[stri
 		}
 		key := name
 		value := field.replacement
-		if field.original != "" && value == "" {
+		if !field.clear && field.original != "" && value == "" {
 			value = saved[field.original]
 		}
 		if headers {
@@ -122,83 +136,115 @@ func (rows serverFields) values(saved map[string]string, headers bool) (map[stri
 }
 
 type serverEditor struct {
-	original                                *library.Server
-	name, transport, command, args, address string
-	env, headers                            serverFields
-	showDetails                             bool
-	options                                 serverOptions
+	original                          *library.Server
+	name, transport, command, address string
+	env, headers                      serverFields
+	arguments                         []serverArgument
+	lines                             string
+	showDetails, showArgs, batchArgs  bool
+	showAddress, showCommand, pasted  bool
+	advanced                          bool
+	options                           serverOptions
+	approved                          connectionChange
 }
 
 func newServerEditor(s *library.Server) *serverEditor {
-	return &serverEditor{
+	e := &serverEditor{
 		original: s, name: s.Name, transport: s.Transport, command: s.Command,
-		args: strings.Join(s.Args, "\n"), address: s.URL, showDetails: s.Name == "",
+		address: s.URL, showDetails: s.Name == "", batchArgs: s.Name == "",
 		env: newServerFields(s.Env), headers: newServerFields(s.Headers),
 		options: newServerOptions(s),
 	}
+	e.addArguments(s.Args...)
+	return e
 }
 
 func (e *serverEditor) watchEdits(options []assignment) func() bool {
 	before := *e
 	before.env, before.headers = slices.Clone(e.env), slices.Clone(e.headers)
+	before.arguments = slices.Clone(e.arguments)
 	agents := chosenAgents(options)
 	return func() bool {
 		before.showDetails = e.showDetails
+		before.showAddress = e.showAddress
+		before.showCommand = e.showCommand
+		before.showArgs, before.batchArgs, before.advanced = e.showArgs, e.batchArgs, e.advanced
+		before.approved = e.approved
 		return !reflect.DeepEqual(before, *e) || !slices.Equal(agents, chosenAgents(options))
 	}
 }
 
 func (e *serverEditor) body(c *ui.Context) {
 	s := e.original
+	if s.Name != "" {
+		widgets.DetailHeader(c, "MCP 服务", s.Name, serverConnectionNote(s), serverState(s))
+	}
 	widgets.Input(c, "名称", "MCP 服务名称", &e.name)
-	widgets.Choice(c, "连接方式", &e.transport, []string{"stdio", "http", "sse"})
+	widgets.Input(c, "备注", "服务用途（选填，最多 200 字）", &e.options.note)
+	widgets.FormSection(c, "连接方式", serverTransportHint(e.transport))
+	widgets.ChoiceTabs(c, "连接方式", e.transport, widgets.Values([]string{"stdio", "http", "sse"}), func(next string) {
+		e.transport = next
+		e.showAddress, e.showArgs, e.showCommand = false, false, false
+		e.approved = connectionChange{}
+	})
 	local := e.transport == "stdio"
 	switching := s.Name != "" && local != (s.Transport == "stdio")
-	if switching {
-		if local {
-			widgets.Paragraph(c, "保存后将移除原地址、请求头和远程认证配置。")
-		} else {
-			widgets.Paragraph(c, "保存后将移除原命令、启动参数和环境变量。")
-		}
-	} else if s.Name != "" {
+	if !switching && s.Name != "" {
 		widgets.Checked(c, "显示并编辑连接详情", &e.showDetails)
-		if s.OAuth != nil && e.transport == "sse" {
-			widgets.Paragraph(c, "保存为 SSE 后将移除 HTTP 的 OAuth 应用配置。")
-		}
 	}
 	if e.showDetails || switching {
 		if local {
-			widgets.Input(c, "命令", "可执行文件或命令", &e.command)
-			widgets.Area(c, "启动参数   /   每行一个", &e.args, 156)
+			if s.Shared != nil {
+				widgets.FormSection(c, "本机专用配置", "以下命令、参数和环境变量仅在本机生效。可在服务详情的「本机启动命令」中恢复共享配置。")
+			}
+			e.commandField(c, "命令")
+			e.editArguments(c)
 			e.env.edit(c, "环境变量")
 		} else {
 			u := widgets.Input(c, "地址", "https://…/mcp", &e.address)
-			if !core.PublicEndpoint(e.address) {
-				u.Password()
+			// A server may put its key in the path, even without a query.
+			if e.pasted || s.URL != "" || !core.PublicEndpoint(e.address) {
+				if !e.showAddress {
+					u.Password()
+				}
+				widgets.Checked(c, "显示完整地址（可能包含密钥）", &e.showAddress)
 			}
 			if s.Account != "" {
 				widgets.Paragraph(c, "当前账号的同名请求头会覆盖这里的值。")
 			}
 			e.headers.edit(c, "请求头")
 		}
-	} else if local {
-		widgets.KeyValue(c, "已配置环境变量", widgets.Number(len(s.Env)))
-	} else {
-		widgets.KeyValue(c, "已配置请求头", widgets.Number(len(s.Headers)))
 	}
-	if s.Hidden {
-		widgets.KeyValue(c, "已禁用，保留分配", strings.Join(s.Paused, "、"))
-	} else if s.Name != "" {
-		widgets.KeyValue(c, "已分配给", strings.Join(s.Agents, "、"))
+	widgets.Rule(c)
+	expand := "展开"
+	if e.advanced {
+		expand = "收起"
 	}
-	e.options.body(c)
+	widgets.SheetLink(c, "超时与本机偏好", expand, func() { e.advanced = !e.advanced })
+	if e.advanced {
+		e.options.body(c)
+	}
+	e.showConnectionChange(c)
+}
+
+func (e *serverEditor) showConnectionChange(c *ui.Context) {
+	if change := e.change(); change.note != "" {
+		widgets.FormSection(c, "保存前确认", change.note)
+		on := e.approved == change
+		widgets.Checked(c, "已确认连接变更", &on).OnChange(func() {
+			e.approved = connectionChange{}
+			if on {
+				e.approved = change
+			}
+		})
+	}
 }
 
 func (e *serverEditor) server() (library.Server, error) {
 	s := *e.original
 	s.Name, s.Transport = strings.TrimSpace(e.name), e.transport
-	if s.Name == "" {
-		return s, fmt.Errorf("请填写 MCP 服务名称")
+	if issue := libraryNameIssue("MCP 服务", s.Name); issue != "" {
+		return s, fmt.Errorf("%s", issue)
 	}
 	var err error
 	switch s.Transport {
@@ -207,11 +253,13 @@ func (e *serverEditor) server() (library.Server, error) {
 		if s.Command == "" {
 			return s, fmt.Errorf("请填写启动命令")
 		}
-		// A single original argument may itself contain a newline.
-		if e.args != strings.Join(s.Args, "\n") {
-			s.Args = nil
-			if e.args != "" {
-				s.Args = strings.Split(strings.ReplaceAll(e.args, "\r\n", "\n"), "\n")
+		if strings.ContainsAny(s.Command, "\x00\r\n") {
+			return s, fmt.Errorf("启动命令应为单行文本")
+		}
+		s.Args = e.args()
+		for i, arg := range s.Args {
+			if strings.ContainsRune(arg, 0) {
+				return s, fmt.Errorf("第 %d 项参数含有空字符", i+1)
 			}
 		}
 		s.URL, s.Headers = "", nil
@@ -236,6 +284,10 @@ func (e *serverEditor) server() (library.Server, error) {
 }
 
 func (d *Library) editServer(old string) {
+	d.editServerIn(nil, old)
+}
+
+func (d *Library) editServerIn(from *ResourceLibrary, old string) {
 	dir := d.projectFilter
 	d.Host.Prepare("MCP 服务", func(ctx context.Context) (*core.Sheet, error) {
 		if old == "" {
@@ -248,12 +300,48 @@ func (d *Library) editServer(old string) {
 			}
 			return newServerSheet(lib, nil, dir, d.Tell), nil
 		}
-		current, err := storedServer(old)
+		if from != nil {
+			if err := bundleCurrent(ctx, from); err != nil {
+				return nil, err
+			}
+		}
+		saved, err := storedLibrary()
 		if err != nil {
 			return nil, err
 		}
+		var current *library.Server
+		other := make(map[string]bool)
+		for _, s := range saved.MCP {
+			if s.Name == old {
+				current = s
+			} else {
+				other[s.Name] = true
+			}
+		}
+		if current == nil {
+			return nil, core.ErrChanged
+		}
 		editor := newServerEditor(current)
-		return &core.Sheet{Back: true, Title: "编辑 MCP 服务", Dirty: editor.watchEdits(nil), Body: editor.body, Apply: func(context.Context) (string, error) {
+		catalogDir := settings.Dir()
+		done := d.Tell
+		if from != nil {
+			done = func(message string) { d.reopenServer(from, strings.TrimSpace(editor.name))(message) }
+		}
+		return &core.Sheet{Back: true, Title: "编辑 MCP 服务", Width: 585, Dirty: editor.watchEdits(nil), Body: editor.body, Validate: func() string {
+			if other[strings.TrimSpace(editor.name)] {
+				return "资源库已有同名 MCP 服务，请修改名称"
+			}
+			if _, err := editor.server(); err != nil {
+				return err.Error()
+			}
+			return editor.confirmationIssue()
+		}, Apply: func(ctx context.Context) (string, error) {
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
+			if catalogDir != settings.Dir() {
+				return "", core.ErrChanged
+			}
 			s, err := editor.server()
 			if err != nil {
 				return "", err
@@ -265,8 +353,11 @@ func (d *Library) editServer(old string) {
 			if !reflect.DeepEqual(latest, current) {
 				return "", core.ErrChanged
 			}
+			if issue := editor.confirmationIssue(); issue != "" {
+				return "", fmt.Errorf("%s", issue)
+			}
 			return changeResult("已保存服务", libraryResult(library.SaveServer(old, s)))
-		}, Success: d.Tell}, nil
+		}, Success: done}, nil
 	})
 }
 
@@ -280,7 +371,9 @@ func serverDraft(custom *library.Custom) *serverEditor {
 	editor := newServerEditor(&library.Server{Transport: "stdio"})
 	if custom != nil {
 		editor.name, editor.transport = custom.Name, custom.Transport
-		editor.command, editor.args = custom.Command, strings.Join(custom.Args, "\n")
+		editor.command = custom.Command
+		editor.addArguments(custom.Args...)
+		editor.batchArgs = len(custom.Args) == 0
 		editor.address = custom.URL
 	}
 	return editor
@@ -297,12 +390,41 @@ func (d *Library) newServerForm(lib *ResourceLibrary, custom *library.Custom, di
 }
 
 func newServerSheet(lib *ResourceLibrary, custom *library.Custom, dir string, done func(string)) *core.Sheet {
-	editor := serverDraft(custom)
+	return serverDraftSheet(lib, serverDraft(custom), dir, done)
+}
+
+func serverDraftSheet(lib *ResourceLibrary, editor *serverEditor, dir string, done func(string)) *core.Sheet {
 	options := installTargets(lib, "MCP 服务", dir)
-	return &core.Sheet{Back: true, Title: "添加 MCP 服务", Dirty: editor.watchEdits(options), Body: func(c *ui.Context) {
-		installScope(c, dir, chosenAgents(options))
+	return &core.Sheet{Back: true, Title: "添加 MCP 服务", Width: 585, Dirty: editor.watchEdits(options), Validate: func() string {
+		s, err := editor.server()
+		if err != nil {
+			return err.Error()
+		}
+		if slices.ContainsFunc(lib.Categories["MCP 服务"], func(r Resource) bool { return r.Name == s.Name }) {
+			return "资源库已有同名 MCP 服务，请修改名称"
+		}
+		if dir != "" {
+			ids := chosenAgents(options)
+			if len(ids) == 0 {
+				return "请选择项目 Agent"
+			}
+			if s.Transport == "sse" && slices.ContainsFunc(ids, library.ProjectNoSSE) {
+				return "所选 Agent 的项目配置不支持 SSE"
+			}
+		}
+		return ""
+	}, Body: func(c *ui.Context) {
+		if editor.pasted {
+			widgets.DetailHeader(c, "MCP 服务", "已读取连接配置", "只导入连接方式和参数，需重新选择使用此服务的 Agent。", "待确认")
+		}
+		if dir != "" {
+			widgets.KeyValue(c, "分配给项目", dir)
+		}
 		editor.body(c)
 		pickAgents(c, options)
+		if dir == "" {
+			installScope(c, dir, chosenAgents(options))
+		}
 	}, Apply: func(ctx context.Context) (string, error) {
 		s, err := editor.server()
 		if err != nil {
@@ -332,8 +454,11 @@ func serverFeedback(h library.ServerHealth) (string, error) {
 	}[h.Why]
 	if h.State == "auth" {
 		reason = "服务需要认证，请检查登录状态和请求头"
-		if h.Why == "own" || len(h.AgentSignIn) > 0 {
-			reason = "检查需要认证，直连的 Agent 使用各自的登录状态"
+		if len(h.AgentSignIn) > 0 {
+			return "", fmt.Errorf("检测到 %s 已自行登录。当前检查不使用这些凭据，无法读取工具列表", strings.Join(h.AgentSignIn, "、"))
+		}
+		if h.Why == "own" {
+			return "", fmt.Errorf("此服务由 Agent 直连，请在对应客户端确认登录状态")
 		}
 	}
 	if h.Code != 0 {
@@ -366,18 +491,23 @@ func (d *Library) checkTools(lib *ResourceLibrary, name string, show func(*libra
 		if err := bundleCurrent(ctx, lib); err != nil {
 			return "", err
 		}
-		s, err := storedServer(name)
-		if err != nil {
-			return "", err
-		}
 		ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
 		defer cancel()
-		health = library.CheckServer(ctx, s)
+		// CheckServers adds direct-client authentication diagnostics that
+		// are unavailable to CheckServer for a standalone configuration.
+		checked, err := library.CheckServers(ctx, []string{name}, true)
 		if ctx.Err() == context.DeadlineExceeded {
 			return "", fmt.Errorf("检查超时，请确认服务可启动或地址可访问")
 		}
 		if err := ctx.Err(); err != nil {
 			return "", err
+		}
+		if err != nil {
+			return "", fmt.Errorf("检查失败，请核对资源库配置")
+		}
+		health = checked[name]
+		if health.State == "" {
+			return "", core.ErrChanged
 		}
 		return serverFeedback(health)
 	}, Success: func(string) { show(&health) }})

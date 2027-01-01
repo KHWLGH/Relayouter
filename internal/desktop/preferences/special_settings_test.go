@@ -152,21 +152,22 @@ func TestWarmupScheduleCompatibility(t *testing.T) {
 				t.Fatal("legacy time missing from schedule")
 			}
 			previous := []string{"06:00"}
-			if err := saveWarmupTimes(key, previous, "18:00\n9:00,09:00"); err != nil {
+			zone := s.ClockZones[key]
+			if err := saveWarmupTimes(key, previous, "18:00\n9:00,09:00", zone, zone); err != nil {
 				t.Fatal(err)
 			}
 			s = settings.Load()
 			at, list := warmupTimes(key, &s)
-			if *at != "09:00" || !slices.Equal(*list, []string{"09:00", "18:00"}) || s.ClockZones[key] != "" {
+			if *at != "09:00" || !slices.Equal(*list, []string{"09:00", "18:00"}) || s.ClockZones[key] != zone {
 				t.Fatal("legacy and current schedules diverged", *at, *list, s.ClockZones)
 			}
-			if err := saveWarmupTimes(key, previous, ""); !errors.Is(err, core.ErrChanged) {
+			if err := saveWarmupTimes(key, previous, "", zone, zone); !errors.Is(err, core.ErrChanged) {
 				t.Fatal("accepted stale legacy schedule", err)
 			}
-			if err := saveWarmupTimes(key, *list, "25:00"); err == nil {
+			if err := saveWarmupTimes(key, *list, "25:00", zone, zone); err == nil {
 				t.Fatal("accepted an invalid clock")
 			}
-			if err := saveWarmupTimes(key, *list, ""); err != nil {
+			if err := saveWarmupTimes(key, *list, "", zone, zone); err != nil {
 				t.Fatal(err)
 			}
 			s = settings.Load()

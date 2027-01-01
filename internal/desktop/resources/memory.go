@@ -44,6 +44,7 @@ type memoryBook struct {
 	counts       map[string]int
 	digestAgents []string
 	digestOff    bool
+	omitWhy      bool
 }
 
 func memoryTab(status string) string {
@@ -65,7 +66,11 @@ func (lib *ResourceLibrary) readMemories(ctx context.Context) (*memoryBook, erro
 	if err != nil {
 		return nil, err
 	}
-	saved, err := storedLibrary()
+	on, agents, err := library.MemoryInInstructions()
+	if err != nil {
+		return nil, err
+	}
+	omitWhy, err := memory.DigestOmitWhy()
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +78,7 @@ func (lib *ResourceLibrary) readMemories(ctx context.Context) (*memoryBook, erro
 		dir: dir, names: map[string]string{memory.Global: "全局"}, roots: map[string]string{},
 		projects: make(map[string]*memory.Project),
 		rows:     map[string][]memoryRow{}, counts: map[string]int{},
-		digestAgents: saved.Instructions.Agents, digestOff: saved.Instructions.NoMemory,
+		digestAgents: agents, digestOff: !on, omitWhy: omitWhy,
 	}
 	for key, p := range projects {
 		if p == nil {
@@ -231,7 +236,7 @@ func (b *memoryBook) change(ctx context.Context, before *memory.Memory, write fu
 		}
 		if !cur.Updated.Equal(before.Updated) || cur.Text != before.Text || cur.Kind != before.Kind ||
 			cur.Why != before.Why || cur.Scope != before.Scope || cur.Status != before.Status ||
-			cur.Pinned != before.Pinned || !slices.Equal(cur.Tags, before.Tags) {
+			cur.Pinned != before.Pinned || cur.Skill != before.Skill || !slices.Equal(cur.Tags, before.Tags) {
 			return "", core.ErrChanged
 		}
 	}

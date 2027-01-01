@@ -43,6 +43,9 @@ func (s pluginInspection) info(e plugin.Entry) *pluginInfo {
 	}
 	if i.hosted {
 		i.bunIssue = pluginBunIssue()
+		if p.enabled {
+			i.clashes = s.clashes[p.id]
+		}
 	}
 	i.readPermissions(dir)
 	return i

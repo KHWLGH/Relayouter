@@ -205,6 +205,47 @@ func clickModelControl(t *testing.T, tt *ui.Tester, label string) {
 	tt.Frame()
 }
 
+func TestModelPurposeAndCodexImages(t *testing.T) {
+	read := modelFixture(t, "http://127.0.0.1:1", []string{"opaque-v1"}, nil)
+	widgets.LoadDesign()
+	h := &providerEditorHost{t: t}
+	d := Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}
+	p := read()
+	m := p.Models[0]
+	ref := p.ID + "/" + m.ID
+	for _, option := range append(slices.Clone(outputKinds[1:]), outputKinds[0]) {
+		d.modelKind(read(), m)
+		clickModelControl(t, modelSheetTester(h.sheet), "用途 "+option.Name)
+		applyModelSheet(t, h.sheet)
+		if got := settings.Ref().ModelKinds[ref]; got != option.Value {
+			t.Fatalf("kind %q, want %q", got, option.Value)
+		}
+		if _, err := h.sheet.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
+			t.Fatal("stale change", err)
+		}
+		if option.Value == provider.KindImage {
+			row := codexImageSetting()
+			if err := row.write(ref); err != nil {
+				t.Fatal(err, row.options)
+			}
+			if err := row.write(""); !errors.Is(err, core.ErrChanged) {
+				t.Fatal("stale image setting", err)
+			}
+			if got := codexImageSetting().value; got != ref || settings.Ref().ImageGen != "" {
+				t.Fatal("independent tool target", got)
+			}
+		}
+	}
+	if err := codexImageSetting().write(ref); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("removed model offered", err)
+	}
+	for _, v := range []string{settings.CodexImagesSession, ""} {
+		if err := codexImageSetting().write(v); err != nil || settings.Ref().CodexImages != v {
+			t.Fatal("codex image reset", err)
+		}
+	}
+}
+
 func TestProviderModelSettings(t *testing.T) {
 	read := modelFixture(t, "http://127.0.0.1:1", []string{"before", "other"}, nil)
 	widgets.LoadDesign()

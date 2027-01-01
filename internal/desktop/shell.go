@@ -209,8 +209,14 @@ func (d *desktop) Navigate(to core.Location) {
 
 func (d *desktop) Arrive(to core.Location) {
 	d.HideKeyValues()
+	if d.Section == "Sessions" && d.Sub == "回收站" {
+		d.ResetSessionTrash()
+	}
 	wasWatchingContext := d.watchingContext()
 	wasLibrary := d.Section == "Library"
+	if wasLibrary && d.Sub == "回收站" {
+		d.ResetResourceTrash()
+	}
 	if to.Section != "Sessions" || to.Sub != "" {
 		d.SessionRates = history.SessionSpeeds{}
 		d.CloseReaderSearch()
@@ -457,6 +463,11 @@ func (d *desktop) shortcuts(c *ui.Context) {
 	if d.Section == "03-Providers" || d.Section == "Agents" || d.Section == "Gateway" {
 		d.ConnectionShortcuts(c)
 	}
+	if d.Sub == "回收站" {
+		if d.Section == "Sessions" && d.TrashKeys(c) || d.Section == "Library" && d.ResourceTrashKeys(c) {
+			return
+		}
+	}
 	if d.Section == "Library" {
 		if c.Shortcut(ui.Cmd, ui.KeyF) {
 			d.FocusResource = true
@@ -572,8 +583,6 @@ func (d *desktop) shortcuts(c *ui.Context) {
 			d.PickInterval(stats.Span{})
 		} else if d.Section == "02-Requests" && d.Sub == "" && d.Query.Rank.By != "" {
 			d.PickRank(stats.RankPick{})
-		} else if d.Section == "Sessions" && d.Sub == "回收站" {
-			d.LeaveTrash()
 		} else if d.Section == "Sessions" && d.CloseReaderSearch() {
 			return
 		} else if d.Section == "Sessions" && d.BookSelection != nil {
@@ -623,6 +632,46 @@ func (d *desktop) shortcuts(c *ui.Context) {
 	}
 }
 
+func (d *desktop) renderNotice(c *ui.Context) {
+	text, icon := d.Notice, d.NoticeIcon
+	pending := d.Saving && !d.WriteStarted.IsZero()
+	if pending {
+		if delay := 350*time.Millisecond - time.Since(d.WriteStarted); delay > 0 {
+			c.After(delay)
+			return
+		}
+		text, icon = "正在处理…", ""
+	} else if left := time.Until(d.Expires); left > 0 && text != "" {
+		c.After(left)
+	} else {
+		return
+	}
+	ui.Overlay(c, func() {
+		bottom := float32(24)
+		if d.Dialog != nil || d.ShowFilters {
+			bottom = 78
+		}
+		width, _ := c.Size()
+		failed := icon == "alert"
+		ui.Row(c).Absolute().Bottom(bottom).Right(24).IgnoreInput(!failed).Background(widgets.Ink).
+			Padding(10, 14).Gap(9).AlignItems(ui.Center).Radius(8).Children(func() {
+			if pending {
+				ui.Spinner(c).Size(16, 16).TextColor(widgets.Reverse)
+			} else if icon != "" {
+				widgets.Icon(c, icon, 17, widgets.Reverse)
+			}
+			message := ui.Text(c, text).Font(c.Theme().Font).FontSize(14).TextColor(widgets.Reverse).MaxWidth(min(440, width-144))
+			if failed {
+				message.Selectable()
+				ui.ButtonBase(c.Key("dismiss-error")).Label("关闭错误提示").Size(26, 26).Cursor(ui.CursorPointer).
+					OnClick(func() { d.Expires = time.Time{} }).Children(func() { widgets.Icon(c, "close", 16, widgets.Reverse) })
+			} else {
+				message.MaxLines(3)
+			}
+		})
+	})
+}
+
 func (d *desktop) overlays(c *ui.Context, h float32) {
 	if d.ShowFilters {
 		d.Drawer(c, h)
@@ -630,19 +679,7 @@ func (d *desktop) overlays(c *ui.Context, h float32) {
 	if d.Dialog != nil {
 		d.renderDialog(c, h)
 	}
-	if time.Now().Before(d.Expires) {
-		c.After(time.Until(d.Expires))
-		ui.Overlay(c, func() {
-			bottom := float32(24)
-			if d.Dialog != nil || d.ShowFilters {
-				bottom = 78
-			}
-			width, _ := c.Size()
-			ui.Box(c).Absolute().Bottom(bottom).Right(28).IgnoreInput(true).Background(widgets.Ink).Padding(11, 19).Radius(4).Children(func() {
-				ui.Text(c, d.Notice).Font(c.Theme().Font).FontSize(14).TextColor(widgets.Reverse).MaxWidth(width - 96).MaxLines(3)
-			})
-		})
-	}
+	d.renderNotice(c)
 	if d.commands {
 		d.commandPalette(c, h)
 	} else if d.matches != nil {

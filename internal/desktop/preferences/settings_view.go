@@ -230,6 +230,8 @@ func (d *Editor) groupSettings(c *ui.Context, v *Configuration, group, query str
 			d.editAllowed(v.allowed)
 		})
 		link("网关密钥", "管理接入授权", "API key", func() { d.Host.Visit("Gateway", "网关密钥") })
+		link("MCP Hub", "共享服务、工具与客户端", "MCP 管理 代码模式 路由工具 接入 MCP Hub 本机标识 run_code", func() { d.Host.OpenMCPPrivacy() })
+		link("代理管理", "命名代理与代理组", "proxy proxies SSH SOCKS5 最低延迟 故障切换", func() { d.Host.ManageProxies() })
 	case group == "备份与恢复":
 		link("数据目录与迁移", "独立目录与本机导入", "Magpie 共享 共用 切换 数据迁移", d.OpenStorage)
 		link("管理备份", "本机备份与同步", "导入 导出 加密 还原 WebDAV S3 R2 MinIO GitHub Azure Blob 自动备份 立即备份 同步", func() { d.OpenSettings(group) })
@@ -240,7 +242,11 @@ func (d *Editor) groupSettings(c *ui.Context, v *Configuration, group, query str
 	}
 	if len(fields) > 0 {
 		begin()
-		d.fieldRows(c, fields, width)
+		if group == "模型与路由" && query == "" {
+			d.modelSections(c, fields, width)
+		} else {
+			d.fieldRows(c, fields, width)
+		}
 	}
 	if v.displayIssue != "" && (group == "托盘" || group == "通用") && query == "" {
 		widgets.Paragraph(c, "无法读取本机外观和托盘偏好，"+v.displayIssue)

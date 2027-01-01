@@ -75,6 +75,7 @@ func (p *ProviderInfo) readModels(source *provider.Provider, cfg *settings.Setti
 	available := source.Available()
 	p.picks, p.patterns = source.PicksOf(available), slices.Clone(source.Match)
 	p.Mode, p.listsOff = providerMode(source), source.ListsOff()
+	p.marksKinds = source.MarksKinds()
 	p.contexts, p.outputs = source.Contexts, cfg.ModelOutputs
 	p.Allowed, p.matched = map[string]bool{}, map[string]bool{}
 	p.noAPI, p.accountAdded = map[string]bool{}, map[string]bool{}
@@ -93,6 +94,9 @@ func (p *ProviderInfo) readModels(source *provider.Provider, cfg *settings.Setti
 		ref := p.ID + "/" + m.ID
 		name := widgets.Fallback(cfg.ModelNames[ref], m.ID)
 		var detail []string
+		if kind := cfg.ModelKinds[ref]; p.marksKinds && kind != "" {
+			detail = append(detail, widgets.NameOf(outputKinds, kind))
+		}
 		if recent[m.ID] {
 			detail = append(detail, "近 7 天新增")
 		}
@@ -141,6 +145,9 @@ func (p *ProviderInfo) readModels(source *provider.Provider, cfg *settings.Setti
 			detail = append(detail, "禁用推理")
 		} else if levels := cfg.ModelEfforts[ref]; len(levels) > 0 {
 			detail = append(detail, "推理 "+strings.Join(levels, "/"))
+		}
+		if by := cfg.ModelEffortDeciders[ref]; by != "" {
+			detail = append(detail, "按轮推理 · "+by)
 		}
 		window := source.WindowIn(m, cfg)
 		if window > 0 {
@@ -542,8 +549,14 @@ func (d *Manager) providerModelRow(c *ui.Context, p ProviderInfo, m widgets.Item
 			if options.Item("图片输入").Chosen() {
 				d.modelImages(p, m)
 			}
+			if p.marksKinds && options.Item("模型用途").Disabled(m.ID == "*").Chosen() {
+				d.modelKind(p, m)
+			}
 			if options.Item("推理等级").Chosen() {
 				d.modelReasoning(p, m)
+			}
+			if options.Item("按轮选择推理强度").Disabled(m.ID == "*").Chosen() {
+				d.modelEffortBy(p, m)
 			}
 			if options.Item("上下文窗口").Chosen() {
 				d.modelLimit(p, m, false)

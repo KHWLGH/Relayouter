@@ -20,6 +20,8 @@ In **Agents**, select a client and open **模型列表**. Check the models and g
 
 Saving updates the tray picker and the client’s `/v1/models` response. Different configuration directories and WSL instances of the same client share the list.
 
+Use **Agents → 全局模型显隐** to hide models across clients. Search to limit a batch change to matching models. Models in use are protected. Restoring global visibility preserves each client’s own hidden models.
+
 Existing conversations can still request a hidden model by ID. To restrict access, use **可用 Agent** on the provider or [gateway key permissions](GATEWAY.en.md#restrict-access).
 
 ### Models for different tasks
@@ -28,11 +30,17 @@ Existing conversations can still request a hidden model by ID. To restrict acces
 - **Codex** uses **高级设置 → 子 Agent 默认模型** when the parent leaves a subtask’s model unspecified. Under **快捷切换**, **子 Agent 路由模型** tells the gateway to honor the requested model, follow the main model, or use a fixed model. Changing this option clears the subagent default.
 - **Apps and scripts** can send a different model ID for each task. Use [aliases](GATEWAY.en.md#keep-a-stable-model-name) for stable names that point to different groups.
 
+Under **设置 → 模型与路由**, search by name, provider, or model ID to find models for each task. **视觉模型** (Vision model) describes images when the main model cannot read them. **图像生成模型** (Image generation model) creates images. Codex’s built-in drawing tool has a separate model selection under **Agents → Codex → 高级设置**.
+
+If the provider omits a model’s capabilities, open **… → 协议与能力** on an enabled model to set **图片输入** (Image input). For providers that support manual overrides, **模型用途** (Model purpose) lets you specify image generation, video generation, text to speech, or speech to text. Check that the upstream service supports the corresponding API. Choose **自动识别** to clear the override.
+
 ## Distribute requests across accounts
 
 Under **上游密钥** or **订阅账号**, open **路由与权限**. Choose **轮询** to rotate accounts, **用量最少** to favor the account with the lowest usage, or **按剩余额度分配** to allocate requests by remaining quota.
 
 Pin a client to an account under **可用 Agent**. Select **跟随路由策略** to resume automatic selection. **仅限所选** (Selected only) limits which clients can use the provider.
+
+Under **路由与权限 → 并发与排队**, set concurrent requests per account or key, queue size, and maximum wait. Use **并发上限** on an individual account or key to override the limit. With queuing disabled, the gateway tries other available members. If none are available, the request may return HTTP 429.
 
 ## One model from several providers
 
@@ -44,9 +52,15 @@ Manually connected apps can find groups starting with `auto/` in [the model list
 
 An ordered group can switch to a fallback model when the preferred model hits a rate limit. [Enable both models](PROVIDERS.en.md#enable-models) under **供应商**.
 
-1. Under **供应商 → 路由组**, click **新建路由组** or **创建第一个路由组**. Enter a name. Leave the ID blank to generate one from the name.
+You can also press `Ctrl+K` and search for **从模板新建路由组**. Magpie lists templates that work with your available models. Review the members and classifier, then choose **创建路由组**. Duplicate names receive a number. Templates adjust membership as models change. Editing members, rules, routing strategy, or classifier stops automatic updates.
+
+1. Under **供应商 → 路由组**, click **新建路由组** or **创建第一个路由组**. Enter a name. Leave the ID blank to generate one from the name. If the name consists entirely of Chinese characters, enter an ID using Latin letters or digits.
 2. Use **添加成员** to add your preferred model first and the backup second. Set **路由策略** to **按顺序** (In order) and save.
 3. Select the group, click **设为主模型**, and choose a client. Authorized apps can also use the group ID from their model list.
+
+With the built-in gateway running, choose **智能新建** (Draft a group) or **智能编辑** (Revise a saved group). Drafting sends your instructions, model and provider details, group and client lists, and time zone to the drafting model and may incur charges. Editing also sends existing routing rules, which may contain folder paths. Review the target model and the data to be shared before clicking **生成草稿**. Check the members, order, and conditions. The draft takes effect when you save it.
+
+In the editor, use the arrows to reorder members and the switches to temporarily disable them. **批量输入** accepts one model or group ID per line. Select **加权分配** to edit each member’s weight. Under **高级设置**, override the first-token timeout and the wait when all members are busy, or use patterns to include and exclude models automatically.
 
 ![Ordered routing group with controls to reorder or disable members](screenshots/groups.png)
 
@@ -60,8 +74,19 @@ After saving, change how the group picks members under **分配策略**. Use the
 | Prefer fast responses | 优先速度 |
 | Prefer low prices, free models, or both | 优先低价, 优先免费, or 优先免费和低价 |
 | Pick one member manually | 手动指定 |
+| Choose a model and reasoning effort for each turn | 动态路由 |
 
 For **会话亲和性** (Session affinity), choose **同一会话** to keep a conversation with the same member when possible. **同一轮次** keeps the same member for one turn.
+
+### Dynamic routing and local previews
+
+The classifier receives message content and may incur extra charges. By default, it receives only the image count. Enable **向分类模型发送首张缩略图** to also share a thumbnail of the first image with chat classifiers that support images.
+
+1. Set **路由策略** to **动态路由**, then select a goal and classifier. You can add fallback classifiers in order. Dynamic routing suspends existing conditional rules.
+2. Set the minimum tier for the main conversation. Choose whether to escalate automatically or offload auxiliary requests. **Leaving both members and patterns empty saves `*`, which matches all chat models.** To use only specific members, add them and remove any existing `*`.
+3. Open **预览草稿路由** to review matches, candidates, and exclusions. After saving, open **路由预览** to see model tiers. Dynamic routing selects a model when a request arrives.
+
+Choose **用近期请求试算** to test rules locally on up to 300 records. The preview uses this group’s history when available and otherwise samples recent requests across groups. It sends no requests and makes no classifier calls. Results flag conditions that require missing message text, full folder paths, or a live intent decision.
 
 ## Route by content
 
@@ -75,7 +100,11 @@ A routing rule can give a vision model priority for requests that include screen
 
 All conditions in a rule must match. For long text to trigger a switch independently, add a separate rule with only **Token 至少**. When several **优先使用** rules match, the first gets priority. Use the arrows to reorder rules.
 
-Limit a rule by client (**仅限 Agent**), time (**限定时段**), or project (**项目目录**). Directory matching requires the client to send its working directory. A **暂停使用** rule takes a member out of rotation during specific hours.
+Limit a rule by client (**仅限 Agent**), time (**限定时段**), or project (**项目目录**). Directory matching requires the client to send its working directory. For overnight windows, select the day the window begins. A **暂停使用** rule can pause a member after a usage threshold. The gateway counts all requests to that model at that provider during the window, including requests from other groups.
+
+You can also expand **条件路由** in **编辑路由组** to add or adjust rules. **应用到草稿** returns to the editor. Click **保存** to apply the rules and member changes together. Intent conditions require a classifier. Classification sends message content to the selected model and may incur charges.
+
+Under **条件路由**, enable **由分类模型按轮选择推理强度** to let the classifier choose reasoning effort per turn. For direct model requests, use **协议与能力 → 按轮选择推理强度** on that model. When the client requests reasoning, the decision model receives conversation content and the original model answers. If the decision fails, the client’s settings apply.
 
 ## Set fallback models
 
@@ -97,6 +126,8 @@ The first attempt hit a rate limit (HTTP 429). The gateway switched to the next 
 The title shows the model the client requested. **改用** explains the switch, and the card on the right shows which model answered. When **计费模型** is present, Relayouter uses that model’s price to estimate the cost.
 
 Under **网关 → 请求路由**, press `Ctrl+F` to search by model, provider, client, or group. For a known request, type `#` followed by the number. Use **历史** to find older records by date, or **… → 模型替换** to filter for model changes.
+
+Filter by **动态路由** or **分类异常**. Open **选模依据** to review the recorded target tier, first choice, escalation reason, classifier latency, and candidate scores. A retry may cause a different model to answer.
 
 ## Rate limits
 

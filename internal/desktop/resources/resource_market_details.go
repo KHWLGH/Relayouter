@@ -104,16 +104,15 @@ func (details marketDetails) populate(runtime *core.Runtime, item *marketEntry, 
 }
 
 func (item marketEntry) row(c *ui.Context, kind string, icon ui.ImageSource, open func()) {
+	item.translatedRow(c, kind, icon, translations{}, open)
+}
+
+func (item marketEntry) translatedRow(c *ui.Context, kind string, icon ui.ImageSource, texts translations, open func()) {
 	note := item.note
 	if item.have != "" {
 		note = "已安装  " + note
 	}
-	description := ""
-	if item.skill != nil {
-		description = item.skill.Description
-	} else if item.server != nil {
-		description = item.server.Description
-	}
+	description := texts.show(item.about())
 	description = bundleText(strings.Join(strings.Fields(description), " "))
 	ui.Column(c).FillWidth().Children(func() {
 		// The pointer can already be over the next entry when the market

@@ -200,7 +200,7 @@ func (d *desktop) PrepareWithProgress(title string, progress func(*ui.Context), 
 	s := d.Dialog
 	back := s != nil && s != d.loadingSheet && s.Opened == nil && (s.Back || s.FullBody == nil && s.Dismiss == nil)
 	if progress == nil {
-		progress = func(c *ui.Context) { widgets.Empty(c, "正在读取…") }
+		progress = func(c *ui.Context) { widgets.Pending(c, "正在读取…") }
 	}
 	pending := &core.Sheet{Back: back, Title: title, Body: progress, Progress: progress}
 	d.PromptSheet(pending)
@@ -237,8 +237,9 @@ func (d *desktop) readSheet(pending *core.Sheet, read func(context.Context) (*co
 				release()
 				message := core.ErrorText(err)
 				pending.Body = func(c *ui.Context) {
+					widgets.DetailHeader(c, "alert", "读取失败", "", "")
 					widgets.Paragraph(c, message)
-					widgets.Button(c, "重新加载", false, func() {
+					widgets.IconButton(c, "refresh", "重新加载", false, func() {
 						pending.Body = pending.Progress
 						d.readSheet(pending, read)
 					}).MarginTop(12)
@@ -265,7 +266,7 @@ func (d *desktop) Confirm(title, explanation, verb string, apply func() error) {
 }
 
 func (d *desktop) submitSheet(s *core.Sheet) {
-	if d.Saving || d.Win == nil || s.Working || s.Apply == nil || d.Dialog != s {
+	if d.Saving || d.Win == nil || s.Working || s.Apply == nil || d.Dialog != s || s.Problem() != "" {
 		return
 	}
 	d.Saving = true
@@ -302,7 +303,7 @@ func (d *desktop) finishSheet(s *core.Sheet, value string, err error) {
 	if s.Success != nil {
 		s.Success(value)
 	} else {
-		d.Tell("已保存")
+		d.SavedNotice(widgets.Fallback(s.Saved, "已保存"))
 	}
 	if !s.Transient {
 		d.InvalidateRelated()
@@ -314,7 +315,7 @@ func (d *desktop) renderDialog(c *ui.Context, h float32) {
 	s := d.Dialog
 	backOne := func() { d.leaveSheet(leaveOne) }
 	open := true
-	ui.DialogBase(c.Key(s.Title), &open, func(back, panel ui.Element) {
+	ui.DialogBase(c.Key(s), &open, func(back, panel ui.Element) {
 		back.Background(ui.RGBA(0, 0, 0, .32))
 		width := s.Width
 		if width == 0 {
@@ -348,7 +349,13 @@ func (d *desktop) renderDialog(c *ui.Context, h float32) {
 		if s.Working {
 			body = s.Progress
 			if body == nil {
-				body = func(c *ui.Context) { widgets.Empty(c, "正在处理…") }
+				body = func(c *ui.Context) {
+					message := "正在处理…"
+					if s.Submit == "" && s.Apply != nil && s.Next == nil {
+						message = "正在保存…"
+					}
+					widgets.Pending(c, message)
+				}
 			}
 		} else {
 			area.TrackScroll(&s.Scroll)
@@ -356,11 +363,22 @@ func (d *desktop) renderDialog(c *ui.Context, h float32) {
 		area.Children(func() {
 			ui.Column(c).FillWidth().PaddingTop(20).PaddingBottom(28).Shrink(0).Children(func() { body(c) })
 		})
-		if s.Issue != "" {
-			widgets.Paragraph(c, s.Issue)
+		problem := s.Problem()
+		if !s.Working && s.Issue != "" {
+			widgets.Row(c, 62).Gap(9).PaddingX(10).Radius(6).Background(widgets.Soft).MarginBottom(6).Children(func() {
+				widgets.Icon(c, "alert", 18, widgets.Ink)
+				widgets.Tip(c, widgets.Flex(ui.Text(c, s.Issue)).Font(c.Theme().Font).FontSize(14).TextColor(widgets.Ink).MaxLines(3).Selectable(), s.Issue)
+				widgets.Quick(c, "close", "关闭提示", func() { s.Issue = "" })
+			})
 		}
 		widgets.Rule(c)
-		widgets.Row(c, 66).Gap(12).Justify(ui.End).Children(func() {
+		widgets.Row(c, 66).Gap(10).Justify(ui.End).Children(func() {
+			if problem != "" {
+				widgets.Icon(c, "details", 16, widgets.Body)
+				widgets.Tip(c, widgets.Flex(ui.Text(c, problem)).Font(c.Theme().Font).FontSize(13).TextColor(widgets.Body).MaxLines(3), problem)
+			} else if !s.Working && s.Dirty != nil && s.Dirty() {
+				widgets.Flex(widgets.Label(c, "未保存", 13, widgets.Body))
+			}
 			name := "取消"
 			if s.Apply == nil && s.SubmitLocal == nil && s.Dismiss == nil {
 				name = "完成"
@@ -368,11 +386,20 @@ func (d *desktop) renderDialog(c *ui.Context, h float32) {
 					name = "返回"
 				}
 			}
-			widgets.Button(c, name, false, backOne).Disabled(s.Working)
+			widgets.Button(c, name, false, backOne).Disabled(s.Working).Shrink(0)
+			disabled := s.Working || problem != ""
 			if s.SubmitLocal != nil {
-				widgets.Button(c, s.Submit, true, s.SubmitLocal)
+				widgets.Button(c, s.Submit, !disabled, func() {
+					if d.Dialog == s && !s.Working && s.Problem() == "" {
+						s.SubmitLocal()
+					}
+				}).Disabled(disabled).Shrink(0)
 			} else if s.Apply != nil {
+				disabled = disabled || d.Saving
 				submit := func() {
+					if d.Dialog != s || d.Saving || s.Working || s.Problem() != "" {
+						return
+					}
 					// A successful independent child edit closes the whole
 					// stack. Its parent's changes are not part of that write.
 					if !s.Resume && s.Next == nil && d.confirmDiscard(submitChild) {
@@ -380,10 +407,10 @@ func (d *desktop) renderDialog(c *ui.Context, h float32) {
 					}
 					d.submitSheet(s)
 				}
-				save := widgets.Button(c, widgets.Fallback(s.Submit, "保存"), true, submit).Disabled(d.Saving || s.Working)
+				save := widgets.Button(c, widgets.Fallback(s.Submit, "保存"), !disabled, submit).Disabled(disabled).Shrink(0)
 				// Only the standard Save action owns Ctrl+S. Dedicated
 				// actions such as key rotation require an explicit click.
-				if s.Dirty != nil && s.Submit == "" {
+				if !disabled && s.Dirty != nil && s.Submit == "" {
 					widgets.Tip(c, save, "Ctrl+S")
 					if d.discard == 0 && panel.OverlayShortcut(ui.Cmd, ui.KeyS) && !c.ShortcutRepeated() {
 						submit()

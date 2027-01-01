@@ -24,12 +24,15 @@ import (
 // plugin.open shows package information above the caller. It cannot
 // choose a local path, change options or install anything by messaging.
 type pluginDetail struct {
-	name     string
-	info     core.Dataset[pluginInfo]
-	readme   core.Dataset[plugin.Page]
-	canCheck bool
-	runtime  core.Dataset[pluginRuntimeReport]
-	refresh  func()
+	name        string
+	info        core.Dataset[pluginInfo]
+	readme      core.Dataset[plugin.Page]
+	document    pluginDocument
+	canCheck    bool
+	runtime     core.Dataset[pluginRuntimeReport]
+	refresh     func()
+	switches    []pluginProviderSwitch
+	switchIssue string
 }
 
 type pluginInfo struct {
@@ -46,6 +49,9 @@ type pluginInfo struct {
 	autoUpdate                      string
 	restrictions                    magpieapi.PluginRestrictions
 	permissionIssue                 string
+	signedProvider                  string
+	canSignIn                       bool
+	clashes                         []plugin.Clash
 }
 
 func readPluginInfo(name string, exact bool) (*pluginInfo, error) {
@@ -166,11 +172,12 @@ func (d *Editor) pluginDetailBody(c *ui.Context, v *pluginView) {
 	})
 	widgets.ScrollPage(c, "插件详情", func() {
 		core.ShowData(func() { d.showPluginDetail(v, detail.name) }, c, &detail.info, func(c *ui.Context, info *pluginInfo) {
-			title := detail.name
+			title, icon := detail.name, ""
 			if info.installed != nil {
 				title = widgets.Fallback(info.installed.pageTitle, info.installed.name)
+				icon = info.installed.icon
 			}
-			pluginIdentity(c, "插件", title, detail.name)
+			pluginIdentity(c, icon, "插件", title, detail.name)
 			if info.installed == nil {
 				widgets.Paragraph(c, "此插件由当前页面推荐。请核对发布者和插件说明后再安装。")
 			}
@@ -193,13 +200,13 @@ func (d *Editor) pluginDetailAction(c *ui.Context, info *pluginInfo, item market
 	}).Disabled(d.Saving || checking)
 }
 
-func pluginIdentity(c *ui.Context, icon, title, spec string) {
+func pluginIdentity(c *ui.Context, icon, fallback, title, spec string) {
 	ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(12).MarginBottom(12).Children(func() {
-		pluginMark(c, icon)
+		pluginMark(c, icon, fallback)
 		widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
 			ui.Text(c, widgets.Fallback(title, spec)).FillWidth().Font(c.Theme().Font).FontWeight(650).
 				FontSize(16).TextColor(widgets.Ink).Selectable()
-			if title != "" && title != spec {
+			if spec != "" && title != "" && title != spec {
 				ui.Text(c, spec).FillWidth().Font(c.Theme().Font).FontSize(13).TextColor(widgets.Body).Selectable()
 			}
 		})
@@ -310,6 +317,9 @@ func (detail *pluginDetail) actions(c *ui.Context, d *Editor, edit func()) {
 			if canLoad {
 				widgets.IconButton(c, "Library", "查看插件说明", false, load)
 			}
+			if edit != nil {
+				widgets.Tip(c, widgets.Button(c, "离线检查", false, func() { d.scanInstalledPlugin(detail.info.Data) }).Disabled(d.Saving), "检查本机插件包，不会运行插件或联网")
+			}
 		})
 	}
 	if detail.readme.Busy {
@@ -317,7 +327,7 @@ func (detail *pluginDetail) actions(c *ui.Context, d *Editor, edit func()) {
 		return
 	}
 	core.ShowData(load, c, &detail.readme, func(c *ui.Context, p *plugin.Page) {
-		widgets.Paragraph(c, widgets.Fallback(strings.TrimSpace(p.Readme), "插件没有提供说明"))
+		detail.document.render(c, p)
 	})
 }
 
@@ -333,6 +343,7 @@ func (d *Editor) openPluginInfo(p extension, refresh func()) {
 		}
 		detail := &pluginDetail{name: p.id, refresh: refresh}
 		detail.info.Data = info
+		detail.readProviderSwitches()
 		detail.canCheck = info.installed.enabled && info.installed.advisory == "" && info.hosted
 		return &core.Sheet{Back: true, Title: "插件详情", Body: func(c *ui.Context) {
 			detail.installedBody(c, d)
@@ -352,26 +363,32 @@ func (d *Editor) openPluginInfo(p extension, refresh func()) {
 func (detail *pluginDetail) installedBody(c *ui.Context, d *Editor) {
 	info := detail.info.Data
 	p := info.installed
-	pluginIdentity(c, "插件", widgets.Fallback(p.pageTitle, p.name), plugin.WithoutUser(p.id))
+	pluginIdentity(c, p.icon, "插件", widgets.Fallback(p.pageTitle, p.name), plugin.WithoutUser(p.id))
 	detail.runtimeBody(c, d)
+	detail.providerConflicts(c, d)
 	if detail.refresh != nil {
 		info.permissionControls(c, d, detail.refresh)
 	}
 	if server := info.server; server.Name != "" {
 		widgets.SectionLabel(c, "MCP 服务")
 		widgets.SheetLink(c, server.Name, "查看工具与分配", func() {
-			d.Host.PromptSheet(nil)
-			d.Host.Navigate(core.Location{Section: "Library", Sub: "MCP 服务", Tab: "概览", Query: d.Base(), ResourceQuery: server.Name})
+			d.openPluginTools(server.Name)
 		})
 		widgets.SheetSwitch(c, "启用服务", server.On, false, func(on bool) { d.pluginToolAccess(*p, server, info.serverScope, on) })
 		widgets.Rule(c)
 		widgets.Paragraph(c, info.serverScope)
 	}
 	detail.actions(c, d, func() { d.editPluginOptions(*p) })
+	detail.providerSwitches(c, d)
 	info.render(c)
 	if detail.refresh == nil {
 		info.permissionControls(c, d, nil)
 	}
+}
+
+func (d *Editor) openPluginTools(name string) {
+	d.Host.PromptSheet(nil)
+	d.Host.Navigate(core.Location{Section: "Library", Sub: "MCP 服务", Tab: "概览", Query: d.Base(), ResourceQuery: name})
 }
 
 func pluginServerScope(server library.PluginServer) string {
@@ -452,9 +469,9 @@ func (p extension) entry() (plugin.Entry, error) {
 }
 
 func (p extension) saveOptions(previous map[string]any, text string) error {
-	var options map[string]any
-	if json.Unmarshal([]byte(text), &options) != nil || options == nil {
-		return errors.New("请填写有效的 JSON 对象，使用 {} 清空选项")
+	options, issue := parsePluginOptions(text)
+	if issue != "" {
+		return errors.New(issue)
 	}
 	entry, err := p.entry()
 	if err != nil {
@@ -475,19 +492,25 @@ func (d *Editor) editPluginOptions(p extension) {
 		if err != nil {
 			return nil, err
 		}
-		text := "{}"
-		if entry.Options != nil {
-			doc, err := json.MarshalIndent(entry.Options, "", "  ")
-			if err != nil {
-				return nil, err
-			}
-			text = string(doc)
-		}
-		return &core.Sheet{Back: true, Title: "插件选项", Submit: "保存", Body: func(c *ui.Context) {
-			widgets.Paragraph(c, p.name)
-			widgets.Area(c, "JSON 对象，最多 1 MiB", &text, 180)
-		}, Apply: func(context.Context) (string, error) {
-			return p.id, p.saveOptions(entry.Options, text)
-		}, Success: d.pluginChanged}, nil
+		version := plugin.Installed(p.id)
+		form := newPluginOptions(entry.Options, plugin.OptionsExample(plugin.Target(p.id)))
+		return &core.Sheet{
+			Back: true, Resume: true, Title: "插件选项", Submit: "保存",
+			Dirty: form.dirty, Validate: form.validate,
+			Body: func(c *ui.Context) { form.body(c, p) },
+			Apply: func(context.Context) (string, error) {
+				if issue := form.validate(); issue != "" {
+					return "", errors.New(issue)
+				}
+				if plugin.Installed(p.id) != version {
+					return "", core.ErrChanged
+				}
+				return p.id, p.saveOptions(entry.Options, form.value())
+			},
+			Success: func(spec string) {
+				d.pluginChanged(spec)
+				d.SavedNotice("已保存「" + p.name + "」的插件选项")
+			},
+		}, nil
 	})
 }

@@ -51,6 +51,7 @@ type permission struct {
 
 type extension struct {
 	name, id                    string
+	icon                        string
 	parts                       []pluginrt.Part
 	settings, opens             string
 	pageTitle, issue            string
@@ -69,6 +70,7 @@ type Preference struct {
 	Inline  any
 	pair    [2]bool
 	options []widgets.NamedValue
+	blocked string
 }
 
 func ReadSettings(ctx context.Context) (*Configuration, error) {
@@ -129,31 +131,12 @@ func readPlugins(ctx context.Context) (*Configuration, error) {
 	return v, ctx.Err()
 }
 
-func proxyKey(k string) bool { return strings.HasSuffix(strings.ToLower(k), "proxy") }
-
-func preferenceValue(key string, v any) string {
-	if proxyKey(key) {
-		if v == "" {
-			return "默认"
-		}
-		return "已配置"
-	}
-	switch raw := v.(type) {
-	case bool:
-		return widgets.EnabledText(raw)
-	case []string:
-		return fmt.Sprintf("%d 项", len(raw))
-	case string:
-		return widgets.Fallback(raw, "默认")
-	}
-	data, _ := json.Marshal(v)
-	if string(data) == "null" || len(data) == 0 {
-		return "默认"
-	}
-	return string(data)
-}
-
 func (d *Editor) settingRow(c *ui.Context, field Preference, width float32) {
+	if field.blocked != "" {
+		settingStatus(c, field.Title, field.blocked)
+		widgets.Rule(c)
+		return
+	}
 	if field.Key == "accountDiscovery" && settings.AccountDiscoveryOffIn(&settings.Settings{}) {
 		settingStatus(c, field.Title, "由 MAGPIE_NO_ACCOUNTS 关闭")
 		widgets.Rule(c)
@@ -279,108 +262,85 @@ func (d *Editor) inlineSetting(c *ui.Context, f Preference, width float32) {
 }
 
 func (d *Editor) editPreference(field Preference) {
-	key := field.Key
-	if key == "fallback" {
+	if d.editModelField(field) {
+		return
+	}
+	switch field.Key {
+	case "fallback":
 		d.Host.EditGlobalFallbacks()
-		return
-	}
-	if key == "searcherThen" {
+	case "searcherThen":
 		d.editSearchModels(field)
-		return
-	}
-	if key == settings.ClockCodexWarm || key == settings.ClockClaudeWarm {
+	case settings.ClockCodexWarm, settings.ClockClaudeWarm:
 		d.editWarmupTimes(field)
-		return
+	case "redactKinds":
+		d.editMaskCategories()
+	case "redactWords":
+		d.maskWords(false)
+	default:
+		d.editAdvanced(field)
 	}
-	d.Host.Prepare(field.Title, func(context.Context) (*core.Sheet, error) {
-		current, err := settings.LoadChecked()
-		if err != nil {
-			return nil, err
-		}
-		orig, ok := settingsapi.Value(current, key)
-		if !ok {
-			return nil, core.ErrChanged
-		}
-		data, err := json.Marshal(orig)
-		if err != nil {
-			return nil, err
-		}
-		text := string(data)
-		switch x := orig.(type) {
-		case string:
-			text = x
-		case []string:
-			text = strings.Join(x, "\n")
-		}
-		initial := text
-		return &core.Sheet{Title: field.Title, Dirty: func() bool {
-			return initial != text
-		}, Body: func(c *ui.Context) {
-			if key == "timeZone" {
-				widgets.Paragraph(c, "填写时区名称，如 Asia/Shanghai、America/New_York 或 UTC。留空跟随系统。")
-			}
-			switch orig.(type) {
-			case []string:
-				widgets.Area(c, "每行一项", &text, 250)
-			case string:
-				e := widgets.Input(c, "设置值", "留空恢复默认", &text)
-				if proxyKey(key) {
-					e.Password()
-				}
-			default:
-				widgets.Area(c, "设置值   /   JSON", &text, 155)
-			}
-		}, Apply: func(context.Context) (string, error) {
-			value := json.RawMessage(text)
-			switch orig.(type) {
-			case string:
-				input := text
-				if key == "timeZone" {
-					input = strings.TrimSpace(input)
-					if input != "" && !settings.ValidTimeZone(input) {
-						return "", errors.New("无法识别该时区，请检查名称或留空跟随系统")
-					}
-				}
-				value, _ = json.Marshal(input)
-			case []string:
-				// Settings merge treats null as "keep the previous list".
-				lines := make([]string, 0)
-				for _, v := range strings.Split(text, "\n") {
-					if strings.TrimSpace(v) != "" {
-						lines = append(lines, strings.TrimSpace(v))
-					}
-				}
-				value, _ = json.Marshal(lines)
-			}
-			return "", saveSetting(key, orig, value)
-		}, Success: func(string) {
-			d.Tell("已保存" + field.Title)
-			if key == "timeZone" {
-				d.Host.InvalidateUsage()
-			}
-		}}, nil
-	})
 }
 
 func (d *Editor) editAllowed(old []string) {
-	value := strings.Join(old, "\n")
-	initial := value
-	d.Host.PromptSheet(&core.Sheet{Title: "来源地址限制", Dirty: func() bool { return value != initial }, Body: func(c *ui.Context) {
-		widgets.Paragraph(c, "每行一个 IP 地址或 CIDR 网段。清空将允许所有来源地址通过此项检查。")
-		widgets.Area(c, "允许的来源", &value, 220)
-	}, Apply: func(context.Context) (string, error) {
-		allowed, err := settings.CleanAllowIPs(widgets.SplitList(value))
-		if err != nil {
-			return "", err
+	initial := strings.Join(old, "\n")
+	value, restricted := initial, len(old) > 0
+	var previous, issue string
+	var cleaned []string
+	validate := func() string {
+		if !restricted {
+			return ""
 		}
-		return "", settings.Edit(func(current *settings.Settings) error {
-			if !slices.Equal(current.AllowIPs, old) || strings.TrimSpace(os.Getenv(gateway.AllowIPsEnv)) != "" {
-				return core.ErrChanged
+		if previous == value && (cleaned != nil || issue != "") {
+			return issue
+		}
+		previous, issue, cleaned = value, "", nil
+		inputs := settings.SplitAllowIPs(strings.NewReplacer("，", ",", "；", ";", "\r", "\n").Replace(value))
+		var err error
+		cleaned, err = settings.CleanAllowIPs(inputs)
+		if err != nil {
+			issue = "请检查来源地址和 CIDR 网段"
+			for i, input := range inputs {
+				if _, err := settings.ParseAllowIP(input); err != nil {
+					issue = fmt.Sprintf("第 %d 项不是有效的 IP 地址或 CIDR 网段", i+1)
+					break
+				}
 			}
-			current.AllowIPs = allowed
-			return nil
-		})
-	}})
+			return issue
+		}
+		if len(cleaned) == 0 {
+			issue = "请填写至少一个来源地址，或关闭来源限制"
+		}
+		return issue
+	}
+	d.Host.PromptSheet(&core.Sheet{Title: "来源地址限制", Saved: "已更新网关来源地址限制", Validate: validate, Dirty: func() bool {
+		return restricted != (len(old) > 0) || value != initial
+	}, Body: func(c *ui.Context) {
+		widgets.SheetSwitch(c, "限制远程来源", restricted, false, func(on bool) { restricted = on })
+		widgets.Rule(c)
+		if !restricted {
+			widgets.FormSection(c, "不限制来源地址", "所有来源都可以通过这项检查。网关监听范围和密钥授权仍然生效。")
+			if len(old) > 0 {
+				modelHint(c, "保存后将清除已有的来源列表。")
+			}
+			return
+		}
+		widgets.FormSection(c, "远程来源列表", "本机仍可访问。远程设备的 IP 需要与列表匹配。支持 IPv4、IPv6 和 CIDR 网段，每行一项。")
+		widgets.Area(c, "允许的来源", &value, 120)
+		modelHint(c, "例如 192.0.2.10 或 2001:db8::/32。")
+		if validate() == "" {
+			widgets.FormSection(c, fmt.Sprintf("保存后允许的来源（%d）", len(cleaned)), "已合并重复项，并按网络地址显示网段。")
+			widgets.Paragraph(c, strings.Join(cleaned, "\n"))
+		}
+	}, Apply: advancedSave(validate, func(current *settings.Settings) error {
+		if !slices.Equal(current.AllowIPs, old) || strings.TrimSpace(os.Getenv(gateway.AllowIPsEnv)) != "" {
+			return core.ErrChanged
+		}
+		current.AllowIPs = nil
+		if restricted {
+			current.AllowIPs = slices.Clone(cleaned)
+		}
+		return nil
+	})})
 }
 
 func (d *Editor) permissions(c *ui.Context, v *Configuration) {

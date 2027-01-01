@@ -122,7 +122,7 @@ func (d *Manager) pollCredential(c *ui.Context, v *credentialList, button ui.Ele
 		switch {
 		case result.err != nil:
 			v.hide()
-			d.Tell(core.ErrorText(result.err))
+			d.ReportError(result.err)
 		case r.copyOnly:
 			v.hide()
 			d.copyCredential(result.value)

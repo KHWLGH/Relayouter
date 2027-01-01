@@ -158,6 +158,7 @@ func (d *Manager) agentDirectory(c *ui.Context, catalog *AgentCatalog) string {
 			agentDirectoryRow(c, row, a, a.ID == selected, d.CollectionWidth())
 		})
 		widgets.Label(c, fmt.Sprintf("已接入 %d / %d", connected, len(items)), 12, widgets.Body)
+		widgets.IconButton(c, "model", "全局模型显隐", false, d.EditGlobalAgentModels).FillWidth().Disabled(d.Saving || d.Agents.Busy)
 	})
 	return selected
 }

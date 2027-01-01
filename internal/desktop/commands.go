@@ -215,6 +215,7 @@ func (d *desktop) actionCommands(f *commandFinder) {
 	actions := []command{
 		{title: "切换模型", note: "Agent 与推理强度", icon: "model", run: d.chooseModel},
 		{title: "全局备用模型", note: "上游故障转交顺序", icon: "路由组", run: d.EditGlobalFallbacks},
+		{title: "全局模型显隐", note: "在所有 Agent 中隐藏或恢复模型", icon: "Agents", run: d.EditGlobalAgentModels},
 		{title: "查找会话窗口", note: "上下文", icon: "Sessions", run: func() {
 			d.Navigate(core.Location{Section: "01-Usage", Tab: "上下文", Query: d.Base()})
 			d.ContextJump = "会话窗口"
@@ -241,6 +242,12 @@ func (d *desktop) actionCommands(f *commandFinder) {
 		{title: "放大界面", note: "Ctrl +", icon: "up", run: func() { d.stepZoom(1) }},
 		{title: "缩小界面", note: "Ctrl −", icon: "down", run: func() { d.stepZoom(-1) }},
 		{title: "重置缩放", note: "Ctrl 0", icon: "collapse", run: func() { d.setZoom(100) }},
+	}
+	if !d.DisabledPages.Groups {
+		actions = append(actions, command{title: "从模板新建路由组", note: "动态路由、跨供应商备用、套餐优先等", icon: "路由组", run: func() {
+			d.Visit("03-Providers", "路由组")
+			d.OpenGroupTemplates()
+		}})
 	}
 	if !d.DisabledPages.Library {
 		actions = append(actions,

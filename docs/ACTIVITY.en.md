@@ -86,7 +86,13 @@ Under **会话**, press `Ctrl+F` to search titles, folders, models, or labels. E
 
 Inside a conversation, press `Ctrl+Shift+F` and use `F3` or `Shift+F3` to navigate matches. Switch to **完整** to include tool output. The totals at the bottom cover the entire conversation. Click **会话请求** for individual calls.
 
-Use `Ctrl` to select individual conversations or `Shift` for a range, then click the export icon at the bottom. The ZIP contains a Markdown file per conversation. Clear **仅导出对话消息** to include tool calls, results, reasoning, and context alongside messages.
+In conversation details, open **会话标签** to edit labels or **导出 Markdown** to choose what to export and where to save it. Exports include only messages by default. Clearing **仅导出对话消息** also includes tool calls, results, reasoning, and context. Review the file for sensitive information before sharing it.
+
+Use `Ctrl` to select individual conversations or `Shift` for a range. The batch label editor shows how many selected conversations already have a label. Click the export icon at the bottom to review filenames page by page. The ZIP contains a Markdown file per conversation.
+
+Under **会话 → 回收站** (Trash), filter by client or press `Ctrl+F` to search by title, project, or session ID. Select one entry and hold `Shift` while clicking another to select a range. Outside the search box, `Ctrl+A` selects all matching entries. Changing the filter clears the selection.
+
+Click **恢复所选** (Restore selected) to return conversations to their original locations. If a file already exists, that conversation stays in Trash and the others continue to restore. **永久删除** (Delete permanently) removes the selected conversations and their files. This cannot be undone. Check the count and titles before confirming.
 
 ## Continue in another client
 

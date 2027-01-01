@@ -75,12 +75,14 @@ func ErrorText(err error) string {
 
 func ShowData[T any](reload func(), c *ui.Context, target *Dataset[T], render func(*ui.Context, *T)) {
 	if target.Issue != "" {
-		widgets.Action(c, "重试", reload).FillWidth().Height(48).Background(widgets.Shade).Children(func() {
-			widgets.Label(c, target.Issue+"，点击重试", 14, widgets.Ink)
+		widgets.Row(c, 56).Gap(10).PaddingX(12).Background(widgets.Soft).Children(func() {
+			widgets.Icon(c, "alert", 17, widgets.Ink)
+			widgets.Tip(c, widgets.Flex(ui.Text(c, target.Issue)).Font(c.Theme().Font).TextColor(widgets.Ink).FontSize(14).MaxLines(2), target.Issue)
+			widgets.IconButton(c, "refresh", "重试", false, reload).Shrink(0)
 		})
 	}
 	if target.Busy && target.Data == nil {
-		widgets.Row(c, 32).Children(func() { widgets.Label(c, "正在读取本机数据…", 13, widgets.Body) })
+		widgets.Pending(c, "正在读取本机数据…")
 	}
 	if target.Data != nil {
 		render(c, target.Data)
@@ -290,7 +292,12 @@ type Sheet struct {
 	Apply                func(context.Context) (string, error)
 	SubmitLocal          func()
 	Success              func(string)
-	Working              bool
+	// Validate runs on the UI thread while editing and immediately before
+	// submission. Return a short hint to block submission. Never perform I/O.
+	Validate func() string
+	// Saved overrides the default notice when Success is nil.
+	Saved   string
+	Working bool
 	// Dirty reports unsaved user edits when leaving a form. Evaluated on
 	// the UI thread only, never while Apply is running.
 	Dirty     func() bool
@@ -308,6 +315,13 @@ type Sheet struct {
 	Resume bool
 	Scroll ui.ScrollState
 	Width  float32
+}
+
+func (s *Sheet) Problem() string {
+	if s.Working || s.Validate == nil {
+		return ""
+	}
+	return s.Validate()
 }
 
 func Confirmation(title, explanation, verb string, apply func() error) *Sheet {

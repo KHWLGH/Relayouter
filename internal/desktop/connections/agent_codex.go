@@ -8,6 +8,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/desktop/modelchoices"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
 
@@ -56,6 +57,7 @@ func codexSettings() []agentSetting {
 		func() string { return settings.Ref().CodexAutoReview }, provider.SetCodexAutoReview)
 	add("主页建议模型", defaults, provider.CodexSuggestionsModel, provider.SetCodexSuggestionsModel)
 	add("轻量替代模型", defaults, provider.CodexSmallModel, provider.SetCodexSmallModel)
+	rows = append(rows, codexImageSetting())
 
 	modes := append(defaults, widgets.NamedValue{Value: "off", Name: "停用"})
 	for _, job := range []struct {
@@ -79,4 +81,25 @@ func codexSettings() []agentSetting {
 		})
 	}
 	return rows
+}
+
+func codexImageSetting() agentSetting {
+	options := func() []widgets.NamedValue {
+		defer provider.Hold()()
+		return append([]widgets.NamedValue{{Name: "ChatGPT 账号（默认）"}, {Value: settings.CodexImagesSession, Name: "跟随会话供应商"}}, modelchoices.ImageModelOptions(*settings.Ref())...)
+	}
+	has := func(items []widgets.NamedValue, v string) bool {
+		return slices.ContainsFunc(items, func(item widgets.NamedValue) bool { return item.Value == v })
+	}
+	row := agentPreference("图像生成模型", options(), func() string { return settings.Ref().CodexImages }, func(v string) error {
+		if !has(options(), v) {
+			return core.ErrChanged
+		}
+		return provider.SetCodexImages(v)
+	})
+	row.hint = "仅影响 Codex 自带的绘图工具。跟随会话时，Magpie 会从当前供应商选择绘图模型。"
+	if !has(row.options, row.value) {
+		row.hint = "当前图像模型不可用，请重新选择。原设置为 " + row.value
+	}
+	return row
 }

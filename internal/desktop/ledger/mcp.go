@@ -17,6 +17,38 @@ import (
 
 const mcpTitle = "MCP 工具统计"
 
+// OpenMCPStats starts a fresh server query without changing the request
+// browser or inheriting its filters. Only a drill-down navigates away.
+func (d *Explorer) OpenMCPStats(server string) {
+	q := stats.Query{Period: usage.Week, Purpose: usage.PurposeOf(usage.KindMCP), MCPServer: mcpPick(server)}
+	sheet := func(p *stats.Page) *core.Sheet {
+		s := d.mcpSheet(p)
+		s.Back = true
+		body := s.FullBody
+		s.FullBody = func(c *ui.Context) {
+			widgets.FormSection(c, "近 7 天", "按服务名统计已记录的调用。直连服务的请求可能未经过网关。")
+			body(c)
+		}
+		return s
+	}
+	if d.Page != nil && d.Page.Query == q {
+		d.Host.PromptSheet(sheet(d.Page))
+		return
+	}
+	idx := d.Index
+	if idx == nil || d.Preview != nil {
+		d.Tell("正在建立请求索引，请稍后再试")
+		return
+	}
+	d.Host.Prepare(mcpTitle, func(ctx context.Context) (*core.Sheet, error) {
+		p, err := idx.Read(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		return sheet(p), nil
+	})
+}
+
 func mcpPick(name string) string {
 	if name == "" {
 		return stats.UnnamedMCP
@@ -155,6 +187,13 @@ func mcpDaily(rate float64) string {
 func (d *Explorer) mcpSheet(p *stats.Page) *core.Sheet {
 	servers, tools := mcpChoices(p.Tools, true), mcpChoices(p.Tools, false)
 	q := p.Query
+	// A locked filter must remain legible even with no calls on record.
+	if q.MCPServer != "" {
+		servers = []widgets.NamedValue{{Name: mcpServerName(q.MCPServer), Value: q.MCPServer}}
+	}
+	if q.MCPTool != "" {
+		tools = []widgets.NamedValue{{Name: mcpToolName(q.MCPTool), Value: q.MCPTool}}
+	}
 	var list ui.ListState
 	visible := make([]usage.ToolCalls, 0, len(p.Tools))
 	var calls, failures int
@@ -180,6 +219,7 @@ func (d *Explorer) mcpSheet(p *stats.Page) *core.Sheet {
 	}
 	update()
 	return &core.Sheet{Title: mcpTitle, Width: 552, FullBody: func(c *ui.Context) {
+		narrow := d.ContentWidth > 0 && d.ContentWidth < 480
 		widgets.Row(c, 50).Gap(8).Children(func() {
 			widgets.Flex(widgets.SelectValue(c, "MCP 服务器", q.MCPServer, servers, func(id string) {
 				q.MCPServer = id
@@ -206,8 +246,10 @@ func (d *Explorer) mcpSheet(p *stats.Page) *core.Sheet {
 				})
 			}
 			column("调用", 64)
-			widgets.Tip(c, widgets.Label(c, "日均", 12, widgets.Body).Width(56).TextAlign(ui.End), "从该工具首次调用算至区间结束或当前时间，至少按一天计")
-			column("最近调用", 93)
+			if !narrow {
+				widgets.Tip(c, widgets.Label(c, "日均", 12, widgets.Body).Width(56).TextAlign(ui.End), "从该工具首次调用算至区间结束或当前时间，至少按一天计")
+				column("最近调用", 93)
+			}
 			column("失败", 55)
 		})
 		widgets.List(c.Key("MCP 工具列表"), &list, max(1, len(visible)), func(i int) {
@@ -215,7 +257,7 @@ func (d *Explorer) mcpSheet(p *stats.Page) *core.Sheet {
 				widgets.Empty(c, "没有符合条件的 MCP 调用")
 				return
 			}
-			d.mcpToolRow(c, q, visible[i])
+			d.mcpToolRow(c, q, visible[i], narrow)
 		})
 		widgets.Rule(c)
 		widgets.Row(c, 54).Gap(9).Children(func() {
@@ -229,7 +271,7 @@ func (d *Explorer) mcpSheet(p *stats.Page) *core.Sheet {
 	}}
 }
 
-func (d *Explorer) mcpToolRow(c *ui.Context, q stats.Query, t usage.ToolCalls) {
+func (d *Explorer) mcpToolRow(c *ui.Context, q stats.Query, t usage.ToolCalls, narrow bool) {
 	q.MCPServer, q.MCPTool = mcpPick(t.Server), mcpPick(t.Tool)
 	server, tool := mcpServerName(t.Server), mcpToolName(t.Tool)
 	name := tool + "  " + server
@@ -241,8 +283,10 @@ func (d *Explorer) mcpToolRow(c *ui.Context, q stats.Query, t usage.ToolCalls) {
 				widgets.Tip(c, widgets.Label(c, server, 12, widgets.Body), server)
 			})
 			widgets.Label(c, widgets.Number(t.Calls), 13, widgets.Ink).Width(64).TextAlign(ui.End)
-			widgets.Label(c, mcpDaily(t.PerDay), 13, widgets.Body).Width(56).TextAlign(ui.End)
-			widgets.Tip(c, widgets.Label(c, last.Format("01/02 15:04"), 13, widgets.Body).Width(93).TextAlign(ui.End), last.Format(time.DateTime))
+			if !narrow {
+				widgets.Label(c, mcpDaily(t.PerDay), 13, widgets.Body).Width(56).TextAlign(ui.End)
+				widgets.Tip(c, widgets.Label(c, last.Format("01/02 15:04"), 13, widgets.Body).Width(93).TextAlign(ui.End), last.Format(time.DateTime))
+			}
 		})
 		if t.Failed == 0 {
 			widgets.Label(c, "0", 13, widgets.Dim).Width(55).TextAlign(ui.End)

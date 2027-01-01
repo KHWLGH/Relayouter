@@ -65,6 +65,8 @@ func (i *pluginInfo) problem() string {
 		return i.permissionIssue + "，页面读取和外链已阻止"
 	case p.lastError != "":
 		return "上次" + p.lastError
+	case len(i.clashes) > 0:
+		return "上次加载发现供应商冲突，可在插件详情中选择服务插件"
 	case p.enabled && i.hosted:
 		return i.bunIssue
 	}
@@ -79,6 +81,7 @@ func (m *pluginPermissions) body(c *ui.Context) {
 				m.scope = tab
 			})
 		}
+		widgets.Quick(c, "内容检查", "离线检查全部已安装插件", m.editor.scanAllPlugins).Disabled(m.items.Busy || m.editor.Saving)
 		widgets.Quick(c, "refresh", "刷新权限与状态", m.reload).Disabled(m.items.Busy || m.editor.Saving)
 	})
 	if m.items.Issue != "" {
@@ -128,7 +131,7 @@ func (m *pluginPermissions) row(c *ui.Context, i *pluginInfo) {
 	p := i.installed
 	title := widgets.Fallback(p.pageTitle, p.name)
 	widgets.Row(c, 54).Gap(10).Children(func() {
-		pluginMark(c, "插件")
+		pluginMark(c, p.icon, "插件")
 		widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
 			widgets.Tip(c, widgets.Label(c, title, 14, widgets.Ink).FillWidth().FontWeight(650), title)
 			spec := plugin.WithoutUser(p.id)

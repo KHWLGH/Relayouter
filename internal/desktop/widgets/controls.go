@@ -57,7 +57,11 @@ func NameOf(values []NamedValue, id string) string {
 	return id
 }
 
-func RouteLabel(id string) string { return NameOf(Routes, id) }
+// Dynamic uses a group's classifier. Providers and gateway keys cannot
+// apply it, and must continue to use their own subset of Routes.
+var GroupRoutes = append([]NamedValue{Routes[0], {provider.Dynamic, "动态路由"}}, Routes[1:]...)
+
+func RouteLabel(id string) string { return NameOf(GroupRoutes, id) }
 
 const CaptionHeight = 34
 

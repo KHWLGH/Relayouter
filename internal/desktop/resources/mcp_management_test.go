@@ -66,24 +66,24 @@ func TestMCPToolWorkflow(t *testing.T) {
 			t.Fatal(label, err)
 		}
 	}
-	drawMCPPreview(t, h.sheet, "mcp-overview", 620)
+	drawMCPPreview(t, h.sheet, "mcp-overview", 810)
 	open("工具与参数")
 	open("检查并读取工具")
 	if requests.Load() != 0 {
 		t.Fatal("connected before confirmation")
 	}
 	h.submit("开始检查")
-	drawMCPPreview(t, h.sheet, "mcp-tools", 410)
+	drawMCPPreview(t, h.sheet, "mcp-tools", 490)
 	open("启用 save_notes")
 	open("参数 find_notes")
 	open("limit")
 	view := editorView(h.sheet)
-	enterEditorText(t, view, "JSON 默认值", "true")
+	enterEditorText(t, view, "整数默认值", "true")
 	h.sheet.SubmitLocal()
 	if h.sheet.Issue == "" {
 		t.Fatal("wrong type accepted")
 	}
-	enterEditorText(t, view, "JSON 默认值", "12")
+	enterEditorText(t, view, "整数默认值", "12")
 	h.sheet.SubmitLocal()
 	if h.sheet.Title != "find_notes" {
 		t.Fatal(h.sheet.Issue)
@@ -151,7 +151,7 @@ func TestMCPHubControls(t *testing.T) {
 	}})
 	lib := readCatalog(t)
 	d.hubSettings(lib)
-	drawMCPPreview(t, h.sheet, "mcp-management", 606)
+	drawMCPPreview(t, h.sheet, "mcp-management", 676)
 	clickAccount(t, h, "Hub 工具与说明")
 	editor := editorView(h.sheet)
 	for _, label := range []string{"始终列出全部工具", "允许代码模式"} {

@@ -19,6 +19,7 @@ type TraceRow struct {
 	ID                              int64
 	Model, Origin, Provider, Status string
 	group, groupID, strategy, rule  string
+	decision                        *traceDecision
 	reason, agent, effort           string
 	archive                         string
 	target, targetReason            string
@@ -201,7 +202,8 @@ func traceSummary(r *gateway.Route) *TraceRow {
 		row.groupID = g.ID
 		row.strategy = widgets.RouteLabel(g.Routing)
 	}
-	if v := r.Rule; v != nil {
+	row.decision = routeDecision(r)
+	if v := r.Rule; v != nil && v.N > 0 {
 		row.rule = fmt.Sprintf("规则 %d    /    %s", v.N, widgets.Display(v.Use))
 	}
 	if m := r.Moved; m != nil && m.To != "" {
@@ -348,6 +350,7 @@ var traceFilters = []widgets.NamedValue{
 	{Value: "limited", Name: "遇到 429"}, {Value: "retry", Name: "多次尝试"},
 	{Value: "canceled", Name: "已取消"}, {Value: "success", Name: "已成功"},
 	{Value: "model", Name: "模型替换"},
+	{Value: "dynamic", Name: "动态路由"}, {Value: "classifier", Name: "分类异常"},
 }
 
 func (r *TraceRow) matches(filter string) bool {
@@ -362,6 +365,10 @@ func (r *TraceRow) matches(filter string) bool {
 		return r.rerouted
 	case "model":
 		return r.target != "" || r.swapped
+	case "dynamic":
+		return r.decision != nil && r.decision.dynamic
+	case "classifier":
+		return r.decision != nil && r.decision.issue
 	case "retry":
 		return len(r.tries) > 1
 	case "canceled":
@@ -384,6 +391,9 @@ func (r *TraceRow) contains(q string, item widgets.Item) bool {
 		return true
 	}
 	if r.hasMask() && (widgets.Matches(q, "脱敏记录") || widgets.Matches(q, r.mask.labels()...)) {
+		return true
+	}
+	if d := r.decision; d != nil && widgets.Matches(q, d.summary, d.by, d.picked, d.phase, d.up) {
 		return true
 	}
 	for _, t := range r.tries {

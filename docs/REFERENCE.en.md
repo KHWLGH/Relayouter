@@ -47,12 +47,19 @@ Under **设置 → 用量与通知**, set **额度读取** to **按需读取** (
 
 The embedded gateway checks enabled usage, balance, and reset alerts every five minutes. Manual mode uses existing readings. Set a usage, balance, reset, or long-reply threshold to zero to disable that alert. Click a notification to open its quota, account, conversation, or redaction record.
 
+Warm-ups send requests to the provider and consume quota. Under **设置 → 模型与路由**, search for **Codex 预热时间** or **Claude 预热时间** and enter one daily time per line. Set separate time zones for warm-ups, quiet hours, and **用量与通知 → 签到时间**. Changing a time preserves its zone. Quiet hours pause only warm-ups triggered by quota resets.
+
+Under **用量 → 额度**, open a local account’s menu. Use **账号预热时间** to set one daily time for a Codex or Claude account, or choose **取消定时** to skip scheduled warm-ups. For providers that support automatic check-in, **供应商签到时间** applies to the provider’s participating accounts. Setting a time leaves automatic check-in off if it was disabled. Choose **跟随全局** to remove an override.
+
 ## Gateway and processes
 
 - **Startup.** Toggle **启动时自动运行内置网关** under **设置 → 网络与共享**. If the port is busy, automatic startup retries every 15 seconds. Cancel under **网关状态** or [change the port](GATEWAY.en.md#ports-and-lan-access).
 - **Stopping the gateway.** Before stopping, you can see connected clients, active requests, and conversations waiting for tool results. Stopping leaves client settings in place. To disconnect a client, [restore its original settings](USAGE.en.md#restore-a-client).
 - **Codex background service.** **设置 → 网络与共享 → 允许内置网关重启 Codex 后台服务** is off by default. You can restart Codex yourself after editing settings. When enabled, the gateway decides when to restart the service. On Windows this can affect other `CODEX_HOME` instances.
 - **Update proxy.** The first selection comes from Magpie and subsequent choices are saved separately. **跟随全局设置** uses the shared proxy. Named proxies and groups use IDs.
+- **Network proxies.** Save named proxies or group them for failover under **设置 → 网络与共享 → 代理管理**. Select proxies independently for upstream requests, plugin downloads, and remote sync. For a custom address, enter the username and password separately.
+- **Allowed addresses.** Under **设置 → 网络与共享 → 来源地址限制**, enable **限制远程来源** and enter IP addresses or CIDR ranges. Review the list after duplicates have been removed. Turning the restriction off and saving clears the list. When `MAGPIE_ALLOW_IPS` is set, the panel shows the environment override as read-only.
+- **Request retries.** Under **设置 → 模型与路由 → 请求与重试**, separate HTTP status codes with commas or spaces, or enter a range such as `500-599`. Direct responses take precedence over retries. Review the number of overlapping codes before saving.
 - **Scheduled backups.** The built-in gateway runs scheduled backups while active. The schedule and destination appear in [backup settings](MAINTENANCE.en.md#back-up-and-restore).
 
 ## Network activity and privacy
@@ -79,6 +86,7 @@ Under **设置 → 隐私与安全**, disable vendor telemetry for supported cli
 | Setting | Effect |
 | --- | --- |
 | 隐私与安全 → 显示请求正文 | Turning this off hides bodies and clears the embedded gateway’s recent body cache. Existing archives remain. |
+| 隐私与安全 → 网关会话记录 | Recording stores conversation bodies locally and may include sensitive information. Set time and storage limits separately under **保留策略**. Exceeding either limit removes older records. Review the resulting limits before lowering them. |
 | 隐私与安全 → 请求归档 | Archiving works independently of body display. Review **保存位置** and **容量上限** before enabling it. The archive then stores requests, responses, and HTTP headers that may contain sensitive information. |
 | 网关 → 请求脱敏 → 规则与设置 | Choose categories, sensitive terms, exceptions, image detection, and providers allowed to receive original text. |
 | 网关 → 请求脱敏 → 本机测试 | **文本规则** runs local text rules only. **完整检测** follows gateway settings and can download models or call plugin rules. |

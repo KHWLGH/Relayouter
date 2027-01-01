@@ -189,6 +189,9 @@ func (d *Dashboard) checkinOptions(m *ui.Menu, q provider.SubscriptionQuota) {
 			return d.AccountAPI.SetProviderCheckin(d.Ctx, q.CheckinBy, !on)
 		})
 	}
+	if m.Item("供应商签到时间…").Disabled(d.Saving || d.checking).Chosen() {
+		d.editSchedule(q, false)
+	}
 	if m.Item("此账号参与自动签到").Checked(!q.CheckinOff).Disabled(d.Saving || d.checking || !on).Chosen() {
 		d.Host.Change("已更新账号签到设置", func() error {
 			return d.AccountAPI.SetAccountCheckin(d.Ctx, q.CheckinKey, q.CheckinOff)

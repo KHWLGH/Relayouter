@@ -193,6 +193,51 @@ func TestSessionTrashAndRestore(t *testing.T) {
 	}
 }
 
+func TestRestoreSelectedTrashResults(t *testing.T) {
+	root := isolatedSessions(t, "claude")
+	widgets.LoadDesign()
+	for i := range 3 {
+		id := fmt.Sprintf("0000000%d-2222-3333-4444-55555555555%d", i+1, i+1)
+		sampleClaude(t, filepath.Join(root, "demo"), id, time.Hour)
+		if _, err := sessions.Delete("claude", id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	trash := sessions.Trash()
+	if len(trash) != 3 {
+		t.Fatal(trash)
+	}
+	trash[0].Title, trash[1].Title, trash[2].Title = "待恢复 / 代码审查", "待恢复 / 模型对比", "保留在回收站"
+	d := fixture()
+	d.Section, d.Sub = "Sessions", "回收站"
+	d.Trash.Data = &trash
+	tt := ui.NewTester(d.view, minWidth, minHeight)
+	tt.Key(ui.Cmd, ui.KeyF)
+	tt.Frame()
+	tt.Type("待恢复")
+	tt.Frame()
+	if _, ok := tt.Find("清空回收站"); ok {
+		t.Fatal("clear offered in filtered list", tt.Texts())
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	if _, ok := tt.Find("恢复所选"); ok {
+		t.Fatal("text selection leaked into list")
+	}
+	clickOn(t, tt, "全选回收记录")
+	tt.Frame()
+	saveUIPreview(t, tt, "session-trash-selected")
+	clickOn(t, tt, "恢复所选")
+	if d.Dialog == nil || d.Dialog.Title != "恢复所选会话" || len(sessions.Trash()) != 3 {
+		t.Fatal("missing confirmation")
+	}
+	if _, err := d.Dialog.Apply(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := sessions.Trash(); len(got) != 1 || got[0].Key != trash[2].Key {
+		t.Fatal("incorrect restore", got)
+	}
+}
+
 func TestSessionProjectPreview(t *testing.T) {
 	widgets.LoadDesign()
 	root := isolatedSessions(t, "claude")

@@ -3,6 +3,7 @@ package connections
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -36,6 +37,7 @@ func (d *Manager) ManageProxies() {
 		}
 		sheet := &core.Sheet{Back: true, Title: "代理管理"}
 		sheet.Body = func(c *ui.Context) {
+			widgets.DetailHeader(c, "Gateway", "命名代理与代理组", "可用于网络、插件、同步和供应商连接", fmt.Sprintf("%d 个代理 · %d 个组", singles, len(rows)-singles))
 			widgets.Row(c, 40).Gap(8).Children(func() {
 				widgets.IconButton(c, "plus", "添加代理", true, func() {
 					d.proxyForm(rows, proxyDraft{}, false)
@@ -47,7 +49,6 @@ func (d *Manager) ManageProxies() {
 			if singles < 2 {
 				providerHint(c, "添加至少两个命名代理后即可创建故障切换组。")
 			}
-			providerHint(c, "可在供应商、账号、密钥或模型的代理设置中选择已保存的名称。")
 			for _, row := range rows {
 				d.proxyListRow(c.Key(row.id), rows, row)
 			}
@@ -113,6 +114,35 @@ func (d *Manager) proxyForm(rows []proxyRow, v proxyDraft, remove bool) {
 	sheet := &core.Sheet{Back: true, Title: verb + noun, Submit: "保存" + noun, Transient: true}
 	if remove {
 		sheet.Title, sheet.Submit = "删除"+noun, "确认删除"
+	} else {
+		initial := v
+		initial.members = slices.Clone(v.members)
+		sheet.Dirty = func() bool { return !reflect.DeepEqual(initial, v) }
+		sheet.Validate = func() string {
+			name := strings.TrimSpace(v.name)
+			if name == "" && (v.before.id == "" || v.before.name != "") {
+				return "请填写" + noun + "名称"
+			}
+			for _, row := range rows {
+				if row.id != v.before.id && name != "" && strings.EqualFold(row.name, name) {
+					return "代理或代理组名称已被使用"
+				}
+			}
+			if v.group {
+				if len(v.members) < 2 {
+					return "请选择至少两个命名代理"
+				}
+			} else if v.before.id == "" || v.address.replace {
+				addr := strings.TrimSpace(v.address.text)
+				if addr == "" || strings.ContainsAny(addr, "@?#") {
+					return "请填写代理地址，登录信息请单独填写"
+				}
+				if !settings.IsSSHAddress(addr) && !validKeyProxy(addr) {
+					return "请检查代理协议、主机和端口"
+				}
+			}
+			return ""
+		}
 	}
 	sheet.Body = func(c *ui.Context) {
 		if remove {
@@ -123,7 +153,7 @@ func (d *Manager) proxyForm(rows []proxyRow, v proxyDraft, remove bool) {
 			return
 		}
 		if v.before.uses != "" {
-			providerHint(c, "更改会应用到所有引用位置包括 "+v.before.uses)
+			providerHint(c, "修改将应用到所有引用此"+noun+"的位置，包括 "+v.before.uses)
 		}
 		hint := "填写唯一名称"
 		if v.before.id != "" && v.before.name == "" {
