@@ -109,6 +109,8 @@ type bookNavigation struct {
 	selectionAnchor                           string
 	smallPick                                 smallSelection
 	ClosedProjects                            map[string]bool
+	expandedThreads                           map[string]bool
+	relationOrigin                            sessionLocation
 }
 
 type SessionHits struct {
@@ -320,7 +322,8 @@ func (d *Browser) ResetBookNavigation() {
 	if book := d.Books.Data; book != nil {
 		book.filter = ConversationFilter{}
 		book.maintenance = nil
-		book.Grouped, book.catalog, book.filtered, book.suggested = nil, nil, nil, nil
+		book.clearTree()
+		book.filtered, book.suggested = nil, nil
 	}
 }
 
@@ -357,6 +360,7 @@ func (d *Browser) searchBody(phrase string, other bool, scope sessionSearchScope
 }
 
 func (d *Browser) EditBookSearch() {
+	d.relationOrigin = sessionLocation{}
 	d.CloseReaderSearch()
 	core.DiscardData(&d.BookHits)
 	core.DiscardData(&d.OtherHits)

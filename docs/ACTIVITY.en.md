@@ -82,6 +82,18 @@ Select a request and open **请求详情** (Request details). Available views de
 
 A manually connected app may leave only gateway records. For clients with local files, check **会话 → 读取权限** (Read permissions).
 
+## Browse projects and related conversations
+
+Click **按项目分组** (Group by project) at the bottom of **会话** to browse subfolders and conversations. A chain of folders with no conversations of their own appears as one path. Matching folder names show additional path segments, and WSL projects are grouped by distribution. Gateway-only sessions, drafts, and temporary folders have separate groups.
+
+**折叠所有项目** collapses the tree and keeps the current conversation open on the right. Click **定位当前** to reveal its path again. Choose **按最近活动排列** to return to the list ordered by recent activity.
+
+Expand a conversation to see its branches and subagents. Open **会话关系** (Related conversations) and search the current tree by title, type, or ID. Matching entries retain their ancestors. Select an entry to read its transcript and use the up arrow to return one level. If you follow a link outside the current filter, **返回筛选结果** takes you back to the original conversation.
+
+Codex threads can be separate records. You can switch to an embedded Claude Code subagent within its conversation, but cannot select it separately for bulk deletion or export. Right-click a project to select conversations in that folder or include subprojects too. Both actions include related threads within the current filter. Review the selected records before proceeding.
+
+The initial view loads up to 5,000 recent local sessions and up to 5,000 recent gateway-only sessions. The list shows matches among loaded records. If an older conversation or parent is missing, click **加载更早会话** (Load older conversations). The catalog updates its links and keeps your filters.
+
 ## Search and export conversations
 
 Under **会话**, press `Ctrl+F` to search titles, folders, models, or labels. Enter at least two characters to search message text as well. Select **仅搜索我输入的正文** to search your own prompts. Use `Ctrl+F3` or `Ctrl+Shift+F3` for the next or previous conversation with a matching message.

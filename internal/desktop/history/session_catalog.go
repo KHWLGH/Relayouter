@@ -10,37 +10,12 @@ import (
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
-	"github.com/yetone/magpie/relayouter/internal/sessionstats"
 )
 
 // A session id is a digest, so these headings cannot alias a real row.
 const projectPrefix = "project/"
 
 const otherAgentsHeader = "other-agents/"
-
-func (book *Conversations) projects(rows []widgets.Item, closed map[string]bool) []widgets.Item {
-	if book.Grouped != nil {
-		return book.Grouped
-	}
-	var order []string
-	byFolder := make(map[string][]widgets.Item)
-	for _, entry := range rows {
-		dir := book.ByID[entry.ID].Cwd
-		if _, found := byFolder[dir]; !found {
-			order = append(order, dir)
-		}
-		byFolder[dir] = append(byFolder[dir], entry)
-	}
-	book.Grouped = make([]widgets.Item, 0, len(rows)+len(order))
-	for _, dir := range order {
-		entries := byFolder[dir]
-		book.Grouped = append(book.Grouped, widgets.Item{ID: projectPrefix + dir, Name: sessionstats.PlaceName(dir), Note: widgets.Number(len(entries))})
-		if !closed[dir] {
-			book.Grouped = append(book.Grouped, entries...)
-		}
-	}
-	return book.Grouped
-}
 
 func (d *Browser) BookRows(book *Conversations) []widgets.Item {
 	return book.Rows(ConversationFilter{
@@ -52,10 +27,8 @@ func (d *Browser) BookRows(book *Conversations) []widgets.Item {
 // The extra matches are navigation targets. Keep them outside bookRows
 // so project selection, shift-click and batch actions use the chosen agent.
 func (d *Browser) catalogRows(book *Conversations, rows []widgets.Item) []widgets.Item {
-	grouped := d.Options.GroupByFolder && d.sessionFolder == ""
-	if grouped {
-		rows = book.projects(rows, d.ClosedProjects)
-	}
+	grouped := d.groupProjects()
+	rows = d.outline(book, rows)
 	other := d.OtherHits.Data
 	if d.BookSelection != nil || d.SessionAgent == "" || other == nil || len(other.Ordered) == 0 {
 		return rows
@@ -64,6 +37,7 @@ func (d *Browser) catalogRows(book *Conversations, rows []widgets.Item) []widget
 		return book.catalog
 	}
 	book.withProjects, book.suggested = grouped, other
+	book.tree.hiddenID = ""
 	book.catalog = make([]widgets.Item, len(rows), len(rows)+1+len(other.Ordered))
 	copy(book.catalog, rows)
 	for _, id := range other.Ordered {
@@ -100,7 +74,7 @@ func (book *Conversations) position(rows []widgets.Item, id string) int {
 
 func (d *Browser) stepBook(book *Conversations, delta int) {
 	rows := d.catalogRows(book, d.BookRows(book))
-	selected := book.position(rows, d.SessionMenu.Selected)
+	selected := book.position(rows, d.location(d.SessionMenu.Selected).key())
 	if selected < 0 && delta < 0 {
 		selected = len(rows)
 	}
@@ -113,12 +87,14 @@ func (d *Browser) stepBook(book *Conversations, delta int) {
 	}
 }
 
-func (d *Browser) selectSession(book *Conversations, index int, id string) {
+func (d *Browser) selectSession(book *Conversations, index int, key string) {
 	book.cursor = index
-	d.SessionSub = ""
-	d.SessionMenu.Selected = id
+	p := locationOf(key)
+	d.relationOrigin = sessionLocation{}
+	d.SessionMenu.Selected = p.id
 	d.SessionMenu.Revealed = ""
-	d.readTranscript(id, book.ByID[id])
+	d.SessionSub = p.sub
+	d.readTranscript(p.id, book.ByID[p.id])
 }
 
 // Keep the catalog's visible order, including hits under other agents.
@@ -156,28 +132,59 @@ func (d *Browser) bookPane(c *ui.Context, book *Conversations, width float32, op
 			d.bookFilters(c, book)
 			rows := d.BookRows(book)
 			visible := d.catalogRows(book, rows)
-			grouped := d.Options.GroupByFolder && d.sessionFolder == ""
-			if len(rows) > 0 {
-				chosen = rows[0].ID
+			if len(book.tree.family.Roots) > 0 {
+				chosen = book.tree.family.Roots[0].ID
 			} else if len(visible) > 1 && visible[0].ID == otherAgentsHeader {
 				chosen = visible[1].ID
 			}
-			if menu.Selected != "" {
-				if i := book.position(visible, menu.Selected); i >= 0 {
-					chosen = menu.Selected
-					if menu.Revealed != chosen {
-						menu.Lists.ScrollIntoView(i)
-						menu.Revealed = chosen
+			if menu.Selected == "" {
+				d.relationOrigin = sessionLocation{}
+			} else if origin := d.relationOrigin; origin.id != "" {
+				// A refresh may remove the return target while a relative is open.
+				if _, ok := book.ByID[origin.id]; !ok {
+					d.relationOrigin = sessionLocation{}
+					book.tree.hiddenID = ""
+				} else if origin.sub != "" {
+					if menu := book.branches(origin.id); menu == nil || menu.index[origin.sub].Sub.ID == "" {
+						d.relationOrigin.sub = ""
 					}
-				} else if grouped && book.position(rows, menu.Selected) >= 0 {
-					chosen = menu.Selected
 				}
+			}
+			active := d.location(menu.Selected).key()
+			if menu.Selected != "" && menu.Selected == book.tree.hiddenID {
+				chosen = menu.Selected
+			} else if menu.Selected != "" {
+				i := book.position(visible, active)
+				if i < 0 && active != menu.Selected {
+					active = menu.Selected
+					i = book.position(visible, active)
+				}
+				if i >= 0 {
+					chosen = menu.Selected
+					if menu.Revealed != active {
+						menu.Lists.ScrollIntoView(i)
+						menu.Revealed = active
+					}
+				} else if _, ok := book.ByID[menu.Selected]; (ok && d.relationOrigin.id != "") || book.position(rows, menu.Selected) >= 0 {
+					chosen = menu.Selected
+					book.tree.hiddenID = chosen
+				} else {
+					d.relationOrigin = sessionLocation{}
+				}
+			}
+			if menu.Selected != chosen && chosen != "" && d.SearchDue.IsZero() && !d.BookHits.Busy {
+				menu.Revealed = ""
+			}
+			if chosen != menu.Selected || active == "" {
+				active = chosen
 			}
 			if chosen != "" && d.SearchDue.IsZero() && !d.BookHits.Busy {
 				menu.Selected = chosen
 			}
+			menu.Lists.Key = func(i int) any { return visible[i].ID }
 			widgets.List(c.Key("会话目录"), &menu.Lists, len(visible), func(i int) {
 				e := visible[i]
+				c := c.Key(e.ID)
 				if e.ID == otherAgentsHeader {
 					widgets.Row(c, 39).Gap(7).PaddingX(6).Children(func() {
 						widgets.Tip(c, widgets.Label(c, "其他 Agent", 13, widgets.Body).FontWeight(610), d.OtherHits.Data.Status)
@@ -189,48 +196,20 @@ func (d *Browser) bookPane(c *ui.Context, book *Conversations, width float32, op
 					d.bookProject(c, book, e, folder)
 					return
 				}
-				d.bookEntry(c, book, e, chosen == e.ID, visible, func() {
+				if strings.HasPrefix(e.ID, embeddedPrefix) {
+					d.embeddedRow(c, book, e, active == e.ID, func() { d.selectSession(book, i, e.ID) })
+					return
+				}
+				d.bookEntry(c, book, e, active == e.ID, visible, func() {
 					book.cursor = i
 					menu.Selected, menu.Revealed = e.ID, e.ID
+					d.relationOrigin = sessionLocation{}
 					open(e.ID)
 				})
 			})
 			d.bookFooter(c, book, rows, visible)
 		})
 		widgets.Flex(ui.Column(c.Key(chosen))).Children(func() { detail(chosen) })
-	})
-}
-
-func (d *Browser) bookProject(c *ui.Context, book *Conversations, e widgets.Item, folder string) {
-	closed := d.ClosedProjects[folder]
-	widgets.Tip(c, widgets.Action(c, "折叠项目 "+folder, func() {
-		if d.ClosedProjects == nil {
-			d.ClosedProjects = map[string]bool{}
-		}
-		d.ClosedProjects[folder] = !closed
-		book.Grouped, book.catalog = nil, nil
-	}).FillWidth().Height(28).Gap(6).PaddingX(6), folder).PopoverMenu(func(m *ui.Menu) {
-		if m.Item("选择项目中的会话").Chosen() {
-			d.BookSelection = make(map[string]bool)
-			d.selectionAnchor = ""
-			d.smallPick = smallSelection{}
-			for _, row := range d.BookRows(book) {
-				if book.ByID[row.ID].Cwd == folder {
-					d.BookSelection[row.ID] = true
-				}
-			}
-		}
-		if folder != "" && m.Item("复制项目路径").Chosen() {
-			d.CopyText(folder)
-		}
-	}).Children(func() {
-		if closed {
-			widgets.Icon(c, "folder", 16, widgets.Body)
-		} else {
-			ui.Icon(c, widgets.DownIcon).Size(15, 15).TextColor(widgets.Body)
-		}
-		widgets.Flex(widgets.Label(c, e.Name, 14, widgets.Ink)).FontWeight(660)
-		widgets.Label(c, e.Note, 13, widgets.Body)
 	})
 }
 
@@ -255,7 +234,7 @@ func (d *Browser) selectBookRow(visible []widgets.Item, id string, on, span bool
 		b := slices.IndexFunc(visible, func(row widgets.Item) bool { return row.ID == id })
 		if a >= 0 && b >= 0 {
 			for _, row := range visible[min(a, b) : max(a, b)+1] {
-				if row.ID != otherAgentsHeader && !strings.HasPrefix(row.ID, projectPrefix) {
+				if sessionRow(row.ID) {
 					set(row.ID)
 				}
 			}
@@ -271,9 +250,21 @@ func (d *Browser) bookEntry(c *ui.Context, book *Conversations, e widgets.Item, 
 	tags := book.Tags[e.ID]
 	client := widgets.Fallback(s.App, s.Agent)
 	other := d.SessionAgent != "" && client != d.SessionAgent
+	t := book.tree
+	kind := t.family.Kind[e.ID]
+	children := len(t.family.Children[e.ID])
+	if d.BookSelection == nil {
+		children += len(s.Subagents)
+	}
+	if other {
+		children = 0
+	}
 	menu := func(m *ui.Menu) {
 		if m.Item("打开会话").Chosen() {
 			open()
+		}
+		if book.related(e.ID) && m.Item("会话关系").Chosen() {
+			d.browseRelations(book, e.ID)
 		}
 		d.conversationMenu(m, s, tags)
 	}
@@ -281,21 +272,26 @@ func (d *Browser) bookEntry(c *ui.Context, book *Conversations, e widgets.Item, 
 	if other {
 		height += 18
 	}
-	widgets.Row(c, height).Gap(4).Children(func() {
+	widgets.Row(c, height).PaddingLeft(treeIndent(t.depth[e.ID])).Gap(2).Children(func() {
+		treeGuides(c, t.depth[e.ID], height)
+		if children > 0 {
+			d.threadToggle(c, book, e, children)
+		}
 		if d.BookSelection != nil {
 			on := d.BookSelection[e.ID]
 			ui.Checkbox(c.Key("选中 "+e.ID), &on, "").Label("选中 " + e.ID).OnChange(func() {
 				d.selectBookRow(visible, e.ID, on, c.Modifiers()&ui.Shift != 0)
 			})
 		}
-		b := widgets.Flex(widgets.Action(c, "选择 "+e.ID, func() {
-			mods := c.Modifiers()
+		var b ui.Element
+		b = widgets.Flex(widgets.Action(c, "选择 "+e.ID, func() {
+			mods := b.ClickModifiers()
 			if !other && (d.BookSelection != nil || mods&(ui.Cmd|ui.Shift) != 0) {
 				d.selectBookRow(visible, e.ID, !d.BookSelection[e.ID], mods&ui.Shift != 0)
 			} else {
 				open()
 			}
-		})).Height(height - 4).PaddingX(10).Gap(5).PopoverMenu(menu)
+		})).Height(height - 4).PaddingX(6).Gap(5).PopoverMenu(menu)
 		if active {
 			b.Background(widgets.Shade)
 		}
@@ -303,7 +299,9 @@ func (d *Browser) bookEntry(c *ui.Context, book *Conversations, e widgets.Item, 
 			if active {
 				widgets.SelectionMark(c, height-4)
 			}
-			if client != "" && d.BookSelection == nil {
+			if kind != "" && d.BookSelection == nil && children == 0 {
+				ui.Icon(c, sessionBranch).Size(15, 15).TextColor(widgets.Body)
+			} else if client != "" && d.BookSelection == nil && children == 0 {
 				widgets.Brand(c, client, d.Clients.Icons[client], 18)
 			}
 			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
@@ -324,6 +322,12 @@ func (d *Browser) bookEntry(c *ui.Context, book *Conversations, e widgets.Item, 
 				if len(tags) > 0 {
 					note = strings.Join(tags, "，") + "，" + note
 				}
+				if children > 0 {
+					note = fmt.Sprintf("%d 条关联 · %s", children, note)
+				}
+				if kind != "" {
+					note = kind + " · " + note
+				}
 				widgets.Tip(c, widgets.Label(c, note, 12, widgets.Body), note)
 			})
 		})
@@ -334,17 +338,25 @@ func (d *Browser) bookEntry(c *ui.Context, book *Conversations, e widgets.Item, 
 	widgets.Rule(c)
 }
 
+func (d *Browser) earlierSessions(c *ui.Context) {
+	label := "加载更早会话"
+	if d.Books.Busy {
+		label = "正在加载…"
+	}
+	widgets.Tip(c, widgets.IconButton(c, "moveDown", label, false, func() { d.loadConversations(true, true) }).Disabled(d.Books.Busy || d.Saving).FillWidth(), "当前列表仅包含已加载的会话。继续读取本机和网关历史，保留当前筛选。")
+}
+
 func (d *Browser) bookFooter(c *ui.Context, book *Conversations, rows, visible []widgets.Item) {
 	if d.BookSelection != nil {
 		d.bookBulk(c, book, rows)
 		return
 	}
 	d.maintenanceActions(c, book.maintenanceFor(rows))
+	if book.more {
+		d.earlierSessions(c)
+	}
 	widgets.Row(c, 32).Gap(3).Children(func() {
-		start := len(rows)
-		if d.Options.GroupByFolder && d.sessionFolder == "" {
-			start = len(book.Grouped)
-		}
+		start := len(book.Grouped)
 		if start < len(visible) && visible[start].ID == otherAgentsHeader {
 			n := len(visible) - start - 1
 			widgets.Tip(c, widgets.Flex(widgets.Action(c, "定位其他 Agent", func() {
@@ -352,8 +364,18 @@ func (d *Browser) bookFooter(c *ui.Context, book *Conversations, rows, visible [
 			})).Height(32).Justify(ui.Start), fmt.Sprintf("当前 Agent %d 个会话，其他 Agent %d 个匹配结果", len(rows), n)).Children(func() {
 				widgets.Label(c, fmt.Sprintf("%d + %d 其他", len(rows), n), 13, widgets.Body)
 			})
+		} else if book.tree.hiddenID != "" && book.tree.hiddenID == d.SessionMenu.Selected && d.relationOrigin.id == "" {
+			widgets.Tip(c, widgets.Flex(widgets.Action(c, "定位当前会话", func() {
+				d.revealThread(book, d.location(d.SessionMenu.Selected))
+			})).Height(30).Justify(ui.Start), "展开当前会话所在的项目和上级会话").Children(func() {
+				widgets.Label(c, "定位当前", 13, widgets.Ink)
+			})
 		} else {
-			widgets.Flex(widgets.Label(c, fmt.Sprintf("%s 个会话", widgets.Number(len(rows))), 13, widgets.Body))
+			count := book.tree.conversations
+			widgets.Tip(c, widgets.Flex(widgets.Label(c, fmt.Sprintf("%s 个会话", widgets.Number(count)), 13, widgets.Body)), fmt.Sprintf("共 %d 条记录，含 %d 个独立子 Agent", len(rows), len(rows)-count))
+		}
+		if book.tree.grouped && len(book.tree.projects) > 0 {
+			d.projectToggle(c, book)
 		}
 		if len(book.Marked.Counts()) > 0 {
 			widgets.Tip(c, ui.ButtonBase(c.Key("按标签筛选")).Size(29, 31).Label("按标签筛选"), "按标签筛选").Cursor(ui.CursorPointer).PopoverMenuButton(func(m *ui.Menu) {
@@ -375,6 +397,7 @@ func (d *Browser) bookFooter(c *ui.Context, book *Conversations, rows, visible [
 		}
 		widgets.Tip(c, widgets.Action(c, tip, func() {
 			d.Options.GroupByFolder = !d.Options.GroupByFolder
+			d.revealThread(book, d.location(d.SessionMenu.Selected))
 			d.SessionMenu.Lists = ui.ListState{}
 			d.SessionMenu.Revealed = ""
 			d.Host.SavePreferences()

@@ -20,6 +20,8 @@ import (
 )
 
 type Conversations struct {
+	limit            int
+	more, reveal     bool
 	Items            []widgets.Item
 	ByID             map[string]sessions.Session
 	aliases          map[string]string
@@ -30,6 +32,10 @@ type Conversations struct {
 	filter           ConversationFilter
 	filtered         []widgets.Item
 	Grouped          []widgets.Item
+	relations        *sessionFamily
+	tree             *sessionTree
+	embedded         map[string][]subagentEntry
+	menus            map[string]*subagentMenu
 	catalog          []widgets.Item
 	withProjects     bool
 	suggested        *SessionHits
@@ -45,12 +51,24 @@ type ConversationFilter struct {
 	Hits                         *SessionHits
 }
 
+func (book *Conversations) family() *sessionFamily {
+	if book.relations == nil {
+		book.relations = buildSessionFamily(book, book.Items)
+	}
+	return book.relations
+}
+
 func (book *Conversations) matches(e widgets.Item, s sessions.Session, search string) bool {
 	if widgets.Matches(search, e.Name, e.Note, s.Cwd, s.Title, s.Nickname, s.ID, s.App, s.Agent) || widgets.Matches(search, book.Tags[e.ID]...) {
 		return true
 	}
 	for _, model := range s.Conversation().Models {
 		if widgets.Matches(search, model.Model) {
+			return true
+		}
+	}
+	for _, sub := range s.Subagents {
+		if widgets.Matches(search, sub.Title, sub.Kind, sub.ID) {
 			return true
 		}
 	}
@@ -68,7 +86,7 @@ func (book *Conversations) Rows(filter ConversationFilter) []widgets.Item {
 	}
 	book.filter = filter
 	book.maintenance = nil
-	book.Grouped, book.catalog = nil, nil
+	book.clearTree()
 	book.selectionChecked = false
 	if filter == (ConversationFilter{}) {
 		return book.Items
@@ -102,11 +120,18 @@ type Transcript struct {
 }
 
 func ReadSessions(ctx context.Context) (*Conversations, error) {
+	return readSessionPage(ctx, sessions.All)
+}
+
+// Fetch one extra record from each source to distinguish an exact page
+// boundary from truncated history. Rebuild the combined snapshot so a newly
+// available native session can take the place of a gateway-only record.
+func readSessionPage(ctx context.Context, limit int) (*Conversations, error) {
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	list := sessions.ForgottenOut(sessions.List(sessions.All))
-	book, err := catalogSessions(ctx, list)
+	list := sessions.List(limit + 1)
+	book, err := catalogPage(ctx, list, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -115,13 +140,19 @@ func ReadSessions(ctx context.Context) (*Conversations, error) {
 }
 
 func catalogSessions(ctx context.Context, list []sessions.Session) (*Conversations, error) {
+	return catalogPage(ctx, list, max(sessions.All, len(list)))
+}
+
+func catalogPage(ctx context.Context, list []sessions.Session, limit int) (*Conversations, error) {
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	book := &Conversations{ByID: map[string]sessions.Session{}, aliases: map[string]string{}}
+	book := &Conversations{ByID: map[string]sessions.Session{}, aliases: map[string]string{}, limit: limit, more: len(list) > limit}
+	list = sessions.ForgottenOut(list[:min(len(list), limit)])
 	usage.ClaudeSides(list)
-	if extra := usage.GatewayBeside(list, sessions.All); extra.Len() > 0 {
-		list = sessions.MergeExternal(list, extra.All())
+	if extra := usage.GatewayBeside(list, limit+1); extra.Len() > 0 {
+		book.more = book.more || extra.Len() > limit
+		list = sessions.MergeExternal(list, extra.All()[:min(extra.Len(), limit)])
 	}
 	book.Marked, _ = labels.Read()
 	folders := map[string]bool{}
@@ -158,6 +189,7 @@ func catalogSessions(ctx context.Context, list []sessions.Session) (*Conversatio
 	}
 	slices.Sort(book.agents)
 	slices.Sort(book.folders)
+	book.family()
 	return book, nil
 }
 
@@ -214,6 +246,20 @@ func (d *Browser) FromUsage() bool {
 }
 
 func (d *Browser) LoadConversations(force bool) {
+	d.loadConversations(force, false)
+}
+
+func (d *Browser) loadConversations(force, earlier bool) {
+	limit := sessions.All
+	if book := d.Books.Data; book != nil {
+		limit = max(limit, book.limit)
+		if earlier {
+			if !book.more || d.Books.Busy {
+				return
+			}
+			limit += sessions.All
+		}
+	}
 	if force || d.Books.Stale || d.RequestedSession != "" && d.Books.Busy {
 		d.Reader.Stale = true
 		force = true
@@ -223,7 +269,13 @@ func (d *Browser) LoadConversations(force bool) {
 		d.Books.Data = &Conversations{}
 		force = true
 	}
-	core.LoadData(d.Runtime, &d.Books, force, ReadSessions)
+	core.LoadData(d.Runtime, &d.Books, force, func(ctx context.Context) (*Conversations, error) {
+		book, err := readSessionPage(ctx, limit)
+		if book != nil {
+			book.reveal = earlier
+		}
+		return book, err
+	})
 	if force && d.Phrase != "" {
 		d.searchBook()
 	}
@@ -319,10 +371,11 @@ func (book *Conversations) IncludeLinked(extra *sessions.Session, id string) {
 		book.ByID = make(map[string]sessions.Session)
 	}
 	book.ByID[id] = *extra
+	book.relations, book.embedded, book.menus = nil, nil, nil
 	book.indexAliases(id, extra)
 	book.indexLabels(id, extra)
 	book.maintenance = nil
-	book.Grouped, book.catalog = nil, nil
+	book.clearTree()
 	book.filter = ConversationFilter{}
 	book.selectionChecked = false
 	agent := widgets.Fallback(extra.App, extra.Agent)
@@ -354,6 +407,9 @@ func (d *Browser) SessionView(c *ui.Context, book *Conversations) {
 		}
 		if id == "" {
 			widgets.Empty(c, "当前可读会话中未找到该请求的正文")
+			if book.more {
+				d.earlierSessions(c)
+			}
 			widgets.Row(c, 44).Gap(10).Children(func() {
 				widgets.Button(c, "返回", true, func() { d.Host.Back(false) })
 				widgets.Button(c, "查看全部会话", false, func() { d.RequestedSession = "" })
@@ -362,7 +418,15 @@ func (d *Browser) SessionView(c *ui.Context, book *Conversations) {
 			return
 		}
 		d.SessionMenu = core.Collection{Selected: id}
+		if d.ReadingID == id && d.SessionSub != "" {
+			d.ClearReader()
+		}
+		d.revealThread(book, sessionLocation{id: id})
 		d.RequestedSession = ""
+	}
+	if book.reveal {
+		book.reveal = false
+		d.revealThread(book, d.location(d.SessionMenu.Selected))
 	}
 	open := func(id string) {
 		d.SessionSub = ""
@@ -408,29 +472,35 @@ func (d *Browser) SessionView(c *ui.Context, book *Conversations) {
 		if tags := book.Tags[id]; len(tags) > 0 {
 			line += "   /   " + strings.Join(tags, "，")
 		}
-		widgets.TitleRow(c, widgets.SessionName(s), line, func() {
+		current := d.location(id)
+		if current.sub != "" {
+			line = "子 Agent  /  " + widgets.SessionName(s)
+		}
+		widgets.TitleRow(c, book.locationName(current), line, func() {
 			if id == d.ReadingID && d.Reader.Data != nil {
 				widgets.Tip(c, widgets.Action(c, "会话内查找", d.OpenReaderSearch).Size(28, 32), "在当前会话中查找   Ctrl + Shift + F").Children(func() {
 					ui.Icon(c, widgets.SearchIcon).Size(16, 16).TextColor(widgets.Ink)
 				})
 			}
-			d.resumeButton(c, s, true)
-			widgets.MoreMenu(c, "会话更多操作", func(m *ui.Menu) { d.conversationMenu(m, s, book.Tags[id]) })
+			if current.sub == "" {
+				d.resumeButton(c, s, true)
+				widgets.MoreMenu(c, "会话更多操作", func(m *ui.Menu) { d.conversationMenu(m, s, book.Tags[id]) })
+			} else {
+				widgets.MoreMenu(c, "子 Agent 更多操作", func(m *ui.Menu) {
+					if m.Item("返回所属会话").Chosen() {
+						d.followThread(book, sessionLocation{id: id})
+					}
+					if m.Item("复制子 Agent ID").Chosen() {
+						d.CopyText(current.sub)
+					}
+					if m.Item("所属会话详情").Chosen() {
+						d.sessionDetails(s, book.Tags[id])
+					}
+				})
+			}
 		})
 		widgets.Rule(c)
-		if len(s.Subagents) > 0 {
-			choices := []widgets.NamedValue{{Value: "", Name: "主会话"}}
-			for _, sub := range s.Subagents {
-				choices = append(choices, widgets.NamedValue{Value: sub.ID, Name: widgets.Fallback(sub.Title, widgets.Fallback(sub.Kind, sub.ID))})
-			}
-			widgets.Row(c, 46).Gap(14).Children(func() {
-				widgets.Label(c, "子 Agent", 14, widgets.Body)
-				widgets.Flex(widgets.SelectValue(c, "会话分支", d.SessionSub, choices, func(value string) {
-					d.SessionSub = value
-					d.readTranscript(id, s)
-				}))
-			})
-		}
+		d.threadBar(c, book, id)
 		if id != d.ReadingID {
 			widgets.ScrollPage(c, "session-info", func() {
 				widgets.KeyValue(c, "最后活动", s.Last.Local().Format("2006-01-02 15:04:05"))
@@ -456,8 +526,18 @@ func (d *Browser) SessionView(c *ui.Context, book *Conversations) {
 		widgets.Rule(c)
 		widgets.Row(c, 40).Gap(7).Children(func() {
 			whole := s.Conversation()
-			widgets.Tip(c, widgets.Flex(widgets.TextAction(c, "会话用量详情", func() { d.sessionDetails(s, book.Tags[id]) })).Height(36).Gap(10).Justify(ui.Start), "会话详情 "+widgets.Number(d.sessionTokens(whole.Tokens))+" Token").Children(func() {
+			tip := "会话详情 " + widgets.Number(d.sessionTokens(whole.Tokens)) + " Token"
+			if current.sub != "" {
+				tip = "用量、上下文和请求均来自所属会话 · " + widgets.SessionName(s)
+			}
+			widgets.Tip(c, widgets.Flex(widgets.TextAction(c, "会话用量详情", func() { d.sessionDetails(s, book.Tags[id]) })).Height(36).Gap(10).Justify(ui.Start), tip).Children(func() {
 				widgets.Icon(c, "details", 16, widgets.Body)
+				if current.sub != "" {
+					widgets.Label(c, "所属会话", 13, widgets.Body)
+					if d.ContentWidth < 740 {
+						return
+					}
+				}
 				widgets.Label(c, widgets.ShortNum(d.sessionTokens(whole.Tokens))+" Token", 14, widgets.Ink)
 				widgets.Label(c, widgets.SessionCost(whole.Cost, whole.Unpriced > 0), 14, widgets.Body)
 			})
