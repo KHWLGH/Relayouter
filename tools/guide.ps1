@@ -7,15 +7,16 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath("$PSScriptRoot/..")
-$guides = @(
-    'README.md', 'README.en.md', 'docs/README.md', 'docs/USAGE.md',
-    'docs/COMPARISON.md', 'docs/COMPARISON.en.md',
-    'docs/BENCHMARKS.md', 'docs/BENCHMARKS.en.md',
-    'docs/PROVIDERS.md', 'docs/GATEWAY.md', 'docs/ROUTING.md', 'docs/ACTIVITY.md',
-    'docs/WORKSPACE.md', 'docs/MAINTENANCE.md', 'docs/REFERENCE.md'
+$chapters = @(
+    'README', 'docs/README', 'docs/USAGE', 'docs/PROVIDERS', 'docs/GATEWAY',
+    'docs/ROUTING', 'docs/ACTIVITY', 'docs/WORKSPACE', 'docs/MAINTENANCE',
+    'docs/REFERENCE', 'docs/COMPARISON', 'docs/PERFORMANCE', 'docs/MIGRATION'
 )
+$guides = foreach ($chapter in $chapters) {
+    "$chapter.md"
+    "$chapter.en.md"
+}
 
-# Only screenshots come from MyGo. Report charts are generated separately.
 $images = foreach ($path in $guides) {
     $text = [IO.File]::ReadAllText("$root/$path")
     foreach ($link in [regex]::Matches($text, '[( "](?:docs/)?screenshots/([a-z0-9-]+\.png)[)"]')) {
@@ -31,7 +32,7 @@ $dir = [IO.Path]::GetFullPath("$OutputRoot/Relayouter-Guide", $PWD.Path)
 foreach ($file in 'LICENSE', 'LICENSE-Magpie', 'LICENSE-MyGo', 'assets/inter-OFL.txt', 'assets/dmmono-OFL.txt', 'CHANGELOG.md') {
     Copy-Item -LiteralPath "$root/$file" -Destination $dir
 }
-$files = @('assets/relayouter.png', 'docs/benchmark-memory.png')
+$files = @('assets/relayouter.png')
 $files += @($screenshots | ForEach-Object { "docs/screenshots/$_" })
 $index = [IO.File]::ReadAllText("$root/CHANGELOG.md")
 foreach ($link in [regex]::Matches($index, '\((changelog/[0-9][0-9a-zA-Z.-]*/(zh-CN|en-US)\.md)\)')) {
@@ -48,8 +49,12 @@ $picture = '(?m)^[ \t]*<picture>\s*(?:<source [^>]+>\s*)+' +
 foreach ($file in $guides) {
     $text = [IO.File]::ReadAllText("$root/$file")
     $text = $text -replace '(?s)<!-- github-only -->.*?<!-- /github-only -->', ''
-    $text = $text -replace '(?m)^<!-- benchmark:(?:start|end) -->\r?\n', ''
     $text = $text -replace $picture, '![$2]($1)'
     $text = $text.Trim() -replace '(\r?\n){3,}', "$([Environment]::NewLine)$([Environment]::NewLine)"
     [IO.File]::WriteAllText("$dir/$file", $text + [Environment]::NewLine)
+}
+
+# A local export can reuse a guide directory from a previous build.
+foreach ($file in 'BENCHMARKS.md', 'BENCHMARKS.en.md', 'benchmark-memory.png') {
+    [IO.File]::Delete("$dir/docs/$file")
 }

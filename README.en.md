@@ -5,53 +5,65 @@
 
 # Relayouter
 
-Native Windows AI gateway built on Magpie
+A native desktop app for managing AI models, accounts, and usage, built on [Magpie](https://github.com/yetone/magpie).
 
 <!-- github-only -->
   <p>
-    <a href="docs/USAGE.md#安装与启动"><img src="https://img.shields.io/badge/Windows-x64%20%7C%20ARM64-2563EB?style=flat-square&amp;labelColor=1E293B" alt="Windows x64 and ARM64 installation" /></a>
-    <a href="https://github.com/egoist/mygo"><img src="https://img.shields.io/badge/MyGo-Native-0284C7?style=flat-square&amp;labelColor=1E293B" alt="MyGo native UI" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-475569?style=flat-square&amp;labelColor=1E293B" alt="MIT License" /></a>
     <a href="https://github.com/KHWLGH/Relayouter/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/KHWLGH/Relayouter/ci.yml?branch=main&amp;label=CI&amp;style=flat-square&amp;labelColor=1E293B" alt="Windows x64 and ARM64 builds and tests" /></a>
-    <br />
-    <a href="https://github.com/KHWLGH/Relayouter/stargazers"><img src="https://img.shields.io/github/stars/KHWLGH/Relayouter?label=Stars&amp;color=D97706&amp;logo=github&amp;logoColor=white&amp;style=flat-square&amp;labelColor=1E293B" alt="GitHub stars" /></a>
-    <a href="https://github.com/KHWLGH/Relayouter/releases" title="Asset downloads across the last 30 GitHub releases"><img src="https://flat.badgen.net/github/assets-dl/KHWLGH/Relayouter/total?label=Downloads&amp;labelColor=1E293B&amp;color=059669" alt="Asset downloads across the last 30 GitHub releases" /></a>
-    <a href="https://github.com/KHWLGH/Relayouter/issues"><img src="https://img.shields.io/github/issues-raw/KHWLGH/Relayouter?label=Issues&amp;color=C93B2B&amp;style=flat-square&amp;labelColor=1E293B" alt="Open GitHub issues" /></a>
+    <a href="https://github.com/KHWLGH/Relayouter"><img src="https://img.shields.io/github/stars/KHWLGH/Relayouter?label=Stars&amp;color=D97706&amp;logo=github&amp;logoColor=white&amp;style=flat-square&amp;labelColor=1E293B" alt="GitHub stars" /></a>
   </p>
 <!-- /github-only -->
 
-[**Install**](docs/USAGE.md#安装与启动) · [Guide](docs/README.md) · [Changelog](CHANGELOG.md) · [简体中文](README.md)
-
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png" />
-    <img src="docs/screenshots/overview-light.png" width="100%" alt="Hourly token usage, model shares and remaining account quotas" />
-  </picture>
+[Quick start](docs/USAGE.en.md) · [User guide](docs/README.en.md) · [Migrate from Magpie](docs/MIGRATION.en.md) · [Changelog](CHANGELOG.md) · [简体中文](README.md)
 <!-- github-only -->
 </div>
 <!-- /github-only -->
 
-## How Relayouter differs from Magpie
+The local gateway lets Claude Code, OpenCode, Codex, Gemini CLI, Antigravity CLI, and other clients share subscriptions, API keys, and local models. Switch models, adjust reasoning effort, and check remaining quotas from the system tray.
 
-<!-- benchmark:start -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png" />
+  <img src="docs/screenshots/overview-light.png" width="100%" alt="Hourly token usage today and yesterday, usage by model, and remaining account quotas" />
+</picture>
 
-**Tray memory and startup.** When started directly in the tray on Windows x64, Relayouter used **27.5 MiB** of private working set and its gateway was ready in **346.9 ms**. Magpie v0.1.8124 used 69.3 MiB and took 378.1 ms in default mode, or 31.6 MiB and 390.6 ms in light mode.
+## Features
 
-**Request history.** Relayouter took 2.57 s to index 100,000 synthetic requests and return the first page. The median time for the first query for page 801 was **1.66 ms** in Relayouter and **253.49 ms** in Magpie, measured at the pagination API.
+- [Models and routing](docs/ROUTING.en.md) — Assign models to individual clients or share a routing group. Rotate accounts, route by request content, and set up fallbacks.
+- [Usage](docs/ACTIVITY.en.md) — Compare token counts and estimated costs by client, provider, or model. With permission to read local sessions, Relayouter can also count requests that bypass the gateway.
+- [Request history](docs/ACTIVITY.en.md#find-slow-requests) — Filter by time to first token or output speed and inspect each attempt the gateway made.
+- [Conversations](docs/ACTIVITY.en.md#search-and-export-conversations) — Search messages, export Markdown, or continue a conversation in another supported client.
+- [Library](docs/WORKSPACE.en.md) — Assign skills, instructions, and MCP servers to clients or projects.
 
-<!-- benchmark:end -->
+## How Relayouter uses Magpie
 
-**Product telemetry removed.** Release builds omit analytics reporting, installation IDs, partner requests, and the built-in OpenTelemetry exporter. Usage records stay on the device.
+Relayouter includes the gateway from Magpie v0.1.8124 and runs independently. You can [import a copy](docs/MIGRATION.en.md) of your Magpie settings and usage history.
 
-[Design and trade-offs](docs/COMPARISON.en.md) · [Same-version benchmarks](docs/BENCHMARKS.en.md) · [Network activity and privacy](docs/REFERENCE.md#联网与隐私)
+[MyGo](https://github.com/egoist/mygo) renders the main window and tray panel natively. Web plugins load WebView2 on demand. A local SQLite index powers search, filtering, and pagination in the request history. Release builds omit upstream product analytics and promotional requests.
 
-## Quick start
+[Feature comparison](docs/COMPARISON.en.md) · [Benchmarks](docs/PERFORMANCE.en.md) · [Network activity and privacy](docs/REFERENCE.en.md#network-activity-and-privacy)
 
-The desktop interface and illustrated guides are in Simplified Chinese.
+## Get started
 
-1. Download the [Windows installer or portable ZIP](https://github.com/KHWLGH/Relayouter/releases). Choose `amd64` for Intel or AMD and `arm64` for Windows on ARM. Run the installer or extract the ZIP and open `Relayouter.exe`. [Migrate from Magpie](docs/MAINTENANCE.md#从-magpie-迁移).
-2. Under **用量 → 概览**, add a provider (**添加供应商**) or sign in (**登录订阅**). Enable a model under **供应商 → 可用模型**.
-3. [Select a gateway model](docs/USAGE.md#接入客户端) under **Agents → 快捷切换**, or [enter the gateway URL and key](docs/GATEWAY.md) in another app. Send a message in a new session and check **用量 → 请求** for the result.
+Current builds run on Windows x64 and ARM64. The interface is in Simplified Chinese.
+
+<!-- github-only -->
+Until the first release, build from source. Install the Go version listed in [go.mod](go.mod), then run these commands in PowerShell 7 from the repository root.
+
+```powershell
+.\build.ps1 -Task Build
+.\dist\Relayouter.exe
+```
+<!-- /github-only -->
+
+Under **供应商** (Providers), add an API key, sign in to a subscription, or connect a local model server. Enable a model and select it for your client in **Agents**. The [quick start](docs/USAGE.en.md) shows how to connect and verify your first request.
+
+Apps and scripts that accept a custom API URL can also [connect to the gateway manually](docs/GATEWAY.en.md).
+
+<!-- github-only -->
+[Contribute](CONTRIBUTING.en.md) · [Build, test, and release](docs/DEVELOPMENT.en.md) · [Report a security issue](SECURITY.en.md)
+<!-- /github-only -->
 
 ---
 
-Relayouter uses the [Magpie](https://github.com/yetone/magpie) gateway and [MyGo](https://github.com/egoist/mygo) native UI. [MIT License](LICENSE) · [Magpie notice](LICENSE-Magpie) · [MyGo notice](LICENSE-MyGo)
+[MIT license](LICENSE) · [Magpie notice](LICENSE-Magpie) · [MyGo notice](LICENSE-MyGo)

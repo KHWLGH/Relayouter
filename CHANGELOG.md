@@ -1,8 +1,8 @@
 # 更新日志 / Changelog
 
-选择语言查看各版本的更新记录。客户端「设置 → 关于与更新 → 版本历史」使用同一份正文。
+按版本选择语言。也可以在 Relayouter 的「设置 → 关于与更新 → 版本历史」里阅读同一份说明。
 
-Choose a language to read the release notes. The same notes are available in the app under Settings → About & Updates → Version History.
+Choose a language for each version below, or open **设置 → 关于与更新 → 版本历史** in Relayouter to read the same notes.
 
 ## [0.1.0] - 2026-12-31
 

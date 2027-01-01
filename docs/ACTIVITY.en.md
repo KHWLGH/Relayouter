@@ -1,0 +1,113 @@
+[← User guide](README.en.md) · [简体中文](ACTIVITY.md)
+
+# Usage, quotas, and conversations
+
+**用量 → 概览** (Usage → Overview) shows token counts, estimated costs, and response times. **请求** (Requests) lists individual calls. **额度** (Quotas) shows remaining quotas and balances by account.
+
+## Track direct requests
+
+When a client connects directly to a provider, Relayouter can read usage data from its local session files if the client records it there.
+
+1. Open **会话 → 读取权限** (Conversations → Read permissions) and enable access for the client.
+2. In the source menu under **用量 → 概览**, choose **全部来源** (All sources) to include gateway traffic, usage reported by apps, and local sessions.
+3. To see direct requests alone, choose **查看直连请求** (View direct requests) from the same menu or set the source to **本机会话** (Local sessions) under **用量 → 请求**.
+
+In the request list, **经网关** includes both gateway traffic and reports from apps. Choose **网关** (Gateway) to [verify a client connection](USAGE.en.md#verify-a-request).
+
+## Investigate a cost spike
+
+1. In **用量 → 概览**, choose today and a source. Open the arrow beside **Token 趋势** and select **预估费用** (Estimated cost).
+2. Click a peak on the curve. Narrow the requests by agent, provider, model, or **筛选 → 网关密钥** (Gateway key).
+3. Open an expensive request and look at input and output tokens, cache reads and writes, and the billing model.
+
+![Change the chart metric or click the curve to see requests for that period](screenshots/usage.png)
+
+Estimates use the applicable model prices. If you see **未计价** (Unpriced), select it under **筛选 → 用量指标** to find missing prices. Match the time range, sources, and filters when comparing reports.
+
+**导出 CSV** saves every matching row. For tool calls, use **筛选 → MCP 工具统计** to view or export usage by server and tool.
+
+## Find slow requests
+
+In **用量 → 请求**, press `F` to open filters. **首字耗时** measures the wait for the first token. **实测输出速度** measures how quickly the remaining tokens arrive.
+
+| Symptom | Example filter | Matches |
+| --- | --- | --- |
+| Long wait for the first token | 首字耗时 = `2000` | At least 2 seconds |
+| Slow output after the reply starts | 实测输出速度 = `20` | At most 20 measured tokens per second |
+
+When you fill in both fields, only requests that meet both conditions appear. Switching to MCP tools clears both filters.
+
+The speed filter uses measured values only. In the **Token/s** column, `≥` marks an estimated lower bound and `—` means data is missing. In narrow windows, open request details. CSV exports give measured speeds and lower bounds separate columns.
+
+A model search matches both the requested model and the one that answered. You can also search by provider, upstream, agent, reasoning effort, MCP server, or tool. Session IDs must be complete and match the original case.
+
+Click **趋势** for the distribution or **导出 CSV** for all matches. Click the record range at the bottom or press `Ctrl+G`, type a page number, and press Enter.
+
+## Account quotas
+
+Search **用量 → 额度** by service, account, or plan. Click **查看请求** to see what consumed the quota. Cards can show used or remaining quota. History curves and reference lines always show what remains.
+
+![Examples of short-term, weekly, and monthly quotas and a cash balance](screenshots/quota.png)
+
+A subscription with five-hour and weekly limits resets each independently. You may have used up the weekly quota even after the shorter window resets. See [GitHub billing](https://docs.github.com/en/copilot/concepts/billing-and-usage/individuals/billing) for personal Copilot reset times.
+
+For accounts billed by usage, the quota page shows a balance. An ≈ marks a [local estimate](PROVIDERS.en.md#balances-and-budgets). You can [set alerts](REFERENCE.en.md#quotas-and-alerts) for resets or low balances.
+
+## Tokens and caching
+
+The Tokens column includes cache reads and writes. With **不含缓存** (Exclude cache), the overview counts only regular input and output, so its total can be lower. Choose **含缓存** (Include cache), match the time range and source, and click the total for the exact count. This setting leaves estimated costs unchanged.
+
+Compare input size, cache reads and writes, and hit rates across requests in the same conversation under **请求详情 → Token 明细 → 缓存诊断** (Cache diagnostics).
+
+![Cache diagnostics distinguish misses from missing reports and compare the largest drop in hit rate](screenshots/context-cache.png)
+
+**未命中** means the provider reported zero cache reads. **未报告** means it supplied no reading. The session hit rate weights reported requests by input tokens.
+
+**命中率最大降幅** compares adjacent reported requests with the same model, provider, account, provider key, and source. Click either timestamp to open the record.
+
+## From a request to a conversation
+
+Select a request and open **请求详情** (Request details). Available views depend on the request source and your session read permissions.
+
+| View | What it shows |
+| --- | --- |
+| 本次输入与输出 | Local messages around the request time |
+| 请求与响应 | Recent or archived gateway bodies, subject to [privacy settings](REFERENCE.en.md#request-bodies-and-redaction) |
+| 阅读会话 | Conversation and tool output from the client’s local files |
+| 请求路由 | Requested model, actual model, and [each attempt](ROUTING.en.md#which-model-answered) |
+
+A manually connected app may leave only gateway records. For clients with local files, check **会话 → 读取权限** (Read permissions).
+
+## Search and export conversations
+
+Under **会话**, press `Ctrl+F` and enter a phrase. Narrow the results by client and project. Select **仅搜索我输入的正文** to search your own prompts. Press `Ctrl+F3` to jump to the next conversation with a matching message.
+
+![Matching conversations on the left and the selected message on the right](screenshots/session-search.png)
+
+Inside a conversation, press `Ctrl+Shift+F` and use `F3` or `Shift+F3` to navigate matches. Switch to **完整** to include tool output. The totals at the bottom cover the entire conversation. Click **会话请求** for individual calls.
+
+Use `Ctrl` to select individual conversations or `Shift` for a range, then click the export icon at the bottom. The ZIP contains a Markdown file per conversation. Clear **仅导出对话消息** to include tool calls, results, reasoning, and context alongside messages.
+
+## Continue in another client
+
+Select a local conversation under **会话** and open the **…** menu at the top right. The menu lists the actions available for that conversation.
+
+- **终端续聊** (Resume in terminal) opens the original client. Use **复制续聊命令** to run the command in an existing terminal.
+- **在 … 中继续** (Continue in …) opens the conversation in the selected client. To copy the command, choose a client under **复制其他 Agent 续聊命令**.
+- **转换后在 … 中继续** (Convert and continue in …) creates a copy in the target client’s session folder and keeps the original. Click **创建并续聊** (Create and continue) and choose the project folder if prompted.
+
+These actions require a local session file. They are unavailable for gateway records alone.
+
+## Missing requests
+
+For gateway traffic, open **设置 → 运行诊断** (Diagnostics) and check the gateway status and the last time the local usage index synced. For direct requests, check [session read permissions](#track-direct-requests).
+
+![The index is ready, but the gateway is stopped](screenshots/diagnostics.png)
+
+In this example the index is ready but the gateway is stopped. Start it under **网关 → 网关状态**. Open **请求路由 → 实时**, make sure updates are running, press `Esc` to clear filters, and send another message.
+
+- **No new live request.** Look at the path in **Agents → 配置预览**. Check the client instance and look for a direct model marked **直连**. If needed, click **重新应用** and restart the client. For manual setups, check the [Base URL and port](GATEWAY.en.md#app-settings).
+- **Live entry but no usage record.** Clear time, agent, and source filters under **用量 → 请求**. If **最近同步** predates the request, click **重新同步** and look up the request number again.
+- **Failed request.** For 403, check [key permissions](GATEWAY.en.md#restrict-access). For 429, see [whether a retry succeeded](ROUTING.en.md#rate-limits).
+
+If you can reproduce the problem, click **复制诊断摘要**. Remove private details and include the steps, time, and status in your [issue](https://github.com/KHWLGH/Relayouter/issues).

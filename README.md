@@ -5,51 +5,65 @@
 
 # Relayouter
 
-基于 Magpie 的 Windows 原生 AI 网关
+基于 [Magpie](https://github.com/yetone/magpie) 的原生桌面客户端，集中管理 AI 模型、账号和用量。
 
 <!-- github-only -->
   <p>
-    <a href="docs/USAGE.md#安装与启动"><img src="https://img.shields.io/badge/Windows-x64%20%7C%20ARM64-2563EB?style=flat-square&amp;labelColor=1E293B" alt="Windows x64 和 ARM64 安装说明" /></a>
-    <a href="https://github.com/egoist/mygo"><img src="https://img.shields.io/badge/MyGo-Native-0284C7?style=flat-square&amp;labelColor=1E293B" alt="MyGo 原生界面" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-475569?style=flat-square&amp;labelColor=1E293B" alt="MIT 许可" /></a>
     <a href="https://github.com/KHWLGH/Relayouter/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/KHWLGH/Relayouter/ci.yml?branch=main&amp;label=CI&amp;style=flat-square&amp;labelColor=1E293B" alt="Windows 双架构构建与测试" /></a>
-    <br />
-    <a href="https://github.com/KHWLGH/Relayouter/stargazers"><img src="https://img.shields.io/github/stars/KHWLGH/Relayouter?label=Stars&amp;color=D97706&amp;logo=github&amp;logoColor=white&amp;style=flat-square&amp;labelColor=1E293B" alt="GitHub Star 数" /></a>
-    <a href="https://github.com/KHWLGH/Relayouter/releases" title="最近 30 个 GitHub Releases 的附件下载量"><img src="https://flat.badgen.net/github/assets-dl/KHWLGH/Relayouter/total?label=Downloads&amp;labelColor=1E293B&amp;color=059669" alt="最近 30 个 GitHub Releases 的附件下载量" /></a>
-    <a href="https://github.com/KHWLGH/Relayouter/issues"><img src="https://img.shields.io/github/issues-raw/KHWLGH/Relayouter?label=Issues&amp;color=C93B2B&amp;style=flat-square&amp;labelColor=1E293B" alt="待处理的 GitHub Issues" /></a>
+    <a href="https://github.com/KHWLGH/Relayouter"><img src="https://img.shields.io/github/stars/KHWLGH/Relayouter?label=Stars&amp;color=D97706&amp;logo=github&amp;logoColor=white&amp;style=flat-square&amp;labelColor=1E293B" alt="GitHub Star 数" /></a>
   </p>
 <!-- /github-only -->
 
-[**下载与安装**](docs/USAGE.md#安装与启动) · [使用手册](docs/README.md) · [更新日志](CHANGELOG.md) · [English](README.en.md)
-
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png" />
-    <img src="docs/screenshots/overview-light.png" width="100%" alt="用量概览，按小时对比今天和昨天的 Token 用量，右侧显示模型占比，下方显示账号剩余额度" />
-  </picture>
+[快速上手](docs/USAGE.md) · [使用手册](docs/README.md) · [从 Magpie 迁移](docs/MIGRATION.md) · [更新日志](CHANGELOG.md) · [English](README.en.md)
 <!-- github-only -->
 </div>
 <!-- /github-only -->
 
-## 与 Magpie 的主要差异
+通过内置的本地网关，Claude Code、OpenCode、Codex、Gemini CLI 和 Antigravity CLI 等客户端可以共用订阅账号、API 密钥和本地模型。在系统托盘就能切换模型、调整推理强度和查看剩余额度。
 
-<!-- benchmark:start -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png" />
+  <img src="docs/screenshots/overview-light.png" width="100%" alt="用量概览，按小时对比今天和昨天的 Token 用量，右侧显示模型占比，下方显示账号剩余额度" />
+</picture>
 
-**托盘内存与启动速度**　Windows x64 下直接启动到托盘，Relayouter 的私有工作集为 **27.5 MiB**，网关就绪耗时 **346.9 ms**。同内核 Magpie v0.1.8124 默认模式为 69.3 MiB、378.1 ms，轻量模式为 31.6 MiB、390.6 ms。
+## 主要功能
 
-**请求历史查询**　以 100,000 条合成记录为例，Relayouter 首次建立索引并返回首页耗时 2.57 秒。随后首次读取第 801 页，分页接口的耗时中位数为 Relayouter **1.66 ms**、Magpie **253.49 ms**。
+- [模型与路由](docs/ROUTING.md)　为每个客户端单独选模型，或共用路由组。支持多账号轮询、按请求内容选模型和故障转移。
+- [用量统计](docs/ACTIVITY.md)　按客户端、供应商或模型查看 Token 用量和预估费用。授权后也能统计本机会话中的直连请求。
+- [请求历史](docs/ACTIVITY.md#定位慢请求)　按首字耗时和输出速度筛选慢请求，查看网关每次转发的去向和结果。
+- [会话管理](docs/ACTIVITY.md#搜索和导出会话)　搜索对话正文，导出 Markdown，或在其他支持的客户端中继续会话。
+- [资源库](docs/WORKSPACE.md)　按客户端或项目分配技能、指令集和 MCP 服务。
 
-<!-- benchmark:end -->
+## 与 Magpie 的关系
 
-**移除产品遥测**　发行版在构建时移除产品统计上报、安装标识、合作推广请求和内置 OpenTelemetry 导出器。用量记录保存在本机。
+Relayouter 内置 Magpie v0.1.8124 网关，无需另装 Magpie。已有的配置和用量记录可以[导入为副本](docs/MIGRATION.md)。
 
-[设计与取舍](docs/COMPARISON.md) · [同内核性能测试](docs/BENCHMARKS.md) · [联网与隐私](docs/REFERENCE.md#联网与隐私)
+主窗口和托盘面板由 [MyGo](https://github.com/egoist/mygo) 原生绘制，网页插件按需加载 WebView2。Relayouter 使用本地 SQLite 索引来搜索、筛选和翻阅请求记录。发行版移除了上游的产品统计上报和推广请求。
 
-## 快速开始
+[功能与兼容性对照](docs/COMPARISON.md) · [性能实测](docs/PERFORMANCE.md) · [联网与隐私](docs/REFERENCE.md#联网与隐私)
 
-1. 下载 [Windows 安装包或便携版](https://github.com/KHWLGH/Relayouter/releases)。Intel 和 AMD 电脑选 `amd64`，Windows on ARM 选 `arm64`。[安装与启动](docs/USAGE.md#安装与启动) · [迁移 Magpie 配置](docs/MAINTENANCE.md#从-magpie-迁移)
-2. 在「用量 → 概览」添加供应商或登录订阅，到「供应商 → 可用模型」勾选模型。
-3. 在「Agents」中[给客户端选模型](docs/USAGE.md#接入客户端)，或给其他应用[填写网关地址和密钥](docs/GATEWAY.md)。新开会话发一条消息，在「用量 → 请求」查看结果。
+## 开始使用
+
+目前支持 Windows x64 和 ARM64，界面为简体中文。
+
+<!-- github-only -->
+首个版本尚未发布。安装 [go.mod](go.mod) 指定版本的 Go 后，在仓库根目录用 PowerShell 7 构建并启动。
+
+```powershell
+.\build.ps1 -Task Build
+.\dist\Relayouter.exe
+```
+<!-- /github-only -->
+
+在「供应商」添加 API 密钥、登录订阅或连接本地服务，勾选模型后到「Agents」为客户端选择主模型。[快速上手](docs/USAGE.md)介绍了接入和验证步骤。
+
+支持自定义 API 地址的应用和脚本也可以[手动连接网关](docs/GATEWAY.md)。
+
+<!-- github-only -->
+[参与贡献](CONTRIBUTING.md) · [开发、测试与发布](docs/DEVELOPMENT.md) · [报告安全问题](SECURITY.md)
+<!-- /github-only -->
 
 ---
 
-Relayouter 基于 [Magpie](https://github.com/yetone/magpie) 网关和 [MyGo](https://github.com/egoist/mygo) 原生界面开发，采用 [MIT 许可](LICENSE)。[Magpie 声明](LICENSE-Magpie) · [MyGo 声明](LICENSE-MyGo)
+[MIT 许可](LICENSE) · [Magpie 声明](LICENSE-Magpie) · [MyGo 声明](LICENSE-MyGo)

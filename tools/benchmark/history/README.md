@@ -1,6 +1,10 @@
-# 请求历史分页对照
+[← 桌面性能测试](../README.md) · [English](README.en.md)
 
-在 Relayouter 仓库根目录使用 [go.mod](../../../go.mod) 指定的 Go 版本运行。两个实现编进同一个基准程序，使用同一份 Magpie 依赖。
+# 请求历史分页接口测试
+
+测试比较两款程序从新账本读取首页、建立索引或缓存后跳页和筛选的耗时。计时到 Go 接口返回记录为止。点击到绘制完成的耗时见[界面绘制测试](../README.md#请求列表的绘制时间)。
+
+在 Relayouter 仓库根目录使用 [go.mod](../../../go.mod) 指定的 Go 版本运行。测试程序包含两套实现，使用同一版 Magpie。
 
 ```powershell
 go run ./tools/benchmark/history -rows 100000 -out dist/history.json
@@ -19,7 +23,7 @@ go run ./tools/benchmark/history -rows 2345 -rounds 1 -warmup 0 -repeat 2
 
 主进程生成一份固定的 `usage.jsonl`，每次测量复制到独立的临时便携目录。子进程使用环境变量白名单，主目录、XDG、AppData、Codex 和 Claude 路径都指向临时空间。启动时检查配置、缓存和账本路径。合成配置关闭本机会话读取、账号发现和自动更新，四家虚构供应商只含 ID 和名称。程序结束时清理临时数据。
 
-记录每 30 秒一条，最新一条固定在 2026-06-01 00:00:00 UTC。文件按时间递增，查询使用 `usage.All`、UTC、时间降序和 `stats.PageSize`（当前 100）。时间戳和路由 ID 唯一。每遍依次执行下表中的查询，深页取匹配数的 80% 向下对齐页首，最浅从第二页开始。
+记录每 30 秒一条，最新一条固定在 2026-06-01 00:00:00 UTC。文件按时间递增，查询使用 `usage.All`、UTC、时间降序和 `stats.PageSize`（当前 100）。时间戳和路由 ID 唯一。每一轮都按下表的顺序查询。跳到靠后的页面时，先计算匹配数的 80%，再向下取整到页首偏移，至少从第二页开始。
 
 | 场景 | 条件 | 10 万行时的 offset | 匹配数 |
 | --- | --- | ---: | ---: |
@@ -30,11 +34,11 @@ go run ./tools/benchmark/history -rows 2345 -rounds 1 -warmup 0 -repeat 2
 | `failed` | 有失败尝试，含重试成功 | 0 | 9,383 |
 | `provider_model_deep` | 同一组合筛选，匹配数超过一页时执行 | 4,000 | 5,000 |
 
-主进程直接按生成规则从新到旧计算期望页。两端每次返回后都校验时段、偏移、总行数、调用数、Token 合计、页长和每行所在位置。逐行比对时间、路由 ID、Agent、供应商、模型、状态码、尝试次数、输入、输出、缓存读写、耗时和首 Token 时间。失败筛选对应 Relayouter 的 `Outcome="failed"` 和 Magpie 的 `Failed=true`。预热也做同样校验。读取错误或结果不符时程序返回非零退出码。
+主进程按生成规则从新到旧算出每页应该有哪些记录。两端每次返回后都校验时段、偏移、总行数、调用数、Token 合计、页长和每行所在位置。逐行比对时间、路由 ID、Agent、供应商、模型、状态码、尝试次数、输入、输出、缓存读写、耗时和首 Token 时间。失败筛选对应 Relayouter 的 `Outcome="failed"` 和 Magpie 的 `Failed=true`。预热也做同样校验。读取错误或结果不符时程序返回非零退出码。
 
 ## 如何解读时间
 
-每轮串行执行，首轮 Relayouter 在前，之后逐轮交换顺序。两个进程从各自的空应用缓存开始，文件复制可能已经预热操作系统缓存。数据生成、进程启动、结果校验和报告写入均在计时区间外。
+两个程序依次运行。第一轮先跑 Relayouter，之后每轮交换顺序。两个进程从各自的空应用缓存开始，文件复制可能已经预热操作系统缓存。数据生成、进程启动、结果校验和报告写入均在计时区间外。
 
 | JSON 字段 | 计时范围 |
 | --- | --- |
@@ -46,7 +50,7 @@ go run ./tools/benchmark/history -rows 2345 -rounds 1 -warmup 0 -repeat 2
 
 Magpie 使用 `GET /api/usage/requests` 的 Go 入口 `usageapi.LedgerPageOf`，无标签时经 `LedgerPageContext` 调用 `usage.QueryPageContext`。每次调用按上游 `internal/gui/api.go` 的 `held` 启用并释放 `provider.Hold`、`filememo.Hold` 和 `sessions.Ask`，计时包含这些操作。Magpie 还会组织显示名称、序列和排行。Relayouter 在同一进程内完成刷新和分页，首页可读预生成快照，桌面端另行触发的 `ReadPlot` 在测量范围外。
 
-这些数据只描述静态合成网关账本上的 Go API。桌面启动、后台预读、GUI 的 GC 调度、HTTP、标签与标题补充、序列化、渲染、并发写入和本机会话合并均在范围外。评估首次取得首页用 `fresh_to_first_page`，评估翻页用对应场景的 `first_visit` 和 `warm`。
+这些结果来自固定的模拟网关账本。桌面启动、后台预读、GUI 的 GC 调度、HTTP、标签与标题补充、序列化、渲染、并发写入和本机会话合并均在范围外。评估首次取得首页用 `fresh_to_first_page`，评估翻页用对应场景的 `first_visit` 和 `warm`。
 
 ## 复核 JSON
 

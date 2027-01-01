@@ -1,0 +1,101 @@
+[← User guide](README.en.md) · [简体中文](REFERENCE.md)
+
+# Settings and shortcuts
+
+Press `Ctrl+K` and type a setting’s name. You can also search account aliases, routing groups, `providerID/modelID`, and loaded conversation titles. Choose **在会话标题和正文中搜索** to search titles and messages across all readable conversations.
+
+[Shortcuts](#keyboard-shortcuts) · [Tray](#window-and-tray) · [Alerts](#quotas-and-alerts) · [Gateway](#gateway-and-processes) · [Network](#network-activity-and-privacy) · [Redaction](#request-bodies-and-redaction) · [Files](#local-files)
+
+## Keyboard shortcuts
+
+| Where | Keys | Action |
+| --- | --- | --- |
+| Main window | `Ctrl+K` | Find pages, commands, accounts, models, and conversations |
+| Main window | `Ctrl+B` | Switch between side and top navigation |
+| Main window | `Ctrl+Q` | Quit and stop the embedded gateway |
+| Panels showing a save shortcut | `Ctrl+S` | Save |
+| Panel or search field | `Esc` | Go back or clear the filter |
+| Tray home | `Ctrl+K` | List all switchable clients and search by name or current model |
+| Tray home | `Ctrl+R` | Refresh models, usage, and quotas |
+| Model picker | `Ctrl+R` | Detect clients again |
+| Model picker | `↑` `↓` / `Enter` | Move / apply |
+| Providers, requests, routes, plugins, conversations | `Ctrl+F` | Search the current page |
+| Request list | `F` / `Space` | Open filters / toggle the selected request preview |
+| Request list | `Ctrl+G` | Jump to a page with filters intact |
+| Conversation list | `Ctrl+F3` / `Ctrl+Shift+F3` | Next / previous conversation with a matching message |
+| Conversation reader | `Ctrl+Shift+F` | Find messages in this conversation |
+| Conversation reader | `F3` / `Shift+F3` | Next / previous match |
+
+## Window and tray
+
+By default, left-clicking the tray icon opens the quick panel. Right-click to copy an address, switch models, start or stop the gateway, or quit. Closing the main window leaves Relayouter in the tray. Reopening restores the page, filters, and drafts.
+
+| Location | Settings |
+| --- | --- |
+| 设置 → 通用 → 界面缩放 | Scale from 80% to 150%. The window defaults to 660 × 600 with a 560 × 420 minimum. Narrow windows move navigation to the top. |
+| 设置 → 通用 | Light, dark, or system theme, contrast, and fonts. **减少动态效果** pauses the overview’s raindrops. |
+| Title bar pin | Keep the window on top. |
+| 设置 → 托盘 | Startup and close behavior, left click, costs, and refresh interval. |
+| Agents → 排序与显示 | Reorder, hide, or restore clients. Tray home shows up to three switchable clients. |
+| 托盘显示 | Pin accounts, change quota windows, or restore hidden providers. The icon shows the first pinned account’s quota percentage. |
+
+## Quotas and alerts
+
+Automatic tray refresh reads the local cache. Press `Ctrl+R` on tray home to query providers immediately.
+
+Under **设置 → 用量与通知**, disable polling or choose 5, 10, 15, 20, or 30 minutes. Claude can use manual queries independently.
+
+The embedded gateway checks enabled usage, balance, and reset alerts every five minutes. Manual mode uses existing readings. Set a usage, balance, reset, or long-reply threshold to zero to disable that alert. Click a notification to open its quota, account, conversation, or redaction record.
+
+## Gateway and processes
+
+- **Startup.** Set automatic startup under **设置 → 网络与共享**. First migration preserves the previous paused state. If the port is busy, automatic startup retries every 15 seconds. Cancel under **网关状态** or [change the port](GATEWAY.en.md#ports-and-lan-access).
+- **Stopping.** The gateway lists connected clients, active requests, and conversations waiting for tool results. A temporary stop preserves client settings. Restart the gateway to resume. To restore a client, choose **预览恢复** and confirm disconnection. Restore manual addresses in each app.
+- **Codex background service.** **设置 → 网络与共享 → 允许内置网关重启 Codex 后台服务** is off by default. You can restart Codex yourself after editing settings. When enabled, the gateway decides when to restart the service. On Windows this can affect other `CODEX_HOME` instances.
+- **Update proxy.** The first selection comes from Magpie and subsequent choices are saved separately. **跟随全局设置** uses the shared proxy. Named proxies and groups use IDs.
+- **Scheduled backups.** The embedded gateway migrates existing schedules on first read and runs them. Automatic cleanup handles only snapshots Relayouter created and recognizes.
+
+## Network activity and privacy
+
+Usage records stay local. Model requests go to the provider chosen by routing. Release builds omit product analytics, installation IDs, partner promotions, and the built-in OpenTelemetry exporter. External gateways, plugins, and standalone clients control their own connections.
+
+| Service | When it connects |
+| --- | --- |
+| GitHub Releases | Update checks run after startup by default. Disable them or set a proxy under **关于与更新**. |
+| Model prices and region checks | Automatic price updates from models.dev and background Claude region checks are disabled by default. Region restrictions can trigger checks before a request. |
+| Exchange rates | Updated on demand. When disabled, the app uses cached or built-in rates. |
+| Plugin and resource marketplaces | Opening a marketplace fetches its catalog. Community indexes and descriptions use GitHub first. The resource market may load avatars. |
+| Icon proxy | The default uses bundled, embedded, or cached icons. A configured `RELAYOUTER_ICON_PROXY` receives the image URL in `?url=`. |
+| Artifact sharing | Publishing sends the artifact to the selected server, which can be self-hosted. |
+
+Under **设置 → 隐私与安全**, disable vendor telemetry for supported clients. The embedded gateway checks for newly discovered clients every minute. See the current state in each client’s advanced settings. **MCP 服务遥测** passes opt-out environment variables to compatible services.
+
+## Request bodies and redaction
+
+| Setting | Effect |
+| --- | --- |
+| 隐私与安全 → 显示请求正文 | Turning this off hides bodies and clears the embedded gateway’s recent body cache. |
+| 隐私与安全 → 请求归档 | New archives are local. When previewing or exporting a missing file, the app can try a configured S3 or Azure Blob store. |
+| 网关 → 请求脱敏 → 规则与设置 | Choose categories, sensitive terms, exceptions, image detection, and providers allowed to receive original text. |
+| 网关 → 请求脱敏 → 本机测试 | **文本规则** runs local text rules only. **完整检测** follows gateway settings and can download models or call plugin rules. |
+
+To test text redaction, add `Project Delta` as a temporary sensitive term in **规则与设置**. Open **本机测试**, enter “Summarize the Project Delta meeting notes,” and click **预览结果** to see the match. Remove the term when finished.
+
+![Local test with text rules selected and a preview button](screenshots/mask-test.png)
+
+## Local files
+
+These paths apply to installed copies. For portable builds, replace `%APPDATA%\Relayouter` with the `data` folder beside the app. Both builds can edit external clients’ own files according to your settings. Re-enter Windows-protected update proxy credentials on a new computer.
+
+| Path | Contents |
+| --- | --- |
+| `%APPDATA%\Relayouter\storage.json` | Active data directory selection |
+| `%APPDATA%\Relayouter\profiles` | Separate profiles, empty directories, and imported copies |
+| `%APPDATA%\Relayouter\window.json` | Window, update, and network preferences |
+| `%APPDATA%\Relayouter\display.json` | Appearance, fonts, pin, and tray settings |
+| `relayouter-update-proxy.dat` in the data directory | Update proxy selection protected by Windows DPAPI |
+| `relayouter-autobackup.json` in the data directory | Backup schedule |
+
+Each data directory has its own providers, routes, keys, plugins, and usage records. Profiles in one installation share window preferences. Your [first choice](MIGRATION.en.md#choose-a-data-directory) takes effect immediately. Later changes apply to the desktop, index, and client helper processes together on restart.
+
+If window preferences are damaged, Relayouter first saves `window.damaged-*.json` alongside the original, then rebuilds preferences. Gateway autostart, background library sync, and automatic update checks pause. Re-enable them in **网络与共享**, **通用**, and **关于与更新** respectively. If the directory is unreadable or backup fails, window preferences last only for this run.

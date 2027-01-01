@@ -60,7 +60,7 @@ var previewProviders = []struct {
 		{ID: "claude-opus-5-6", Name: "Claude Opus 5.6", Context: 1_000_000},
 		{ID: "claude-haiku-5-5", Name: "Claude Haiku 5.5", Context: 1_000_000},
 	}},
-	{"google", "Gemini CLI", []catalog.Model{
+	{"google", "Antigravity CLI", []catalog.Model{
 		{ID: "gemini-4-neon", Name: "Gemini Neon", Context: 1_048_576},
 		{ID: "gemini-helium", Name: "Gemini Helium", Context: 1_048_576},
 	}},
@@ -261,7 +261,7 @@ func fixtureAt(now time.Time) *desktop {
 		d.Gate.Data.Callers[id] = k
 	}
 	lib := &resources.ResourceLibrary{Categories: map[string][]resources.Resource{}, Agents: []widgets.Item{{ID: "Codex", Name: "Codex", Note: ""}, {ID: "Claude Code", Name: "Claude Code", Note: ""}}}
-	lib.Agents = append(lib.Agents, widgets.Item{ID: "agy", Name: "Antigravity CLI"}, widgets.Item{ID: "gemini", Name: "Gemini CLI"}, widgets.Item{ID: "opencode", Name: "OpenCode"})
+	lib.Agents = append(lib.Agents, widgets.Item{ID: "agy", Name: "Antigravity CLI"}, widgets.Item{ID: "opencode", Name: "OpenCode"})
 	lib.Targets = map[string][]widgets.Item{"技能": lib.Agents, "MCP 服务": lib.Agents}
 	for i, k := range []string{"技能", "指令集", "MCP 服务", "记忆", "Claude 插件", "Pi 包", "项目", "子 Agent", "命令", "规则", "Hooks", "环境变量"} {
 		lib.Menu = append(lib.Menu, widgets.Item{ID: k, Name: k, Note: widgets.Number([]int{4, 2, 3, 0, 1, 1, 1, 2, 0, 0, 0, 0}[i])})
@@ -631,11 +631,16 @@ func TestPreview(t *testing.T) {
 			setup.uninstallView(c, "初始独立目录")
 		}, 660, 420), "uninstall-review")
 	})
-	// The guides follow the 17:42 request from the agent to the gateway.
+	// The request list and route detail show the same 17:42 request.
 	previewTime := time.Date(2026, time.December, 31, 17, 42, 0, 0, time.Local)
 	d := fixtureAt(previewTime)
 	d.Options.Lines = true
-	d.Books.Data.ByID["1"] = sessions.Session{ID: "1", Agent: "claude", Title: "调整图表刻度"}
+	d.Books.Data.Items[0].Note = "Claude Code   /   17:02"
+	d.Books.Data.Items[1].Note = "Codex   /   昨天"
+	book := d.Books.Data.ByID["0"]
+	book.Agent, book.Resume = "claude", "claude --resume <id>"
+	d.Books.Data.ByID["0"] = book
+	d.Books.Data.ByID["1"] = sessions.Session{ID: "1", Agent: "codex", Title: "调整图表刻度"}
 	renderAt := func(name string, w, h int, scale float32) {
 		t.Log(name)
 		view := d.view
@@ -665,7 +670,7 @@ func TestPreview(t *testing.T) {
 	render("tray", trayWidth, trayHeight)
 	d.trayModels.All()
 	render("tray-directory", trayWidth, 270)
-	d.trayModels.Select("Codex", "model")
+	d.trayModels.Select("OpenCode", "model")
 	render("tray-models", trayWidth, 465)
 	d.trayModels.Select("Codex", "effort")
 	render("tray-effort", trayWidth, 357)
@@ -697,6 +702,9 @@ func TestPreview(t *testing.T) {
 			d.OpenResourceKind("技能")
 		}
 		d.Section, d.Sub = item.section, item.sub
+		if item.name == "agents" {
+			d.OpenAgent("Claude Code")
+		}
 		if item.name == "trace" {
 			render("trace", defaultWidth, 820)
 			render("trace-wide", 1120, 884)
@@ -858,7 +866,17 @@ func TestPreview(t *testing.T) {
 	render("edit-group", defaultWidth, defaultHeight)
 	d.Dialog = nil
 	d.ProviderTab = "可用模型"
-	render("models", defaultWidth, defaultHeight)
+	// Keep the current model on Codex and show both clients for the other rows.
+	openCode := d.Agents.Data.Agents["OpenCode"]
+	var shared []agentpkg.Option
+	for _, model := range d.Providers.Data.Sources["openai"].Models[1:] {
+		ref := "openai/" + model.ID
+		shared = append(shared, agentpkg.Option{Ref: ref, Value: ref})
+	}
+	d.Agents.Data.AddTargets(openCode.ID, openCode.Fields[0], shared)
+	modelPreview := ui.NewTester(d.view, 840, defaultHeight)
+	clickOn(t, modelPreview, "设为主模型 "+shared[0].Ref)
+	saveUIPreview(t, modelPreview, "models")
 	render("models-small", minWidth, minHeight)
 	cat := d.Providers.Data
 	originalProvider := cat.Sources["openai"]

@@ -2,40 +2,37 @@
 
 **English** | [简体中文](zh-CN.md)
 
-The first release of Relayouter for Windows lets you connect agents to models, monitor usage, and trace requests.
+The first release of Relayouter includes the Magpie gateway and uses MyGo to render the main window and tray panel.
 
 ## Models and gateway
 
-- Add an API provider or sign in with a subscription. Choose the main model, subagent models, and reasoning effort for each agent. Switch models from the system tray.
-- Limit each gateway key to specific models, upstream accounts, and budgets. Set a fallback order for rate-limited requests.
-- Before stopping the local gateway, check active requests, sessions waiting for tool results, and connected agents. Preview and restore each client’s configuration individually.
+- Share subscriptions, API keys, and local models across clients. Switch models and adjust reasoning effort from the tray.
+- Routing groups can select models by request content and switch to a fallback after a rate limit. Each gateway key can have its own models, accounts, and budget.
+- Before stopping the gateway, review active requests, sessions waiting for tool results, and connected clients. Preview and restore settings for each client.
 
-## Usage and sessions
+## Usage and conversations
 
-- Search the local SQLite request index by requested or served model, reasoning effort, or full session ID. Press Ctrl+G to jump to a page.
-- Filter slow requests by time to first token and measured output speed. Chart the results or export them as CSV. Request details distinguish measured speed from an estimated lower bound.
-- Review tokens, costs, and quotas by model, provider, or agent. Open a request to check its status, latency, and actual route.
-- Search local sessions by title or message, export selected conversations, or resume a session in another client.
+- View token counts and estimated costs by client, provider, or model. Grant access to local sessions to include direct requests.
+- Search the local SQLite request index by requested model, responding model, reasoning effort, or full session ID. Press Ctrl+G to jump to a page.
+- Filter slow requests by time to first token or measured output speed, chart the results, or export CSV. Route details show the status and duration of each attempt.
+- Search local conversations by title or message, export multiple sessions as Markdown, or continue in another supported client.
 
 ## Resources and privacy
 
-- Assign skills, instructions, and MCP servers from the library. Keep or rearrange Magpie’s plugin page order and manage read permissions, external links, and automatic updates.
-- Review the source file before removing a discovered hook or MCP server. Relayouter checks for changes even when the file size and timestamp match, then backs up the original before writing.
-- Usage records stay local. This build removes product analytics, promotional requests, and built-in telemetry exporters. Configure request body visibility, archiving, and redaction separately.
+- Assign skills, instructions, and MCP servers to clients and projects. Relayouter checks and backs up the source file before removing a locally discovered hook or MCP server.
+- Plugins retain their page order from Magpie. Manage read access, external links, and automatic updates for each plugin.
+- Configure request body visibility, archiving, and redaction separately. Release builds omit product analytics, promotional requests, and built-in telemetry exporters.
 
 ## Data and updates
 
-- Choose a Windows x64 or ARM64 installer or portable ZIP. When the installed app first detects Magpie data, import selected items, start fresh, or confirm sharing the directory. Portable copies keep settings and profiles in the data folder beside the app.
-- The first import respects a paused gateway. You can also import per-session routing and account affinity.
-- Preview and confirm settings restoration for each connected agent before uninstalling. The uninstaller preserves user data and shared directories.
-- Create local snapshots and encrypted backups. Sync and restore through WebDAV, S3-compatible storage, private GitHub repositories, or Azure Blob Storage.
-- Check GitHub Releases for updates matching the app architecture by default. Choose stable or preview releases. Automatic installation is off by default. The updater takes a snapshot, prefers delta downloads, and verifies signatures.
-- Open the project with the Star on GitHub button beside the app name. Read release notes in Chinese or English and search, read, or copy full license texts in the app.
-- The offline manual updates with the app. It covers connecting Codex, tracing rate limits and fallbacks, assigning skills, and migrating data.
+- Windows x64 and ARM64 builds come in installed and portable editions. Installed copies can import Magpie data, start fresh, or share the original folder. Portable copies use the data folder beside the app.
+- The first import preserves the gateway’s paused state. You can also keep existing session routes and account choices.
+- Create local snapshots and encrypted backups. Sync through WebDAV, S3-compatible storage, private GitHub repositories, or Azure Blob.
+- Choose stable or preview updates. The updater creates a snapshot, prefers delta downloads, verifies signatures, and updates the bilingual offline guide. Automatic installation is disabled by default.
+- Restore client settings individually before uninstalling. The uninstaller keeps user data and shared folders.
 
 ## Desktop and compatibility
 
-- Relayouter builds the usage index in the background at tray startup and initializes the renderer when the main window first opens. After 20 seconds minimized or hidden in the tray, it releases rendering resources and keeps the current page and filters.
-- Relayouter imports existing appearance, tray, gateway startup, update proxy, and scheduled backup preferences on first use, then saves them independently.
-- Model selectors and reasoning controls line up in the tray. Settings and quick search show only options that Relayouter supports.
-- Fixed detection and restoration of status lines and built-in MCP commands for Codex and Claude Code. Fewer dependencies and compressed assets reduce the Windows package size.
+- Relayouter builds the usage index in the background on tray startup. The renderer initializes when the main window first opens. After 20 seconds minimized or in the tray, Relayouter releases rendering resources and keeps the current page and filters.
+- Appearance, tray, gateway startup, update proxy, and backup preferences carry over initially. Relayouter saves subsequent changes separately.
+- Fixed detection and restoration of status lines and built-in MCP commands for Codex and Claude Code.

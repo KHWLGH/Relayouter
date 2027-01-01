@@ -1,6 +1,14 @@
-# 同版本 Magpie 对照测试
+[← 开发指南](../../docs/DEVELOPMENT.md) · [English](README.en.md)
 
-在带 WebView2 的 Windows x64 或 ARM64 桌面运行。需要系统支持 `PROCESS_MEMORY_COUNTERS_EX2`、PowerShell 7.4+、[项目指定的 Go](../../go.mod) 和已登录的 GitHub CLI。在仓库根目录执行。
+# Windows 桌面性能测试
+
+[性能实测](../../docs/PERFORMANCE.md)列出了最近一次归档的结果。复测时先用 Quick 检查环境，再用 Standard 比较三种配置。Soak 用于长时间观察托盘内存占用。
+
+测试支持 Windows x64 和 ARM64，记录 Relayouter、Magpie 默认模式和轻量模式的内存、CPU、显存及窗口响应时间。请求列表绘制只测 Relayouter。
+
+## 运行
+
+需要 PowerShell 7.4 或更高版本、[项目指定的 Go](../../go.mod)、已登录的 GitHub CLI、WebView2，以及支持 `PROCESS_MEMORY_COUNTERS_EX2` 的 Windows。请在仓库根目录运行。测试期间请勿操作测试窗口。
 
 ```powershell
 ./tools/benchmark/run.ps1
@@ -9,43 +17,76 @@
 ./tools/benchmark/run.ps1 -Mode Soak -Hours 8
 ```
 
-| 档位 | 每组轮次 | 每轮托盘采样 | 每轮每种负载的请求数 |
-| --- | ---: | ---: | ---: |
-| Quick（默认） | 1 | 10 秒 | 32 |
-| Standard | 3 | 75 秒 | 128 |
-| Soak | 1 | 由 `-Hours` 指定，默认 8 小时 | 128 |
+| 模式 | 每种配置的轮数 | 只在托盘运行 | 打开主窗口 | 关窗回托盘 | 再次打开 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Quick（默认） | 1 | 10 秒 | 5 秒 | 5 秒 | 5 秒 |
+| Standard | 3 | 75 秒 | 10 秒 | 70 秒 | 5 秒 |
+| Soak | 1 | 每种配置默认 8 小时 | — | — | — |
 
-三组依次运行，Soak 的 8 小时设置合计约 24 小时。长测期间每秒记录托盘资源，结束后运行网关测试。Quick 用于验证环境，Magpie 轻量模式通常需要 30～60 秒才会释放隐藏窗口的 WebView。
+- **Quick** 约两分钟，适合验证环境。关窗 5 秒时，两款程序都还保留着渲染资源。
+- **Standard** 约 25 分钟。每轮调整启动顺序。Relayouter 在关窗 20 秒后释放渲染资源，Magpie 轻量模式在 30 到 60 秒后释放 WebView2。
+- **Soak** 对比启动后第 75 秒和长测结束时的托盘内存。`-Hours` 是单个配置的运行时间，默认三组共约 24 小时。长测只采集托盘资源，最后检查网关转发。
 
-## 请求历史
+脚本默认从源码构建 Relayouter。用 `-Executable` 可以指定已有的桌面程序。脚本按 `go.mod` 锁定的版本下载同架构的 Magpie，核对发行文件的 SHA-256、Go 模块版本、网关进程 ID 和应用版本。
 
-Quick 和 Standard 会在桌面测量前运行[请求历史对照](history/)。程序从当前源码构建，直接调用两套 Go 分页接口，使用独立的合成账本。`-Rows` 控制桌面测试的账本大小。`-Executable` 指定桌面程序。
+## 如何读桌面数据
 
-| 档位 | 历史记录数 | 独立轮数 | 每轮额外预热 | 每轮重复访问 |
-| --- | ---: | ---: | ---: | ---: |
-| Quick | 10,000 | 1 | 1 | 2 |
-| Standard | 100,000 | 3 | 1 | 10 |
+测试将两款程序的托盘左键操作统一设为打开主窗口。Relayouter 默认左键打开快捷面板。工具只向这次启动的进程发送托盘事件和关窗消息。它大约每 2 毫秒检查一次窗口，直到窗口可见、未最小化，并能响应 `WM_NULL`。图表加载和屏幕刷新可能稍晚完成。
 
-单独测试其他规模可运行 `go run ./tools/benchmark/history -rows 500000 -out dist/history.json`。每轮从空缓存开始，依次测量首次导入与首页、翻页、筛选和重复访问。每次返回都校验行序、记录字段、匹配数量和 Token 合计。
+`-Rows` 决定桌面程序读到的模拟请求数，默认 10,000 条。每次启动都使用新的便携目录、相同的记录和本机模拟供应商。测试关闭自动更新、账号发现和产品统计，使用临时用户目录和模拟凭据。Magpie 启动时会注册 `magpie://`，工具会保存并恢复原有关联。
 
-## 桌面与网关
+`samples.csv` 每秒一行。按 `app`、`round` 和 `phase` 选择要查看的采样段。`seconds` 从各阶段的起点算起。
 
-1. 脚本使用 `build.ps1 -Task Build` 构建本机架构。传入 `-Executable` 可直接测量已经解压的 Relayouter 发行版。脚本从 Go 模块读取内核版本，从上游同名标签获取对应架构的 Windows 桌面程序，校验 SHA-256、二进制 Go 模块信息、网关版本和 PID。
-2. 每轮轮换 Magpie 默认、Magpie 轻量、Relayouter 的顺序。每次都使用独立便携目录和回环端口，生成相同的合成账本。`-Rows` 默认 10,000，支持 0～1,000,000。两端关闭账号发现、自动更新和产品统计，使用临时用户路径和模拟凭据。Magpie 启动会注册 `magpie://`，工具暂存并恢复它写入的关联项。对严格隔离有要求时可在独立 Windows 测试账号下运行。
-3. 网关就绪后每秒采集 Windows Job 内进程的内存、进程数、累计 CPU 时间及 I/O 字节数。I/O 计数包括进程的多种读写。常规运行请保持供电、桌面环境和后台负载相近。
-4. 每次采样结束后，在回环地址请求 `/v1/chat/completions`。JSON 和 SSE 各测 1、8、32 并发，预热后校验每条回复，记录 HTTP 首字节和完整响应时间。指标包含本机模拟供应商和客户端开销。
+| 阶段 | 起点 |
+| --- | --- |
+| `tray` | 网关首次返回匹配的进程 ID 和版本 |
+| `open` | 第一次从托盘打开窗口，窗口已能响应消息 |
+| `hidden` | 发送关闭消息后，窗口已隐藏 |
+| `restored` | 再次从托盘打开窗口，窗口已能响应消息 |
 
-## 报告与归档
+- 内存使用 Windows Job 中所有进程的私有工作集之和，包含 WebView2 和索引进程。先取各阶段最后 5 次读数的中位数，再取各轮的中位数。
+- CPU 用整个阶段的进程树累计 CPU 时间增量除以经过的时间和逻辑处理器数，包括后台建索引的开销。
+- 显存来自 Windows 的 `GPU Process Memory` 计数器，按进程和显卡汇总。多进程共享的资源可能重复计入。缺少读数时 CSV 留空，报告用横线标明。显存和私有工作集分别统计。
 
-脚本在 `dist/benchmark/` 下输出独立目录，包含每秒资源数据 `samples.csv`、桌面与网关记录 `results.json`、双语 Markdown 和内存图。Quick 和 Standard 另存 `history.json`，其中包含请求历史的逐次耗时、样本数量和校验摘要。
+## 请求列表的绘制时间
+
+Quick 和 Standard 都会单独运行 [Relayouter 界面测试](../../internal/desktop/bench_ui_test.go)。它用 10 万条模拟请求建好索引，打开用量概览，切到请求列表，翻到第 2 页，跳至第 801 页，再筛选失败请求并连续向下滚动 20 行。预热 1 轮后测 10 轮，逐次检查页码、行序和可见记录。
+
+MyGo 在 660 × 600 的画布上用软件绘制。计时覆盖点击或滚动事件到目标记录绘制完成的过程，翻页和筛选包含读取 SQLite 索引的时间。测试使用自己的消息通道，Windows 桌面合成和显示器刷新在计时范围之外。单独复测可运行以下命令。
+
+```powershell
+$previousUI = $env:RELAYOUTER_BENCH_UI
+try {
+    $env:RELAYOUTER_BENCH_UI = Join-Path $PWD 'dist/benchmark/ui-only/ui.json'
+    go test -trimpath -tags nogui -count=1 -run '^TestRelayouterBenchUI$' ./internal/desktop
+} finally {
+    $env:RELAYOUTER_BENCH_UI = $previousUI
+}
+```
+
+## 接口回归
+
+- [分页接口测试](history/README.md)直接调用两款程序的 Go 接口。Quick 使用 1 万条记录，Standard 使用 10 万条。首次加载包括打开数据库和建立索引的时间。Magpie 的接口还会准备图表数据和排行。
+- 每次桌面采样结束后，脚本向本机网关发送 JSON 和 SSE 请求。每种响应分别测 1、8、32 并发。预热后，Quick 每组发送 32 个请求，其余模式发送 128 个。模拟供应商立即回复。工具检查每条回复，记录首字节时间、完整响应时间和吞吐量。
+
+## 复核与归档
+
+`dist/benchmark/` 下每次运行都有独立目录。中英文桌面报告使用同一张 `benchmark-memory.png`。开发者可以查看 `diagnostics.md` 里的接口结果，或检查原始文件。
+
+| 文件 | 内容 |
+| --- | --- |
+| `results.json` | 两款程序的版本、各阶段采样、窗口响应时间和网关测试 |
+| `samples.csv` | 按时间排列的桌面资源读数 |
+| `ui.json` | Relayouter 的界面操作和滚动样本 |
+| `history.json` | 两个分页接口的查询样本和校验结果 |
+
+归档前，确保 Relayouter 和分页测试程序来自同一提交，构建时工作区没有未提交的修改。检查 Standard 结果后，用 `report.ps1 -InputFile <结果目录>/results.json -Publish` 归档数据，也可以在启动测试时直接加 `-Publish`。
 
 ```powershell
 ./tools/benchmark/run.ps1 -Mode Standard -Publish
 ./tools/benchmark/report.ps1 -InputFile ./benchmarks/0.1.0/results.json
 ```
 
-`-Publish` 校验两项测试的版本、轮次、查询样本和网关负载，将 `results.json` 和 `history.json` 一并归档到 `benchmarks/<版本>/`，更新两份 README 中的实测段落及[中文报告](../../docs/BENCHMARKS.md)、[英文报告](../../docs/BENCHMARKS.en.md)和图表。归档时请使用同一提交的桌面程序与历史测试程序。也可在检查完输出后单独给 `report.ps1` 加 `-Publish`。此开关只写本地文件，同版本复测会替换该版本的归档。
+第一条命令把三份 JSON 和接口明细写入 `benchmarks/<版本>/`，双语报告和图表保存在本次运行的输出目录。同一版本再次归档会替换上次数据。第二条命令从归档重新生成报告，输出到 `dist/benchmark/0.1.0-preview/`。
 
-用上面第二条命令从仓库中的 JSON 重绘报告时，预览写入 `dist/benchmark/0.1.0-preview/`。比较不同版本时，请核对机器、架构、账本规模和两端构建信息。旧版本的原始记录可以单独重绘。
-
-[Windows Benchmark](../../.github/workflows/benchmark.yml) 在主分支的 Go 代码、依赖、构建脚本、基准工具或该工作流变化时运行 Quick，也可手动选择 Standard。云端输出保留 14 天，供同一轮内比较。公开数据使用固定设备复测，历史测量随原始 JSON 保存。
+[Windows Benchmark](../../.github/workflows/benchmark.yml) 在主分支的 Go 代码、依赖或测试工具变化时运行 Quick，也可手动选择 Standard。云端结果保留 14 天，适合同一次运行内的对照。
