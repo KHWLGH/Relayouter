@@ -826,7 +826,14 @@ func (ui *automation) call(method string, params map[string]any, result any) {
 }
 
 func (ui *automation) request(method string, params map[string]any, result any) error {
-	if err := ui.conn.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+	timeout := 10 * time.Second
+	if method == "capture" {
+		// Capturing a hidden frame can also create the first WebView2 surface.
+		// Allow the plugin's 15-second loading watchdog to report a failure
+		// before the socket gives up. Keep the overall test deadline intact.
+		timeout += 15 * time.Second
+	}
+	if err := ui.conn.SetDeadline(time.Now().Add(timeout)); err != nil {
 		return err
 	}
 	if method != "windows" {
@@ -909,6 +916,7 @@ func (ui *automation) find(label string) string {
 	ui.t.Helper()
 	var id string
 	waitUntil(ui.t, "missing enabled element: "+label, func() bool {
+		ui.t.Helper()
 		id = ui.element(label)
 		return id != ""
 	})

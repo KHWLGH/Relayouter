@@ -1,11 +1,13 @@
 package desktop
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 	"unicode"
 
 	"github.com/egoist/mygo/ui"
@@ -16,6 +18,52 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/testenv"
 )
+
+func TestLanguageNativeOverrides(t *testing.T) {
+	catalog := nativeCatalog()
+	for _, lang := range []string{"de", "ko"} {
+		data, err := nativeFiles.ReadFile("locales/" + lang + ".json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var messages map[string]string
+		if err := json.Unmarshal(data, &messages); err != nil {
+			t.Fatal(err)
+		}
+		if messages["@@locale"] != lang || len(messages) <= 1 {
+			t.Fatalf("invalid native catalog for %s", lang)
+		}
+		for key, value := range messages {
+			if key == "@@locale" {
+				continue
+			}
+			if !strings.HasPrefix(key, "mygo.") || strings.TrimSpace(value) == "" {
+				t.Errorf("%s: invalid override %q", lang, key)
+			}
+			// MyGo silently falls back to English on malformed ICU messages.
+			for _, target := range []string{"de", "ko"} {
+				if _, got, ok := catalog.Message(target, key); !ok || got != target {
+					t.Errorf("%s: missing or invalid native translation %q", target, key)
+				}
+			}
+		}
+	}
+}
+
+func TestLanguageNativeCalendar(t *testing.T) {
+	day := time.Date(2026, 10, 15, 9, 41, 0, 0, time.UTC)
+	tt := ui.NewTester(func(c *ui.Context) { ui.Calendar(c, &day) }, 400, 400)
+	for _, tc := range []struct{ lang, next string }{
+		{"zh", "下个月"}, {"zh-TW", "下個月"}, {"ja", "次の月"},
+		{"de", "Nächster Monat"}, {"ko", "다음 달"}, {"en", "Next month"},
+	} {
+		tt.SetLocale(tc.lang)
+		tt.Frame()
+		if _, ok := tt.Find(tc.next); !ok {
+			t.Errorf("%s: missing calendar control %q", tc.lang, tc.next)
+		}
+	}
+}
 
 func TestLanguageStartup(t *testing.T) {
 	testenv.IsolateAccounts(t)
