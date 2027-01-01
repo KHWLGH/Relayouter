@@ -69,7 +69,7 @@ Relayouter 通过 [MyGo](https://github.com/egoist/mygo) 在 GPU 上原生绘制
 
 ## 社区交流
 
-- 感谢 [LINUX DO](https://linux.do/) 社区的佬友们。欢迎大家在社区分享 Relayouter 的使用心得和配置技巧。
+- 感谢 [LINUX DO](https://linux.do/) 社区的佬友们。
 - 遇到问题或有功能建议，可以在 [GitHub Issues](https://github.com/KHWLGH/Relayouter/issues) 提交反馈。
 
 ---

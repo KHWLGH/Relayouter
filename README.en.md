@@ -69,7 +69,7 @@ Apps and scripts that accept a custom API URL can also [connect to the gateway m
 
 ## Community
 
-- Thanks to everyone at [LINUX DO](https://linux.do/). Join the community to share how you use Relayouter and exchange configuration tips.
+- Thanks to everyone at [LINUX DO](https://linux.do/).
 - Report bugs or request features in [GitHub Issues](https://github.com/KHWLGH/Relayouter/issues).
 
 ---
