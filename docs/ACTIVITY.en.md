@@ -6,7 +6,7 @@
 
 ## Track direct requests
 
-Direct usage comes from data the client records in local session files. Grant read access first.
+With your permission, Relayouter can read usage data that a client saves in local session files when it connects directly to a provider.
 
 1. Open **会话 → 读取权限** (Conversations → Read permissions) and enable access for the client.
 2. In the source menu under **用量 → 概览**, choose **全部来源** (All sources) to include gateway traffic, usage reported by apps, and local sessions.
@@ -24,18 +24,18 @@ In the request list, **经网关** includes both gateway traffic and reports fro
 
 Estimates use model prices. Choose **筛选 → 用量指标 → 未计价** (Unpriced) to find missing prices. Match the time range, sources, and filters when comparing reports. With **指定时分** enabled, the end minute is excluded.
 
-**导出 CSV** saves every matching row. For totals by server and tool, open **筛选 → MCP 工具统计** and click **导出统计 CSV**.
+**导出 CSV** saves all matching requests. For call counts by server and tool, open **筛选 → MCP 工具统计** and click **导出统计 CSV** to export the totals.
 
 ## Find slow requests
 
 Under **用量 → 请求**, click **筛选** or press `F` outside a text field.
 
-| Symptom | Example filter | Matches |
+| Metric | Example | Matching requests |
 | --- | --- | --- |
-| Long wait for the first token | 首字耗时 = `2000` | At least 2 seconds |
-| Slow output after the reply starts | 实测输出速度 = `20` | At most 20 measured tokens per second |
+| 首字耗时 (time to first token) | `2000` ms | Waited at least two seconds for the first token |
+| 实测输出速度 (measured output speed) | `20` tokens/s | Generated at most 20 tokens per second |
 
-Enter a positive whole number of milliseconds for the first token. Output speed accepts positive decimals. Requests must meet both conditions if you fill both fields. Applying an MCP tool filter clears both.
+Enter time to first token in whole milliseconds greater than zero. Output speed accepts positive decimal values. When both filters are set, a request must match both. Applying an MCP tool filter clears these two fields.
 
 The speed filter uses measured values only. In the **Token/s** column, `≥` marks an estimated lower bound and `—` means data is missing. In narrow windows, open request details. CSV exports give measured speeds and lower bounds separate columns.
 
@@ -61,9 +61,9 @@ Compare input size, cache reads and writes, and hit rates across requests in the
 
 ![Cache diagnostics distinguish misses from missing reports and compare the largest drop in hit rate](screenshots/context-cache.png)
 
-**未命中** means zero cache reads. **未报告** means the reading is missing and is excluded from the hit rate. For reported requests, divide cache reads by the sum of regular input, cache reads, and cache writes.
+**未命中** means zero cache reads. **未报告** means the provider supplied no data for that request. The hit rate excludes those requests and divides cache reads by the sum of regular input, cache reads, and cache writes.
 
-**命中率最大降幅** compares consecutive requests with distinct timestamps. They must match in requested and served model, provider, account, provider key, source, and local or remote status. A missing reading breaks the comparison. Click either timestamp to open the record.
+**命中率最大降幅** compares consecutive requests with distinct timestamps. They must have the same requested model, responding model, provider, account, provider key, and source. Both must be local or both remote. A missing reading breaks the comparison. Click either timestamp to open the record.
 
 ## From a request to a conversation
 

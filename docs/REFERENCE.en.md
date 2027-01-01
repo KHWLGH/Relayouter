@@ -50,10 +50,10 @@ The embedded gateway checks enabled usage, balance, and reset alerts every five 
 ## Gateway and processes
 
 - **Startup.** Toggle **启动时自动运行内置网关** under **设置 → 网络与共享**. If the port is busy, automatic startup retries every 15 seconds. Cancel under **网关状态** or [change the port](GATEWAY.en.md#ports-and-lan-access).
-- **Stopping.** Check connected clients, active requests, and conversations waiting for tool results. A temporary stop preserves client settings. To disconnect permanently, [restore the client configuration](USAGE.en.md#restore-a-client).
+- **Stopping the gateway.** Before stopping, you can see connected clients, active requests, and conversations waiting for tool results. Stopping leaves client settings in place. To disconnect a client, [restore its original settings](USAGE.en.md#restore-a-client).
 - **Codex background service.** **设置 → 网络与共享 → 允许内置网关重启 Codex 后台服务** is off by default. You can restart Codex yourself after editing settings. When enabled, the gateway decides when to restart the service. On Windows this can affect other `CODEX_HOME` instances.
 - **Update proxy.** The first selection comes from Magpie and subsequent choices are saved separately. **跟随全局设置** uses the shared proxy. Named proxies and groups use IDs.
-- **Scheduled backups.** The embedded gateway runs scheduled backups while active. Check the schedule and destination in [backup settings](MAINTENANCE.en.md#back-up-and-restore).
+- **Scheduled backups.** The built-in gateway runs scheduled backups while active. The schedule and destination appear in [backup settings](MAINTENANCE.en.md#back-up-and-restore).
 
 ## Network activity and privacy
 
@@ -65,7 +65,7 @@ Configure price, region, and exchange rate checks under **设置 → 隐私与�
 | --- | --- |
 | GitHub Releases | Builds with the official feed check after startup by default. Disable checks or set a proxy under **关于与更新**. |
 | Accounts and quotas | Sign-in, model queries, and balance or quota refreshes contact the relevant service. See [Quotas and alerts](#quotas-and-alerts). |
-| Remote sync | A preview reads the remote destination. Sync transfers the selected items. [Check the destination and scope](MAINTENANCE.en.md#sync-computers) first. |
+| Remote sync | A preview reads data from the remote destination. Sync transfers only the [selected items](MAINTENANCE.en.md#sync-computers). |
 | Model prices and region checks | Automatic price updates from models.dev and background Claude region checks are disabled by default. Region restrictions can trigger checks before a request. |
 | Exchange rates | Updated on demand. When disabled, the app uses cached or built-in rates. |
 | Plugin and resource marketplaces | Opening a marketplace fetches its catalog. Community indexes and descriptions use GitHub first. The resource market may load avatars. |
@@ -79,7 +79,7 @@ Under **设置 → 隐私与安全**, disable vendor telemetry for supported cli
 | Setting | Effect |
 | --- | --- |
 | 隐私与安全 → 显示请求正文 | Turning this off hides bodies and clears the embedded gateway’s recent body cache. Existing archives remain. |
-| 隐私与安全 → 请求归档 | Archiving is independent of body display. Check **保存位置** and **容量上限** before enabling it. New archives include requests, responses, and HTTP headers that may contain sensitive data. |
+| 隐私与安全 → 请求归档 | Archiving works independently of body display. Review **保存位置** and **容量上限** before enabling it. The archive then stores requests, responses, and HTTP headers that may contain sensitive information. |
 | 网关 → 请求脱敏 → 规则与设置 | Choose categories, sensitive terms, exceptions, image detection, and providers allowed to receive original text. |
 | 网关 → 请求脱敏 → 本机测试 | **文本规则** runs local text rules only. **完整检测** follows gateway settings and can download models or call plugin rules. |
 

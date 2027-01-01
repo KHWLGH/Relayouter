@@ -2,22 +2,18 @@
 
 # 快速上手
 
-准备一个可用的模型和一个客户端，完成接入后发一条消息验证。只想查看已有直连用量时，可直接[授权读取本机会话](ACTIVITY.md#统计直连用量)。
+接入网关需要一个可用的模型。客户端直连供应商时，如果会话文件中已有用量记录，也可以[授权 Relayouter 读取本机会话](ACTIVITY.md#统计直连用量)，无需更改客户端配置。
 
 ## 安装与启动
 
-在 Windows「设置 → 系统 → 系统信息」查看「系统类型」。x64 选文件名带 `windows-amd64` 的包，ARM64 选 `windows-arm64`。
+在 Windows「设置 → 系统 → 系统信息」中查看「系统类型」。x64 对应文件名中的 `windows-amd64`，ARM64 对应 `windows-arm64`。
 
-<!-- github-only -->
 [查看 GitHub Releases](https://github.com/KHWLGH/Relayouter/releases)
-<!-- /github-only -->
-
-拿到文件后，按包类型选择一种方式。
 
 - **安装版**　运行 `*-setup.exe`，安装后从开始菜单打开 Relayouter。默认安装在当前用户的 `%LOCALAPPDATA%\Programs\Relayouter`，设置另存于[应用数据目录](REFERENCE.md#本机文件)。
-- **便携版**　把 `*-portable.zip` 完整解压到单独的可写目录，保留 `portable.txt`，再打开 `Relayouter.exe`。要换位置，先按 `Ctrl+Q` 退出，再连同 `data` 一起移动整个目录。
+- **便携版**　将 `*-portable.zip` 完整解压到单独的可写目录，保留 `portable.txt`，打开 `Relayouter.exe`。移动便携版前，按 `Ctrl+Q` 退出程序，连同 `data` 一起移动整个目录。
 
-首次启动如出现数据目录选择页，先[核对 Magpie 数据来源](MIGRATION.md#选择数据目录)。导入已有模型后，可直接[接入客户端](#接入客户端)。
+首次启动时，安装版如果检测到 Magpie 数据，会提示[选择数据目录](MIGRATION.md#选择数据目录)。导入已有模型后，可以直接[接入客户端](#接入客户端)。
 
 ## 添加模型
 

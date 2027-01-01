@@ -4,7 +4,7 @@
 
 If your chat app, editor, or script accepts a custom API URL, [enable a model](PROVIDERS.en.md#enable-models) and save the app’s original settings. For clients listed under **Agents**, [Relayouter can edit the configuration for you](USAGE.en.md#connect-a-client).
 
-Your app uses a **gateway key** to reach Relayouter. Relayouter uses a **provider key** to reach the API provider. Separate gateway keys let you track spending for a chat app and an editor individually, even when both use the same provider account.
+The app connects to Relayouter with a gateway key. Relayouter uses a provider key to reach the API provider. A separate gateway key for each app lets you track costs and set limits per app.
 
 ## Create a gateway key
 
@@ -111,6 +111,8 @@ Refresh the app’s list and choose `daily-chat`. To switch later, change only *
 
 After changing the port under **网关状态**, follow the prompt to update connected clients. Update the Base URL yourself in manually configured apps. If set, `MAGPIE_ADDR` supplies the listening address.
 
-**To connect another device**, start the built-in gateway in this window. Open **局域网共享**, review **允许来源** (Allowed sources) and **远程连接** (Remote connections), then click **开启共享**. The gateway listens on all interfaces, including public ones. Use an enabled gateway key and the LAN address from **接入示例**. Mutual TLS requires a client certificate.
+Start the built-in gateway in this window and open **局域网共享** (LAN sharing). Review **允许来源** (Allowed sources) and **远程连接** (Remote connections) before clicking **开启共享**. **The gateway listens on all network interfaces, including public ones.**
+
+Other devices connect with the LAN address from **接入示例** and an enabled gateway key. Mutual TLS also requires a client certificate.
 
 To disconnect, restore the app’s previous URL, key, and model, then disable its gateway key. **轮换密钥** immediately invalidates the old value and any temporary keys it issued.

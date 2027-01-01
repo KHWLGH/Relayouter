@@ -2,17 +2,17 @@
 
 **English** | [简体中文](zh-CN.md)
 
-Relayouter 0.1.0 includes the Magpie v0.1.8124 gateway. Switch models for multiple Windows clients from the system tray and review usage, costs, and request history in one window.
+Relayouter 0.1.0 is a native desktop app built on the Magpie v0.1.8124 gateway. It manages models, accounts, and usage across multiple clients.
 
 ## Desktop and request history
 
-- MyGo renders the main window and tray panel natively. After a period in the background, Relayouter releases rendering resources and keeps the page, scroll position, and filters.
+- MyGo renders the main window and tray panel natively on the GPU. After the window has been hidden for a while, Relayouter releases rendering resources but keeps the page, scroll position, and filters.
 - A local SQLite index builds in the background. You can preview usage during the initial import, then filter by model, provider, or full session ID and jump to a page with Ctrl+G.
 - Find slow requests by time to first token or measured output speed. Check trends and individual routing attempts. CSV exports separate measured speed from the estimated lower bound.
 
 ## Models and gateway
 
-- Share subscriptions, API keys, and local models across clients. Adjust reasoning effort and check remaining quotas from the tray.
+- Clients can share subscriptions, API keys, and local models. Switch models, adjust reasoning effort, and check remaining quotas from the system tray.
 - Routing groups can select models by request content and switch to a fallback after a rate limit. Set model, account, and budget limits for each gateway key.
 - Before stopping the gateway, review active requests, sessions waiting for tool results, and connected clients. Restore individual client settings as needed.
 

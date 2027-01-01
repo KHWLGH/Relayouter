@@ -22,7 +22,7 @@ The [build script](../build.ps1) uses [enginebuild](../internal/enginebuild/main
 | Command | Purpose |
 | --- | --- |
 | `.\build.ps1 -Task Build` | Build the desktop app for the host architecture. |
-| `.\build.ps1 -Task Check` | Check Go formatting and dependencies, run static analysis and tests. Covers the main module, window adapter, and update tool. |
+| `.\build.ps1 -Task Check` | Verify the offline guide export, check Go formatting and dependencies, and run static analysis and tests for the main module, window adapter, and update tool. |
 | `.\build.ps1 -Task Background` | Exercise the UI, tray, and shortcuts in memory and in hidden windows. |
 | `.\build.ps1 -Task Smoke` | Build for the host and check startup, migration, ports, gateway, indexing, and updates. |
 | `.\build.ps1 -Task NativeTray` | Exercise real windows, the tray panel, and native context menus in the foreground. |
@@ -151,11 +151,17 @@ Select regression tests based on what changed during an upgrade. Live sign-ins, 
 
 ## Maintain release notes and guides
 
+The [documentation guidelines](../AGENTS.md) (in Chinese) cover the scope and review process for both editions of the README, user guide, and benchmarks.
+
 The first level-two heading in [CHANGELOG.md](../CHANGELOG.md) sets the default version. Maintain `zh-CN.md` and `en-US.md` in each `changelog/<version>/` folder. Follow the [Chinese](../changelog/0.1.0/zh-CN.md) and [English](../changelog/0.1.0/en-US.md) examples for the dated heading, language links, and body. The client and update manifests use both languages. Run `go test ./changelog` to check the index and files.
 
-Add each manual chapter to `$chapters` in [tools/guide.ps1](../tools/guide.ps1) without language or extension. Supply `NAME.md` and `NAME.en.md` with matching examples. Keep Chinese UI labels in the English guide. Use `docs/screenshots/` from the root and `screenshots/` from chapters. Enclose online-only content in `<!-- github-only -->` and `<!-- /github-only -->`.
+The offline guide starts at [docs/README.md](README.md) or [docs/README.en.md](README.en.md). The project homepages stay in the repository. Add `NAME.md` and `NAME.en.md` directly under `docs/` and link them from both guide indexes. Keep Chinese UI labels in the English edition. The [export script](../tools/guide.ps1) picks up all Markdown pairs at this level except the development guide.
 
-See [previewProviders](../internal/desktop/preview_test.go) for sample models. After updating screenshots, run `.\tools\guide.ps1` and check chapter links and images in both editions under `dist/Relayouter-Guide/`. Installers, portable ZIPs, and updates include the same manual, Go license, and `THIRD-PARTY.txt`.
+Use ordinary Markdown links and refer to screenshots as `screenshots/agents.png`. The export keeps chapters, screenshots, and release notes local. Links to source files, the development guide, and other repository files point to the matching GitHub tag. Existing web URLs stay intact.
+
+Run `.\tools\guide.ps1` and check navigation and images in `dist/Relayouter-Guide/README.md` and `README.en.md`. The version defaults to the latest changelog entry. Override it with `-Version`. Use `-ListScreenshots` to list all images used by the homepages and guide. See [previewProviders](../internal/desktop/preview_test.go) for sample models.
+
+Each build exports the guide once. Installers, portable ZIPs, and updates include the same guide, the Go license, and the `THIRD-PARTY.txt` file for their architecture.
 
 ## Signed updates
 

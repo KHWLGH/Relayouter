@@ -13,12 +13,12 @@ Import existing Magpie data [on first launch](MIGRATION.en.md#choose-a-data-dire
 
 Open **设置 → 备份与恢复** (Backup and restore) and click **立即备份**. Local snapshots exclude provider and gateway keys. To include transferable sign-ins, enable **备份登录状态** under **备份设置** and keep the snapshot passphrase safe.
 
-**A local snapshot restores all the settings it contains.** Find the snapshot by date in **快照记录** and click **预览与恢复**. Check the contents and any plugins to install, then choose **恢复此快照**. Relayouter saves a copy first so you can roll back from **快照记录**. It skips sign-ins the current passphrase cannot unlock.
+A local snapshot restores all the settings it contains. Find it by date in **快照记录** and click **预览与恢复** to see the settings and any plugins to install. When you click **恢复此快照**, Relayouter saves a copy of the current settings first so you can roll back from **快照记录**. It skips sign-ins the current passphrase cannot unlock.
 
 ### Move to another computer
 
 1. On the old computer, choose **导出加密备份**. Select **包含供应商、网关等密钥** to include provider and gateway keys. Usage history and transferable sign-ins have separate checkboxes. Set a passphrase and save the file.
-2. On the new computer, click **导入加密备份**, enter the passphrase, preview the contents, and restore your selection. Reading or restoring sign-ins requires **发现订阅账号** under **设置 → 隐私与安全**. Check external plugin paths, project files, and system credentials separately.
+2. On the new computer, click **导入加密备份**, enter the passphrase, preview the contents, and restore your selection. Reading or restoring sign-ins requires **发现订阅账号** under **设置 → 隐私与安全**. Make sure external plugin paths, project files, and system credentials work on the new computer.
 3. Check the accounts under **供应商**, then [connect your clients](USAGE.en.md#connect-a-client) and [verify a request](USAGE.en.md#verify-a-request).
 
 <a name="missing-requests"></a>
@@ -37,7 +37,7 @@ Open **设置 → 备份与恢复 → 远端同步**. Before saving a connection
 | Azure Blob | Paste the complete container SAS URL into **SAS 或账户密钥**, or enter the container URL and account key separately. |
 
 1. Click **配置同步**. Enter the service credentials and a separate sync passphrase. Use the same sync passphrase on every computer connecting to this destination.
-2. Review the scope, including keys, transferable sign-ins, and redacted conversation titles. Select **确认保存在本机** and click **仅保存配置**. Relayouter saves the credentials and sync passphrase locally.
+2. Choose what to sync, paying particular attention to keys, transferable sign-ins, and redacted conversation titles. Selecting **确认保存在本机** and clicking **仅保存配置** saves the credentials and sync passphrase locally.
 3. The default is manual two-way sync. On each computer, click **同步预览** and check each transfer direction before syncing.
 
 **从远端恢复** replaces local settings after saving an encrypted copy. If an undo record exists, you can undo the most recent configuration restore or sync. Undoing a remote restore excludes sign-ins.
@@ -61,9 +61,7 @@ Installed and portable builds configured with the official feed check GitHub Rel
 - **Manual update required.** Take a snapshot and quit with `Ctrl+Q`. Run the new installer for the same architecture. For a portable copy, back up the folder, keep `data` and `portable.txt`, and extract the entire new ZIP into the original directory.
 - **Crash on first launch after updating.** If the app wrote its startup marker and exited before desktop initialization finished, the next launch attempts to restore the previous version and skip the faulty one. If recovery fails, follow the prompt to retrieve the program from `.relayouter-previous`. Restore settings from the earlier snapshot if needed.
 
-<!-- github-only -->
-Check versions and assets on [GitHub Releases](https://github.com/KHWLGH/Relayouter/releases).
-<!-- /github-only -->
+[GitHub Releases](https://github.com/KHWLGH/Relayouter/releases) lists versions and their files.
 
 ### Release history and licenses
 
@@ -80,7 +78,7 @@ Under **开源许可**, click the component name at the top. Enter `Magpie`, `My
 Before uninstalling, [switch clients back to Magpie](MIGRATION.en.md#switch-back-to-magpie) or restore their previous settings so they no longer send requests to the inactive gateway.
 
 - **From the main window** — In **Agents**, select the client and click **断开接入** (Disconnect). Review and confirm the changes, then quit. This works for both installed and portable copies.
-- **During uninstall** — Start the uninstall from **Installed apps** in Windows and choose **打开 Relayouter 检查接入**. For each client in the review window, click **预览恢复** (Preview restore), check the files and settings, and confirm **断开接入**. If a file changed, scan and preview again. Close the window to continue uninstalling.
+- **During uninstall** — Start the uninstall from **Installed apps** in Windows and choose **打开 Relayouter 检查接入**. For each client, click **预览恢复** (Preview restore) to see the affected files and settings, then click **断开接入**. If a file changed, scan and preview again. Close the window to continue uninstalling.
 
 Restore the original URL, key, and model in each manually configured app. Reopen the clients and check their connections.
 

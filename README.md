@@ -1,62 +1,71 @@
-<!-- github-only -->
 <div align="center">
-  <img src="assets/relayouter.png" width="76" alt="Relayouter" />
-<!-- /github-only -->
+  <img src="assets/relayouter.png" width="88" alt="Relayouter" />
 
 # Relayouter
 
-**在 Windows 托盘切换 AI 模型，在一个窗口查清每次请求的用量和耗时。**
+基于 [Magpie](https://github.com/yetone/magpie) 的原生桌面客户端，集中管理 AI 模型、账号和用量。
 
-<!-- github-only -->
-[![Windows CI](https://img.shields.io/github/actions/workflow/status/KHWLGH/Relayouter/ci.yml?branch=main&label=Windows%20CI&style=flat-square)](https://github.com/KHWLGH/Relayouter/actions/workflows/ci.yml)
-[![MIT](https://img.shields.io/badge/License-MIT-475569?style=flat-square)](LICENSE)
-<!-- /github-only -->
+  <p>
+    <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/Version-0.1.0-2563EB?style=flat-square&amp;labelColor=1E293B" alt="版本 0.1.0" /></a>
+    <a href="https://github.com/KHWLGH/Relayouter/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/KHWLGH/Relayouter/ci.yml?style=flat-square&amp;labelColor=1E293B&amp;branch=main&amp;label=CI&amp;logo=githubactions&amp;logoColor=white" alt="双架构构建与测试" /></a>
+    <a href="https://github.com/KHWLGH/Relayouter/issues"><img src="https://img.shields.io/github/issues/KHWLGH/Relayouter?style=flat-square&amp;labelColor=1E293B&amp;label=Issues&amp;color=0F766E" alt="待处理的 GitHub 议题" /></a>
+    <a href="https://github.com/KHWLGH/Relayouter/releases"><img src="https://img.shields.io/github/downloads/KHWLGH/Relayouter/total?style=flat-square&amp;labelColor=1E293B&amp;label=Downloads&amp;color=059669&amp;logo=github&amp;logoColor=white" alt="GitHub 发布附件累计下载量" /></a>
+    <a href="https://github.com/KHWLGH/Relayouter"><img src="https://img.shields.io/github/stars/KHWLGH/Relayouter?style=flat-square&amp;labelColor=1E293B&amp;label=Stars&amp;color=D97706&amp;logo=github&amp;logoColor=white" alt="GitHub Star 数" /></a>
+    <br />
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-475569?style=flat-square&amp;labelColor=1E293B" alt="MIT 许可" /></a>
+    <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/KHWLGH/Relayouter?style=flat-square&amp;labelColor=1E293B&amp;label=Go&amp;color=087EA4&amp;logo=go&amp;logoColor=white" alt="Go 版本" /></a>
+    <a href="https://github.com/egoist/mygo/tree/v0.11.1"><img src="https://img.shields.io/badge/MyGo-v0.11.1-4F46E5?style=flat-square&amp;labelColor=1E293B" alt="MyGo v0.11.1" /></a>
+    <a href="https://github.com/yetone/magpie/releases/tag/v0.1.8124"><img src="https://img.shields.io/badge/Magpie-v0.1.8124-0F766E?style=flat-square&amp;labelColor=1E293B" alt="Magpie v0.1.8124" /></a>
+    <a href="docs/USAGE.md#安装与启动"><img src="https://img.shields.io/badge/Arch-x64%20%7C%20ARM64-475569?style=flat-square&amp;labelColor=1E293B" alt="支持 x64 和 ARM64" /></a>
+  </p>
 
-[快速上手](docs/USAGE.md) · [从 Magpie 迁移](docs/MIGRATION.md) · [使用手册](docs/README.md) · [更新日志](CHANGELOG.md) · [English](README.en.md)
-
-<!-- github-only -->
+  <p>
+    <strong>简体中文</strong> · <a href="README.en.md">English</a> |
+    <a href="https://github.com/KHWLGH/Relayouter/releases">下载安装</a>&nbsp;
+    <a href="docs/USAGE.md">快速上手</a>
+    <br />
+    <a href="docs/README.md">使用手册</a>&nbsp;
+    <a href="docs/MIGRATION.md">迁移指南</a>&nbsp;
+    <a href="docs/PERFORMANCE.md">性能实测</a>&nbsp;
+    <a href="CHANGELOG.md">更新日志</a>
+  </p>
 </div>
-<!-- /github-only -->
 
-Relayouter 0.1.0 内置 [Magpie](https://github.com/yetone/magpie) v0.1.8124 网关。Claude Code、Codex、OpenCode、Gemini CLI 等客户端可以共用订阅账号、API 密钥和本地模型。你可以为每个客户端单独选模型，也可以让它们共用一套路由规则。
+通过内置的本地网关，Claude Code、OpenCode、Codex、Gemini CLI 和 Antigravity CLI 等客户端可以共用订阅账号、API 密钥和本地模型。在系统托盘就能切换模型、调整推理强度和查看剩余额度。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png" />
   <img src="docs/screenshots/overview-light.png" width="100%" alt="用量概览，按小时对比今天和昨天的 Token 用量，右侧显示模型占比，下方显示账号剩余额度" />
 </picture>
 
-## 原生窗口与本地索引
+## 主要功能
 
-[MyGo](https://github.com/egoist/mygo) 使用 GPU 绘制主窗口和托盘面板，网页插件按需加载 WebView2。导入历史时可以先看用量预览。SQLite 索引建好后，按 `Ctrl+G` 可在请求列表中带着筛选条件跳页。
+- [模型与路由](docs/ROUTING.md)　为每个客户端单独选模型，或共用路由组。支持多账号轮询、按请求内容选模型和故障转移。
+- [用量统计](docs/ACTIVITY.md)　按客户端、供应商或模型查看 Token 用量和预估费用。授权后也能统计本机会话中的直连请求。
+- [请求历史](docs/ACTIVITY.md#定位慢请求)　按首字耗时和实测输出速度筛选慢请求，查看网关每次转发的去向和结果。
+- [会话管理](docs/ACTIVITY.md#搜索和导出会话)　搜索对话正文，导出 Markdown，或在其他支持的客户端中继续会话。
+- [资源库](docs/WORKSPACE.md)　按客户端或项目分配技能、指令集和 MCP 服务。
 
-我们在同一台 Windows x64 电脑上用 1 万条模拟请求做了三轮测试。与 Magpie v0.1.8124 默认模式相比，Relayouter 0.1.0 发布候选版显示用量预览的中位耗时缩短约 **54%**，整轮平均私有工作集减少约 **42%**。
+## 与 Magpie 的关系
 
-| 测量项目 | Relayouter | Magpie 默认 |
-| --- | ---: | ---: |
-| 启动到用量数字首次匹配 | **0.63 秒** | 1.37 秒 |
-| 点击「请求」到首屏匹配 | **33 毫秒** | 228 毫秒 |
-| 托盘、开窗、隐藏和恢复的平均私有工作集 | **51.9 MiB** | 88.9 MiB |
+Relayouter 0.1.0 内置 Magpie v0.1.8124 网关，无需另装 Magpie。已有的配置和用量记录可以[导入为副本](docs/MIGRATION.md)。发行版移除了上游的产品统计上报和推广请求。
 
-工具比对屏幕像素，预览出现时索引可能仍在构建。[查看首次建库、轻量模式与完整测试方法](docs/PERFORMANCE.md)
+Relayouter 通过 [MyGo](https://github.com/egoist/mygo) 在 GPU 上原生绘制主窗口和托盘面板，网页插件按需加载 WebView2。导入历史记录时，用量页可以先显示当天的请求数。本地 SQLite 索引建好后，在请求列表中按 `Ctrl+G` 跳页会保留当前筛选条件。
 
-## 日常使用
+在同一台电脑上用 1 万条模拟请求测试了三轮。从启动到用量页首次显示当天的请求数，Relayouter 的中位耗时为 0.63 秒，Magpie 默认模式为 1.37 秒。
 
-- **[从托盘换模型](docs/ROUTING.md#从托盘切换模型)**　选中客户端即可调整主模型和推理强度，查看剩余额度。路由组可在限流时切换到备用模型。
-- **[查清哪一步慢](docs/ACTIVITY.md#定位慢请求)**　按首字耗时或实测输出速度筛选请求，核对实际回复的模型和每次转发结果。
-- **[核对用量与费用](docs/ACTIVITY.md)**　按客户端、模型或供应商查看明细。授权后还可统计本机会话中绕过网关的请求。
-- **[跨客户端继续会话](docs/ACTIVITY.md#在其他客户端继续会话)**　搜索本地对话，导出 Markdown，或在另一个支持的客户端中继续。
-- **[管理本地资源](docs/WORKSPACE.md)**　按项目或客户端分配技能、指令集和 MCP 服务。
-
-Relayouter 构建时移除了上游产品统计上报和推广请求。[与 Magpie 的区别](docs/COMPARISON.md) · [联网与隐私](docs/REFERENCE.md#联网与隐私)
+[功能与兼容性对照](docs/COMPARISON.md) · [性能实测](docs/PERFORMANCE.md) · [联网与隐私](docs/REFERENCE.md#联网与隐私)
 
 ## 开始使用
 
-支持 Windows x64 和 ARM64，界面为简体中文。安装版运行 `*-setup.exe`，便携版解压 `*-portable.zip` 后打开 `Relayouter.exe`。
+目前支持 Windows x64 和 ARM64，界面为简体中文。安装版运行 `*-setup.exe`，便携版解压 `*-portable.zip` 后打开 `Relayouter.exe`。
 
-在「供应商」添加账号或密钥并勾选模型，然后在「Agents」中为客户端选择主模型。已有 Magpie 配置时，可以先[导入副本](docs/MIGRATION.md)。支持自定义 API 地址的应用也可[手动接入](docs/GATEWAY.md)。
+在「供应商」添加 API 密钥、登录订阅或连接本地服务，勾选模型后到「Agents」为客户端选择主模型。[快速上手](docs/USAGE.md)介绍了接入和验证步骤。
 
-<!-- github-only -->
-[版本与安装包](https://github.com/KHWLGH/Relayouter/releases) · [从源码构建](docs/DEVELOPMENT.md) · [参与贡献](CONTRIBUTING.md) · [报告安全问题](SECURITY.md)
-<!-- /github-only -->
+支持自定义 API 地址的应用和脚本也可以[手动连接网关](docs/GATEWAY.md)。
+
+[从源码构建](docs/DEVELOPMENT.md) · [参与贡献](CONTRIBUTING.md) · [报告安全问题](SECURITY.md)
+
+---
 
 [MIT 许可](LICENSE) · [Magpie 声明](LICENSE-Magpie) · [MyGo 声明](LICENSE-MyGo)

@@ -2,22 +2,18 @@
 
 # Quick start
 
-Start with a model and a client, then send a message to verify the connection. To view usage from existing direct requests, go straight to [local session permissions](ACTIVITY.en.md#track-direct-requests).
+You need one available model to connect a client. If your client records usage locally, [grant access to its session files](ACTIVITY.en.md#track-direct-requests) to track direct requests. The client can keep its existing configuration.
 
 ## Install and start
 
 Check **Settings → System → About → System type** in Windows. Choose a package labeled `windows-amd64` for x64 or `windows-arm64` for ARM64.
 
-<!-- github-only -->
 [View GitHub Releases](https://github.com/KHWLGH/Relayouter/releases)
-<!-- /github-only -->
-
-Once you have the package, follow the steps for your file type.
 
 - **Installer** — Run `*-setup.exe` and open Relayouter from the Start menu. The default install folder is `%LOCALAPPDATA%\Programs\Relayouter`. Settings live separately in your [application data folder](REFERENCE.en.md#local-files).
 - **Portable** — Extract the entire `*-portable.zip` into its own writable folder. Leave `portable.txt` in place and open `Relayouter.exe`. To move the app, press `Ctrl+Q` to quit and move the entire folder, including `data`.
 
-If Relayouter asks you to choose a data directory on first launch, [check the Magpie source](MIGRATION.en.md#choose-a-data-directory). After importing existing models, skip to [connecting your client](#connect-a-client).
+On first launch, the installed app prompts you to [choose a data directory](MIGRATION.en.md#choose-a-data-directory) if it detects Magpie data. If you import your models, continue to [Connect a client](#connect-a-client).
 
 ## Add a model
 

@@ -1,10 +1,8 @@
-[← Relayouter](../README.md) · [English](README.en.md) · [更新日志](../CHANGELOG.md)
+[Relayouter 项目首页](../README.md) · [English](README.en.md) · [更新日志](../CHANGELOG.md)
 
-# 使用手册
+# Relayouter 0.1.0 使用手册
 
-第一次使用 Relayouter 0.1.0？从[安装与启动](USAGE.md#安装与启动)开始。已有 Magpie 配置时，先[选择数据目录](MIGRATION.md#选择数据目录)。
-
-[接入客户端](USAGE.md#接入客户端) · [统计直连用量](ACTIVITY.md#统计直连用量) · [在其他客户端继续会话](ACTIVITY.md#在其他客户端继续会话)
+[快速上手](USAGE.md) · [从 Magpie 迁移](MIGRATION.md) · [统计直连用量](ACTIVITY.md#统计直连用量) · [在其他客户端继续会话](ACTIVITY.md#在其他客户端继续会话)
 
 ## 接入与路由
 
@@ -20,7 +18,6 @@
 ## 设置与维护
 
 - [设置与快捷键](REFERENCE.md)　窗口、托盘、通知、联网行为和本机文件
-- [从 Magpie 迁移](MIGRATION.md)　导入副本、共用目录和切回 Magpie
 - [备份、同步与更新](MAINTENANCE.md)　换电脑、多设备同步、更新和卸载
 
 ## 故障排查
@@ -37,8 +34,6 @@
 
 [与 Magpie 的区别](COMPARISON.md) · [性能测试](PERFORMANCE.md) · [恢复客户端原配置](USAGE.md#恢复原配置) · [切回 Magpie](MIGRATION.md#切回-magpie)
 
-<!-- github-only -->
 [开发与发布](DEVELOPMENT.md) · [参与贡献](../CONTRIBUTING.md)
-<!-- /github-only -->
 
-安装版和便携版的离线手册目录位于程序旁的 `Relayouter-Guide/docs/README.md`。截图使用示例数据。
+安装版和便携版均附带离线手册。打开程序目录下的 `Relayouter-Guide/README.md`，可以离线阅读各章和更新日志。截图使用示例数据。项目首页、开发资料和测试样本需要联网查看。

@@ -2,7 +2,7 @@
 
 # Providers and accounts
 
-Sign in with a subscription, add an API key, or connect a local server. Then [enable models](#enable-models). Several clients can share a provider.
+Several clients can share a provider. Sign in with a subscription, add an API key, or connect a local server, then [enable models](#enable-models) under **可用模型**.
 
 ## Sign in with a subscription
 
@@ -55,9 +55,9 @@ Keep required path prefixes such as `/proxy/v1`. Use **更多地址** to enter d
 
 ![Custom provider form with a protocol selector, API URL, key, and probe](screenshots/edit-provider.png)
 
-If you are unsure which protocol to use, open **协议探测** (Probe protocol), enter a model ID, and click **开始探测**. The probe may send requests over several protocols. The provider may charge for each request. To test several models, separate their IDs with commas and click **逐个探测**. System One accepts one model per probe.
+Enter a model ID under **协议探测** (Protocol detection) and click **开始探测**. Relayouter may try several protocols, and the provider may charge for each request. To test multiple models, separate their IDs with commas and click **逐个探测**. System One accepts one model per probe.
 
-For separate proxies, press `Ctrl+K` in the main window and search for **代理管理**.
+Press `Ctrl+K` in the main window and search for **代理管理** to configure a separate proxy for each service.
 
 ## Enable models
 
@@ -86,9 +86,9 @@ Under **供应商 → 上游密钥** (Provider keys), open **更多** to test or
 
 **逐把测试** calls the provider with each enabled key. **测试匹配** tests only enabled keys in the filtered results.
 
-Right-click a key and choose **临时停用** to pause it for 1, 4, 12, or 24 hours. If you pause the preferred key, the next enabled key becomes preferred. The old key returns as a backup. If only one key is enabled, enable another first or use the clock beside the provider to pause the entire provider.
+Right-click a key and choose **临时停用** to pause it for 1, 4, 12, or 24 hours. Pausing the preferred key makes the next enabled key the preferred one. The original key becomes a fallback when the pause ends. If only one key is enabled, enable another first or use the clock beside the provider to pause the entire provider.
 
-To pin a client to a key or subscription, open **路由与权限 → 可用 Agent**. Select **跟随路由策略** to resume automatic selection. For manually connected apps, set the account scope on the [gateway key](GATEWAY.en.md#restrict-access).
+Under **路由与权限 → 可用 Agent**, assign a key or subscription to a client. Select **跟随路由策略** to resume automatic selection. For manually connected apps, set the account scope on the [gateway key](GATEWAY.en.md#restrict-access).
 
 ## Balances and budgets
 

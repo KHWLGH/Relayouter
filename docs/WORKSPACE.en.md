@@ -14,7 +14,7 @@ Checked icons next to **代码审查** (Code review) indicate global assignments
 
 ### Enable a skill for one project
 
-In the screenshot, **测试报告** (Test reports) has no global assignments. Leave those icons unchecked to enable the skill for a single repository.
+To assign **测试报告** (Test reports) to a single repository, leave the global assignment icons unchecked.
 
 1. Enter the local repository path under **资源库 → 项目 → 添加项目**.
 2. Return to the skill list. On the **测试报告** row, click the assignment button just left of the ellipsis. Select the repository under **项目分配**.
@@ -32,7 +32,9 @@ If a server is missing, check that the client supports its connection method, th
 
 ## Sync and restore resources
 
-Click **同步分配** in **资源库**, or **查看并同步** when local changes are detected. **Sync covers the entire library, including resources outside the current filter.** Review file and worktree changes before clicking **同步**. If files changed after the preview, click **重新检查**. Pause background sync under **设置 → 通用 → 资源库后台同步**.
+Click **同步分配** in **资源库**, or select **查看并同步** when Relayouter detects local changes.
+
+**Sync covers the entire library**, including resources outside the current filter. Review file and worktree changes before clicking **同步**. If files changed after the preview, click **重新检查**. You can pause background sync under **设置 → 通用 → 资源库后台同步**.
 
 Recover deleted skills and servers under **资源库 → 回收站**. Select the resources and assignments, resolve any filename conflicts, and confirm. Restore memories from **记忆 → 已归档**. Conversations have their own trash.
 
@@ -44,7 +46,7 @@ Find a page under **作品**. Click a version to preview it. **打开** at the t
 
 ![An artifact with three versions and controls to open or share it](screenshots/works.png)
 
-1. Click **分享** and check the destination under **在线分享**. For self-hosting, set **分享服务器** first.
+1. Click **分享**. The destination appears under **在线分享**. For a self-hosted service, enter the address under **分享服务器**.
 2. Select **发布最新版本**, review the version and contents, then click **确认上传并发布**. The upload includes the title, summary, page files, attachments, and any database contents used by that version.
 3. **Anyone with the link can access a new online share by default.** To restrict access, set the audience and members under **管理访问权限** before distributing the link.
 
@@ -54,7 +56,7 @@ For access on the current network, choose **开启局域网分享**. Anyone on t
 
 ## Review plugin permissions
 
-Third-party plugins imported from Magpie and their automatic updates are disabled by default. Under **插件**, press `Ctrl+F` to search by plugin, page, or panel. Open **权限与恢复**, find the plugin, and click **管理** to review data access, external links, and automatic updates.
+Relayouter disables third-party plugins imported from Magpie and their automatic updates by default. In **插件**, press `Ctrl+F` to search for a plugin, page, or panel. Find the plugin in **权限与恢复** and click **管理** to review page access, external links, and automatic updates.
 
 Page permissions cover only the local read APIs and external links available to pages and panels. Plugin hosts and local services can still access the network. To stop a local service or Bun hook, disable the entire plugin.
 

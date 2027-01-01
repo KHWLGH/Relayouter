@@ -1,10 +1,8 @@
-[← Relayouter](../README.en.md) · [简体中文](README.md) · [Changelog](../CHANGELOG.md)
+[Relayouter on GitHub](../README.en.md) · [简体中文](README.md) · [Changelog](../CHANGELOG.md)
 
-# User guide
+# Relayouter 0.1.0 user guide
 
-New to Relayouter 0.1.0? Start with [installation](USAGE.en.md#install-and-start). If you use Magpie, [choose how to store your data](MIGRATION.en.md#choose-a-data-directory) first.
-
-[Connect a client](USAGE.en.md#connect-a-client) · [Track direct requests](ACTIVITY.en.md#track-direct-requests) · [Continue in another client](ACTIVITY.en.md#continue-in-another-client)
+[Quick start](USAGE.en.md) · [Migrate from Magpie](MIGRATION.en.md) · [Track direct requests](ACTIVITY.en.md#track-direct-requests) · [Continue in another client](ACTIVITY.en.md#continue-in-another-client)
 
 The app uses Simplified Chinese. The guide keeps the labels you’ll see on screen.
 
@@ -22,7 +20,6 @@ The app uses Simplified Chinese. The guide keeps the labels you’ll see on scre
 ## Settings and maintenance
 
 - [Settings and shortcuts](REFERENCE.en.md) — Window and tray controls, notifications, network activity, and local files
-- [Migrate from Magpie](MIGRATION.en.md) — Import a copy, share a folder, or switch back
 - [Backups, sync, and updates](MAINTENANCE.en.md) — Moving to a new computer, syncing devices, updating, and uninstalling
 
 ## Troubleshooting
@@ -39,8 +36,6 @@ If you [report an issue](https://github.com/KHWLGH/Relayouter/issues), remove ke
 
 [Compare with Magpie](COMPARISON.en.md) · [Performance tests](PERFORMANCE.en.md) · [Restore a client](USAGE.en.md#restore-a-client) · [Switch back to Magpie](MIGRATION.en.md#switch-back-to-magpie)
 
-<!-- github-only -->
 [Build and release](DEVELOPMENT.en.md) · [Contribute](../CONTRIBUTING.en.md)
-<!-- /github-only -->
 
-Both packages include the offline guide. Open `Relayouter-Guide/docs/README.en.md` next to the app. Screenshots use sample data.
+Open `Relayouter-Guide/README.en.md` next to the app to read the guide and release notes offline. Both packages include screenshots with sample data. The project homepage, developer resources, and benchmark samples require an internet connection.

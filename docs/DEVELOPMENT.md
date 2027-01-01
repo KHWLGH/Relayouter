@@ -22,7 +22,7 @@ go list -m github.com/egoist/mygo github.com/yetone/magpie
 | 命令 | 用途 |
 | --- | --- |
 | `.\build.ps1 -Task Build` | 构建本机架构的桌面程序 |
-| `.\build.ps1 -Task Check` | 检查 Go 格式、模块依赖，运行静态分析和测试，覆盖主模块、窗口适配和更新工具 |
+| `.\build.ps1 -Task Check` | 验证离线手册导出，检查 Go 格式和模块依赖，为主模块、窗口适配和更新工具运行静态分析与测试 |
 | `.\build.ps1 -Task Background` | 在内存和隐藏窗口中验证界面、托盘和快捷键 |
 | `.\build.ps1 -Task Smoke` | 构建本机程序，验证启动、迁移、端口、网关、索引和更新 |
 | `.\build.ps1 -Task NativeTray` | 前台测试真实窗口、托盘面板和 Windows 右键菜单 |
@@ -151,11 +151,17 @@ go test -trimpath -tags nogui -timeout 22m -count=1 -run '^TestInstalledLedger$'
 
 ## 维护版本历史与图文指南
 
+[文档规范](../AGENTS.md)说明了中英文首页、手册和性能页各自的内容范围与检查方法。
+
 [CHANGELOG.md](../CHANGELOG.md) 首条二级标题决定默认版本。每个版本维护 `changelog/<版本号>/zh-CN.md` 和 `en-US.md`，沿用 [0.1.0 中文](../changelog/0.1.0/zh-CN.md)和[英文](../changelog/0.1.0/en-US.md)的标题日期、语言链接、正文顺序。客户端和更新清单共用双语说明。运行 `go test ./changelog` 检查索引和文件。
 
-在 [tools/guide.ps1](../tools/guide.ps1) 的 `$chapters` 中登记不含语言和扩展名的路径。每章提供 `NAME.md` 和 `NAME.en.md`，两版示例一致，英文保留中文按钮名。首页图片用 `docs/screenshots/`，章节用 `screenshots/`。仅在线内容放进 `<!-- github-only -->` 和 `<!-- /github-only -->` 之间。
+项目首页单独维护。离线手册的入口是 [docs/README.md](README.md) 和 [docs/README.en.md](README.en.md)。新增章节时，在 `docs/` 下创建 `NAME.md` 和 `NAME.en.md`，并在两版目录中添加链接。英文版保留中文按钮名。[导出脚本](../tools/guide.ps1)自动收集这一层的双语 Markdown 文件，开发指南除外。
 
-示例模型见 [previewProviders](../internal/desktop/preview_test.go)。更新截图后运行 `.\tools\guide.ps1`，在 `dist/Relayouter-Guide/` 核对两版的章节链接与图片。安装器、便携 ZIP 和更新包使用这份手册，另含 Go 许可和 `THIRD-PARTY.txt`。
+手册正文使用普通 Markdown 链接，截图路径写成 `screenshots/agents.png`。导出时，章节、截图和更新日志保留为本地文件，源码、开发指南等仓库链接指向对应的 GitHub 版本标签。已有网址保持不变。
+
+运行 `.\tools\guide.ps1` 后，从 `dist/Relayouter-Guide/README.md` 或 `README.en.md` 检查导航和图片。默认版本取自更新日志，`-Version` 可以指定其他版本。`-ListScreenshots` 会列出项目首页和手册引用的全部截图，示例模型见 [previewProviders](../internal/desktop/preview_test.go)。
+
+一次构建只导出一份手册，安装器、便携 ZIP 和更新包都使用这份内容，并附带 Go 许可和对应架构的 `THIRD-PARTY.txt`。
 
 ## 生成签名更新包
 

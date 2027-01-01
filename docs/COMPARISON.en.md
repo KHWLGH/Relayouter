@@ -4,7 +4,7 @@
 
 Relayouter 0.1.0 runs independently with the gateway from [Magpie v0.1.8124](https://github.com/yetone/magpie/releases/tag/v0.1.8124). This comparison covers the features and defaults of those two versions on Windows.
 
-## What carries over
+## Settings and data
 
 - **Providers, keys, and routing groups** are selected by default. Select **登录与账户状态** to include subscription sign-ins and **会话路由与账号亲和性** to preserve route and account choices for existing conversations.
 - **Clients and scripts** can keep their gateway URL if the original port is free. If you change ports, reconnect clients in **Agents** and [update manually entered URLs](GATEWAY.en.md#app-settings).
@@ -16,11 +16,11 @@ Relayouter 0.1.0 runs independently with the gateway from [Magpie v0.1.8124](htt
 | Feature | Magpie | Relayouter |
 | --- | --- | --- |
 | Window and tray panel | WebView2 | [MyGo](https://github.com/egoist/mygo) draws both. Web plugins load WebView2 on demand. |
-| Request history | Block indexes and cached results | A local SQLite index for paging and filtering |
+| Request history | Block indexes and cached results | Builds or updates a local SQLite index in the background at startup for paging and filtering |
 | [Slow requests](ACTIVITY.en.md#find-slow-requests) | Shows time to first token and output speed | Also filters by wait time or measured speed and charts the results |
 | CSV export | Time to first token and total time | Adds measured output speed and the estimated lower bound in separate columns |
 
-During a large import, you can preview usage while indexing continues in the background. See the [benchmarks](PERFORMANCE.en.md) for request history, opening from the tray, and restoring the main window.
+During the initial import, Relayouter can show today’s request count while it builds the index. It reuses the index after a restart and keeps the trend chart when you change pages with the same filters. The [benchmarks](PERFORMANCE.en.md) cover startup, restoring the window, initial indexing, and subsequent queries.
 
 ## Compatibility differences
 
@@ -35,6 +35,4 @@ During a large import, you can preview usage while indexing continues in the bac
 
 After you [import a copy](MIGRATION.en.md), the apps store their gateway data separately. Both can still modify the same client configuration. You can [switch back to Magpie](MIGRATION.en.md#switch-back-to-magpie) or [restore the original client settings](USAGE.en.md#restore-a-client).
 
-<!-- github-only -->
 For implementation details, see [compatibility coverage](DEVELOPMENT.en.md#compatibility-coverage), the [request index](../internal/stats/index.go), [build adaptations](../internal/enginebuild/main.go), and [packaged tests](../internal/backend/packaged_test.go).
-<!-- /github-only -->

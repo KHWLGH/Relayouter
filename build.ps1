@@ -201,8 +201,7 @@ function Write-ReleasePackage($payload) {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $base = "$release/Relayouter-$Version-windows-$targetArch"
     $guide = "$payload/Relayouter-Guide"
-    & "$PSScriptRoot/tools/guide.ps1" -OutputRoot $payload
-    Copy-Item -LiteralPath "$goRoot/LICENSE" -Destination "$guide/LICENSE-Go"
+    Copy-Item -LiteralPath "$work/Relayouter-Guide" -Destination $guide -Recurse
     Copy-Item -LiteralPath "$work/THIRD-PARTY.txt" -Destination $guide
     [IO.File]::WriteAllText("$payload/.mygo-files", "Relayouter-Guide`nRelayouter.exe`n")
 
@@ -324,7 +323,11 @@ try {
     New-PackedMagpie $work $magpieDir
     $packedArgs = @('-mod=readonly', "-modfile=$work/go.mod", "-overlay=$work/overlay.json")
     $goRoot = Invoke-Go env GOROOT
+    if ($package -or $Task -eq 'Check') {
+        & "$PSScriptRoot/tools/guide.ps1" -OutputRoot $work -Version $Version
+    }
     if ($package) {
+        Copy-Item -LiteralPath "$goRoot/LICENSE" -Destination "$work/Relayouter-Guide/LICENSE-Go"
         $release = (New-Item -ItemType Directory -Path "$work/release").FullName
         if ($sign) { $signed = (New-Item -ItemType Directory -Path "$work/signed").FullName }
         if (!$SkipInstaller) {

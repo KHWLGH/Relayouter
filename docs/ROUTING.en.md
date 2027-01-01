@@ -42,7 +42,7 @@ Manually connected apps can find groups starting with `auto/` in [the model list
 
 ## Create a routing group
 
-To have a backup when the preferred model hits a rate limit, [enable both models](PROVIDERS.en.md#enable-models) at their providers.
+An ordered group can switch to a fallback model when the preferred model hits a rate limit. [Enable both models](PROVIDERS.en.md#enable-models) under **供应商**.
 
 1. Under **供应商 → 路由组**, click **新建路由组** or **创建第一个路由组**. Enter a name. Leave the ID blank to generate one from the name.
 2. Use **添加成员** to add your preferred model first and the backup second. Set **路由策略** to **按顺序** (In order) and save.
@@ -65,7 +65,7 @@ For **会话亲和性** (Session affinity), choose **同一会话** to keep a co
 
 ## Route by content
 
-For example, give a vision model priority for requests with screenshots.
+A routing rule can give a vision model priority for requests that include screenshots.
 
 1. In a group you created, find **条件路由** under **成员与优先级** and click **添加规则**.
 2. Select **优先使用**, choose a vision model, check **带图片**, and click **保存规则**.
@@ -75,7 +75,7 @@ For example, give a vision model priority for requests with screenshots.
 
 All conditions in a rule must match. For long text to trigger a switch independently, add a separate rule with only **Token 至少**. When several **优先使用** rules match, the first gets priority. Use the arrows to reorder rules.
 
-Limit a rule by client (**仅限 Agent**), time (**限定时段**), or project (**项目目录**). Directory matching requires the client to send a working directory. To take a member out of rotation at certain times, add a **暂停使用** rule.
+Limit a rule by client (**仅限 Agent**), time (**限定时段**), or project (**项目目录**). Directory matching requires the client to send its working directory. A **暂停使用** rule takes a member out of rotation during specific hours.
 
 ## Set fallback models
 
@@ -92,7 +92,9 @@ Select a gateway record under **用量 → 请求** and click **路由** (Route)
   <img src="screenshots/trace-wide.png" alt="A Codex request with two attempts, a rate limit and a successful reply" />
 </picture>
 
-The first attempt returned HTTP 429 and the next member answered with HTTP 200. **上游尝试** lists the model, status, and duration of each attempt. The title shows the requested model, **改用** explains the switch, and the card on the right shows which model answered. **计费模型**, when present, determines the cost estimate.
+The first attempt hit a rate limit (HTTP 429). The gateway switched to the next model in the group, which responded successfully (HTTP 200). **上游尝试** lists the model, status, and duration of each attempt.
+
+The title shows the model the client requested. **改用** explains the switch, and the card on the right shows which model answered. When **计费模型** is present, Relayouter uses that model’s price to estimate the cost.
 
 Under **网关 → 请求路由**, press `Ctrl+F` to search by model, provider, client, or group. For a known request, type `#` followed by the number. Use **历史** to find older records by date, or **… → 模型替换** to filter for model changes.
 
