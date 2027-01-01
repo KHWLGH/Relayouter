@@ -17,6 +17,7 @@ A native desktop app for managing AI models, accounts, and usage, built on [Magp
     <a href="https://github.com/egoist/mygo/tree/v0.11.1"><img src="https://img.shields.io/badge/MyGo-v0.11.1-4F46E5?style=flat-square&amp;labelColor=1E293B" alt="MyGo v0.11.1" /></a>
     <a href="https://github.com/yetone/magpie/releases/tag/v0.1.8124"><img src="https://img.shields.io/badge/Magpie-v0.1.8124-0F766E?style=flat-square&amp;labelColor=1E293B" alt="Magpie v0.1.8124" /></a>
     <a href="docs/USAGE.en.md#install-and-start"><img src="https://img.shields.io/badge/Arch-x64%20%7C%20ARM64-475569?style=flat-square&amp;labelColor=1E293B" alt="x64 and ARM64 support" /></a>
+    <a href="https://linux.do/"><img src="https://img.shields.io/badge/LINUX%20DO-Community-0F172A?style=flat-square&amp;labelColor=1E293B&amp;logo=linux&amp;logoColor=white" alt="LINUX DO Community" /></a>
   </p>
 
   <p>
@@ -65,6 +66,11 @@ In **供应商** (Providers), add an API key, sign in to a subscription, or conn
 Apps and scripts that accept a custom API URL can also [connect to the gateway manually](docs/GATEWAY.en.md).
 
 [Build from source](docs/DEVELOPMENT.en.md) · [Contribute](CONTRIBUTING.en.md) · [Report a security issue](SECURITY.en.md)
+
+## Community
+
+- Thanks to everyone at [LINUX DO](https://linux.do/). Join the community to share how you use Relayouter and exchange configuration tips.
+- Report bugs or request features in [GitHub Issues](https://github.com/KHWLGH/Relayouter/issues).
 
 ---
 

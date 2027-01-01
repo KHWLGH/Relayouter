@@ -17,6 +17,7 @@
     <a href="https://github.com/egoist/mygo/tree/v0.11.1"><img src="https://img.shields.io/badge/MyGo-v0.11.1-4F46E5?style=flat-square&amp;labelColor=1E293B" alt="MyGo v0.11.1" /></a>
     <a href="https://github.com/yetone/magpie/releases/tag/v0.1.8124"><img src="https://img.shields.io/badge/Magpie-v0.1.8124-0F766E?style=flat-square&amp;labelColor=1E293B" alt="Magpie v0.1.8124" /></a>
     <a href="docs/USAGE.md#安装与启动"><img src="https://img.shields.io/badge/Arch-x64%20%7C%20ARM64-475569?style=flat-square&amp;labelColor=1E293B" alt="支持 x64 和 ARM64" /></a>
+    <a href="https://linux.do/"><img src="https://img.shields.io/badge/LINUX%20DO-%E7%90%86%E6%83%B3%E5%9E%8B%E7%A4%BE%E5%8C%BA-0F172A?style=flat-square&amp;labelColor=1E293B&amp;logo=linux&amp;logoColor=white" alt="LINUX DO 社区" /></a>
   </p>
 
   <p>
@@ -65,6 +66,11 @@ Relayouter 通过 [MyGo](https://github.com/egoist/mygo) 在 GPU 上原生绘制
 支持自定义 API 地址的应用和脚本也可以[手动连接网关](docs/GATEWAY.md)。
 
 [从源码构建](docs/DEVELOPMENT.md) · [参与贡献](CONTRIBUTING.md) · [报告安全问题](SECURITY.md)
+
+## 社区交流
+
+- 感谢 [LINUX DO](https://linux.do/) 社区的佬友们。欢迎大家在社区分享 Relayouter 的使用心得和配置技巧。
+- 遇到问题或有功能建议，可以在 [GitHub Issues](https://github.com/KHWLGH/Relayouter/issues) 提交反馈。
 
 ---
 
