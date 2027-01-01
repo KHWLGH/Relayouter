@@ -161,7 +161,17 @@ func TestGroupBrowserAndPlanPrivacy(t *testing.T) {
 	if matches := v.indexes(25, text); v.page != 0 || !slices.Equal(matches, []int{19}) {
 		t.Fatal(matches)
 	}
-	plan := planLines([]gateway.PlanRow{{Weighed: gateway.Weighed{Provider: "p", Model: "m", Who: "private key", ID: "private", User: "private"}, Share: .5}, {Paused: true}}, false)
+	numbers := map[planSource]int{}
+	first := gateway.Weighed{Provider: "p", Model: "m", Kind: "key", Who: "private key", ID: "private", User: "private"}
+	second := first
+	second.ID = "private2"
+	g := provider.Group{}
+	g.SetMemberEffortMap("p/m", map[string]string{"high": "xhigh"})
+	plan := planLines([]gateway.PlanRow{{Weighed: first, Member: "p/m", Share: .5}, {Paused: true}, {Weighed: second, Member: "p/m#private"}}, false, g, numbers)
+	out := planLines([]gateway.PlanRow{{Weighed: second, Paused: true}}, true, g, numbers)
+	if !strings.Contains(plan[0].note, "high → xhigh") || !strings.Contains(plan[0].title, "密钥 1") || !strings.Contains(plan[2].title, "密钥 2") || out[0].title != plan[2].title {
+		t.Fatal(plan, out)
+	}
 	if strings.Contains(fmt.Sprint(plan), "private") || !strings.Contains(plan[0].note, "50.0%") || plan[1].note != "被规则暂停" {
 		t.Fatal(plan)
 	}

@@ -28,6 +28,7 @@ func (d *Dashboard) quotaDetails(q provider.SubscriptionQuota) {
 // for details, and never substitute a live reading for a past cycle.
 func (d *Dashboard) quotaEstimate(q provider.SubscriptionQuota, h *provider.QuotaHistory, span curveRange) {
 	title := d.CardName(q)
+	target, canCap := d.capTargets[allowance.CardID(q)]
 	d.Host.Prepare(title, func(ctx context.Context) (*core.Sheet, error) {
 		now := time.Now()
 		cards := []provider.SubscriptionQuota{q}
@@ -43,6 +44,12 @@ func (d *Dashboard) quotaEstimate(q provider.SubscriptionQuota, h *provider.Quot
 					widgets.Paragraph(c, "这段历史缺少可估算的完整窗口读数。")
 				}
 			} else {
+				if canCap {
+					widgets.SheetLink(c, capTitle, "账号默认与各窗口上限", func() { d.openCaps(q, target) })
+				}
+				if canSetAutoReset(q, target) {
+					widgets.SheetLink(c, automaticResetTitle, "Codex 用卡条件", func() { d.autoResetOptions(q, target) })
+				}
 				if p := d.Page; p != nil && q.User != "" {
 					account := stats.AccountID(q.Provider, q.User)
 					for _, g := range p.Accounts {

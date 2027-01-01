@@ -247,13 +247,8 @@ func (d *Manager) groupView(c *ui.Context, cat *ProviderCatalog) {
 				} else {
 					d.groupRules(c, original, g.Members)
 				}
-				widgets.LinkRow(c, "删除路由组", id, func() {
-					d.Host.Confirm("删除路由组", "移除 "+g.Name+"，并调整引用此组的任务。", "删除", func() error {
-						_, err := agent.DeleteGroup(id)
-						return err
-					})
-				})
 			}
+			widgets.SheetLink(c, "移除路由组", id, func() { d.reviewOneGroup(g, original) }).Disabled(busy)
 		})
 	})
 }
@@ -440,7 +435,8 @@ func (d *Manager) groupForm(cat *ProviderCatalog, id string, redactNew bool, dra
 		e.classifiers = memberChoices(cat, id, nil)
 	}
 	const labelWidth = 64
-	return &core.Sheet{Title: title, Back: draft != nil, CommitsParent: draft != nil, Dirty: e.dirty, Validate: e.validate, Body: func(c *ui.Context) {
+	var sheet *core.Sheet
+	sheet = &core.Sheet{Title: title, Back: draft != nil, CommitsParent: draft != nil, Dirty: e.dirty, Validate: e.validate, Body: func(c *ui.Context) {
 		g := &e.group
 		if draft != nil {
 			draft.review(c, original)
@@ -474,7 +470,7 @@ func (d *Manager) groupForm(cat *ProviderCatalog, id string, redactNew bool, dra
 			e.dynamicSettings(c)
 		}
 		e.poolHint(c)
-		e.members(c, labelWidth)
+		e.members(c, labelWidth, func() { e.editEfforts(d, sheet) })
 		widgets.Row(c, 34).MarginTop(12).Gap(12).Children(func() {
 			widgets.Label(c, "备注", 14, widgets.Body).Width(labelWidth)
 			widgets.Flex(providerInput(c, "备注", "选填", &g.Note))
@@ -493,4 +489,5 @@ func (d *Manager) groupForm(cat *ProviderCatalog, id string, redactNew bool, dra
 		}
 		return saveGroup(original, proposed, stored)
 	}, Success: func(id string) { d.GroupMenu = core.Collection{Selected: id}; d.SavedNotice("已保存路由组") }}
+	return sheet
 }

@@ -2,40 +2,14 @@ package widgets
 
 import (
 	"fmt"
-	"slices"
 	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 )
 
-// TrashSelection is scoped to a loaded snapshot and its visible filter.
-// Names can repeat across deletions. Only immutable deletion IDs are selected.
-type TrashSelection struct {
-	snapshot any
-	filter   [2]string
-	checked  map[string]bool
-	anchor   string
-	order    []string
-}
-
-func (s *TrashSelection) Bind(snapshot any, query, category string, count int, key func(int) string) {
-	filter := [2]string{query, category}
-	if s.snapshot != snapshot || s.filter != filter {
-		*s = TrashSelection{snapshot: snapshot, filter: filter, checked: make(map[string]bool)}
-	}
-	s.order = s.order[:0]
-	for i := range count {
-		s.order = append(s.order, key(i))
-	}
-}
-
-func (s *TrashSelection) Clear() bool {
-	had := len(s.checked) > 0
-	clear(s.checked)
-	s.anchor = ""
-	return had
-}
+// Select by immutable deletion ID, even when names repeat.
+type TrashSelection struct{ FilteredSelection }
 
 // Keep even large confirmations fully reviewable without rendering thousands
 // of rows. Only the worker advances processed while the sheet is busy.
@@ -76,37 +50,6 @@ func (r *TrashReview) Progress(title string, total int) func(*ui.Context) {
 		Meter(c, float64(n)/float64(max(total, 1)), 5)
 		c.After(150 * time.Millisecond)
 	}
-}
-
-func (s *TrashSelection) Count() int         { return len(s.checked) }
-func (s *TrashSelection) Has(id string) bool { return s.checked[id] }
-
-func (s *TrashSelection) All() {
-	s.Clear()
-	for _, id := range s.order {
-		s.checked[id] = true
-	}
-}
-
-func (s *TrashSelection) Pick(id string, on, span bool) {
-	set := func(k string) {
-		if on {
-			s.checked[k] = true
-		} else {
-			delete(s.checked, k)
-		}
-	}
-	if span && s.anchor != "" {
-		a, b := slices.Index(s.order, s.anchor), slices.Index(s.order, id)
-		if a >= 0 && b >= 0 {
-			for _, k := range s.order[min(a, b) : max(a, b)+1] {
-				set(k)
-			}
-			return
-		}
-	}
-	set(id)
-	s.anchor = id
 }
 
 func (s *TrashSelection) Checkbox(c *ui.Context, id, name string) {

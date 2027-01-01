@@ -90,6 +90,11 @@ Right-click a key and choose **临时停用** to pause it for 1, 4, 12, or 24 ho
 
 Under **路由与权限 → 可用 Agent**, assign a key or subscription to a client. Select **跟随路由策略** to resume automatic selection. For manually connected apps, set the account scope on the [gateway key](GATEWAY.en.md#restrict-access).
 
+Open **编辑上游密钥** (Edit provider key) or **订阅账号** (Subscription account) to choose which models a key or account can serve.
+
+- **模型范围** (Model selection) follows the provider by default. Switch to **自选模型** to search and select multiple models. When available, **选中可用** adds models from the last list returned for that key, keeping your existing selections. Before saving, review any models that may lose their last available account.
+- **额外模型** (Extra models) accepts model IDs that this key or account supports but the provider does not list. They work independently of the selected models. Removing the last entry for an extra model may make it unavailable.
+
 ## Balances and budgets
 
 | Limit | Setting | At the limit |

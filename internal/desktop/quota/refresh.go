@@ -68,6 +68,7 @@ func (d *Dashboard) InvalidateQuota() {
 	core.DiscardData(&d.Budgets)
 	core.DiscardData(&d.QuotaHistory)
 	d.Quotas = nil
+	d.capTargets = nil
 	d.NoProviders = false
 	d.QuotaDisplay = allowance.QuotaPresentation{}
 	d.QuotaReadAt = time.Time{}
@@ -160,6 +161,7 @@ func (d *Dashboard) applyQuota(snapshot *allowance.Snapshot) {
 	d.ProviderIcons = snapshot.ProviderIcons
 	d.NoProviders = snapshot.NoProviders
 	d.warmAccounts = snapshot.WarmAccounts
+	d.capTargets = snapshot.CapTargets
 	d.Quotas, d.QuotaDisplay = snapshot.Cards, snapshot.Display
 	d.ReconcileResets(snapshot.Cards)
 	if !d.Options.QuotaModeChosen {

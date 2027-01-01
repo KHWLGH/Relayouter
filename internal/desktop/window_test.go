@@ -1216,6 +1216,20 @@ func TestTrayPanel(t *testing.T) {
 	}
 }
 
+func TestGroupToolbar(t *testing.T) {
+	widgets.LoadDesign()
+	for _, width := range []int{minWidth, defaultWidth, 780, 1280} {
+		d := fixture()
+		d.Section, d.Sub = "03-Providers", "路由组"
+		tt := ui.NewTester(d.view, width, minHeight)
+		manage, ok := tt.Find("路由组管理")
+		create, found := tt.Find("新建路由组")
+		if !ok || !found || manage.W < 24 || create.W < 24 || manage.X+manage.W > create.X || create.X+create.W > float32(width)+1 {
+			t.Errorf("width %d: unexpected group toolbar %v / %v", width, manage, create)
+		}
+	}
+}
+
 func TestConnectionShortcuts(t *testing.T) {
 	widgets.LoadDesign()
 	for _, width := range []int{minWidth, defaultWidth, 1280, 1440} {

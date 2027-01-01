@@ -49,7 +49,7 @@ type ProviderInfo struct {
 	marksKinds                           bool
 	contexts, outputs                    map[string]int
 	aliases                              map[string]string
-	accountLanes                         map[string]string
+	accountRouting                       map[string]credentialRouting
 	Mode                                 string
 	plugin                               bool
 	CanDetectProtocol                    bool

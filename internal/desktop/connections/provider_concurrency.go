@@ -271,13 +271,9 @@ func laneLabel(p *provider.Provider, ref string, inherited int) string {
 func (d *Manager) editLane(target keyTarget, name string) {
 	const title = "并发上限"
 	d.Host.Prepare(title, func(ctx context.Context) (*core.Sheet, error) {
-		p, err := target.read()
+		p, err := target.prepareRouting(ctx)
 		if err != nil {
 			return nil, err
-		}
-		target.snapshot(p)
-		if id, ok := p.AccountRefOf(target.ref); !ok || !strings.EqualFold(id, target.ref) {
-			return nil, core.ErrChanged
 		}
 		initial, base := laneValue(p, target.ref), p.Concurrency()
 		draft := initial

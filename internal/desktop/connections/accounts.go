@@ -28,11 +28,11 @@ func (p *ProviderInfo) readAccounts(source *provider.Provider) {
 		})
 	}
 	p.aliases = make(map[string]string, len(p.accounts))
-	p.accountLanes = make(map[string]string, len(p.accounts))
+	p.accountRouting = make(map[string]credentialRouting, len(p.accounts))
 	inherited := source.Concurrency()
 	for _, a := range p.accounts {
 		p.aliases[a.User] = source.AccountName(a.User)
-		p.accountLanes[a.User] = laneLabel(source, a.User, inherited)
+		p.accountRouting[a.User] = routingOfCredential(source, a.User, inherited)
 	}
 }
 
@@ -287,9 +287,8 @@ func (d *Manager) accountDetails(p ProviderInfo, a provider.Login) {
 		}
 		d.accountProxyLink(c, p, a)
 		if ref := strings.ToLower(strings.TrimSpace(a.User)); ref != "" {
-			widgets.LinkRow(c, "并发上限", widgets.Fallback(p.accountLanes[a.User], "为此账号单独设置"), func() {
-				d.editLane(keyTarget{info: p, account: &a, ref: ref}, name)
-			})
+			target := keyTarget{info: p, account: &a, ref: ref}
+			d.credentialRoutingLinks(c, target, name, p.accountRouting[a.User], nil)
 		}
 		widgets.LinkRow(c, "账号别名", widgets.Fallback(p.aliases[a.User], "设置显示名称"), func() { d.renameAccount(p, a) })
 		widgets.LinkRow(c, "移除账号", name, func() { d.confirmAccountRemoval(p, a, name) })

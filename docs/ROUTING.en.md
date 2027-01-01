@@ -34,6 +34,14 @@ Under **设置 → 模型与路由**, search by name, provider, or model ID to f
 
 If the provider omits a model’s capabilities, open **… → 协议与能力** on an enabled model to set **图片输入** (Image input). For providers that support manual overrides, **模型用途** (Model purpose) lets you specify image generation, video generation, text to speech, or speech to text. Check that the upstream service supports the corresponding API. Choose **自动识别** to clear the override.
 
+### Configure web search
+
+The selected service receives your queries and API keys. Verify any custom endpoint before you use it. Each service queried in parallel may charge separately.
+
+Open **搜索 API** under **设置 → 模型与路由 → 联网搜索**, or press `Ctrl+K` and search for **搜索 API**. Add a service and set its position in the list. Open its details to add, reorder, or disable keys. Select services in **并行搜索** (Parallel search) to combine results.
+
+With the built-in gateway running, confirm **测试搜索** to send the query `magpie` to that service. For Tavily, **查询额度** checks usage for each enabled key. Both actions send requests once confirmed, even for a disabled service.
+
 ## Distribute requests across accounts
 
 Under **上游密钥** or **订阅账号**, open **路由与权限**. Choose **轮询** to rotate accounts, **用量最少** to favor the account with the lowest usage, or **按剩余额度分配** to allocate requests by remaining quota.
@@ -42,11 +50,25 @@ Pin a client to an account under **可用 Agent**. Select **跟随路由策略**
 
 Under **路由与权限 → 并发与排队**, set concurrent requests per account or key, queue size, and maximum wait. Use **并发上限** on an individual account or key to override the limit. With queuing disabled, the gateway tries other available members. If none are available, the request may return HTTP 429.
 
+With **加权分配** (Weighted routing), set relative weights under **订阅账号 → 路由权重**. When both accounts are available, an account with weight 2 should receive roughly twice as many requests as one with weight 1. [Model selection](PROVIDERS.en.md#manage-multiple-keys), [usage caps](ACTIVITY.en.md#account-quotas), and pinned clients can change the actual shares. Saving a weight leaves the routing strategy unchanged.
+
 ## One model from several providers
 
 When a provider and a reseller offer the same model, check **供应商 → 路由组** for a group marked **自动发现** (Auto-discovered). If **成员与优先级** lists both sources, select the group as the client’s main model. For a single source, select the model labeled with that provider.
 
 Manually connected apps can find groups starting with `auto/` in [the model list](GATEWAY.en.md#list-available-models). Use the full ID returned for the key. If the two IDs differ substantially, you may need to build a group yourself.
+
+### Manage discovery and group order
+
+Open **路由组管理** under **供应商 → 路由组**, or press `Ctrl+K` and search for **路由组管理**.
+
+- **调整组顺序** changes the order in which the gateway lists models for clients. Drag groups or use the arrows, then click **保存**. Member priority within each group stays the same.
+- **自动创建路由组** can include models from a single source or exclude specific providers. Custom groups and groups you edited manually are preserved.
+- **等待与限流** sets the timeout for the first token, how long to wait when all members are busy, and whether to move a rate-limited member to the end. Individual group settings take precedence.
+
+**批量移除** (Bulk removal) deletes the selected custom groups and their rules. Removing all auto-discovered groups also turns off discovery. Hold Shift to select a range. Changing the filter clears the selection. Click **预览影响** to check which settings reference these groups and resolve dependencies before confirming. Magpie tries to switch affected Agents to another model. Check other clients and gateway key aliases manually.
+
+Use **已移除的自动组** to allow discovery again for selected groups. They reappear when discovery is on and the sources qualify. This action cannot recover deleted custom rules.
 
 ## Create a routing group
 
@@ -61,6 +83,8 @@ You can also press `Ctrl+K` and search for **从模板新建路由组**. Magpie 
 With the built-in gateway running, choose **智能新建** (Draft a group) or **智能编辑** (Revise a saved group). Drafting sends your instructions, model and provider details, group and client lists, and time zone to the drafting model and may incur charges. Editing also sends existing routing rules, which may contain folder paths. Review the target model and the data to be shared before clicking **生成草稿**. Check the members, order, and conditions. The draft takes effect when you save it.
 
 In the editor, use the arrows to reorder members and the switches to temporarily disable them. **批量输入** accepts one model or group ID per line. Select **加权分配** to edit each member’s weight. Under **高级设置**, override the first-token timeout and the wait when all members are busy, or use patterns to include and exclude models automatically.
+
+Click **推理强度** beside **成员顺序** to map a requested reasoning level to another level for one member, such as `high` to `xhigh`. Other levels keep their settings. A nested group can choose its own level or receive a fixed one. If the member ID specifies a level, remove that suffix before editing the mapping. Click **应用到草稿**, preview the route, then save the group. Account and key numbers identify candidates only within that preview.
 
 ![Ordered routing group with controls to reorder or disable members](screenshots/groups.png)
 

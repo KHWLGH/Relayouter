@@ -174,6 +174,12 @@ func (d *desktop) workspaceActions(c *ui.Context) {
 			}
 		case "03-Providers":
 			if d.Sub == "路由组" {
+				busy := d.Saving || d.Providers.Busy
+				if d.ContentWidth < 630 {
+					widgets.Tip(c, widgets.Quick(c, "sort", "路由组管理", d.OpenGroupManager).Disabled(busy), "路由组管理")
+				} else {
+					widgets.IconButton(c, "sort", "路由组管理", false, d.OpenGroupManager).Disabled(busy)
+				}
 				widgets.Tip(c, widgets.IconButton(c, "plus", "新建路由组", true, func() { d.EditGroup("") }).Disabled(d.Providers.Data == nil), "新建路由组   Ctrl N")
 			} else if d.Providers.Data != nil && len(d.Providers.Data.Items) == 0 {
 				widgets.Button(c, "代理管理", false, d.ManageProxies).Disabled(d.Saving || d.Providers.Busy)

@@ -207,6 +207,8 @@ func (d *Editor) groupSettings(c *ui.Context, v *Configuration, group, query str
 		}
 	}
 	switch {
+	case group == "模型与路由" && !v.localOnly && query != "":
+		link(searchAPITitle, searchAPINote, "联网搜索 搜索服务 搜索密钥 搜索引擎 并行搜索 Search API Tavily Brave Exa SearXNG", d.ManageSearchAPIs)
 	case group == "隐私与安全" && !v.localOnly:
 		link("会话读取权限", "按 Agent 设置", "Agent 会话权限", func() { d.Host.Visit("Advanced", "会话权限") })
 		link("网关会话记录", "保留时间与空间上限", "网关会话保留天数 网关会话空间上限 gatewayKeepDays gatewayKeepMB 清除记录", func() { d.Host.GatewayRecording() })

@@ -14,6 +14,7 @@ type Snapshot struct {
 	ProviderIcons map[string]string
 	NoProviders   bool
 	WarmAccounts  map[string][]string
+	CapTargets    map[string]CapTarget
 	Cards         []provider.SubscriptionQuota
 	Display       QuotaPresentation
 	Settings      settings.Settings
@@ -53,6 +54,7 @@ func Load(ctx context.Context, previous []provider.SubscriptionQuota, ask bool, 
 		ProviderIcons: make(map[string]string, len(providers)),
 		NoProviders:   len(providers) == 0 && len(cards) == 0 && provider.FileError() == nil,
 		WarmAccounts:  make(map[string][]string),
+		CapTargets:    capTargets(cards, providers),
 		Settings:      settings.Load(), OffCheckins: provider.OffCheckins(),
 		Automatic: make(map[string]bool), TimedOut: timedOut,
 	}

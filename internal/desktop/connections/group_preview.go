@@ -18,19 +18,51 @@ import (
 // needs the model, its position in the plan and an explanation.
 type planLine struct{ title, note string }
 
-func planLines(rows []gateway.PlanRow, skipped bool) []planLine {
+// Assign temporary numbers once for both lists. The lookup stays in the
+// reader and is discarded before the preview is handed to the UI.
+type planSource struct{ provider, kind, id string }
+
+func planLines(rows []gateway.PlanRow, skipped bool, g provider.Group, numbers map[planSource]int) []planLine {
 	out := make([]planLine, 0, len(rows))
 	for _, r := range rows {
 		model := r.Provider + "/" + r.Model
 		var reasons []string
-		if r.Member != "" && r.Member != model {
-			reasons = append(reasons, "来自 "+r.Member)
+		member, pinned := provider.MemberAccount(r.Member)
+		if member != "" && member != model {
+			reasons = append(reasons, "来自 "+member)
+		}
+		if r.Kind == "key" || r.Kind == "account" {
+			label := "账号"
+			if r.Kind == "key" {
+				label = "密钥"
+			}
+			if r.ID != "" {
+				source := planSource{r.Provider, r.Kind, r.ID}
+				if numbers[source] == 0 {
+					numbers[source] = len(numbers) + 1
+				}
+				label += fmt.Sprintf(" %d", numbers[source])
+			}
+			model += "  ·  " + label
+		}
+		if pinned != "" {
+			reasons = append(reasons, "已指定账号")
+		}
+		switch {
+		case r.Fixed != "":
+			reasons = append(reasons, "固定强度 "+r.Fixed)
+		case g.GroupEffort(r.Member) != "":
+			reasons = append(reasons, "子组强度 "+g.GroupEffort(r.Member))
+		case len(g.MemberEffortMap(r.Member)) > 0:
+			reasons = append(reasons, "强度映射 "+effortSummary(g.MemberEffortMap(r.Member)))
 		}
 		switch {
 		case r.Paused:
 			reasons = append(reasons, "被规则暂停")
 		case r.RuleOnly:
 			reasons = append(reasons, "仅供条件规则调用")
+		case r.SignedOut:
+			reasons = append(reasons, "账号未登录")
 		case r.Capped > 0 || r.CapAmount > 0:
 			reasons = append(reasons, "用量上限")
 		case r.Unlisted || r.Barred:
@@ -80,7 +112,7 @@ func showPlanRows(c *ui.Context, title string, lines []planLine) {
 type routePreview struct {
 	plan, out, hits []planLine
 	depends         string
-	media           bool
+	media, numbered bool
 	lanes           *gateway.DynamicLanesSnapshot
 	decision        gateway.Deciding
 	moves           gateway.Moves
@@ -89,7 +121,8 @@ type routePreview struct {
 
 func readRoutePreview(g provider.Group, saved bool) routePreview {
 	plan := gateway.PlanGroup(g)
-	v := routePreview{plan: planLines(plan.Rows, false), out: planLines(plan.Out, true), depends: plan.Depends, media: plan.Media}
+	numbers := map[planSource]int{}
+	v := routePreview{plan: planLines(plan.Rows, false, g, numbers), out: planLines(plan.Out, true, g, numbers), depends: plan.Depends, media: plan.Media, numbered: len(numbers) > 0}
 	for _, h := range provider.PatternHits(g) {
 		note := fmt.Sprintf("匹配 %d 个模型", h.Models)
 		if h.Meant != "" {
@@ -181,7 +214,7 @@ func (v routePreview) body(c *ui.Context, g provider.Group) {
 		widgets.FormSection(c, "匹配范围", "各模式分别统计，可能包含同一个模型。")
 		showPlanRows(c, "匹配模式", v.hits)
 	}
-	hint := "按当前状态预估尝试顺序，不发送请求、不推进轮询。不同密钥或账号可能对应同一个模型。"
+	hint := "按当前状态预估尝试顺序，不发送请求、不推进轮询。"
 	switch v.depends {
 	case "dynamic":
 		hint = "这里只列出候选。实际选择取决于当轮任务、会话和模型状态。"
@@ -194,6 +227,9 @@ func (v routePreview) body(c *ui.Context, g provider.Group) {
 	}
 	if v.media {
 		hint += " 当前按非对话请求估算。"
+	}
+	if v.numbered {
+		hint += " 账号和密钥编号仅用于本次预览。"
 	}
 	widgets.FormSection(c, fmt.Sprintf("候选  ·  %d", len(v.plan)), hint)
 	if len(v.plan) == 0 {

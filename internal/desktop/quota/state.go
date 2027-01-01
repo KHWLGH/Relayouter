@@ -55,6 +55,7 @@ type Dashboard struct {
 	checkResults                   []checkinResult
 	resetSince                     map[quotaAccount]time.Time
 	warmAccounts                   map[string][]string
+	capTargets                     map[string]allowance.CapTarget
 	warmed                         map[quotaAccount]time.Time
 	QuotaQuery                     string
 	FocusQuotaSearch               bool

@@ -55,6 +55,9 @@ func (d *Editor) modelSections(c *ui.Context, fields []Preference, width float32
 		if len(rows) != 0 {
 			settingHeading(c, group.title)
 			d.fieldRows(c.Key(group.title), rows, width)
+			if group.title == "联网搜索" {
+				settingLink(c, searchAPITitle, searchAPINote, d.ManageSearchAPIs)
+			}
 		}
 	}
 	for _, field := range fields {

@@ -244,6 +244,7 @@ func (d *desktop) actionCommands(f *commandFinder) {
 		{title: "重置缩放", note: "Ctrl 0", icon: "collapse", run: func() { d.setZoom(100) }},
 	}
 	if !d.DisabledPages.Groups {
+		actions = append(actions, command{title: "路由组管理", note: "排序、批量移除、自动发现、等待与限流", icon: "路由组", run: d.OpenGroupManager})
 		actions = append(actions, command{title: "从模板新建路由组", note: "动态路由、跨供应商备用、套餐优先等", icon: "路由组", run: func() {
 			d.Visit("03-Providers", "路由组")
 			d.OpenGroupTemplates()

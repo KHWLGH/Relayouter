@@ -541,6 +541,10 @@ func (d *Dashboard) cardMenu(q provider.SubscriptionQuota) func(*ui.Menu) {
 		if m.Item("额度明细与估算").Chosen() {
 			d.quotaDetails(q)
 		}
+		target, canCap := d.capTargets[allowance.CardID(q)]
+		if canCap && m.Item(capTitle+"…").Disabled(d.Saving).Chosen() {
+			d.openCaps(q, target)
+		}
 		if d.canWarm(q, time.Now()) && m.Item("立即预热此账号…").Disabled(d.QuotaLoading || d.checking || d.Saving).Chosen() {
 			d.warmAccount(q)
 		}
@@ -554,6 +558,9 @@ func (d *Dashboard) cardMenu(q provider.SubscriptionQuota) func(*ui.Menu) {
 		}
 		if canReset(q) && m.Item("使用重置卡…").Disabled(d.resetBlocked(q)).Chosen() {
 			d.ConfirmReset(q)
+		}
+		if canSetAutoReset(q, target) && m.Item(automaticResetTitle+"…").Disabled(d.Saving).Chosen() {
+			d.autoResetOptions(q, target)
 		}
 		d.checkinOptions(m, q)
 		if m.Item("查看请求").Chosen() {

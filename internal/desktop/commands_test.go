@@ -106,6 +106,7 @@ func TestCommandSearchTargets(t *testing.T) {
 		{"技能 codex 审查", "代码审查"}, {"Claude 插件 团队", "团队开发工具"}, {"作品 趋势", "用量趋势对照"},
 		{"Relayouter 首次", "用量页首次打开优化"}, {"#5501", "查看请求路由 #5501"},
 		{"动态路由 模板", "从模板新建路由组"}, {"全局模型显隐", "全局模型显隐"},
+		{"自动发现 批量移除", "路由组管理"}, {"联网搜索 Tavily", "搜索 API"},
 	} {
 		d := fixture()
 		d.openCommands()

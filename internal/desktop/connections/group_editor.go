@@ -168,7 +168,7 @@ func (e *groupEditor) proposal() (provider.Group, error) {
 	return g, nil
 }
 
-func (e *groupEditor) members(c *ui.Context, labelWidth float32) {
+func (e *groupEditor) members(c *ui.Context, labelWidth float32, editEfforts func()) {
 	g, refs := &e.group, e.refs()
 	widgets.Row(c, 30).MarginTop(10).Gap(12).Children(func() {
 		widgets.Label(c, "添加成员", 14, widgets.Body).Width(labelWidth)
@@ -179,6 +179,11 @@ func (e *groupEditor) members(c *ui.Context, labelWidth float32) {
 	widgets.Row(c, 33).MarginTop(4).Children(func() {
 		widgets.Heading(c, fmt.Sprintf("成员顺序  %d", len(refs)))
 		ui.Spacer(c)
+		if len(refs) > 0 {
+			widgets.Tip(c, widgets.TextAction(c, "成员推理强度", editEfforts).Height(28), e.effortLabel()).Children(func() {
+				widgets.Label(c, "推理强度", 13, widgets.Ink)
+			})
+		}
 		label := "批量输入"
 		if e.rawMembers {
 			label = "返回列表"

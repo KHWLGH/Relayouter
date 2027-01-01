@@ -18,6 +18,7 @@ var searchSettings = sync.OnceValue(func() []preferences.Preference {
 })
 
 func (d *desktop) settingCommands(f *commandFinder) {
+	f.add(command{title: "搜索 API", note: "设置 → 模型与路由", icon: "search", run: d.ManageSearchAPIs}, "联网搜索 搜索服务 搜索密钥 并行搜索 Tavily Brave Exa SearXNG")
 	for _, field := range searchSettings() {
 		f.add(command{title: field.Title, note: "设置 → " + field.Category, icon: "Advanced", run: func() {
 			if field.Category == "脱敏" {
