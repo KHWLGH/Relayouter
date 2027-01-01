@@ -73,7 +73,7 @@ func (a *providerAddress) input(c *ui.Context, v *providerEditor, form *core.She
 			}
 			in := widgets.Flex(providerInput(c, a.title, a.hint, &a.text))
 			if !primary || v.preset != nil {
-				in.Label(i18n.T("输入" + a.title))
+				in.Label(i18n.F("输入%s", i18n.T(a.title)))
 			} else if v.adding {
 				in.OnPaste(func(text string) bool { return v.pasteSetup(form, text) })
 			}
@@ -107,7 +107,7 @@ func (a *providerAddress) input(c *ui.Context, v *providerEditor, form *core.She
 	if a.private {
 		hint = "新地址，留空移除"
 	}
-	in := providerInput(c, a.title, hint, &a.text).Label(i18n.T("输入" + a.title)).FillWidth()
+	in := providerInput(c, a.title, hint, &a.text).Label(i18n.F("输入%s", i18n.T(a.title))).FillWidth()
 	a.maskInput(in, v)
 }
 

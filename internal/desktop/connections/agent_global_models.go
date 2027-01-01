@@ -253,7 +253,7 @@ func (l *globalAgentModels) row(c *ui.Context, m globalAgentModel) {
 	locked := m.usedBy != ""
 	widgets.Row(c.Key(m.ID), 53).Gap(7).PaddingX(2).Children(func() {
 		on := l.selected[m.ID]
-		ui.Checkbox(c.Key("选择"), &on, "").Disabled(locked).Label(i18n.T("选择全局模型 " + m.ID)).OnChange(func() { l.choose(m, on) })
+		ui.Checkbox(c.Key("选择"), &on, "").Disabled(locked).Label(i18n.T("选择全局模型") + " " + m.ID).OnChange(func() { l.choose(m, on) })
 		hint := m.Name + "\n" + m.ID + "\n" + m.Note
 		if locked {
 			hint += "\n" + m.usedBy + " 正在使用"

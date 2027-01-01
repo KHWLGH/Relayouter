@@ -107,7 +107,7 @@ func TestMCPToolPins(t *testing.T) {
 func TestAgentRouteReasons(t *testing.T) {
 	d, h := agentEditorFixture(t, &library.Library{MCPHub: true, MCP: []*library.Server{{Name: "unassigned", Transport: "stdio", Command: "fixture"}}})
 	lib := readCatalog(t)
-	if r := onlyRow(t, lib, "MCP 服务"); strings.Contains(r.Note, "Hub") {
+	if r := onlyRow(t, lib, "MCP 服务"); strings.Contains(d.rowNote("MCP 服务", r, nil), "Hub") {
 		t.Fatal("unassigned server claims to use the hub")
 	}
 	d.hubSettings(lib)

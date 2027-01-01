@@ -222,9 +222,9 @@ func (d *Browser) TrashView(c *ui.Context, rows *[]sessions.Trashed) {
 func trashSessionReview(c *ui.Context, s sessions.Trashed) {
 	name := widgets.Fallback(s.Title, s.ID)
 	if !s.Deleted.IsZero() {
-		name += "（" + s.Deleted.In(widgets.DisplayZone()).Format("01/02 15:04") + " 删除）"
+		name = i18n.F("%s（%s 删除）", name, s.Deleted.In(widgets.DisplayZone()).Format("01/02 15:04"))
 	}
-	widgets.KeyValue(c, widgets.ContextAgentName(s.Agent), name)
+	widgets.RawKeyValue(c, i18n.T(widgets.ContextAgentName(s.Agent)), name)
 }
 
 func (d *Browser) askRestoreSessions(rows []sessions.Trashed) {

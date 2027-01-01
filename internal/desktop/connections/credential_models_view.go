@@ -229,7 +229,7 @@ func (l *credentialScope) view(c *ui.Context) {
 		note := m.status()
 		widgets.Row(c.Key(m.ID), 50).Gap(5).Children(func() {
 			on := l.selection[m.ID]
-			ui.Checkbox(c.Key("勾选"), &on, "").Label(i18n.T("勾选范围 " + m.ID)).Disabled(locked).OnChange(func() { l.choose(m, on) })
+			ui.Checkbox(c.Key("勾选"), &on, "").Label(i18n.T("勾选范围") + " " + m.ID).Disabled(locked).OnChange(func() { l.choose(m, on) })
 			widgets.Tip(c, widgets.Flex(widgets.TextAction(c, "切换范围 "+m.ID, func() { l.choose(m, !on) })).Height(48).Gap(5).Disabled(locked), m.ID+"\n"+note).Children(func() {
 				widgets.Flex(ui.Column(c)).Gap(2).Children(func() {
 					widgets.RawLabel(c, m.Name, 14, widgets.Ink).FontWeight(600).TruncateMiddle()

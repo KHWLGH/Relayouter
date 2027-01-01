@@ -211,7 +211,7 @@ func (d *Inspector) adviceRow(c *ui.Context, id string, a TuneAdvice) {
 			use = "5m"
 		}
 		if use != "" {
-			widgets.Tip(c, widgets.Button(c, "应用 "+tuneValue(a.Knob, use), true, func() { send("apply", a.Knob, use) }).Disabled(d.Saving), "写入 "+widgets.ContextAgentName(id)+" 的配置，下次会话生效")
+			widgets.Tip(c, widgets.Button(c, "应用 "+tuneValue(a.Knob, use), true, func() { send("apply", a.Knob, use) }).Disabled(d.Saving), i18n.F("写入 %s 的配置，下次会话生效", widgets.ContextAgentName(id)))
 		}
 	})
 	if !open {
@@ -222,7 +222,7 @@ func (d *Inspector) adviceRow(c *ui.Context, id string, a TuneAdvice) {
 			d.tuneReplay(c, id, a, v)
 		}
 		if v := a.TTL; v != nil {
-			widgets.KeyValue(c, "5 分钟 / 1 小时", widgets.ShortNum(int(v.Short))+" / "+widgets.ShortNum(int(v.Hour))+" 加权 Token")
+			widgets.KeyValue(c, "5 分钟 / 1 小时", widgets.ShortNum(int(v.Short))+" / "+widgets.ShortNum(int(v.Hour))+" "+i18n.T("加权 Token"))
 			widgets.KeyValue(c, "请求间隔", "5 分钟内 "+widgets.Pct(v.Facts.Quick)+"    1 小时内 "+widgets.Pct(v.Facts.Pause+v.Facts.Quick))
 		}
 		if a.Setting.Source != "" {
@@ -263,7 +263,7 @@ func (d *Inspector) adviceRow(c *ui.Context, id string, a TuneAdvice) {
 }
 
 func (d *Inspector) tuneReplay(c *ui.Context, id string, a TuneAdvice, v *tune.Compaction) {
-	widgets.KeyValue(c, "当前 / 建议", widgets.ShortNum(int(v.Cost))+" / "+widgets.ShortNum(int(v.Low))+" 加权 Token")
+	widgets.KeyValue(c, "当前 / 建议", widgets.ShortNum(int(v.Cost))+" / "+widgets.ShortNum(int(v.Low))+" "+i18n.T("加权 Token"))
 	widgets.KeyValue(c, "会话回放", i18n.F("%s 次调用，%d 次压缩，中位增长 %s", widgets.Number(v.Facts.Calls), v.Facts.Compacts, widgets.ShortNum(v.Facts.Growth)))
 	if v.Facts.Took > 0 {
 		widgets.KeyValue(c, "当前 / 建议等待时间", widgets.FormatDuration(int64(v.Wait))+" / "+widgets.FormatDuration(int64(v.WaitBest)))

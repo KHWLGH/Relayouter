@@ -20,7 +20,7 @@ func providerInput(c *ui.Context, title, hint string, value *string) ui.Element 
 
 func providerField(c *ui.Context, title, hint string, value *string) ui.Element {
 	widgets.Label(c, title, 13, widgets.Body).MarginTop(9).MarginBottom(4)
-	return providerInput(c, title, hint, value).Label(i18n.T("输入" + title)).FillWidth()
+	return providerInput(c, title, hint, value).Label(i18n.F("输入%s", i18n.T(title))).FillWidth()
 }
 
 func providerHint(c *ui.Context, text string) {
@@ -169,7 +169,7 @@ func (v *providerValue) field(c *ui.Context, title, hint string, saved bool) {
 			v.actions(c.Key(title), title)
 		})
 		if v.replace {
-			providerInput(c, "输入"+title, hint, &v.text).Password().FillWidth()
+			providerInput(c, "输入"+title, hint, &v.text).Label(i18n.F("输入%s", i18n.T(title))).Password().FillWidth()
 		}
 		return
 	}

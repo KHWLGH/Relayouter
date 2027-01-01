@@ -168,7 +168,7 @@ func (d *Manager) providerKeySheet(p ProviderInfo, v *providerKeyView) *core.She
 			row := c.Key(k.ID)
 			ui.Row(row).FillWidth().MinHeight(54).Shrink(0).AlignItems(ui.Center).Gap(8).Padding(7, 6).Children(func() {
 				on := selected[k.ID]
-				ui.Checkbox(row, &on, "").Label(i18n.T("授权 " + k.Name)).Disabled(k.Only).OnChange(func() {
+				ui.Checkbox(row, &on, "").Label(i18n.T("授权") + " " + k.Name).Disabled(k.Only).OnChange(func() {
 					s.Issue = ""
 					for _, peer := range v.keys {
 						if peer.ID == k.ID || group != "" && v.sets[peer.ID] == group {
@@ -187,7 +187,7 @@ func (d *Manager) providerKeySheet(p ProviderInfo, v *providerKeyView) *core.She
 					}
 					d.Host.PromptSheet(nil)
 					d.OpenGatewayKey(k.ID)
-				}).Label(i18n.T("查看密钥 " + k.Name))
+				}).Label(i18n.T("查看密钥") + " " + k.Name)
 			})
 			if len(k.Via) > 0 {
 				providerHint(c, "还可能通过路由组或匹配规则访问以下来源 "+strings.Join(k.Via, "、"))

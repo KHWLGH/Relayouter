@@ -370,12 +370,17 @@ func (s *Switcher) View(c *ui.Context, catalog *connections.AgentCatalog, blocke
 		ui.List(c.Key("tray-options-"+field.ID), &s.list, len(s.visible), func(i int) {
 			option := options[s.visible[i]]
 			title, source := optionName(option, field.ID), optionSource(option)
+			description := option.Value
+			if field.ID == "effort" || strings.HasSuffix(field.ID, "_effort") {
+				source = i18n.T(source)
+				description = i18n.T(description)
+			}
 			active := option.Value == field.Note
-			tip := title + "  " + widgets.Fallback(option.Ref, option.Value)
+			tip := title + "  " + widgets.Fallback(option.Ref, description)
 			if option.Note != "" {
 				tip += "  " + option.Note
 			}
-			b := widgets.RawTip(c, widgets.Action(c, "使用 "+option.Value, func() { pick(i) }).Label(i18n.T("使用")+" "+option.Value).FillWidth().Height(36).Gap(6).PaddingX(7).KeepFocus(), tip).Disabled(blocked != "")
+			b := widgets.RawTip(c, widgets.Action(c, "使用 "+option.Value, func() { pick(i) }).Label(i18n.T("使用")+" "+description).FillWidth().Height(36).Gap(6).PaddingX(7).KeepFocus(), tip).Disabled(blocked != "")
 			if i == s.cursor {
 				b.Background(widgets.Shade)
 			}

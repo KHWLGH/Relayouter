@@ -264,7 +264,7 @@ func (d *Manager) modelReasoning(p ProviderInfo, m widgets.Item) {
 				}
 				for _, level := range levels {
 					on := kept[level]
-					ui.Checkbox(c.Key(level), &on, level).Height(35).Label(i18n.T("推理等级 " + level)).OnChange(func() { kept[level] = on })
+					ui.Checkbox(c.Key(level), &on, level).Height(35).Label(i18n.T("推理等级") + " " + level).OnChange(func() { kept[level] = on })
 				}
 			default:
 				if known {

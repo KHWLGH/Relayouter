@@ -219,7 +219,7 @@ func (d *Dashboard) quotaTable(c *ui.Context, cards []provider.SubscriptionQuota
 	now := time.Now().In(widgets.DisplayZone())
 	groups := d.QuotaRows(cards, layout.windows, now)
 	head := func(name string) {
-		key := "按" + name + "排序"
+		key := i18n.F("按%s排序", i18n.T(name))
 		tip := key
 		arrow := ""
 		if name == d.QuotaSort {

@@ -203,7 +203,7 @@ func (d *Library) ompView(c *ui.Context, lib *ResourceLibrary) {
 				if p.CLI && p.Err == "" {
 					widgets.IconButton(c, "plus", "安装插件", false, func() {
 						d.installOmp(lib, p)
-					}).Label(i18n.T("安装插件到 " + p.ID)).Disabled(busy)
+					}).Label(i18n.T("安装插件到") + " " + p.ID).Disabled(busy)
 				}
 				return
 			}

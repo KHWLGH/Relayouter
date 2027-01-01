@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/allowance"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type quotaAccount struct{ provider, user string }
@@ -168,7 +169,7 @@ func (p quotaPace) text(now time.Time) string {
 	if !p.out.After(now) {
 		return ""
 	}
-	return "预计 " + p.out.Local().Format("01/02 15:04") + " 耗尽"
+	return i18n.F("预计 %s 耗尽", p.out.Local().Format("01/02 15:04"))
 }
 
 func (a QuotaArchive) Add(h provider.QuotaHistory) {

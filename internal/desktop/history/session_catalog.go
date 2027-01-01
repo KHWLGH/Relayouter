@@ -277,7 +277,7 @@ func (d *Browser) bookEntry(c *ui.Context, book *Conversations, e widgets.Item, 
 		treeGuides(c, t.depth[e.ID], height)
 		if d.BookSelection != nil {
 			on := d.BookSelection[e.ID]
-			ui.Checkbox(c.Key("选中 "+e.ID), &on, "").Height(30).Label(i18n.T("选中 " + e.ID)).OnChange(func() {
+			ui.Checkbox(c.Key("选中 "+e.ID), &on, "").Height(30).Label(i18n.T("选中") + " " + e.ID).OnChange(func() {
 				d.selectBookRow(visible, e.ID, on, c.Modifiers()&ui.Shift != 0)
 			})
 		}

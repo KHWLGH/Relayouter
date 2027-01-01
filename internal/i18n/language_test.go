@@ -19,6 +19,8 @@ func TestCatalogs(t *testing.T) {
 	}
 	seen := make(map[string]string)
 	verbs := regexp.MustCompile(`%(?:\[\d+\])?[+\-#0]*\d*(?:\.\d+)?[qwsdftvXxg%]`)
+	// Keep file names, command-line switches and links usable in translated instructions.
+	literals := regexp.MustCompile(`https?://[a-zA-Z.\d_/-]+|--[a-z-]+|[A-Za-z_\d-]+\.(?:jsonl?|ya?ml|toml|exe|ps1|pem|md|dll|txt|zip)\b`)
 	for _, file := range files {
 		data, err := catalogs.ReadFile(file.Name())
 		if err != nil {
@@ -44,6 +46,7 @@ func TestCatalogs(t *testing.T) {
 				t.Fatalf("%s %q: %v (%d entries)", file.Name(), k, err, len(row))
 			}
 			want := verbs.FindAllString(k, -1)
+			required := literals.FindAllString(k, -1)
 			for i, text := range row {
 				lang := locales[i]
 				if strings.TrimSpace(text) == "" || strings.ContainsAny(text, "·�") || !slices.Equal(verbs.FindAllString(text, -1), want) {
@@ -51,6 +54,17 @@ func TestCatalogs(t *testing.T) {
 				}
 				if lang != "ja" && lang != "zh-TW" && !slices.Contains([]string{"简体中文", "繁體中文", "日本語"}, k) && strings.ContainsFunc(text, func(r rune) bool { return unicode.Is(unicode.Han, r) }) {
 					t.Errorf("%s %q: untranslated text %q", lang, k, text)
+				}
+				for _, literal := range required {
+					if !strings.Contains(text, literal) {
+						t.Errorf("%s %q: missing literal %q in %q", lang, k, literal, text)
+					}
+				}
+				if strings.ContainsFunc(text, func(r rune) bool {
+					return (lang != "ko" && k != "한국어" && unicode.Is(unicode.Hangul, r)) ||
+						(lang != "ja" && (unicode.Is(unicode.Hiragana, r) || unicode.Is(unicode.Katakana, r)))
+				}) {
+					t.Errorf("%s %q: unexpected script in %q", lang, k, text)
 				}
 				if next := words()[text]; next != nil && next[i] != text {
 					t.Errorf("%s retranslation changes %q to %q", lang, text, next[i])
@@ -97,6 +111,31 @@ func TestLanguageSelection(t *testing.T) {
 	}
 	if v := Localized(map[string]string{"en-US": "English"}, ""); v != "English" {
 		t.Error(v)
+	}
+}
+
+func TestLanguageFormattedCaptions(t *testing.T) {
+	defer Set(Lang())
+	for _, lang := range locales {
+		Set(lang)
+		for _, name := range []string{"设置", "设置 100% %s", "https://example.test/设置", "C:/项目/设置"} {
+			if got := Action("编辑 " + name); got != T("编辑")+" "+name {
+				t.Errorf("%s changed the named action: %q", lang, got)
+			}
+		}
+		if got := F("%d 个会话", 1); got != T("1 个会话") {
+			t.Errorf("%s singular session: %q", lang, got)
+		}
+		if got := F("%d 个文件  %s", 1, "100%"); got != F("1 个文件  %s", "100%") {
+			t.Errorf("%s singular with arguments: %q", lang, got)
+		}
+	}
+	Set("en")
+	if got := F("%d 个会话", 2); got != "2 sessions" {
+		t.Error(got)
+	}
+	if got := T("C:/设置 关闭"); got != "C:/设置 关闭" {
+		t.Error(got)
 	}
 }
 

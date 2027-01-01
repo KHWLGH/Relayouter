@@ -163,7 +163,7 @@ func assignmentNote(kind string, r Resource, quick []widgets.Item) string {
 		return i18n.F("已分配给 %d 个 Agent", len(r.Agents))
 	}
 	if kind == "指令集" || r.Note == "" {
-		return widgets.Fallback(strings.Join(r.Agents, "、"), i18n.T("未分配"))
+		return widgets.Fallback(strings.Join(r.Agents, i18n.T("、")), i18n.T("未分配"))
 	}
 	var others []string
 	for _, id := range r.Agents {
@@ -174,7 +174,7 @@ func assignmentNote(kind string, r Resource, quick []widgets.Item) string {
 	if len(others) == 0 && len(quick) > 0 {
 		return r.Note
 	}
-	return widgets.Fallback(strings.Join(others, "、"), i18n.T("未分配")) + "   /   " + r.Note
+	return widgets.Fallback(strings.Join(others, i18n.T("、")), i18n.T("未分配")) + "   /   " + r.Note
 }
 
 func (d *Library) quickAssignment(c *ui.Context, kind string, r Resource, agent widgets.Item, icon string, peers []string) {
@@ -346,11 +346,11 @@ func (d *Library) confirmEnabled(lib *ResourceLibrary, kind string, r Resource) 
 	if r.disabled {
 		verb = "启用"
 	}
-	note := verb + "「" + r.Name + "」，保留资源和原分配。"
+	note := i18n.F(verb+"「%s」，保留资源和原分配。", r.Name)
 	if kind == "技能" {
-		note += " 此开关仅对本机生效。"
+		note += " " + i18n.T("此开关仅对本机生效。")
 	} else if kind == "MCP 服务" && r.disabled && len(r.Agents) == 0 {
-		note += " 没有原全局分配，启用后可手动选择 Agent。"
+		note += " " + i18n.T("没有原全局分配，启用后可手动选择 Agent。")
 	}
 	d.Host.PromptSheet(&core.Sheet{Back: true, Title: verb + r.kindLabel(kind), Submit: verb, Body: func(c *ui.Context) {
 		widgets.Paragraph(c, note)
@@ -490,7 +490,7 @@ func (lib *ResourceLibrary) projectTargets(kind string) []widgets.Item {
 func (u projectUse) checkAgents(name string, ids []string) error {
 	for _, id := range u.Off {
 		if slices.Contains(ids, id) {
-			return fmt.Errorf("请先解除 %s 对 %s 的项目内禁用", name, id)
+			return fmt.Errorf("%s", i18n.F("请先解除 %s 对 %s 的项目内禁用", name, id))
 		}
 	}
 	return nil
@@ -524,7 +524,7 @@ func (d *Library) assignProject(lib *ResourceLibrary, p *library.Project, kind s
 		widgets.KeyValue(c, r.kindLabel(kind), name)
 		widgets.Paragraph(c, p.Dir)
 		if len(r.Agents) > 0 {
-			widgets.KeyValue(c, "全局分配", strings.Join(r.Agents, "、"))
+			widgets.KeyValue(c, "全局分配", strings.Join(r.Agents, i18n.T("、")))
 		}
 		if len(use.ViaPlugin) > 0 {
 			widgets.KeyValue(c, "随插件 "+r.bundle, strings.Join(use.ViaPlugin, "、"))

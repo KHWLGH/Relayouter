@@ -223,7 +223,7 @@ func (d *Manager) accountRow(c *ui.Context, p ProviderInfo, a provider.Login, na
 		}
 		widgets.MoreMenu(c, "账号管理 "+name, menu)
 		on := enabled
-		widgets.Tip(c, widgets.Switch(c.Key("登录"), &on).Label(i18n.T("启用账号 "+name)), widgets.SwitchText(enabled)+"账号").Disabled(busy).OnChange(func() {
+		widgets.Tip(c, widgets.Switch(c.Key("登录"), &on).Label(i18n.T("启用账号")+" "+name), widgets.SwitchText(enabled)+"账号").Disabled(busy).OnChange(func() {
 			d.Host.Change("已"+widgets.SwitchText(enabled)+"账号", func() error { return p.setAccount(a, !enabled, 0) })
 		})
 	})

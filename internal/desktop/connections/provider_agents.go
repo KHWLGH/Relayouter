@@ -289,7 +289,7 @@ func (e *providerAccess) view(c *ui.Context) {
 		row := &e.clients[e.filtered[i]]
 		widgets.Row(c.Key(row.id), 49).PaddingX(4).Gap(8).Children(func() {
 			if e.limited {
-				ui.Checkbox(c.Key(row.id), &row.allowed, "").Label(i18n.T("允许 " + row.id))
+				ui.Checkbox(c.Key(row.id), &row.allowed, "").Label(i18n.T("允许") + " " + row.id)
 				widgets.Tip(c, widgets.Flex(widgets.TextAction(c, "切换允许 "+row.id, func() { row.allowed = !row.allowed })).
 					Height(42).Justify(ui.Start), row.id).Children(func() {
 					widgets.Flex(widgets.Label(c, row.name, 14, widgets.Ink)).FontWeight(600)

@@ -44,6 +44,7 @@ type ProviderInfo struct {
 	Models                               []widgets.Item
 	picks, patterns                      []string
 	AllModels                            []widgets.Item
+	catalogNames                         map[string]string
 	Allowed                              map[string]bool
 	matched, noAPI, accountAdded         map[string]bool
 	listsOff, privateHost                bool

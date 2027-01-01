@@ -201,7 +201,7 @@ func (d *Browser) CodexMoveSheet(changes []CodexChange, undo bool) *core.Sheet {
 		ui.List(c.Key("待迁移会话"), &list, len(changes), func(i int) {
 			mv := changes[i]
 			widgets.Row(c, 62).Gap(10).Children(func() {
-				ui.Checkbox(c.Key(mv.ID), &selected[i], "").Label(i18n.T("选择迁移 " + mv.ID)).OnChange(func() {
+				ui.Checkbox(c.Key(mv.ID), &selected[i], "").Label(i18n.T("选择迁移") + " " + mv.ID).OnChange(func() {
 					if selected[i] {
 						count++
 					} else {

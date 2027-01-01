@@ -56,7 +56,7 @@ func mergeOrder(saved, current []string, reset bool) []string {
 }
 
 func dragHandle(c *ui.Context, id string) {
-	widgets.Tip(c, ui.Box(c).Label(i18n.T("拖动排序 "+id)).Size(24, 38).Center().Cursor(ui.CursorGrab), "拖动排序").Children(func() {
+	widgets.Tip(c, ui.Box(c).Label(i18n.T("拖动排序")+" "+id).Size(24, 38).Center().Cursor(ui.CursorGrab), "拖动排序").Children(func() {
 		widgets.Icon(c, "grip", 17, widgets.Body)
 	})
 }

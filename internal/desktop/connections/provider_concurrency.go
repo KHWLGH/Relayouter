@@ -3,7 +3,6 @@ package connections
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -41,7 +40,7 @@ func (v concurrencyChoice) value() (*int, error) {
 	}
 	n, err := provider.ParseLimit(v.amount)
 	if err != nil || n == nil || *n < 1 {
-		return nil, fmt.Errorf("请输入 1 到 %d 之间的整数，或选择「不限」", provider.MaxLimit)
+		return nil, errors.New(i18n.F("请输入 1 到 %d 之间的整数，或选择「不限」", provider.MaxLimit))
 	}
 	return n, nil
 }
@@ -50,13 +49,13 @@ func concurrencyText(n int) string {
 	if n == 0 {
 		return "不限"
 	}
-	return fmt.Sprintf("%d 个", n)
+	return i18n.F("%d 个", n)
 }
 
 func (v *concurrencyChoice) row(c *ui.Context, title, inherit string, base int) {
 	widgets.Row(c, 36).Gap(6).MarginTop(10).Children(func() {
 		widgets.Flex(widgets.Label(c, title, 14, widgets.Ink)).FontWeight(600)
-		widgets.Label(c, inherit+"（"+concurrencyText(base)+"）", 13, widgets.Body)
+		widgets.Label(c, i18n.F("%s（%s）", i18n.T(inherit), i18n.T(concurrencyText(base))), 13, widgets.Body)
 	})
 	options := []widgets.NamedValue{{Name: inherit}, {Value: "off", Name: "不限"}, {Value: "custom", Name: "指定数量"}}
 	widgets.ChoiceBar(c, title, v.mode, options, false, func(mode string) {
@@ -66,7 +65,7 @@ func (v *concurrencyChoice) row(c *ui.Context, title, inherit string, base int) 
 		}
 	})
 	if v.mode == "custom" {
-		providerInput(c, title+"数量", fmt.Sprintf("1 到 %d", provider.MaxLimit), &v.amount).FillWidth().MarginTop(6)
+		providerInput(c, title+"数量", i18n.F("1 到 %d", provider.MaxLimit), &v.amount).FillWidth().MarginTop(6)
 	}
 }
 
@@ -98,26 +97,26 @@ func trafficSummary(p *provider.Provider) string {
 		parts = append(parts, i18n.F("%s并发 %d", i18n.T(kind), count))
 	}
 	if count := p.AtOnce(); count > 0 {
-		parts = append(parts, fmt.Sprintf("同时使用 %d 个", count))
+		parts = append(parts, i18n.F("同时使用 %d 个", count))
 	}
 	if p.MaxRPM > 0 {
-		parts = append(parts, fmt.Sprintf("每分钟 %d 次", p.MaxRPM))
+		parts = append(parts, i18n.F("每分钟 %d 次", p.MaxRPM))
 	}
 	if p.MaxSessions > 0 {
-		parts = append(parts, fmt.Sprintf("同时 %d 个会话", p.MaxSessions))
+		parts = append(parts, i18n.F("同时 %d 个会话", p.MaxSessions))
 	}
 	if p.FirstToken > 0 {
-		parts = append(parts, fmt.Sprintf("首字 %d 秒", p.FirstToken))
+		parts = append(parts, i18n.F("首字 %d 秒", p.FirstToken))
 	}
 	if p.NoQueue {
-		parts = append(parts, "不排队")
+		parts = append(parts, i18n.T("不排队"))
 	} else if p.QueueLimit != 0 || p.QueueWait != 0 {
-		parts = append(parts, "限量排队")
+		parts = append(parts, i18n.T("限量排队"))
 	}
 	if n := len(p.AccountConcurrency); n > 0 {
-		parts = append(parts, fmt.Sprintf("%d 项例外", n))
+		parts = append(parts, i18n.F("%d 项例外", n))
 	}
-	return widgets.Fallback(strings.Join(parts, "，"), "不限并发")
+	return widgets.Fallback(strings.Join(parts, i18n.T("，")), "不限并发")
 }
 
 func (v providerTraffic) changed(initial providerTraffic) bool {
@@ -131,32 +130,32 @@ func (v providerTraffic) changed(initial providerTraffic) bool {
 func (v providerTraffic) limits(p *provider.Provider) string {
 	requests, err := v.requests.value()
 	if err != nil {
-		return "单个并发上限无效，" + err.Error()
+		return i18n.F("单个并发上限无效，%s", err.Error())
 	}
 	accounts, err := v.accounts.value()
 	if err != nil {
-		return "同时使用数量无效，" + err.Error()
+		return i18n.F("同时使用数量无效，%s", err.Error())
 	}
 	rpm, err := strconv.Atoi(strings.TrimSpace(v.rpm))
 	if err != nil || provider.CheckRPM(rpm) != nil {
-		return fmt.Sprintf("每分钟请求数应为 0 到 %d 之间的整数", provider.MaxRPMLimit)
+		return i18n.F("每分钟请求数应为 0 到 %d 之间的整数", provider.MaxRPMLimit)
 	}
 	sessions, err := strconv.Atoi(strings.TrimSpace(v.sessions))
 	if err != nil || provider.CheckSessions(sessions) != nil {
-		return fmt.Sprintf("活跃会话数应为 0 到 %d 之间的整数", provider.MaxSessionsLimit)
+		return i18n.F("活跃会话数应为 0 到 %d 之间的整数", provider.MaxSessionsLimit)
 	}
 	first, err := strconv.Atoi(strings.TrimSpace(v.first))
 	if err != nil || first < 0 || first > provider.FirstTokenLongest {
-		return fmt.Sprintf("首字等待时间应为 0 到 %d 秒", provider.FirstTokenLongest)
+		return i18n.F("首字等待时间应为 0 到 %d 秒", provider.FirstTokenLongest)
 	}
 	if !v.noQueue {
 		length, err := strconv.Atoi(strings.TrimSpace(v.queue))
 		if err != nil || length < 0 || length > provider.MaxQueueLimit {
-			return fmt.Sprintf("排队数量应为 0 到 %d 之间的整数", provider.MaxQueueLimit)
+			return i18n.F("排队数量应为 0 到 %d 之间的整数", provider.MaxQueueLimit)
 		}
 		seconds, err := strconv.Atoi(strings.TrimSpace(v.wait))
 		if err != nil || provider.CheckQueue(length, seconds) != nil {
-			return fmt.Sprintf("等待时间应为 0 到 %d 秒", provider.MaxQueueWait)
+			return i18n.F("等待时间应为 0 到 %d 秒", provider.MaxQueueWait)
 		}
 		if p != nil {
 			p.QueueLimit, p.QueueWait = length, seconds
@@ -190,12 +189,12 @@ func (d *Manager) editTraffic(info ProviderInfo) {
 		}
 		validate := func() string { return draft.limits(nil) }
 		return &core.Sheet{Title: title, Saved: "已更新供应商并发与排队", Validate: validate, Dirty: func() bool { return draft.changed(initial) }, Body: func(c *ui.Context) {
-			widgets.KeyValue(c, "供应商", info.Name)
+			widgets.RawKeyValue(c, i18n.T("供应商"), info.Name)
 			widgets.Rule(c)
 			draft.requests.row(c, "每"+unit+kind+"的并发请求", base, initial.inheritedRequests)
-			note := "不同模型和客户端共用此上限。"
+			note := i18n.T("不同模型和客户端共用此上限。")
 			if initial.overrides > 0 {
-				note += i18n.F("已有 %d %s%s使用独立上限，仍按各自设置执行。", initial.overrides, i18n.T(unit), i18n.T(kind))
+				note += "\n" + i18n.F("已有 %d "+unit+kind+"使用独立上限，仍按各自设置执行。", initial.overrides)
 			}
 			providerHint(c, note)
 			draft.accounts.row(c, "同时使用的"+kind, base, initial.inheritedAccounts)
@@ -266,7 +265,7 @@ func laneLabel(p *provider.Provider, ref string, inherited int) string {
 	if n, ok := p.AccountConcurrencyOf(ref); ok {
 		return concurrencyText(n)
 	}
-	return "跟随供应商（" + concurrencyText(inherited) + "）"
+	return i18n.F("%s（%s）", i18n.T("跟随供应商"), i18n.T(concurrencyText(inherited)))
 }
 
 func (d *Manager) editLane(target keyTarget, name string) {

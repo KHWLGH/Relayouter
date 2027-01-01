@@ -121,7 +121,38 @@ func T(text string) string {
 	return d.dynamic(text)
 }
 
-func F(format string, args ...any) string { return fmt.Sprintf(T(format), args...) }
+func F(format string, args ...any) string {
+	// Some count templates have a separate singular entry. Keep any
+	// following arguments intact (e.g. a file name or a size).
+	if d := current.Load(); d != nil && len(args) != 0 && strings.HasPrefix(format, "%d ") && args[0] == 1 {
+		if one := d.word("1" + format[2:]); one != "" {
+			return fmt.Sprintf(one, args[1:]...)
+		}
+	}
+	return fmt.Sprintf(T(format), args...)
+}
+
+// Action translates the verb in a control label such as "编辑 <name>".
+// The suffix is an opaque name and may itself be a catalog key or a URL.
+func Action(label string) string {
+	d := current.Load()
+	if d == nil {
+		return label
+	}
+	if value := d.word(label); value != "" {
+		return value
+	}
+	verb, name, ok := strings.Cut(label, " ")
+	if ok && name != "" {
+		switch verb {
+		case "编辑", "打开", "分配", "资源操作", "检查连接", "移除项目", "移入回收站", "查看回收记录", "密钥管理", "启用", "停用", "禁用", "复制", "复制模型":
+			if action := d.word(verb); action != "" {
+				return action + " " + name
+			}
+		}
+	}
+	return d.dynamic(label)
+}
 
 func (d *dictionary) dynamic(s string) string {
 	key := strings.TrimSpace(s)

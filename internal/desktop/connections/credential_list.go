@@ -65,7 +65,9 @@ func (d *Manager) keyToolbar(c *ui.Context, p ProviderInfo) *credentialList {
 		widgets.Row(c, 46).Gap(6).Children(func() {
 			busy := d.Saving || d.Providers.Busy
 			add := func() {
-				if len(p.Keys) > 1 && (d.credentialWidth() < 340 || v.query != "") {
+				// Reserve space for the search field before expanding the add button.
+				buttons := widgets.LabelWidth(c, "逐把测试") + widgets.LabelWidth(c, "批量") + widgets.LabelWidth(c, "添加密钥") + 104
+				if len(p.Keys) > 1 && (v.query != "" || d.credentialWidth() < max(100, widgets.LabelWidth(c, "筛选密钥")+24)+buttons) {
 					widgets.Quick(c, "plus", "添加密钥", func() { d.addUpstreamKey(p) }).Disabled(busy)
 					return
 				}
@@ -148,7 +150,7 @@ func keyMatches(query string, k provider.KeyInfo, note string) bool {
 
 func (v *credentialList) selectionRow(c *ui.Context, k provider.KeyInfo, name string) {
 	selected := v.selected[k.ID]
-	widgets.Flex(ui.Checkbox(c.Key(k.ID), &selected, name)).Label(i18n.T("选择密钥 " + name)).OnChange(func() {
+	widgets.Flex(ui.Checkbox(c.Key(k.ID), &selected, name)).Label(i18n.T("选择密钥") + " " + name).OnChange(func() {
 		v.hide()
 		v.selected[k.ID] = selected
 	})

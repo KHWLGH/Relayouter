@@ -266,7 +266,7 @@ func (d *Explorer) banner(c *ui.Context, p *stats.Page, width, h float32) {
 				widgets.Tip(c, b.OnClick(func() {
 					*v.value = !*v.value
 					d.Host.SavePreferences()
-				}).PopoverMenu(v.menu), v.tip+"，右键查看更多选项").Children(func() {
+				}).PopoverMenu(v.menu), i18n.T(v.tip)+i18n.T("，")+i18n.T("右键查看更多选项")).Children(func() {
 					widgets.Label(c, v.name, 13, widgets.Body)
 					widgets.Icon(c, "请求路由", 13, widgets.Body)
 				})
@@ -360,7 +360,8 @@ func (d *Explorer) tokenDetails(c *ui.Context, m stats.Metrics) {
 			if v.metric != "" {
 				// Extend the highlight into the popover padding to keep both columns aligned.
 				line.MarginX(-overviewInset).PaddingX(overviewInset).Radius(4)
-				widgets.Tip(c, line.Label(i18n.T("查看"+v.metric+"趋势")).Cursor(ui.CursorPointer), "查看"+v.metric+"趋势").OnClick(func() {
+				label := i18n.F("查看%s趋势", i18n.T(v.metric))
+				widgets.Tip(c, line.Label(label).Cursor(ui.CursorPointer), label).OnClick(func() {
 					d.TrendMetric = v.metric
 					d.TokenDetailsOpen = false
 				})
@@ -394,7 +395,7 @@ func performanceTip(m stats.Metrics) string {
 		tip += i18n.F("\n速度下限 ≥ %.1f Token/s，估算 %d 次", m.FloorTPS, m.Estimated)
 	}
 	if m.UpBytes+m.DownBytes > 0 {
-		tip += "\n上行 " + widgets.ByteLabel(m.UpBytes) + "，下行 " + widgets.ByteLabel(m.DownBytes)
+		tip += i18n.F("\n上行 %s，下行 %s", widgets.ByteLabel(m.UpBytes), widgets.ByteLabel(m.DownBytes))
 	}
 	return tip
 }
@@ -485,25 +486,25 @@ func (d *Explorer) summary(c *ui.Context, p *stats.Page, width, height float32, 
 	if m.Calls > 0 && m.Cost == 0 && m.Unpriced == m.Calls {
 		cost = "—"
 	}
-	requestTip := fmt.Sprintf("%d 次失败，%d 次重试成功，%d 次取消", m.Errors, m.Retried, m.Canceled)
+	requestTip := i18n.F("%d 次失败，%d 次重试成功，%d 次取消", m.Errors, m.Retried, m.Canceled)
 	if m.Loops > 0 {
-		requestTip += fmt.Sprintf("\n其中 %d 次因回复循环而中止", m.Loops)
+		requestTip += i18n.F("\n其中 %d 次因回复循环而中止", m.Loops)
 	}
 	if m.Credited > 0 {
 		requestTip += i18n.F("\n%g 积分，%d 次有读数", m.Credits, m.Credited)
 	}
 	if m.TTFT > 0 {
-		requestTip += "\n平均首字 " + widgets.Seconds(m.TTFT)
+		requestTip += "\n" + i18n.T("平均首字") + " " + widgets.Seconds(m.TTFT)
 	}
 	if m.P95 > 0 {
-		requestTip += "，P95 " + widgets.Seconds(m.P95)
+		requestTip += i18n.T("，") + "P95 " + widgets.Seconds(m.P95)
 	}
 	requestTip += performanceTip(m)
 	type metricTile struct{ title, value, note, tip string }
 	items := []metricTile{
-		{"请求次数", widgets.Number(m.Calls), "查看请求记录", requestTip + "\n点击查看请求，右键选择状态"},
+		{"请求次数", widgets.Number(m.Calls), "查看请求记录", requestTip + "\n" + i18n.T("点击查看请求，右键选择状态")},
 		{"预估费用", cost, costNote, widgets.CostDetails(m.Cost, "")},
-		{"缓存读取", widgets.ShortNum(m.Read), cacheNote, "读取 " + widgets.Number(m.Read) + "，写入 " + widgets.Number(m.Write) + "，1 小时写入 " + widgets.Number(m.WriteHour)},
+		{"缓存读取", widgets.ShortNum(m.Read), cacheNote, i18n.F("读取 %s，写入 %s，1 小时写入 %s", widgets.Number(m.Read), widgets.Number(m.Write), widgets.Number(m.WriteHour))},
 		{"推理 Token", widgets.ShortNum(m.Reasoning), "计入输出", widgets.Number(m.Reasoning) + " Token，已包含在输出 Token 中"},
 	}
 	if m.HasCache {

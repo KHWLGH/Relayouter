@@ -95,7 +95,7 @@ func (d *Manager) proxyModelReferences(row proxyRow) {
 			if strings.Contains(name, "://") || strings.ContainsAny(name, "@?#") {
 				name = fmt.Sprintf("已隐藏名称的模型 %d", i+1)
 			}
-			widgets.Tip(c, ui.Checkbox(c.Key(i), &selected[i], name).Label(i18n.T("解除 "+name)).FillWidth().Height(40), name)
+			widgets.Tip(c, ui.Checkbox(c.Key(i), &selected[i], name).Label(i18n.T("解除")+" "+name).FillWidth().Height(40), name)
 		}).FillWidth().PaddingRight(widgets.ScrollGutter).Height(float32(min(len(row.models), 6) * 40))
 	}, Apply: func(ctx context.Context) (string, error) {
 		return "", row.clearModelProxies(ctx, selected)
@@ -243,13 +243,13 @@ func (v *proxyDraft) groupFields(c *ui.Context, rows []proxyRow) {
 			widgets.Flex(widgets.Label(member, name, 14, widgets.Ink))
 			widgets.Button(member, "上移", false, func() {
 				v.members[i-1], v.members[i] = v.members[i], v.members[i-1]
-			}).Label(i18n.T("上移 " + name)).Disabled(i == 0)
+			}).Label(i18n.T("上移") + " " + name).Disabled(i == 0)
 			widgets.Button(member, "下移", false, func() {
 				v.members[i], v.members[i+1] = v.members[i+1], v.members[i]
-			}).Label(i18n.T("下移 " + name)).Disabled(i == len(v.members)-1)
+			}).Label(i18n.T("下移") + " " + name).Disabled(i == len(v.members)-1)
 			widgets.Button(member, "移除", false, func() {
 				v.members = slices.Delete(v.members, i, i+1)
-			}).Label(i18n.T("移除 " + name))
+			}).Label(i18n.T("移除") + " " + name)
 		})
 	}
 }

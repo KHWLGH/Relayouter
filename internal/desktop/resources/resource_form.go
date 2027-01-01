@@ -87,7 +87,24 @@ func serverTransportHint(transport string) string {
 // Approve the actual destination, not a generic checkbox which would
 // remain checked when the user changes the address a second time.
 type connectionChange struct {
-	transport, destination, note string
+	transport, destination, note, extra string
+}
+
+// Store source keys so switching languages never changes an approval.
+func (change *connectionChange) addWarning(key string) {
+	if change.note == "" {
+		change.note = key
+	} else {
+		change.extra = key
+	}
+}
+
+func (change connectionChange) warning() string {
+	text := i18n.T(change.note)
+	if change.extra != "" {
+		text += "\n" + i18n.T(change.extra)
+	}
+	return text
 }
 
 func (e *serverEditor) change() connectionChange {
@@ -104,7 +121,7 @@ func (e *serverEditor) change() connectionChange {
 			change.note = "新程序会收到已配置的启动参数和环境变量，请确认可以向其提供这些值。"
 		}
 		if s.Shared != nil && e.options.local {
-			change.note += "设为仅本机后，将移除此服务的共享启动配置。"
+			change.addWarning("设为仅本机后，将移除此服务的共享启动配置。")
 		}
 	} else {
 		change.destination = strings.TrimSpace(e.address)
@@ -115,7 +132,7 @@ func (e *serverEditor) change() connectionChange {
 				change.note = "新地址将沿用服务的认证配置，请确认可以向该地址发送凭据。"
 			}
 			if s.OAuth != nil && e.transport == "sse" {
-				change.note += "切换为 SSE 将移除 OAuth 应用配置。"
+				change.addWarning("切换为 SSE 将移除 OAuth 应用配置。")
 			}
 		}
 	}

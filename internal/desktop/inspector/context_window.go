@@ -114,9 +114,9 @@ type promptHighlight struct {
 }
 
 func partTip(p *gateway.Prompt, part gateway.PromptPart, index int) string {
-	title := widgets.Fallback(partNames[part.Kind], part.Kind) + "  " + widgets.Number(part.Tokens) + " Token"
+	title := i18n.T(widgets.Fallback(partNames[part.Kind], part.Kind)) + "  " + widgets.Number(part.Tokens) + " Token"
 	if part.Kind != "" && p.Tokens > 0 {
-		title += "，占提示词 " + widgets.Pct(float64(part.Tokens)/float64(p.Tokens))
+		title += i18n.F("，占提示词 %s", widgets.Pct(float64(part.Tokens)/float64(p.Tokens)))
 	}
 	lines := []string{title}
 	if index >= 0 && index < len(part.Items) {
@@ -132,10 +132,10 @@ func partTip(p *gateway.Prompt, part gateway.PromptPart, index int) string {
 		}
 	}
 	if len(part.Items) > 4 {
-		lines = append(lines, fmt.Sprintf("另有 %d 项", len(part.Items)-4))
+		lines = append(lines, i18n.F("另有 %d 项", len(part.Items)-4))
 	}
 	if note := partNotes[part.Kind]; note != "" {
-		lines = append(lines, note)
+		lines = append(lines, i18n.T(note))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -520,7 +520,7 @@ func (d *Inspector) promptWindow(c *ui.Context, r RequestPrompt, s *ContextSessi
 		if !p.Counted {
 			source = "按 Agent 发出的请求内容估算"
 		}
-		widgets.Tip(c, widgets.Flex(widgets.Label(c, amount+" Token", 14, widgets.Body)), amount+" Token，"+source)
+		widgets.Tip(c, widgets.Flex(widgets.Label(c, amount+" Token", 14, widgets.Body)), amount+" Token"+i18n.T("，")+i18n.T(source))
 		total := r.Point.CacheTotal
 		if total == 0 {
 			total = r.Point.Tokens

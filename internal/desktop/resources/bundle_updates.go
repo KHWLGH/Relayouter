@@ -200,7 +200,7 @@ func (d *Library) bundleCheckSheet(lib *ResourceLibrary, kind string, checks []l
 			rc := c.Key(row.name)
 			widgets.Row(rc, 54).Gap(8).Children(func() {
 				if row.available && row.held == nil && !info.pending {
-					ui.Checkbox(rc, &row.selected, "").Label(i18n.T("选择更新 " + row.name)).OnChange(func() { sheet.Issue = "" })
+					ui.Checkbox(rc, &row.selected, "").Label(i18n.T("选择更新") + " " + row.name).OnChange(func() { sheet.Issue = "" })
 				}
 				open := func() {
 					change := bundleChange{name: row.name}

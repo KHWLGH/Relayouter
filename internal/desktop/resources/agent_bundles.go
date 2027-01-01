@@ -54,6 +54,13 @@ func describeBundle(p *library.Plugin) bundleDetails {
 	}
 }
 
+func bundleAction(action, kind, name string) string {
+	if i18n.Lang() == "zh" {
+		return action + kind + " " + name
+	}
+	return i18n.T(action) + " " + i18n.T(kind) + " " + name
+}
+
 func (d *Library) bundleRow(row *ui.Context, lib *ResourceLibrary, kind string, r Resource) {
 	busy := d.Saving || d.Shelf.Busy || d.Shelf.Issue != ""
 	r.bundleKind = kind
@@ -80,7 +87,7 @@ func (d *Library) bundleRow(row *ui.Context, lib *ResourceLibrary, kind string, 
 			d.selectionRow(row, kind, r)
 			return
 		}
-		widgets.Flex(widgets.Action(row, "查看"+kind+" "+r.Name, func() { d.bundleDetails(lib, r) })).Height(54).PaddingX(10).Gap(7).Justify(ui.Start).Children(func() {
+		widgets.Flex(widgets.Action(row, bundleAction("查看", kind, r.Name), func() { d.bundleDetails(lib, r) })).Height(54).PaddingX(10).Gap(7).Justify(ui.Start).Children(func() {
 			if kind == claudeKind {
 				widgets.Brand(row, "claude", "", 19)
 			} else {
@@ -92,14 +99,14 @@ func (d *Library) bundleRow(row *ui.Context, lib *ResourceLibrary, kind string, 
 			})
 		})
 		assign := func() { d.manageResource(lib, "插件", r) }
-		label := "分配" + kind + " " + r.Name
+		label := bundleAction("分配", kind, r.Name)
 		if d.DetailWidth() < 412 {
 			widgets.Quick(row, "路由组", label, assign).Disabled(busy)
 		} else {
 			widgets.Button(row, "分配", false, assign).Label(i18n.T(label)).Disabled(busy)
 		}
 		verb := widgets.SwitchText(!r.disabled)
-		widgets.Button(row, verb, false, func() { d.confirmEnabled(lib, "插件", r) }).Label(i18n.T(verb + kind + " " + r.Name)).Disabled(busy)
+		widgets.Button(row, verb, false, func() { d.confirmEnabled(lib, "插件", r) }).Label(bundleAction(verb, kind, r.Name)).Disabled(busy)
 		widgets.Quick(row, "trash", "移入回收站 "+r.Name, func() { d.confirmRemove(lib, "插件", r) }).Disabled(busy)
 	})
 	widgets.Rule(row)

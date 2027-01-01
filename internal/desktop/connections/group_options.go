@@ -1,7 +1,6 @@
 package connections
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -9,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type waitOption struct{ mode, seconds string }
@@ -72,7 +72,7 @@ func (v groupOptions) validate() string {
 		}
 	}
 	if utf8.RuneCountInString(strings.TrimSpace(v.prompt)) > provider.MaxClassifyPrompt {
-		return fmt.Sprintf("意图分类说明最多可填写 %d 个字符", provider.MaxClassifyPrompt)
+		return i18n.F("意图分类说明最多可填写 %d 个字符", provider.MaxClassifyPrompt)
 	}
 	return v.waitProblem()
 }
@@ -82,7 +82,7 @@ func (v groupOptions) waitProblem() string {
 		return "请为首个词元超时填写正整数秒数"
 	}
 	if n := v.patience.value(provider.PatienceOff); v.patience.mode == "custom" && (n < 1 || n > provider.PatienceLongest) {
-		return fmt.Sprintf("成员繁忙等待时间应为 1 至 %d 秒", provider.PatienceLongest)
+		return i18n.F("成员繁忙等待时间应为 1 至 %d 秒", provider.PatienceLongest)
 	}
 	return ""
 }
@@ -112,7 +112,7 @@ func (e *groupEditor) advanced(c *ui.Context) {
 	}
 	widgets.FormSection(c, "等待与切换", "本组设置优先于全局设置。流式请求迟迟没有内容时，网关会尝试下一位成员。")
 	v.first.row(c, "首个词元超时", "不限时", "例如 30")
-	v.patience.row(c, "成员繁忙等待", "不等待", fmt.Sprintf("1 至 %d", provider.PatienceLongest))
+	v.patience.row(c, "成员繁忙等待", "不等待", i18n.F("1 至 %d", provider.PatienceLongest))
 	if g.Routing != provider.Manual {
 		widgets.SheetSwitch(c, "达到并发或频率上限时优先排队", g.WaitFull, false, func(on bool) { g.WaitFull = on })
 		if g.Routing != provider.Rotate {

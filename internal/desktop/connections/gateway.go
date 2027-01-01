@@ -78,6 +78,10 @@ func (k Caller) checkIssuer(callers map[string]Caller) string {
 }
 
 func (k Caller) menuItem() widgets.Item {
+	return k.keyItem(func(s string) string { return s })
+}
+
+func (k Caller) keyItem(text func(string) string) widgets.Item {
 	kind := gatewayNormal
 	switch {
 	case k.Browser: // Extension keys also carry ReadOnly for compatibility.
@@ -90,11 +94,11 @@ func (k Caller) menuItem() widgets.Item {
 	if k.issued() {
 		kind = "临时" + kind
 	}
-	item := widgets.Item{ID: k.ID, Name: k.Name, Note: kind}
+	item := widgets.Item{ID: k.ID, Name: k.Name, Note: text(kind)}
 	// At minimum width the list is 152 px. Keep the disabled state and
 	// type ahead of either user-supplied label, both of which may elide.
 	if k.Off || k.expired() || k.issuerIssue != "" {
-		item.Name = k.status() + "  " + k.Name
+		item.Name = text(k.status()) + "  " + k.Name
 	}
 	if extra := widgets.Fallback(k.sharedGroup(), k.Masked); extra != "" {
 		item.Note += "  " + extra
@@ -103,14 +107,15 @@ func (k Caller) menuItem() widgets.Item {
 }
 
 func (g *GatewayView) filterKeys(query string) []widgets.Item {
-	if query == "" {
+	if query == "" && i18n.Lang() == "zh" {
 		return g.Keys
 	}
 	var filtered []widgets.Item
 	for _, item := range g.Keys {
 		k := g.Callers[item.ID]
-		if widgets.Matches(query, item.ID, item.Name, item.Note, k.Masked, k.status(), widgets.Fallback(k.sharedGroup(), "不分组")) {
-			filtered = append(filtered, item)
+		row := k.keyItem(i18n.T)
+		if query == "" || widgets.Matches(query, item.ID, item.Name, item.Note, row.Name, row.Note, k.Masked, k.status(), i18n.T(k.status()), widgets.Fallback(k.sharedGroup(), "不分组")) {
+			filtered = append(filtered, row)
 		}
 	}
 	return filtered
@@ -261,6 +266,7 @@ func (d *Manager) GatewayPage(c *ui.Context, g *GatewayView) {
 		widgets.Rule(c)
 		for _, e := range g.Keys {
 			k := g.Callers[e.ID]
+			e = k.keyItem(i18n.T)
 			widgets.Row(c.Key(e.ID), 49).Gap(8).PaddingX(5).Children(func() {
 				widgets.Flex(widgets.Action(c, "密钥 "+e.ID, func() { d.OpenGatewayKey(e.ID) })).Height(47).PaddingX(9).Gap(6).Children(func() {
 					widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
@@ -412,7 +418,7 @@ func (d *Manager) endpoints(c *ui.Context, g *GatewayView) {
 		widgets.Row(c, 54).Gap(8).PaddingBottom(6).Children(func() {
 			for _, item := range items[start : start+columns] {
 				name, addr := item[0], item[1]
-				b := widgets.Tip(c, widgets.Flex(widgets.Action(c, "复制 "+name+" 地址", func() { d.CopyText(addr) })).Height(48).Gap(6).PaddingX(padding).Radius(7), "复制 "+addr)
+				b := widgets.Tip(c, widgets.Flex(widgets.Action(c, i18n.F("复制 %s 地址", i18n.T(name)), func() { d.CopyText(addr) })).Height(48).Gap(6).PaddingX(padding).Radius(7), i18n.T("复制")+" "+addr)
 				if !b.Hovered() {
 					b.Background(widgets.Soft)
 				}

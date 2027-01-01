@@ -147,7 +147,7 @@ func (e *keyAliases) view(c *ui.Context) {
 	ui.List(c.Key("密钥别名"), &e.list, len(e.visible), func(i int) {
 		row := e.visible[i]
 		widgets.Row(c.Key(row.key), 48).Gap(8).Children(func() {
-			field := ui.TextInput(c.Key("名称"), &row.name).Label(i18n.T("模型别名 "+row.key)).Placeholder(i18n.T("输入别名")).
+			field := ui.TextInput(c.Key("名称"), &row.name).Label(i18n.T("模型别名")+" "+row.key).Placeholder(i18n.T("输入别名")).
 				Width(164).Height(30).PaddingX(8).Background(widgets.Soft).Border(1, widgets.Line).Radius(6).FontSize(13)
 			if row == e.focus {
 				field.Focus()

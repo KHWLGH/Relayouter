@@ -59,7 +59,7 @@ func (d *Manager) providerIdentity(c *ui.Context, p ProviderInfo) {
 
 func providerText(c *ui.Context, text string, size float32, weight int, color ui.Color) {
 	line := ui.Text(c, text).FillWidth().FontSize(size).FontWeight(weight).TextColor(color).LineHeight(1.25).MaxLines(2)
-	widgets.Tip(c, line, text)
+	widgets.RawTip(c, line, text)
 }
 
 func (d *Manager) providerControls(c *ui.Context, p ProviderInfo) {
@@ -112,10 +112,10 @@ func (d *Manager) providerControls(c *ui.Context, p ProviderInfo) {
 
 func (d *Manager) confirmProviderDelete(p ProviderInfo) {
 	if p.login != "" {
-		d.Host.Confirm("隐藏 "+p.Name, "将此订阅移出供应商列表和网关路由。登录凭据和模型选择会保留，可在「登录订阅」中恢复。", "隐藏", p.removeProvider)
+		d.Host.PromptSheet(core.Confirmation("隐藏订阅供应商", "将「%s」移出供应商列表和网关路由。登录凭据和模型选择会保留，可在「登录订阅」中恢复。", "隐藏", p.removeProvider, p.Name))
 		return
 	}
-	d.Host.Confirm("删除 "+p.Name, "删除「"+p.Name+"」及其上游密钥。引用它的模型和路由组可能无法继续工作。", "删除", p.removeProvider)
+	d.Host.PromptSheet(core.Confirmation("删除供应商", "删除「%s」及其上游密钥。引用它的模型和路由组可能无法继续工作。", "删除", p.removeProvider, p.Name))
 }
 
 func (p ProviderInfo) removeProvider() error {

@@ -32,7 +32,7 @@ func (d *Library) skillScanScope(lib *ResourceLibrary, options []assignment) {
 		widgets.Paragraph(c, "勾选要跳过的 Agent。共享目录仍会扫描。清空选择可恢复扫描全部 Agent。")
 		for i := range options {
 			a := &options[i]
-			widgets.Checked(c, a.agent.Name, &a.on).Label(i18n.T("跳过 " + a.agent.ID))
+			widgets.Checked(c, a.agent.Name, &a.on).Label(i18n.T("跳过") + " " + a.agent.ID)
 		}
 	}, Apply: func(ctx context.Context) (string, error) {
 		trashMu.Lock()
@@ -227,26 +227,26 @@ func (scan *skillDiscovery) batch(action string) skillBatch {
 	batch := skillBatch{action: action, rows: scan.found}
 	switch action {
 	case skillTakeOver:
-		batch.note = "沿用原 Agent 及相同副本的分配。普通目录移入资源库，外部链接沿用其目标。"
+		batch.note = i18n.T("沿用原 Agent 及相同副本的分配。普通目录移入资源库，外部链接沿用其目标。")
 		if scan.shareAll {
-			batch.note += "已开启全库共享，共享目录中的技能只导入，继续共享。"
+			batch.note += "\n" + i18n.T("已开启全库共享，共享目录中的技能只导入，继续共享。")
 		} else {
-			batch.note += "共享目录的技能将移交资源库，原共享用户保留分配。"
+			batch.note += "\n" + i18n.T("共享目录的技能将移交资源库，原共享用户保留分配。")
 		}
 		if scan.direct {
-			batch.note += "接管的技能将直接分配，绕过技能路由。"
+			batch.note += "\n" + i18n.T("接管的技能将直接分配，绕过技能路由。")
 		}
 	case skillImport:
-		batch.note = "沿用原 Agent 及相同副本的分配。普通目录移入资源库，共享目录和外部文件夹通过链接导入。"
+		batch.note = i18n.T("沿用原 Agent 及相同副本的分配。普通目录移入资源库，共享目录和外部文件夹通过链接导入。")
 	case skillLeave:
-		batch.note = "保留原位置，以后发现时仍可手动接管，所选技能将不再标为新发现。"
+		batch.note = i18n.T("保留原位置，以后发现时仍可手动接管，所选技能将不再标为新发现。")
 	case skillRemoveFound:
-		batch.note = "从 Agent 和共享目录移除选中技能及相同副本。文件夹移至 Magpie 备份，链接仅移除入口。其他同名版本保留。"
+		batch.note = i18n.T("从 Agent 和共享目录移除选中技能及相同副本。文件夹移至 Magpie 备份，链接仅移除入口。其他同名版本保留。")
 	case skillHandOver:
 		batch.rows = scan.shared
-		batch.note = "将共享目录中的技能交给资源库管理，保留原共享用户的分配。"
+		batch.note = i18n.T("将共享目录中的技能交给资源库管理，保留原共享用户的分配。")
 		if scan.shareAll {
-			batch.note += "此操作还会关闭整个资源库的共享，撤下其他技能的自动共享链接。"
+			batch.note += "\n" + i18n.T("此操作还会关闭整个资源库的共享，撤下其他技能的自动共享链接。")
 		}
 	}
 	return batch

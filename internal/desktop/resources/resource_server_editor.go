@@ -230,7 +230,7 @@ func (e *serverEditor) body(c *ui.Context) {
 
 func (e *serverEditor) showConnectionChange(c *ui.Context) {
 	if change := e.change(); change.note != "" {
-		widgets.FormSection(c, "保存前确认", change.note)
+		widgets.FormSection(c, "保存前确认", change.warning())
 		on := e.approved == change
 		widgets.Checked(c, "已确认连接变更", &on).OnChange(func() {
 			e.approved = connectionChange{}

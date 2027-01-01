@@ -221,7 +221,7 @@ func (d *Dashboard) OverviewQuota(c *ui.Context, width float32) {
 			if d.Options.QuotaUsed {
 				scope, next = next, scope
 			}
-			widgets.Tip(c, widgets.TextAction(c, "概览额度口径", func() { d.setQuotaUsed(!d.Options.QuotaUsed) }).Height(34).Gap(5), "切换为"+next+"额度").Children(func() {
+			widgets.Tip(c, widgets.TextAction(c, "概览额度口径", func() { d.setQuotaUsed(!d.Options.QuotaUsed) }).Height(34).Gap(5), "点击切换为"+next+"额度").Children(func() {
 				widgets.Label(c, scope, 13, widgets.Body)
 				widgets.Icon(c, "请求路由", 14, widgets.Body)
 			})

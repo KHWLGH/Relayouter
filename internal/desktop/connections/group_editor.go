@@ -224,7 +224,7 @@ func (e *groupEditor) members(c *ui.Context, labelWidth float32, editEfforts fun
 				}
 				if g.Routing != provider.Manual {
 					on := !g.IsOff(ref)
-					widgets.Tip(c, widgets.Switch(c.Key("active"), &on).Label(i18n.T("启用成员 "+ref)), widgets.SwitchText(on)+"成员").
+					widgets.Tip(c, widgets.Switch(c.Key("active"), &on).Label(i18n.T("启用成员")+" "+ref), widgets.SwitchText(on)+"成员").
 						OnChange(func() { g.Off = toggleRef(g.Off, ref) })
 				}
 				for _, step := range []int{-1, 1} {

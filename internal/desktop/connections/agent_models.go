@@ -256,7 +256,7 @@ func (l *agentModelList) view(c *ui.Context) {
 				dragHandle(c, m.ID)
 			}
 			on := m.selected && !m.locked
-			ui.Checkbox(c.Key("选中"), &on, "").Label(i18n.T("列出 " + m.ID)).Disabled(m.locked).OnChange(func() { l.selectModel(m, on) })
+			ui.Checkbox(c.Key("选中"), &on, "").Label(i18n.T("列出") + " " + m.ID).Disabled(m.locked).OnChange(func() { l.selectModel(m, on) })
 			name := widgets.MagpieCaption(m.Name)
 			tip := name
 			if name != m.ID {

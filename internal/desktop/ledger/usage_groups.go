@@ -182,7 +182,7 @@ func (d *Explorer) usageShare(c *ui.Context, p *stats.Page, height float32) {
 		title := d.groupName(kind, *g)
 		open := func() { d.GroupRequests(kind, *g) }
 		if i == limit-1 && n > limit {
-			title = "其他" + kind
+			title = i18n.F("其他%s", i18n.T(kind))
 			amount = sum
 			open = func() {
 				d.OverviewJump = kind
@@ -201,7 +201,7 @@ func (d *Explorer) usageShare(c *ui.Context, p *stats.Page, height float32) {
 		case "请求":
 			tip = widgets.Number(int(amount)) + " 次请求"
 		}
-		widgets.Tip(c, widgets.TextAction(c, kind+"占比 "+title, open).Height(rowHeight).FillWidth(), title+"  "+tip).Children(func() {
+		widgets.Tip(c, widgets.TextAction(c, i18n.T(kind+"占比")+" "+title, open).Height(rowHeight).FillWidth(), title+"  "+tip).Children(func() {
 			ui.Column(c).FillWidth().Gap(gap).Children(func() {
 				widgets.Row(c, 20).Gap(8).Children(func() {
 					name := widgets.Flex(widgets.Label(c, title, 14, widgets.Ink))
@@ -616,7 +616,7 @@ func (d *Explorer) groupRow(c *ui.Context, kind string, g stats.Group, portion f
 			}
 			ui.Column(c).Grow(1.3).MinWidth(0).Basis(0).Gap(groupLineGap).AlignItems(ui.End).Children(func() {
 				widgets.Label(c, widgets.ShortNum(d.CountTokens(g.Tokens, g.Input, g.Output)), 16, widgets.Ink).FontWeight(650).FixedLineHeight(groupValueHeight)
-				note := "入 " + widgets.ShortNum(g.Input) + "，出 " + widgets.ShortNum(g.Output)
+				note := i18n.F("入 %s，出 %s", widgets.ShortNum(g.Input), widgets.ShortNum(g.Output))
 				if d.ContentWidth < 660 {
 					note = widgets.ShortNum(g.Input) + " / " + widgets.ShortNum(g.Output)
 				}

@@ -3,7 +3,6 @@ package quota
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -13,6 +12,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/allowance"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 const automaticResetTitle = "自动使用重置卡"
@@ -45,11 +45,11 @@ func readResetPolicy(q provider.SubscriptionQuota, target allowance.CapTarget) (
 
 func (p resetPolicy) explanation(when string) string {
 	if when == provider.ResetCaseExpiring {
-		return fmt.Sprintf("窗口已有消耗时，通常提前 %d 分钟使用即将过期的卡。如果当前受限且到期前无法恢复，可能更早使用。此条件不占每周用卡次数。", p.lead/time.Minute)
+		return i18n.F("窗口已有消耗时，通常提前 %d 分钟使用即将过期的卡。如果当前受限且到期前无法恢复，可能更早使用。此条件不占每周用卡次数。", p.lead/time.Minute)
 	}
-	note := "供应商周额度耗尽后，网关无其他可用账号或检测到付费积分消耗时可自动用卡，每个周额度周期最多一张。分流上限和 5 小时额度用尽不会单独触发。"
+	note := i18n.T("供应商周额度耗尽后，网关无其他可用账号或检测到付费积分消耗时可自动用卡，每个周额度周期最多一张。分流上限和 5 小时额度用尽不会单独触发。")
 	if p.wait > 0 {
-		note += fmt.Sprintf("距周额度恢复不足 %d 小时时等待自然恢复。", p.wait/time.Hour)
+		note += "\n" + i18n.F("距周额度恢复不足 %d 小时时等待自然恢复。", p.wait/time.Hour)
 	}
 	return note
 }
@@ -64,7 +64,7 @@ func (d *Dashboard) autoResetOptions(q provider.SubscriptionQuota, target allowa
 		return &core.Sheet{Title: automaticResetTitle, Width: 500, Back: true, Body: func(c *ui.Context) {
 			status := ""
 			if q.Resets != nil {
-				status = fmt.Sprintf("持有 %d 张", q.Resets.Count)
+				status = i18n.F("持有 %d 张", q.Resets.Count)
 			}
 			widgets.DetailHeader(c, "clock", title, "仅对当前 Codex 账号生效", status)
 			widgets.FormSection(c, "使用条件", "两项独立生效。启用后，Magpie 可在条件满足时直接消耗重置卡，当前窗口的剩余额度不会结转。")
@@ -79,10 +79,10 @@ func (d *Dashboard) autoResetOptions(q provider.SubscriptionQuota, target allowa
 			if policy.min > 0 || policy.max > 0 {
 				widgets.FormSection(c, "可用卡的剩余有效期", "两项条件均受现有有效期范围限制。")
 				if policy.min > 0 {
-					widgets.KeyValue(c, "至少", fmt.Sprintf("%d 天", policy.min/(24*time.Hour)))
+					widgets.KeyValue(c, "至少", i18n.F("%d 天", policy.min/(24*time.Hour)))
 				}
 				if policy.max > 0 {
-					widgets.KeyValue(c, "至多", fmt.Sprintf("%d 天", policy.max/(24*time.Hour)))
+					widgets.KeyValue(c, "至多", i18n.F("%d 天", policy.max/(24*time.Hour)))
 				}
 			}
 		}}, ctx.Err()

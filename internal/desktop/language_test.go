@@ -85,6 +85,45 @@ func TestLanguageSettingsGroups(t *testing.T) {
 	}
 }
 
+func TestLanguageCompactActions(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
+	defer i18n.Set(i18n.Lang())
+	d := fixture()
+	d.Settings.Data.Fields = preferences.SettingsFields(settings.Defaults())
+	// A user may give a key a name which is itself a translated control.
+	const name = "设置"
+	catalog := d.Providers.Data
+	catalog.Sources[catalog.Items[0].ID].Keys[0].Name = name
+	tt := ui.NewTester(d.view, minWidth, minHeight)
+	for _, lang := range []string{"de", "ja", "zh-TW", "ko", "en", "zh"} {
+		i18n.Set(lang)
+		tt.SetLocale(lang)
+		d.Section, d.Sub = "03-Providers", ""
+		tt.Frame()
+		if _, ok := tt.Find(i18n.T("启用") + " " + name); !ok || !tt.HasText(name) {
+			t.Errorf("%s: provider switch must localize the verb and keep the name", lang)
+		}
+		field, ok := tt.Find(i18n.T("筛选密钥"))
+		if !ok || field.W < 90 || field.X+field.W > minWidth {
+			t.Errorf("%s: provider key filter too narrow %v", lang, field)
+		}
+		saveUIPreview(t, tt, "compact-keys-"+lang)
+		d.OpenSettings("备份与恢复")
+		tt.Frame()
+		saveUIPreview(t, tt, "compact-backup-"+lang)
+		if !tt.HasText(i18n.T("本机快照")) || !tt.HasText(i18n.T("不含密钥")) {
+			t.Errorf("%s: missing snapshot scope", lang)
+		}
+		for _, key := range []string{"备份设置", "立即备份"} {
+			r, ok := tt.Find(i18n.T(key))
+			if !ok || r.W < 32 || r.X+r.W > minWidth || r.Y+r.H > minHeight {
+				t.Errorf("%s: inaccessible %s at %v", lang, key, r)
+			}
+		}
+	}
+}
+
 func TestLanguageSettingsLayout(t *testing.T) {
 	widgets.LoadDesign()
 	t.Cleanup(func() { i18n.Set("zh") })

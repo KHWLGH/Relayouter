@@ -188,7 +188,11 @@ func (m *Collection) searchInput(c *ui.Context, title, hint string) ui.Element {
 // while a new page loads, including when the previous query matched nothing.
 func (d *Runtime) SplitPaged(c *ui.Context, menu *Collection, title, hint string, items []widgets.Item, search func(), detail func(string)) {
 	d.splitPane(c, menu, title, d.CollectionWidth(), func() []widgets.Item {
-		menu.searchInput(c, title, hint).OnChange(search)
+		placeholder := hint
+		if widgets.LabelWidth(c, hint)+24 > d.CollectionWidth() {
+			placeholder = "搜索"
+		}
+		widgets.Tip(c, menu.searchInput(c, title, placeholder).OnChange(search), hint)
 		return items
 	}, nil, detail)
 }
@@ -227,6 +231,11 @@ func (d *Runtime) splitPane(c *ui.Context, menu *Collection, title string, width
 					}
 				} else if menu.CategoryIcons {
 					height = 36
+					nameWidth, _ := c.MeasureText(0, ui.Span{Text: i18n.T(e.Name), Size: 13, Weight: 600, Font: widgets.Tokens.Font.En})
+					numberWidth, _ := c.MeasureText(0, ui.Span{Text: e.Note, Size: 12, Font: widgets.Tokens.Font.En})
+					if nameWidth+numberWidth > width-45-widgets.ScrollGutter {
+						height = 46
+					}
 				}
 				b := widgets.Action(c, "选择 "+e.ID, func() {
 					menu.Selected = e.ID
@@ -248,7 +257,8 @@ func (d *Runtime) splitPane(c *ui.Context, menu *Collection, title string, width
 						widgets.Brand(c, e.ID, menu.Mark(e.ID), 25)
 					} else if menu.CategoryIcons {
 						widgets.Icon(c, e.ID, 15, widgets.Body)
-						widgets.Tip(c, widgets.Flex(widgets.Label(c, e.Name, 13, widgets.Ink)).FontWeight(600), e.Name)
+						label := widgets.Flex(ui.Text(c, i18n.T(e.Name))).FontSize(13).TextColor(widgets.Ink).FontWeight(600).LineHeight(1.25).MaxLines(2)
+						widgets.Tip(c, label, e.Name)
 						widgets.Tip(c, widgets.Label(c, e.Note, 12, widgets.Body).MaxWidth(45), e.Note)
 						return
 					}
@@ -325,8 +335,13 @@ func (s *Sheet) Problem() string {
 	return s.Validate()
 }
 
-func Confirmation(title, explanation, verb string, apply func() error) *Sheet {
+// When values include user data, localize the template before substituting them.
+func Confirmation(title, explanation, verb string, apply func() error, values ...any) *Sheet {
 	return &Sheet{Back: true, Title: title, Submit: verb, Body: func(c *ui.Context) {
+		if len(values) > 0 {
+			widgets.RawParagraph(c, i18n.F(explanation, values...))
+			return
+		}
 		widgets.Paragraph(c, explanation)
 	}, Apply: func(context.Context) (string, error) { return "", apply() }}
 }

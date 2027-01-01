@@ -2,7 +2,6 @@ package ledger
 
 import (
 	"context"
-	"fmt"
 	"strconv"
 	"time"
 
@@ -247,7 +246,7 @@ func (d *Explorer) requestCanvas(c *ui.Context, plot *stats.RequestPlot, metric 
 func BinTip(b stats.Bin, vendor string) string {
 	tip := i18n.F("%s Token，%s 次请求，%s", widgets.Number(b.Tokens), widgets.Number(b.Calls), widgets.EstimatedCost(b.Cost, b.Unpriced > 0, vendor))
 	if b.Unpriced > 0 {
-		tip += fmt.Sprintf("，%d 次未计价", b.Unpriced)
+		tip += i18n.F("，%d 次未计价", b.Unpriced)
 	}
 	if b.Timed > 0 {
 		tip += i18n.F("\n平均首字 %s，%d 次", widgets.Seconds(b.TTFT), b.Timed)

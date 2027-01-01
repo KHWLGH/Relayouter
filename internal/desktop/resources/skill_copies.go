@@ -230,9 +230,9 @@ func (d *Library) openSkillCopies(lib *ResourceLibrary, name string) {
 						d.Host.Prepare("查看差异", func(ctx context.Context) (*core.Sheet, error) {
 							return plan.diffSheet(ctx, lib, f)
 						})
-					}).Label(i18n.T("查看差异 " + agents))
+					}).Label(i18n.T("查看差异") + " " + agents)
 					if plan.blocked == "" {
-						widgets.Button(row, "使用此版本", false, func() { d.confirmSkillCopy(lib, plan, f.Path) }).Label(i18n.T("使用副本 " + agents))
+						widgets.Button(row, "使用此版本", false, func() { d.confirmSkillCopy(lib, plan, f.Path) }).Label(i18n.T("使用副本") + " " + agents)
 					}
 				})
 			}

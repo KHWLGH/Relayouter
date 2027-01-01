@@ -278,10 +278,20 @@ func (d *desktop) workView(c *ui.Context) {
 }
 
 func (d *desktop) maskWorkspace(c *ui.Context) {
+	showTotals := d.Sub == "脱敏记录" && d.Masks.Data != nil
+	tabs := []struct{ sub, name string }{
+		{"脱敏记录", "记录"}, {"脱敏规则", "规则与设置"}, {"测试脱敏", "本机测试"},
+	}
+	var tabWidth float32
+	if showTotals {
+		for _, tab := range tabs {
+			w, _ := c.MeasureText(0, ui.Span{Text: i18n.T(tab.name), Size: 13, Weight: 650, Font: c.Theme().Font})
+			tabWidth += w + 22
+		}
+	}
+	separate := showTotals && tabWidth+270 > d.ContentWidth
 	widgets.Row(c, 44).Gap(6).Children(func() {
-		for _, tab := range []struct{ sub, name string }{
-			{"脱敏记录", "记录"}, {"脱敏规则", "规则与设置"}, {"测试脱敏", "本机测试"},
-		} {
+		for _, tab := range tabs {
 			widgets.Segment(c, "查看"+tab.sub, tab.name, tab.sub == d.Sub, func() {
 				if tab.sub != d.Sub {
 					d.Visit("02-Requests", tab.sub)
@@ -289,10 +299,15 @@ func (d *desktop) maskWorkspace(c *ui.Context) {
 			})
 		}
 		ui.Spacer(c)
-		if d.Sub == "脱敏记录" && d.Masks.Data != nil {
-			d.MaskSummary(c, d.Masks.Data.Summary)
+		if showTotals && !separate {
+			d.MaskSummary(c, d.Masks.Data.Summary, d.ContentWidth-tabWidth-56)
 		}
 	})
+	if separate {
+		widgets.Row(c, 39).Gap(6).Children(func() {
+			d.MaskSummary(c, d.Masks.Data.Summary, d.ContentWidth-50)
+		})
+	}
 	widgets.Rule(c)
 	if d.Sub == "脱敏记录" {
 		core.ShowData(d.Reload, c, &d.Masks, d.MaskPage)

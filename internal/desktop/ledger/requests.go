@@ -549,7 +549,7 @@ func (d *Explorer) detail(c *ui.Context, r stats.Request) {
 		}
 		widgets.Tip(c, widgets.TextAction(c, "筛选"+target.name, func() {
 			d.filterRow(target.name, r)
-		}).FillWidth().Height(31).Gap(8), "筛选"+target.name+"   /   "+target.value).Children(func() {
+		}).FillWidth().Height(31).Gap(8), i18n.F("筛选%s", i18n.T(target.name))+"   /   "+target.value).Children(func() {
 			widgets.Label(c, target.name, 14, widgets.Body)
 			ui.Spacer(c)
 			switch target.name {

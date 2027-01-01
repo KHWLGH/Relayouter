@@ -223,6 +223,12 @@ func Icon(c *ui.Context, id string, size float32, color ui.Color) {
 	ui.Icon(c, Icons[id]).Size(size, size).TextColor(color).Shrink(0)
 }
 
+// LabelWidth measures the translated 13 px label used in buttons and filters.
+func LabelWidth(c *ui.Context, text string) float32 {
+	w, _ := c.MeasureText(0, ui.Span{Text: i18n.T(text), Size: 13, Font: c.Theme().Font})
+	return w
+}
+
 func Label(c *ui.Context, s string, size float32, color ui.Color) ui.Element {
 	return RawLabel(c, i18n.T(s), size, color)
 }
@@ -275,7 +281,7 @@ func Row(c *ui.Context, h float32) ui.Element {
 }
 
 func Action(c *ui.Context, key string, fn func()) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Label(i18n.T(key)).Cursor(ui.CursorPointer).Radius(Tokens.Sizes.CornerRadius).OnClick(fn)
+	b := ui.ButtonBase(c.Key(key)).Label(i18n.Action(key)).Cursor(ui.CursorPointer).Radius(Tokens.Sizes.CornerRadius).OnClick(fn)
 	if b.Hovered() {
 		b.Background(Shade)
 	}
@@ -292,7 +298,7 @@ func Button(c *ui.Context, title string, primary bool, fn func()) ui.Element {
 }
 
 func Quick(c *ui.Context, icon, label string, run func()) ui.Element {
-	return Tip(c, IconAction(c, icon, label, run), label)
+	return RawTip(c, IconAction(c, icon, label, run), i18n.Action(label))
 }
 
 func IconAction(c *ui.Context, icon, label string, run func()) ui.Element {

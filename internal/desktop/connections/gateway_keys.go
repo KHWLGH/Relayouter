@@ -75,7 +75,7 @@ func (d *Manager) gatewayKeyControls(c *ui.Context, k Caller) {
 	if k.issuerIssue != "" {
 		tip = k.issuerIssue + "，可单独停用此密钥"
 	}
-	widgets.Tip(c, widgets.Switch(c.Key(k.ID), &on).Label(i18n.T("启用 "+k.Name)), tip).Disabled(d.Saving || d.Gate.Busy).OnChange(func() {
+	widgets.Tip(c, widgets.Switch(c.Key(k.ID), &on).Label(i18n.T("启用")+" "+k.Name), tip).Disabled(d.Saving || d.Gate.Busy).OnChange(func() {
 		message := "已" + widgets.SwitchText(!k.Off) + k.Name
 		if k.Off && k.Issuer != "" {
 			message = "已打开密钥开关，访问权限同时受签发密钥限制"
@@ -161,10 +161,10 @@ func (d *Manager) keyBudget(c *ui.Context, k Caller) {
 }
 
 func (d *Manager) confirmGatewayKeyRemoval(k Caller) {
-	d.Host.Confirm("删除网关密钥", "删除 "+k.Name+" 的密钥 "+k.Masked+" 并终止其访问权限。", "删除", func() error {
+	d.Host.PromptSheet(core.Confirmation("删除网关密钥", "删除「%s」的密钥 %s 并终止其访问权限。", "删除", func() error {
 		_, err := k.update("remove-key", access.Change{})
 		return err
-	})
+	}, k.Name, k.Masked))
 }
 
 var limitPeriods = []widgets.NamedValue{

@@ -3,7 +3,6 @@ package connections
 import (
 	"context"
 	"errors"
-	"fmt"
 	"reflect"
 	"strconv"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // The disk image includes hidden records. The live list includes automatic
@@ -114,14 +114,14 @@ func (d *Manager) groupManagerSheet(v *groupRoster, defaults groupDefaults) *cor
 		}
 	}
 	return &core.Sheet{Title: "路由组管理", Back: true, Body: func(c *ui.Context) {
-		widgets.DetailHeader(c, "路由组", "分组与排序", fmt.Sprintf("自定义 %d 组，自动发现 %d 组", own, auto), fmt.Sprintf("共 %d 组", len(visible)))
+		widgets.DetailHeader(c, "路由组", "分组与排序", i18n.F("自定义 %d 组，自动发现 %d 组", own, auto), i18n.F("共 %d 组", len(visible)))
 		widgets.SheetLink(c, "调整组顺序", "影响客户端模型列表", func() {
 			d.Host.PromptSheet(v.orderSheet())
 		}).Disabled(len(visible) < 2)
 		widgets.SheetLink(c, "批量移除", "选择并预览影响", func() {
 			d.Host.PromptSheet(v.removeSheet(d))
 		}).Disabled(len(visible) == 0)
-		widgets.SheetLink(c, "已移除的自动组", fmt.Sprintf("%d 个", len(removed)), func() {
+		widgets.SheetLink(c, "已移除的自动组", i18n.F("%d 个", len(removed)), func() {
 			d.Host.PromptSheet(v.removedSheet(d, removed))
 		}).Disabled(len(removed) == 0)
 		widgets.FormSection(c, "自动发现", "将不同供应商提供的同款模型合并为一组。手动创建或修改过的组保留各自设置。")
@@ -131,7 +131,7 @@ func (d *Manager) groupManagerSheet(v *groupRoster, defaults groupDefaults) *cor
 		widgets.SheetSwitch(c, "也为单个来源创建组", v.single, !v.auto, func(on bool) {
 			d.reviewGroupChange(v, groupChange{op: singleSourceChange, on: on})
 		})
-		widgets.SheetLink(c, "排除供应商", fmt.Sprintf("已排除 %d 家", len(v.skip)), func() {
+		widgets.SheetLink(c, "排除供应商", i18n.F("已排除 %d 家", len(v.skip)), func() {
 			d.Host.PromptSheet(v.skipSheet(d))
 		}).Disabled(len(v.sources) == 0)
 		widgets.FormSection(c, "路由默认值", "适用于未单独设置这些选项的组。")
@@ -175,18 +175,18 @@ func defaultsOf(s *settings.Settings) groupDefaults {
 }
 
 func (v groupDefaults) summary() string {
-	first, wait := "首字不限时", "繁忙不等待"
+	first, wait := i18n.T("首字不限时"), i18n.T("繁忙不等待")
 	if v.first > 0 {
-		first = fmt.Sprintf("首字 %d 秒", v.first)
+		first = i18n.F("首字 %d 秒", v.first)
 	}
 	if v.wait >= 0 {
 		n := v.wait
 		if n == 0 {
 			n = provider.PatienceDefault
 		}
-		wait = fmt.Sprintf("繁忙 %d 秒", n)
+		wait = i18n.F("繁忙 %d 秒", n)
 	}
-	return first + "，" + wait
+	return first + i18n.T("，") + wait
 }
 
 func (v groupDefaults) sheet() *core.Sheet {
@@ -205,7 +205,7 @@ func (v groupDefaults) sheet() *core.Sheet {
 		}
 		sec := wait.value(provider.PatienceOff)
 		if wait.mode == "custom" && (sec < 1 || sec > provider.PatienceLongest) {
-			return v, fmt.Sprintf("请填写 1 至 %d 秒的等待时间", provider.PatienceLongest)
+			return v, i18n.F("请填写 1 至 %d 秒的等待时间", provider.PatienceLongest)
 		}
 		return groupDefaults{n, sec, sink}, ""
 	}
@@ -215,9 +215,9 @@ func (v groupDefaults) sheet() *core.Sheet {
 		widgets.Input(c, "首个词元超时（秒）", "0 表示不限时", &first)
 		providerHint(c, "流式请求超过时限仍未返回内容时，尝试下一位成员。")
 		widgets.FormSection(c, "所有成员繁忙时", "")
-		widgets.ChoiceTabs(c, "默认繁忙等待", wait.mode, []widgets.NamedValue{{Name: fmt.Sprintf("默认 %d 秒", provider.PatienceDefault)}, {Value: "off", Name: "不等待"}, {Value: "custom", Name: "自定义"}}, func(x string) { wait.mode = x })
+		widgets.ChoiceTabs(c, "默认繁忙等待", wait.mode, []widgets.NamedValue{{Name: i18n.F("默认 %d 秒", provider.PatienceDefault)}, {Value: "off", Name: "不等待"}, {Value: "custom", Name: "自定义"}}, func(x string) { wait.mode = x })
 		if wait.mode == "custom" {
-			widgets.Input(c, "默认等待秒数", fmt.Sprintf("1 至 %d", provider.PatienceLongest), &wait.seconds)
+			widgets.Input(c, "默认等待秒数", i18n.F("1 至 %d", provider.PatienceLongest), &wait.seconds)
 		}
 		widgets.SheetSwitch(c, "触发限流后将成员移至末尾", sink, false, func(on bool) { sink = on })
 		if draft, hint := parse(); hint == "" && dirty() {

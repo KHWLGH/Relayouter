@@ -55,7 +55,7 @@ func (r *TrashReview) Progress(title string, total int) func(*ui.Context) {
 
 func (s *TrashSelection) Checkbox(c *ui.Context, id, name string) {
 	on := s.Has(id)
-	check := Tip(c, ui.Checkbox(c.Key(id), &on, "").Label(i18n.T("选择回收记录")+" "+id), name+"   Shift 连选")
+	check := Tip(c, ui.Checkbox(c.Key(id), &on, "").Label(i18n.T("选择回收记录")+" "+id), name+"   "+i18n.T("Shift 连选"))
 	check.OnChange(func() {
 		s.Pick(id, on, check.ClickModifiers()&ui.Shift != 0)
 	})

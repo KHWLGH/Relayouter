@@ -166,16 +166,16 @@ func (d *Inspector) loadMasks(force, typing bool) {
 	})
 }
 
-func (d *Inspector) MaskSummary(c *ui.Context, s maskrec.Summary) {
+func (d *Inspector) MaskSummary(c *ui.Context, s maskrec.Summary, available float32) {
 	full := i18n.F("近 7 天   请求 %s   替换 %s 处   拦截 %s   提醒 %s",
 		widgets.Number(s.Requests), widgets.Number(s.N), widgets.Number(s.Blocked), widgets.Number(s.Warned))
 	if s.Unread > 0 {
-		full += "   图片未识别 " + widgets.Number(s.Unread) + " 张"
+		full += "   " + i18n.F("图片未识别 %s 张", widgets.Number(s.Unread))
 	}
 	// Reserve the tabs and the clear action even with all five counters.
 	fits := func(text string) bool {
 		width, _ := c.MeasureText(0, ui.Span{Text: text, Size: 13, Font: c.Theme().Font})
-		return width <= d.ContentWidth-258
+		return width <= available
 	}
 	if fits(full) {
 		widgets.Label(c, full, 13, widgets.Body)
@@ -183,12 +183,12 @@ func (d *Inspector) MaskSummary(c *ui.Context, s maskrec.Summary) {
 		first := i18n.F("7 天   %s 请求   %s 替换", widgets.ShortNum(s.Requests), widgets.ShortNum(s.N))
 		second := i18n.F("%s 拦截   %s 提醒", widgets.ShortNum(s.Blocked), widgets.ShortNum(s.Warned))
 		if s.Unread > 0 {
-			second += "   " + widgets.ShortNum(s.Unread) + " 未识别"
+			second += "   " + widgets.ShortNum(s.Unread) + " " + i18n.T("未识别")
 		}
 		if compact := first + "   " + second; fits(compact) {
 			widgets.Tip(c, widgets.Label(c, compact, 13, widgets.Body), full)
 		} else {
-			widgets.Tip(c, ui.Column(c).AlignItems(ui.End), full).Children(func() {
+			widgets.Tip(c, ui.Column(c).AlignItems(ui.End).MinWidth(0).Shrink(1), full).Children(func() {
 				widgets.Label(c, first, 13, widgets.Body)
 				widgets.Label(c, second, 13, widgets.Body)
 			})
@@ -266,13 +266,20 @@ func (d *Inspector) MaskPage(c *ui.Context, v *MaskView) {
 	}
 	s := v.Summary
 	reset := func() { d.changeMaskPage(nil, false) }
+	onlyBlocked := i18n.T("只看拦截")
+	checkWidth, _ := c.MeasureText(0, ui.Span{Text: onlyBlocked, Font: c.Theme().Font, Size: 14})
+	room := d.ContentWidth - checkWidth - 58
+	if len(d.maskBefore) > 0 || v.more {
+		room -= 78
+	}
 	widgets.Row(c, 46).Gap(7).Children(func() {
 		for _, f := range []struct {
 			title   string
+			short   string
 			field   *string
 			choices []maskrec.Count
 		}{
-			{"全部类型", &d.maskFilter.Kind, s.Kinds}, {"全部 Agent", &d.maskFilter.Agent, s.Agents}, {"全部供应商", &d.maskFilter.Provider, s.Providers},
+			{"全部类型", "类型", &d.maskFilter.Kind, s.Kinds}, {"全部 Agent", "Agent", &d.maskFilter.Agent, s.Agents}, {"全部供应商", "供应商", &d.maskFilter.Provider, s.Providers},
 		} {
 			options := []widgets.NamedValue{{Value: "", Name: f.title}}
 			for _, k := range f.choices {
@@ -285,9 +292,16 @@ func (d *Inspector) MaskPage(c *ui.Context, v *MaskView) {
 				}
 				options = append(options, widgets.NamedValue{Value: k.Name, Name: name})
 			}
-			widgets.Flex(widgets.SelectValue(c, f.title, *f.field, options, func(value string) { *f.field = value; reset() }))
+			name := widgets.NameOf(options, *f.field)
+			if *f.field == "" {
+				w, _ := c.MeasureText(0, ui.Span{Text: i18n.T(f.title), Font: c.Theme().Font, Size: 13})
+				if w+44 > room/3 {
+					name = f.short
+				}
+			}
+			widgets.Flex(widgets.PickValue(c, f.title, "switch", name, *f.field, options, func(value string) { *f.field = value; reset() }))
 		}
-		ui.Checkbox(c.Key("只看拦截"), &d.maskFilter.Blocked, i18n.T("只看拦截")).OnChange(reset)
+		ui.Checkbox(c.Key("只看拦截"), &d.maskFilter.Blocked, onlyBlocked).OnChange(reset)
 		n := len(d.maskBefore)
 		if n == 0 && !v.more {
 			return

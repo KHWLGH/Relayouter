@@ -49,24 +49,25 @@ type ResourceLibrary struct {
 }
 
 type Resource struct {
-	Name, Note string
-	Agents     []string
-	disabled   bool
-	bundle     string
-	bundleKind string
-	native     *nativeItem
-	group      string
-	origin     string
-	originRank int
-	mark       ui.ImageSource
-	toolTerms  string
-	model      string
-	projects   []projectUse
-	written    int
-	subRules   int
-	external   bool
-	returnable bool
-	trash      *trashInfo
+	Name, Note            string
+	Transport, Connection string
+	Agents                []string
+	disabled              bool
+	bundle                string
+	bundleKind            string
+	native                *nativeItem
+	group                 string
+	origin                string
+	originRank            int
+	mark                  ui.ImageSource
+	toolTerms             string
+	model                 string
+	projects              []projectUse
+	written               int
+	subRules              int
+	external              bool
+	returnable            bool
+	trash                 *trashInfo
 }
 
 // Magpie's discovery pass also adopts folders and repairs broken links.
@@ -194,19 +195,13 @@ func ReadLibrary(ctx context.Context) (*ResourceLibrary, error) {
 		if v.Hidden {
 			agents = v.Paused
 		}
-		note := v.Transport
+		mode := ""
 		if v.Hub == library.HubDirect {
-			note += "（直连）"
+			mode = "直连"
 		} else if saved.MCPHub && !v.Hidden && len(v.Agents) > 0 {
-			note += "（优先使用 Hub）"
+			mode = "优先使用 Hub"
 		}
-		if v.Note != "" {
-			if note != "" {
-				note += "，"
-			}
-			note += v.Note
-		}
-		add("MCP 服务", Resource{Name: v.Name, Note: note, Agents: agents, disabled: v.Hidden, bundle: v.Bundle,
+		add("MCP 服务", Resource{Name: v.Name, Note: v.Note, Transport: v.Transport, Connection: mode, Agents: agents, disabled: v.Hidden, bundle: v.Bundle,
 			mark: serverIcon(v), toolTerms: serverSearchTerms(v)})
 	}
 	for _, v := range saved.Commands {
@@ -466,7 +461,7 @@ func (lib *ResourceLibrary) matches(r Resource, query string) bool {
 			return true
 		}
 	}
-	if widgets.Matches(query, r.Name, r.Note, r.bundle, r.group, r.model, r.toolTerms, r.origin) {
+	if widgets.Matches(query, r.Name, r.Note, r.Transport, r.Connection, i18n.T(r.Connection), r.bundle, r.group, r.model, r.toolTerms, r.origin) {
 		return true
 	}
 	for _, p := range r.projects {

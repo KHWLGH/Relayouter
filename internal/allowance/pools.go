@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type quotaPool struct {
@@ -227,7 +228,7 @@ func QuotaTotals(rows []QuotaRow, now time.Time) []quotaTotal {
 
 func (t quotaTotal) Display(used bool) (name, value, tip string, share float64) {
 	w := provider.QuotaWindow{Name: t.Key.name, Pool: t.Key.pool, Unit: t.Key.Unit, Limit: t.limit, Amount: t.amount}
-	name = w.LineName()
+	name = i18n.T(w.LineName())
 	if t.Key.plan != "" {
 		name += "  " + t.Key.plan
 	}
@@ -241,26 +242,27 @@ func (t quotaTotal) Display(used bool) (name, value, tip string, share float64) 
 		w.Used = 100 * t.amount / t.limit
 		value, share = WindowReading(w, used, time.Now())
 	}
+	value = i18n.T(value)
 	tip = name + "  " + value
 	switch t.Key.mode {
 	case "percent":
-		tip += fmt.Sprintf("\n同套餐 %d 个账号的平均值", t.samples)
+		tip += i18n.F("\n同套餐 %d 个账号的平均值", t.samples)
 	case "count":
-		tip += fmt.Sprintf("\n%d 个账号合计 %s", t.samples, w.Count(!used))
+		tip += i18n.F("\n%d 个账号合计 %s", t.samples, w.Count(!used))
 	default:
-		tip += fmt.Sprintf("\n%d 个启用账号", t.samples)
+		tip += i18n.F("\n%d 个启用账号", t.samples)
 	}
 	if t.stale+t.off > 0 {
-		tip += fmt.Sprintf("\n%d 个读数过期，%d 个未启用相应模型", t.stale, t.off)
+		tip += i18n.F("\n%d 个读数过期，%d 个未启用相应模型", t.stale, t.off)
 	}
 	if t.missing > 0 {
-		tip += fmt.Sprintf("\n另有 %d 个账号缺少该窗口的读数，已排除", t.missing)
+		tip += i18n.F("\n另有 %d 个账号缺少该窗口的读数，已排除", t.missing)
 	}
 	if t.held > 0 {
-		tip += fmt.Sprintf("\n%d 个账号受其他窗口限制，当前可用量为零", t.held)
+		tip += i18n.F("\n%d 个账号受其他窗口限制，当前可用量为零", t.held)
 	}
 	if !t.reset.IsZero() {
-		tip += "\n最早重置 " + t.reset.Local().Format("01/02 15:04")
+		tip += "\n" + i18n.T("最早重置") + " " + t.reset.Local().Format("01/02 15:04")
 	}
 	if !t.expires.IsZero() {
 		tip += "\n各账号只计最先到期的一批，最早到期 " + t.expires.Local().Format("01/02 15:04")

@@ -227,7 +227,7 @@ func TestMCPOptionsRoutingIcon(t *testing.T) {
 	}
 	lib = readCatalog(t)
 	item := onlyRow(t, lib, "MCP 服务")
-	if item.mark == nil || !strings.Contains(item.Note, "直连") {
+	if item.mark == nil || !strings.Contains(d.rowNote("MCP 服务", item, nil), "直连") {
 		t.Fatal("missing icon or incorrect routing")
 	}
 	d.serverOverview(lib, item)

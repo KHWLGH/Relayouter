@@ -257,7 +257,7 @@ func fixtureAt(now time.Time) *desktop {
 			},
 			Used: []budget.Status{{Period: "month", Cost: sample.cost, CostLimit: 30, Reset: reset}},
 		}
-		d.Gate.Data.Keys = append(d.Gate.Data.Keys, widgets.Item{ID: id, Name: name, Note: "本机开发   /   已启用"})
+		d.Gate.Data.Keys = append(d.Gate.Data.Keys, widgets.Item{ID: id, Name: name, Note: "普通  " + k.Masked})
 		d.Gate.Data.Callers[id] = k
 	}
 	lib := &resources.ResourceLibrary{Categories: map[string][]resources.Resource{}, Agents: []widgets.Item{{ID: "Codex", Name: "Codex", Note: ""}, {ID: "Claude Code", Name: "Claude Code", Note: ""}}}
@@ -272,9 +272,9 @@ func fixtureAt(now time.Time) *desktop {
 	lib.Categories["Claude 插件"] = []resources.Resource{{Name: "团队开发工具", Note: "1.4.2", Agents: []string{"Claude Code"}}}
 	lib.Categories["Pi 包"] = []resources.Resource{{Name: "项目笔记", Note: "2.1.0", Agents: []string{"pi"}}}
 	lib.Categories["MCP 服务"] = []resources.Resource{
-		{Name: "GitHub", Note: "http，仓库与议题", Agents: []string{"Codex", "Claude Code"}},
-		{Name: "Notebook", Note: "http，项目笔记", Agents: []string{"Claude Code"}},
-		{Name: "浏览器", Note: "stdio，直连", Agents: []string{"Codex"}},
+		{Name: "GitHub", Transport: "http", Note: "仓库与议题", Agents: []string{"Codex", "Claude Code"}},
+		{Name: "Notebook", Transport: "http", Note: "项目笔记", Agents: []string{"Claude Code"}},
+		{Name: "浏览器", Transport: "stdio", Connection: "直连", Agents: []string{"Codex"}},
 	}
 	d.Shelf.Data = lib
 	d.Works.Data = &resources.ArtCollection{

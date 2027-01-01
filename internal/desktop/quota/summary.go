@@ -10,6 +10,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/allowance"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // A card may have other providers attached by the user. Keep those cards
@@ -58,12 +59,12 @@ func (d *Dashboard) quotaPanelHeader(c *ui.Context, panel quotaPanel, width floa
 			}
 		}
 	}
-	note := fmt.Sprintf("%d 个账号", len(rows))
+	note := i18n.T(fmt.Sprintf("%d 个账号", len(rows)))
 	if active < len(rows) {
-		note += fmt.Sprintf("，%d 个暂停", len(rows)-active)
+		note += i18n.F("，%d 个暂停", len(rows)-active)
 	}
 	if failed > 0 {
-		note += fmt.Sprintf("，%d 个读取失败", failed)
+		note += i18n.F("，%d 个读取失败", failed)
 	}
 	widgets.Rule(c)
 	widgets.Action(c, "供应商额度 "+key, func() {
@@ -78,7 +79,7 @@ func (d *Dashboard) quotaPanelHeader(c *ui.Context, panel quotaPanel, width floa
 		} else {
 			widgets.Icon(c, "next", 16, widgets.Body)
 		}
-		widgets.Tip(c, widgets.Label(c, name, 16, widgets.Ink).MaxWidth(width*.35).FontWeight(690), name)
+		widgets.RawTip(c, widgets.RawLabel(c, name, 16, widgets.Ink).MaxWidth(width*.35).FontWeight(690), name)
 		widgets.Tip(c, widgets.Flex(widgets.Label(c, note, 14, widgets.Body)), note)
 		if total := allowance.BalanceSum(rows); total != "" {
 			widgets.Tip(c, widgets.Label(c, "余额合计  "+total, 15, widgets.Ink).FontWeight(650), "启用账号合计，共享余额按最近一次读数计入")

@@ -176,11 +176,11 @@ func promptSource(from string) string {
 func promptItemName(e gateway.PromptEntry) string {
 	switch e.Tag {
 	case "turn":
-		return "第 " + e.Name + " 轮"
+		return i18n.F("第 %s 轮", e.Name)
 	case "turns":
-		return "更早的 " + widgets.Number(e.N) + " 轮对话"
+		return i18n.F("更早的 %s 轮对话", widgets.Number(e.N))
 	case "more":
-		return "其他 " + widgets.Number(e.N) + " 项"
+		return i18n.F("其他 %s 项", widgets.Number(e.N))
 	case "mcp":
 		return "MCP " + e.Name
 	}

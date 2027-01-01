@@ -85,21 +85,20 @@ func (d *Dashboard) selectQuotaWindow(key, name string, active bool) {
 // always show how much allowance remains until reset.
 func quotaLegend(l provider.QuotaLine, pace string) string {
 	var tip strings.Builder
-	tip.WriteString(windowCaption(l.Name))
-	tip.WriteString("剩余额度")
+	tip.WriteString(i18n.F("%s剩余额度", i18n.T(windowCaption(l.Name))))
 	if pace != "" {
-		tip.WriteString("  " + pace)
+		tip.WriteString("  " + i18n.T(pace))
 	}
 	last := len(l.Points) - 1
 	for i := last; i >= max(0, last-7); i-- {
 		p := l.Points[i]
 		fmt.Fprintf(&tip, "\n%s   %.1f%%", p.At.Local().Format("01/02 15:04"), p.Left)
 		if i > 0 && p.StartsCycleAfter(l.Points[i-1]) {
-			tip.WriteString("  ↻ 重置")
+			tip.WriteString("  ↻ " + i18n.T("重置"))
 		}
 	}
 	if last >= 0 && l.Points[last].ResetsAt != nil {
-		tip.WriteString("\n重置时间  " + l.Points[last].ResetsAt.Local().Format("01/02 15:04"))
+		tip.WriteString("\n" + i18n.T("重置时间") + "  " + l.Points[last].ResetsAt.Local().Format("01/02 15:04"))
 	}
 	return tip.String()
 }
@@ -158,7 +157,7 @@ func (d *Dashboard) cardCurve(c *ui.Context, q provider.SubscriptionQuota, v quo
 				if v.Historical() {
 					caption = fmt.Sprintf("前 %d 期", v.Picked)
 				}
-				widgets.Tip(c, ui.ButtonBase(c.Key("选择额度周期 "+key)).Label(i18n.T("选择额度周期 "+key)).Cursor(ui.CursorPointer).Gap(4).Height(30), "选择历史周期").PopoverMenuButton(func(m *ui.Menu) {
+				widgets.Tip(c, ui.ButtonBase(c.Key("选择额度周期 "+key)).Label(i18n.T("选择额度周期")+" "+key).Cursor(ui.CursorPointer).Gap(4).Height(30), "选择历史周期").PopoverMenuButton(func(m *ui.Menu) {
 					if m.Item(i18n.T("本周期")).Radio(v.Picked == 0).Chosen() {
 						d.PickCycle(key, v, 0)
 					}
@@ -389,7 +388,7 @@ func (d *Dashboard) curveBox(c *ui.Context, key string) ui.Element {
 		} else {
 			d.ZoomCurve = key
 		}
-	}).Height(h).FillWidth().Cursor(ui.CursorPointer).Description("点击放大或收起趋势")
+	}).Height(h).FillWidth().Cursor(ui.CursorPointer).Description(i18n.T("点击放大或收起趋势"))
 }
 
 func (d *Dashboard) balanceCurve(c *ui.Context, key string, t *provider.BalanceTrend) {

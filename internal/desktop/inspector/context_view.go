@@ -483,7 +483,7 @@ func (d *Inspector) contextSessions(c *ui.Context, list *contextResults, width f
 			peak, caption := PeakPoint(s)
 			tip := "最高 " + widgets.Number(s.Peak) + " Token"
 			if peak.ID > 0 {
-				tip = "查看峰值请求 #" + RouteKey(peak.ID) + "  " + widgets.Number(peak.Tokens) + " Token"
+				tip = i18n.F("查看峰值请求 #%s  %s Token", RouteKey(peak.ID), widgets.Number(peak.Tokens))
 				if s.Requests > len(s.Points) {
 					tip += "\n仅计算最近 " + widgets.Number(len(s.Points)) + " 次请求，时段内最高 " + widgets.Number(s.Peak) + " Token"
 				}

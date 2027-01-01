@@ -113,9 +113,9 @@ func (p extension) title() string {
 }
 
 func (d *Editor) uninstallPlugin(p extension, title string) {
-	explanation := "卸载「" + title + "」及其提供的扩展功能，保留登录记录。"
+	explanation := i18n.F("卸载「%s」及其提供的扩展功能，保留登录记录。", title)
 	if len(p.moved) > 0 {
-		explanation += "重新安装并启用前，以下订阅将不可用：" + strings.Join(p.moved, "、") + "。"
+		explanation += "\n" + i18n.F("重新安装并启用前，以下订阅将不可用：%s。", strings.Join(p.moved, i18n.T("、")))
 	}
 	d.confirmPluginStop(p, "卸载", explanation, provider.RemovePlugin)
 }
@@ -134,7 +134,7 @@ func (p extension) verifyStop(approved []string) error {
 
 func (d *Editor) confirmPluginStop(p extension, verb, explanation string, stop func(context.Context, string) error) {
 	s := &core.Sheet{Back: true, Title: verb + "插件", Submit: verb, Body: func(c *ui.Context) {
-		widgets.Paragraph(c, explanation)
+		widgets.RawParagraph(c, explanation)
 	}}
 	s.Apply = func(ctx context.Context) (string, error) {
 		if err := p.verifyStop(p.moved); err != nil {
@@ -552,7 +552,7 @@ func (p pluginListing) presentation() (title, subtitle, icon string) {
 	case p.lastError != "":
 		subtitle = "上次" + p.lastError
 	case len(p.moved) > 0:
-		subtitle = "接管订阅 " + strings.Join(p.moved, "、")
+		subtitle = i18n.F("接管订阅 %s", strings.Join(p.moved, i18n.T("、")))
 	case subtitle == title:
 		spec := plugin.WithoutUser(p.id)
 		switch {
@@ -672,7 +672,7 @@ func (d *Editor) pluginToggle(c *ui.Context, p pluginListing, title string, comp
 
 func (d *Editor) changePluginState(p extension, title string, refresh func()) {
 	if p.enabled && len(p.moved) > 0 {
-		explanation := "停用「" + title + "」将同时停用以下订阅：" + strings.Join(p.moved, "、") + "。登录记录会保留，重新启用插件后可继续使用。"
+		explanation := i18n.F("停用「%s」将同时停用以下订阅：%s。登录记录会保留，重新启用插件后可继续使用。", title, strings.Join(p.moved, i18n.T("、")))
 		d.confirmPluginStop(p, "停用", explanation, func(ctx context.Context, spec string) error {
 			return provider.SetPluginOff(ctx, spec, true)
 		})

@@ -415,7 +415,7 @@ func (d *Inspector) traceToolbar(c *ui.Context, v *TraceView) {
 			label := i18n.T(item.Name) + " " + widgets.Number(n)
 			tab := widgets.TabControl(c, "筛选路由 "+item.Name, label, d.RouteFilter == item.Value, func() { choose(item.Value) })
 			if i == 0 && d.Live {
-				widgets.Tip(c, tab, "网关启动后"+total)
+				widgets.Tip(c, tab, i18n.T("网关启动后")+" "+total)
 			}
 			if item.Value == "masked" {
 				tip := i18n.F("已载入 %s 条路由，其中 %s 条有脱敏记录", widgets.Number(len(v.items)), widgets.Number(n))

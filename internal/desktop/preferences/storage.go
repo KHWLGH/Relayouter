@@ -131,7 +131,7 @@ func importTotal(p *datadir.Preview) string {
 func importHTTPSNotice(c *ui.Context, p *datadir.Preview) {
 	for _, g := range p.Groups {
 		if g.IncludesMTLS && g.Selected && g.Issue == "" {
-			widgets.Paragraph(c, "「"+g.Title+"」会复制 mtls 目录，其中可能包含证书颁发机构的私钥。导入后，撤销客户端证书需在两边分别操作。")
+			widgets.Paragraph(c, i18n.F("「%s」会复制 mtls 目录，其中可能包含证书颁发机构的私钥。导入后，撤销客户端证书需在两边分别操作。", i18n.T(g.Title)))
 		}
 	}
 	if p.HTTPSExcluded {

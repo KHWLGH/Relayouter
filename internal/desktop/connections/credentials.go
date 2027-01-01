@@ -168,7 +168,7 @@ func (d *Manager) upstreamRow(c *ui.Context, p ProviderInfo, k provider.KeyInfo,
 		if width >= 440 && d.Page != nil {
 			if u, ok := d.Page.Keys[keyID]; ok {
 				count := widgets.Number(u.Calls) + " 次"
-				widgets.Tip(c, widgets.TextAction(c, "上游请求 "+k.ID, requests).Height(30).MaxWidth(92), "查看此密钥的请求，共"+count).Children(func() {
+				widgets.Tip(c, widgets.TextAction(c, "上游请求 "+k.ID, requests).Height(30).MaxWidth(92), i18n.T("查看此密钥的请求，共")+" "+i18n.T(count)).Children(func() {
 					widgets.Label(c, count, 12, widgets.Body)
 				})
 			}
@@ -182,7 +182,7 @@ func (d *Manager) upstreamRow(c *ui.Context, p ProviderInfo, k provider.KeyInfo,
 			tip = pauseStatus(k.OffUntil) + "，点击提前启用"
 		}
 		on := k.On
-		widgets.Tip(c, widgets.Switch(c.Key("启用 "+k.ID), &on).Label(i18n.T("启用 "+name)), tip).Disabled(busy || !canPause).OnChange(func() {
+		widgets.Tip(c, widgets.Switch(c.Key("启用 "+k.ID), &on).Label(i18n.T("启用")+" "+name), tip).Disabled(busy || !canPause).OnChange(func() {
 			d.Host.Change("已"+widgets.SwitchText(k.On)+"密钥", func() error {
 				return p.setKeyEnabled(k, !k.On, 0)
 			})

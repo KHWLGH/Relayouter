@@ -42,7 +42,7 @@ func TestMaskHistoricalRouteAndClear(t *testing.T) {
 	d := Inspector{Runtime: &core.Runtime{Ctx: t.Context(), ContentWidth: 536}, Host: h}
 	d.maskMenu.Search, d.maskBefore, d.maskFilter.Blocked = "query", []int64{1}, true
 	d.Masks.Data = &MaskView{}
-	tt := ui.NewTester(func(c *ui.Context) { d.MaskSummary(c, maskrec.Summary{}) }, 536, 50)
+	tt := ui.NewTester(func(c *ui.Context) { d.MaskSummary(c, maskrec.Summary{}, 485) }, 536, 50)
 	if err := tt.Click("清空脱敏记录"); err != nil || h.sheet == nil || h.sheet.Submit != "清空" {
 		t.Fatal("clear did not ask for confirmation", err)
 	}

@@ -52,7 +52,7 @@ func (d *dictionary) count(s string) string {
 // Handle inline status labels assembled by upstream code. Unknown words
 // are kept intact. Do not try to replace substrings inside a name or path.
 func (d *dictionary) caption(s string) string {
-	if len(s) > 8192 || strings.Contains(s, "://") || strings.Contains(s, `:\`) || strings.HasPrefix(s, "/") || strings.IndexFunc(s, func(r rune) bool { return unicode.Is(unicode.Han, r) }) < 0 {
+	if len(s) > 8192 || strings.Contains(s, "://") || strings.Contains(s, `:\`) || strings.Contains(s, ":/") || strings.HasPrefix(s, "/") || strings.IndexFunc(s, func(r rune) bool { return unicode.Is(unicode.Han, r) }) < 0 {
 		return s
 	}
 	if v := d.count(s); v != "" {
@@ -67,7 +67,7 @@ func (d *dictionary) caption(s string) string {
 			}
 		}
 	}
-	for _, prefix := range []string{"已更新", "前往", "筛选", "搜索", "查找", "清除", "选择", "查看", "打开", "编辑", "复制", "删除", "添加", "移除", "切换", "启用", "停用", "更新", "取消", "刷新"} {
+	for _, prefix := range []string{"已更新", "输入", "前往", "筛选", "搜索", "查找", "清除", "选择", "查看", "打开", "编辑", "复制", "删除", "添加", "移除", "切换", "启用", "停用", "更新", "取消", "刷新"} {
 		if tail, ok := strings.CutPrefix(s, prefix); ok && tail != "" {
 			noun := d.word(strings.TrimSpace(tail))
 			if noun != "" {

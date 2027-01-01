@@ -15,6 +15,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/datadir"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 var backupTypes = []mygo.FileFilter{{Name: "Magpie 加密备份", Extensions: []string{backup.Ext}}}
@@ -59,13 +60,29 @@ func (d *Editor) backups(c *ui.Context, width float32) {
 }
 
 func (p *backupPage) rows(c *ui.Context) {
-	widgets.Row(c, 52).PaddingX(widgets.SettingInset).Gap(8).Children(func() {
-		widgets.Heading(c, "本机快照")
-		scope := "不含密钥"
-		if p.status.Data != nil && p.status.Data.auto.SignIns {
-			scope += "，登录状态加密"
+	scope := "不含密钥"
+	if p.status.Data != nil && p.status.Data.auto.SignIns {
+		scope = "不含密钥，登录状态加密"
+	}
+	buttons := widgets.LabelWidth(c, "备份设置") + widgets.LabelWidth(c, "立即备份") + 52
+	title, _ := c.MeasureText(0, ui.Span{Text: i18n.T("本机快照"), Size: widgets.Tokens.Type.Heading, Font: c.Theme().Font, Weight: 700})
+	available := p.width - 2*widgets.SettingInset
+	inline := title+widgets.LabelWidth(c, scope)+buttons+24 <= available
+	if !inline {
+		ui.Column(c).FillWidth().PaddingX(widgets.SettingInset).PaddingTop(10).Gap(4).Children(func() {
+			widgets.Heading(c, "本机快照")
+			ui.Text(c, i18n.T(scope)).FillWidth().FontSize(13).TextColor(widgets.Body).LineHeight(1.35)
+		})
+	}
+	row := widgets.Row(c, 52).PaddingX(widgets.SettingInset).Gap(8)
+	if !inline && buttons > available {
+		row = ui.Column(c).FillWidth().PaddingX(widgets.SettingInset).PaddingY(9).Gap(6)
+	}
+	row.Children(func() {
+		if inline {
+			widgets.Heading(c, "本机快照")
+			widgets.Flex(widgets.Label(c, scope, 13, widgets.Body))
 		}
-		widgets.Flex(widgets.Label(c, scope, 13, widgets.Body))
 		widgets.Button(c, "备份设置", false, p.editAutoBackup).Disabled(p.Saving)
 		widgets.Button(c, "立即备份", true, p.backupNow).Disabled(p.Saving || p.status.Busy)
 	})

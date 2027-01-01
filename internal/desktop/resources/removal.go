@@ -89,7 +89,7 @@ func (lib *ResourceLibrary) removalImpact(kind string, r Resource) string {
 func (d *Library) confirmRemove(lib *ResourceLibrary, kind string, r Resource) {
 	if kind == "项目" {
 		d.Host.PromptSheet(&core.Sheet{Title: "从列表移除项目", Submit: "移除项目", Body: func(c *ui.Context) {
-			widgets.Paragraph(c, r.Note+"\n仅移出项目列表。项目目录、已写入的配置和文件均保留。")
+			widgets.Paragraph(c, r.Note+"\n"+i18n.T("仅移出项目列表。项目目录、已写入的配置和文件均保留。"))
 		}, Apply: func(context.Context) (string, error) {
 			return changeResult("已从列表移除项目", lib.remove(kind, r))
 		}, Success: func(msg string) {
@@ -103,9 +103,9 @@ func (d *Library) confirmRemove(lib *ResourceLibrary, kind string, r Resource) {
 	text := lib.removalImpact(kind, r)
 	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "移入回收站", Submit: "移入回收站", Body: func(c *ui.Context) {
 		if kind == "插件" {
-			widgets.Paragraph(c, "将移除"+r.kindLabel(kind)+"「"+r.Name+"」及其组件。可在「资源库 → 回收站」一起恢复。")
+			widgets.Paragraph(c, i18n.F("将移除%s「%s」及其组件。可在「资源库 → 回收站」一起恢复。", i18n.T(r.kindLabel(kind)), r.Name))
 		} else {
-			widgets.Paragraph(c, kind+"「"+r.Name+"」将从整个资源库移除，可在本机回收站恢复。")
+			widgets.Paragraph(c, i18n.F("%s「%s」将从整个资源库移除，可在本机回收站恢复。", i18n.T(kind), r.Name))
 		}
 		widgets.Paragraph(c, syncScope(kind))
 		widgets.Paragraph(c, text)
@@ -134,7 +134,7 @@ func (d *Library) trashRow(c *ui.Context, lib *ResourceLibrary, r Resource) {
 	restore := func() { d.confirmRestore(lib, r) }
 	note := r.trash.Removed.Local().Format("2006-01-02 15:04")
 	if r.trash.Parts > 1 {
-		note += fmt.Sprintf("  %d 个组件", r.trash.Parts-1)
+		note += i18n.F("  %d 个组件", r.trash.Parts-1)
 	}
 	if r.trash.Purging {
 		note = "清理中断，请继续彻底删除"
@@ -142,7 +142,7 @@ func (d *Library) trashRow(c *ui.Context, lib *ResourceLibrary, r Resource) {
 		note = "移入中断，请恢复原文件"
 	}
 	if d.trashOrder != "" && d.resourceFilter == "" {
-		note = r.kindLabel(r.trash.Kind) + "  " + note
+		note = i18n.T(r.kindLabel(r.trash.Kind)) + "  " + i18n.T(note)
 	}
 	sel := &d.trashSelection
 	row := widgets.Row(c, 56).Gap(5)
@@ -170,16 +170,16 @@ func (d *Library) trashRow(c *ui.Context, lib *ResourceLibrary, r Resource) {
 		}
 		widgets.Button(c, "恢复", false, restore).Disabled(r.trash.Purging || d.Saving || d.Shelf.Busy)
 		widgets.IconButton(c, "trash", "彻底删除", false, func() {
-			text := "永久删除本机回收站中的" + r.kindLabel(r.trash.Kind) + "「" + r.Name + "」及其回收文件。"
+			text := i18n.F("永久删除本机回收站中的%s「%s」及其回收文件。", i18n.T(r.kindLabel(r.trash.Kind)), r.Name)
 			if r.trash.Parts > 1 {
-				text += fmt.Sprintf("包括 %d 个插件组件。", r.trash.Parts-1)
+				text += "\n" + i18n.F("包括 %d 个插件组件。", r.trash.Parts-1)
 			}
 			if r.subRules > 0 {
-				text += fmt.Sprintf("包括 %d 条子规则。", r.subRules)
+				text += "\n" + i18n.F("包括 %d 条子规则。", r.subRules)
 			}
-			text += "此操作无法撤销。外部文件与 Magpie 原有备份保留。"
+			text += "\n" + i18n.T("此操作无法撤销。外部文件与 Magpie 原有备份保留。")
 			d.Host.Confirm("彻底删除", text, "彻底删除", func() error { return lib.purge(r) })
-		}).Label(i18n.T("彻底删除 " + r.Name)).Disabled(r.trash.Pending || d.Saving || d.Shelf.Busy)
+		}).Label(i18n.T("彻底删除") + " " + r.Name).Disabled(r.trash.Pending || d.Saving || d.Shelf.Busy)
 	})
 	widgets.Rule(c)
 }
@@ -187,7 +187,7 @@ func (d *Library) trashRow(c *ui.Context, lib *ResourceLibrary, r Resource) {
 func (d *Library) confirmRestore(lib *ResourceLibrary, r Resource) {
 	withProjects := true
 	d.Host.PromptSheet(&core.Sheet{Title: "恢复" + r.kindLabel(r.trash.Kind), Submit: "恢复", Body: func(c *ui.Context) {
-		widgets.Paragraph(c, "恢复「"+r.Name+"」及原有启用状态和 Agent 分配。遇到同名资源或文件会停止。")
+		widgets.Paragraph(c, i18n.F("恢复「%s」及原有启用状态和 Agent 分配。遇到同名资源或文件会停止。", r.Name))
 		widgets.Paragraph(c, syncScope(r.trash.Kind))
 		widgets.Paragraph(c, impact(r))
 		if r.trash.Parts > 1 {
@@ -205,7 +205,7 @@ func (d *Library) confirmRestore(lib *ResourceLibrary, r Resource) {
 				}
 			}
 			if len(missing) > 0 {
-				widgets.Paragraph(c, "项目已移出列表，请重新添加或取消勾选。"+strings.Join(missing, "、"))
+				widgets.Paragraph(c, i18n.T("项目已移出列表，请重新添加或取消勾选。")+"\n"+strings.Join(missing, i18n.T("、")))
 			}
 		}
 	}, Apply: func(context.Context) (string, error) {

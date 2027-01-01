@@ -245,8 +245,8 @@ func (p *toolPanel) toolRow(c *ui.Context, e *toolEntry, edit func()) {
 			})
 			widgets.Icon(c, "next", 16, widgets.Body)
 		})
-		ui.Checkbox(c.Key("pin"), &e.pinned, i18n.T("常驻")).Label(i18n.T("常驻 " + e.Name)).Disabled(!e.enabled && !e.pinned)
-		widgets.Switch(c, &e.enabled).Label(i18n.T("启用 " + e.Name))
+		ui.Checkbox(c.Key("pin"), &e.pinned, i18n.T("常驻")).Label(i18n.T("常驻") + " " + e.Name).Disabled(!e.enabled && !e.pinned)
+		widgets.Switch(c, &e.enabled).Label(i18n.T("启用") + " " + e.Name)
 	})
 	widgets.Rule(c)
 }

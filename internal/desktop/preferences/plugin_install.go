@@ -91,10 +91,14 @@ func (r *pluginReplacement) body(c *ui.Context) {
 	if !plugin.IsGit(old) && !plugin.IsPath(old) {
 		old = "npm:" + old
 	}
-	widgets.Paragraph(c, "两个来源提供同名插件「"+r.name+"」，只能保留一个。")
-	widgets.Paragraph(c, "当前来源："+old)
-	widgets.Paragraph(c, "新来源："+r.source)
-	widgets.Paragraph(c, "替换后，新插件会继承原插件的选项和登录记录，并保持"+widgets.EnabledText(r.previous.enabled)+"状态。")
+	widgets.RawParagraph(c, i18n.F("两个来源提供同名插件「%s」，只能保留一个。", r.name))
+	widgets.RawParagraph(c, i18n.F("当前来源：%s", old))
+	widgets.RawParagraph(c, i18n.F("新来源：%s", r.source))
+	if r.previous.enabled {
+		widgets.Paragraph(c, "新插件将继承原插件的选项和登录记录，并保持「已启用」状态。")
+	} else {
+		widgets.Paragraph(c, "新插件将继承原插件的选项和登录记录，并保持「已停用」状态。")
+	}
 }
 
 func (r *pluginReplacement) check() error {

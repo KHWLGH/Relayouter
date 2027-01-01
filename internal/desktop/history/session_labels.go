@@ -140,7 +140,7 @@ func (p *sessionLabelPlan) edit(c *ui.Context, d *Browser, tag *string, on *bool
 		})
 	}
 	for _, name := range p.names[:min(6, len(p.names))] {
-		widgets.SheetLink(c.Key(name), name, p.covered(name), func() { *tag = name }).Label(i18n.T("选择标签 " + name))
+		widgets.SheetLink(c.Key(name), name, p.covered(name), func() { *tag = name }).Label(i18n.T("选择标签") + " " + name)
 	}
 }
 

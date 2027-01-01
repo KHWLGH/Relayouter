@@ -203,7 +203,7 @@ func (d *Manager) showSecret(k Caller) {
 			widgets.Paragraph(c, "网关密钥已变更或删除，请在网关密钥页重新查看。")
 			return
 		}
-		widgets.KeyValue(c, "应用", k.Name)
+		widgets.RawKeyValue(c, i18n.T("应用名称"), k.Name)
 		widgets.KeyValue(c, "密钥", k.Masked)
 		d.gatewayCopyButton(c, k, s)
 		gatewayKeyValue(c, k, s)

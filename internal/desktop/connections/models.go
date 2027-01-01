@@ -74,6 +74,7 @@ func providerMode(p *provider.Provider) string {
 
 func (p *ProviderInfo) readModels(source *provider.Provider, cfg *settings.Settings) {
 	available := source.Available()
+	p.catalogNames = nil
 	p.picks, p.patterns = source.PicksOf(available), slices.Clone(source.Match)
 	p.Mode, p.listsOff = providerMode(source), source.ListsOff()
 	p.marksKinds = source.MarksKinds()
@@ -158,6 +159,10 @@ func (p *ProviderInfo) readModels(source *provider.Provider, cfg *settings.Setti
 			detail = append(detail, widgets.ShortNum(output)+" 输出")
 		}
 		if m.Name != "" && m.Name != m.ID && m.Name != name {
+			if p.catalogNames == nil {
+				p.catalogNames = make(map[string]string)
+			}
+			p.catalogNames[m.ID] = m.Name
 			detail = append(detail, m.Name)
 		}
 		return widgets.Item{ID: m.ID, Name: name, Note: strings.Join(detail, "，")}
@@ -332,6 +337,54 @@ func (p ProviderInfo) matchesModelFilter(id, filter string) bool {
 	}
 }
 
+// AllModels is also the snapshot used to detect concurrent changes when
+// saving. Localize its generated labels only for display and search. Keep
+// the catalog's original name intact even if it contains a separator.
+func (p ProviderInfo) modelNote(m widgets.Item) string {
+	if i18n.Lang() == "zh" || m.Note == "" {
+		return m.Note
+	}
+	name := p.catalogNames[m.ID]
+	note := strings.TrimSuffix(m.Note, name)
+	if note == "" {
+		return name
+	}
+	parts := strings.Split(strings.TrimSuffix(note, "，"), "，")
+	for i, part := range parts {
+		parts[i] = modelLabel(part)
+	}
+	if name != "" {
+		parts = append(parts, name)
+	}
+	return strings.Join(parts, i18n.T("，"))
+}
+
+func modelLabel(part string) string {
+	head, tail, ok := strings.Cut(part, " ")
+	if !ok {
+		return i18n.T(part)
+	}
+	switch head {
+	case "推理":
+		return i18n.T(head) + " " + tail
+	case "单独定价":
+		return i18n.F("单独定价 %s", tail)
+	case "由":
+		if by, ok := strings.CutSuffix(tail, " 按轮决定推理强度"); ok {
+			return i18n.F("由 %s 按轮决定推理强度", by)
+		}
+	}
+	for _, label := range []string{"原始 ID", "请求 ID"} {
+		if id, ok := strings.CutPrefix(part, label+" "); ok {
+			return i18n.T(label) + " " + id
+		}
+	}
+	if tail == "上下文" || tail == "输出" {
+		return i18n.F("%s "+tail, head)
+	}
+	return i18n.T(part)
+}
+
 func (p ProviderInfo) modelsIn(query, filter string) []widgets.Item {
 	query = strings.TrimSpace(query)
 	if query == "" && filter == "" {
@@ -344,7 +397,7 @@ func (p ProviderInfo) modelsIn(query, filter string) []widgets.Item {
 			continue
 		}
 		exact := m.ID == query || qualified && m.ID == id
-		if !exact && !widgets.Matches(query, m.ID, m.Name, m.Note) {
+		if !exact && !widgets.Matches(query, m.ID, m.Name, m.Note) && !widgets.Matches(query, p.modelNote(m)) {
 			continue
 		}
 		shown = append(shown, m)
@@ -364,9 +417,9 @@ var modelFilters = []widgets.NamedValue{
 // The worker replaces the catalog on reload. Keep filtering out of the
 // frame loop, including while scrolling a list of thousands of models.
 type modelList struct {
-	source                 *widgets.Item
-	query, filter, applied string
-	shown                  []widgets.Item
+	source                       *widgets.Item
+	query, filter, applied, lang string
+	shown                        []widgets.Item
 }
 
 func (v *modelList) rows(p ProviderInfo, query string) []widgets.Item {
@@ -374,7 +427,8 @@ func (v *modelList) rows(p ProviderInfo, query string) []widgets.Item {
 		v.source, v.shown = nil, nil
 		return nil
 	}
-	if v.source != &p.AllModels[0] || v.query != query || v.applied != v.filter {
+	if v.source != &p.AllModels[0] || v.query != query || v.applied != v.filter || v.lang != i18n.Lang() {
+		v.lang = i18n.Lang()
 		v.source, v.query, v.applied = &p.AllModels[0], query, v.filter
 		v.shown = p.modelsIn(query, v.filter)
 	}
@@ -440,7 +494,7 @@ func (d *Manager) providerModels(c *ui.Context, p ProviderInfo) {
 			d.changeModelMode(p, mode)
 		}
 		count := fmt.Sprintf("已选 %d / %d", len(p.Models), len(p.AllModels))
-		countTip := count + "，点击切换仅看已选模型"
+		countTip := i18n.T(count) + i18n.T("，点击切换仅看已选模型")
 		if width < 345 {
 			count = fmt.Sprintf("已选 %d", len(p.Models))
 		}
@@ -575,27 +629,28 @@ func (d *Manager) providerModelRow(c *ui.Context, p ProviderInfo, m widgets.Item
 	}
 	ui.Row(c).FillWidth().MinHeight(52).Shrink(0).AlignItems(ui.Center).Gap(4).Padding(3, 2).Children(func() {
 		checked := on
-		ui.Checkbox(c.Key(m.ID), &checked, "").Label(i18n.T("提供 " + m.ID)).
+		ui.Checkbox(c.Key(m.ID), &checked, "").Label(i18n.T("提供") + " " + m.ID).
 			Disabled(busy || fixed || !on && p.noAPI[m.ID]).OnChange(func() {
 			d.setModelEnabled(p, m.ID, checked)
 		})
-		note := m.Note
+		detail := p.modelNote(m)
+		note := detail
 		switch {
 		case fixed:
-			note = "由账号或密钥单独添加"
+			note = i18n.T("由账号或密钥单独添加")
 		case !on && p.noAPI[m.ID]:
-			note = "缺少对应 API 地址"
+			note = i18n.T("缺少对应 API 地址")
 		case p.matched[m.ID]:
-			note = "自动匹配"
+			note = i18n.T("自动匹配")
 		case m.Name != m.ID:
 			note = ""
 		}
-		hint := "复制 " + m.ID
+		hint := i18n.T("复制") + " " + m.ID
 		if m.Name != m.ID {
 			hint += "\n" + m.Name
 		}
 		copyModel := widgets.Flex(widgets.TextAction(c, "复制模型 "+m.ID, func() { d.CopyText(m.ID) })).PopoverMenu(menu).PaddingY(5)
-		widgets.Tip(c, copyModel, strings.TrimSpace(hint+"\n"+m.Note)).Children(func() {
+		widgets.RawTip(c, copyModel, strings.TrimSpace(hint+"\n"+detail)).Children(func() {
 			widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
 				ui.Text(c, m.Name).FillWidth().FontSize(14).FontWeight(600).LineHeight(1.27).TextColor(widgets.Ink).MaxLines(2).TruncateMiddle()
 				if m.Name != m.ID {
@@ -636,7 +691,7 @@ func (d *Manager) addModel(p ProviderInfo) {
 	}
 	input := initial
 	d.Host.PromptSheet(&core.Sheet{Title: "添加模型", Submit: "添加模型", Dirty: func() bool { return input != initial }, Body: func(c *ui.Context) {
-		widgets.KeyValue(c, "供应商", p.Name)
+		widgets.RawKeyValue(c, i18n.T("供应商"), p.Name)
 		widgets.Area(c, "上游模型 ID   /   每行一个或以逗号分隔", &input, 105)
 		widgets.Paragraph(c, "添加后使用自选范围，保留当前模型和自动匹配条件。")
 	}, Apply: func(ctx context.Context) (string, error) {
@@ -722,12 +777,12 @@ func (d *Manager) modelProtocol(p ProviderInfo, m widgets.Item) {
 		}
 		if len(options) == 1 && current == "" {
 			return &core.Sheet{Title: "模型 API 协议", Body: func(c *ui.Context) {
-				widgets.KeyValue(c, "模型", m.ID)
+				widgets.RawKeyValue(c, i18n.T("模型"), m.ID)
 				widgets.Paragraph(c, "此供应商由网关自动选择协议。配置多个可选的 API 地址后可按模型指定协议。")
 			}}, ctx.Err()
 		}
 		return &core.Sheet{Title: "模型 API 协议", Body: func(c *ui.Context) {
-			widgets.KeyValue(c, "模型", m.ID)
+			widgets.RawKeyValue(c, i18n.T("模型"), m.ID)
 			widgets.NamedChoice(c, "请求协议", &choice, options)
 		}, Apply: func(ctx context.Context) (string, error) {
 			latest, err := p.selectedModel(ctx, m.ID)

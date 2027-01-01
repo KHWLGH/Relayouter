@@ -399,6 +399,16 @@ func (d *Library) scopeBar(c *ui.Context, lib *ResourceLibrary, kind string, sho
 }
 
 func (d *Library) rowNote(kind string, r Resource, quick []widgets.Item) string {
+	if kind == "MCP 服务" && r.Transport != "" {
+		note := r.Transport
+		if r.Connection != "" {
+			note = i18n.F("%s（%s）", note, i18n.T(r.Connection))
+		}
+		if r.Note != "" {
+			note = i18n.F("%s，%s", note, r.Note)
+		}
+		r.Note = note
+	}
 	if kind == "项目" {
 		return r.Note
 	}

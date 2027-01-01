@@ -162,7 +162,7 @@ func (d *Library) bundlePicker(lib *ResourceLibrary, title, kind string, options
 			opt := options[i]
 			rc := c.Key(i)
 			widgets.Row(rc, 76).Gap(8).Children(func() {
-				ui.Checkbox(rc, &selected[i], "").Label(i18n.T("选择插件包 " + opt.name)).Disabled(opt.disabled).OnChange(func() { sheet.Issue = "" })
+				ui.Checkbox(rc, &selected[i], "").Label(i18n.T("选择插件包") + " " + opt.name).Disabled(opt.disabled).OnChange(func() { sheet.Issue = "" })
 				column := widgets.Action(rc, opt.name, func() {
 					selected[i] = !selected[i]
 					sheet.Issue = ""

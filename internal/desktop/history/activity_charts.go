@@ -560,11 +560,11 @@ func (d *Browser) sessionUsageDetails(c *ui.Context, s *sessionstats.LocalConver
 		widgets.FormSection(c, title, "")
 	}
 	for _, model := range s.Models {
-		parts := []string{"输入 " + widgets.ShortNum(model.Input), "输出 " + widgets.ShortNum(model.Output)}
+		parts := []string{i18n.F("输入 %s，输出 %s", widgets.ShortNum(model.Input), widgets.ShortNum(model.Output))}
 		if model.CacheRead+model.CacheWrite > 0 {
-			parts = append(parts, "缓存读写 "+widgets.ShortNum(model.CacheRead+model.CacheWrite))
+			parts = append(parts, i18n.T("缓存读写")+" "+widgets.ShortNum(model.CacheRead+model.CacheWrite))
 		}
-		sessionMetric(c, widgets.Fallback(model.Model, "未命名模型"), strings.Join(append(parts, widgets.SessionCost(model.Cost, !model.Priced)), "，"))
+		sessionMetric(c, widgets.Fallback(model.Model, "未命名模型"), strings.Join(append(parts, widgets.SessionCost(model.Cost, !model.Priced)), i18n.T("，")))
 	}
 	calls := 0
 	if len(s.Via) > 0 {
@@ -603,10 +603,10 @@ func (d *Browser) sessionWork(c *ui.Context, s *sessionstats.LocalConversation, 
 	}
 	if w := target.Data; w != nil {
 		if w.Requests > 0 {
-			sessionFact(c, "模型请求", widgets.Number(w.Requests)+" 次")
+			sessionFact(c, "模型请求", i18n.T(widgets.Number(w.Requests)+" 次"))
 		}
 		if w.ToolCalls > 0 {
-			parts := []string{widgets.Number(w.ToolCalls) + " 次"}
+			parts := []string{i18n.T(widgets.Number(w.ToolCalls) + " 次")}
 			for _, tool := range w.Tools {
 				parts = append(parts, tool.Name+" "+widgets.Number(tool.Calls))
 			}
@@ -717,10 +717,10 @@ func (d *Browser) sessionTools(c *ui.Context, x *sessionstats.SessionActivity) {
 func skillSummary(skill sessions.Skill, names map[string]string) (string, string) {
 	var detail, agents, places, paths []string
 	if skill.Sessions > 0 {
-		detail = append(detail, widgets.Number(skill.Sessions)+" 个会话")
+		detail = append(detail, i18n.T(widgets.Number(skill.Sessions)+" 个会话"))
 	}
 	if skill.Last != "" {
-		detail = append(detail, "上次使用 "+skill.Last)
+		detail = append(detail, i18n.T("上次使用")+" "+skill.Last)
 	}
 	for id := range skill.Agents {
 		agents = append(agents, id)
@@ -737,12 +737,12 @@ func skillSummary(skill sessions.Skill, names map[string]string) (string, string
 	}
 	for _, p := range skill.Projects {
 		places = append(places, sessionstats.PlaceName(p.Name))
-		paths = append(paths, p.Name+"  "+widgets.Number(p.Calls)+" 次")
+		paths = append(paths, p.Name+"  "+i18n.T(widgets.Number(p.Calls)+" 次"))
 	}
 	if len(places) > 0 {
-		detail = append(detail, strings.Join(places, "、"))
+		detail = append(detail, strings.Join(places, i18n.T("、")))
 	}
-	note := strings.Join(detail, "，")
+	note := strings.Join(detail, i18n.T("，"))
 	return note, strings.Join(append([]string{note}, paths...), "\n")
 }
 

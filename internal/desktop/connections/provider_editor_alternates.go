@@ -102,7 +102,7 @@ func (v *providerEditor) alternateFields(c *ui.Context, form *core.Sheet) {
 			if v.before.IsRemoteMagpie() {
 				hint = "http://主机:端口"
 			}
-			in := widgets.Flex(providerInput(rc, "输入"+title, hint, &row.text))
+			in := widgets.Flex(providerInput(rc, "输入"+title, hint, &row.text).Label(i18n.F("输入%s", i18n.T(title))))
 			if !v.displayAddress(row.original) || !v.displayAddress(provider.WithScheme(row.text, "https")) {
 				in.Password()
 			}

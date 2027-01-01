@@ -330,7 +330,7 @@ func (d *Manager) memberControls(c *ui.Context, g provider.Group, member string)
 		})
 	}
 	on := !g.IsOff(member)
-	widgets.Switch(c.Key(member), &on).Label(i18n.T("启用成员 " + member)).Disabled(busy).OnChange(func() {
+	widgets.Switch(c.Key(member), &on).Label(i18n.T("启用成员") + " " + member).Disabled(busy).OnChange(func() {
 		next := g
 		next.Off = slices.Clone(g.Off)
 		if g.IsOff(member) {
@@ -464,7 +464,7 @@ func (d *Manager) groupForm(cat *ProviderCatalog, id string, redactNew bool, dra
 			current := widgets.Fallback(g.Redact, provider.RedactFollow)
 			widgets.ChoiceBar(c, "请求脱敏", current, groupRedactions, false, func(value string) {
 				g.Redact = value
-			}).Description(widgets.NameOf(groupRedactions, current))
+			}).Description(i18n.T(widgets.NameOf(groupRedactions, current)))
 		})
 		providerHint(c, groupRedactionHint(g.Redact))
 		if g.Routing == provider.Dynamic {

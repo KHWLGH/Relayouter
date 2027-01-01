@@ -168,7 +168,7 @@ func (v *groupRoster) removeSheet(d *Manager) *core.Sheet {
 			r := visible[i]
 			checked := selected.Has(r.id)
 			widgets.Row(c.Key(r.id), 54).Gap(8).Children(func() {
-				box := ui.Checkbox(c.Key("select"), &checked, "").Label(i18n.T("选择路由组 " + r.id))
+				box := ui.Checkbox(c.Key("select"), &checked, "").Label(i18n.T("选择路由组") + " " + r.id)
 				box.OnChange(func() { selected.Pick(r.id, checked, box.ClickModifiers()&ui.Shift != 0) })
 				var line ui.Element
 				line = widgets.Flex(widgets.Action(c, "切换路由组选择 "+r.id, func() { selected.Pick(r.id, !selected.Has(r.id), line.ClickModifiers()&ui.Shift != 0) })).Height(50).PaddingX(6)
@@ -202,7 +202,7 @@ func (v *groupRoster) skipSheet(d *Manager) *core.Sheet {
 			p := v.sources[i]
 			on := slices.Contains(skip, p.Value)
 			widgets.Row(c.Key(p.Value), 42).Gap(8).Children(func() {
-				ui.Checkbox(c, &on, "").Label(i18n.T("排除 " + p.Value)).OnChange(func() { skip = toggleRef(skip, p.Value) })
+				ui.Checkbox(c, &on, "").Label(i18n.T("排除") + " " + p.Value).OnChange(func() { skip = toggleRef(skip, p.Value) })
 				widgets.Tip(c, widgets.Flex(widgets.Label(c, p.Name, 14, widgets.Ink)), p.Name)
 				widgets.Tip(c, widgets.Label(c, p.Value, 12, widgets.Body).MaxWidthPercent(42), p.Value)
 			})

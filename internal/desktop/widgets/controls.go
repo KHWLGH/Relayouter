@@ -10,9 +10,15 @@ import (
 )
 
 func KeyValue(c *ui.Context, name, value string) {
+	RawKeyValue(c, i18n.T(name), i18n.T(value))
+}
+
+// RawKeyValue keeps names, paths and identifiers intact in the row and its tooltip.
+func RawKeyValue(c *ui.Context, name, value string) {
+	value = Display(value)
 	Row(c, 36).Gap(10).Children(func() {
-		Tip(c, Label(c, name, 14, Body).MaxWidthPercent(48), name)
-		Tip(c, Flex(Label(c, Display(value), 14, Ink)).TextAlign(ui.End), Display(value))
+		RawTip(c, RawLabel(c, name, 14, Body).MaxWidthPercent(48), name)
+		RawTip(c, Flex(RawLabel(c, value, 14, Ink)).TextAlign(ui.End), value)
 	})
 }
 
@@ -71,7 +77,8 @@ var SearchIcon = Symbol("M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6")
 var CloseIcon = Symbol("M5 5L19 19M5 19L19 5")
 
 func MoreMenu(c *ui.Context, key string, menu func(*ui.Menu)) ui.Element {
-	b := Tip(c, ui.ButtonBase(c.Key(key)).Label(i18n.T(key)), key).Size(34, 32).Radius(4).Cursor(ui.CursorPointer).PopoverMenuButton(menu)
+	label := i18n.Action(key)
+	b := RawTip(c, ui.ButtonBase(c.Key(key)).Label(label), label).Size(34, 32).Radius(4).Cursor(ui.CursorPointer).PopoverMenuButton(menu)
 	if b.Hovered() {
 		b.Background(Shade)
 	}

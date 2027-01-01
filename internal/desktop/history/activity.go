@@ -330,7 +330,7 @@ func (d *Browser) sessionTotals(c *ui.Context, x *sessionstats.SessionActivity) 
 	if prompt > 0 {
 		hit = "命中率 " + usage.HitPct(float64(t.CacheRead)/float64(prompt))
 	}
-	active, note := widgets.FormatDuration(t.Seconds), fmt.Sprintf("共 %d 个活跃日", x.DaysUsed)
+	active, note := widgets.FormatDuration(t.Seconds), i18n.F("共 %d 个活跃日", x.DaysUsed)
 	if x.Filter.Model != "" {
 		active, note = "—", "活跃时间未按模型统计"
 	}
