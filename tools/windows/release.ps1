@@ -2,6 +2,8 @@
 # Only the Sign stage receives the environment key. Local signing uses a key file.
 [CmdletBinding()]
 param(
+    [Parameter(Mandatory, ParameterSetName='Preflight')]
+    [ValidateSet('verify','draft','local')][string]$CheckMode,
     [Parameter(Mandatory, ParameterSetName='Actions')][string]$Artifacts,
     [Parameter(ParameterSetName='Actions')]
     [ValidateSet('Prepare','Sign','Verify','SignedDraft','Draft')][string]$Stage = 'Draft',
@@ -17,6 +19,28 @@ $tag = "v$version"
 $local = $PSCmdlet.ParameterSetName -eq 'Local'
 $staged = $Stage -in 'Prepare','Sign','Verify'
 $architectures = 'amd64', 'arm64'
+
+if (!$local -and (!$IsWindows -or $env:GITHUB_REPOSITORY -cne $repo -or
+    $env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or $env:GITHUB_REF -cne 'refs/heads/main')) {
+    throw 'Expected a manual Windows release from main'
+}
+
+if ($CheckMode) {
+    # Verification never writes a release. For drafts, check again with Get-Draft
+    # after building because the release could change while CI is running.
+    if ($CheckMode -ne 'verify') {
+        $published = @(gh api "repos/$repo/releases?per_page=100" --paginate --jq '.[] | select(.draft == false) | .tag_name')
+        if ($tag -cin $published) {
+            $message = "$tag is already published. Skipped the builds, signing and draft. Use verify to test signing."
+            Write-Host "::notice::$message"
+            $message >> $env:GITHUB_STEP_SUMMARY
+            'build=false' >> $env:GITHUB_OUTPUT
+            return
+        }
+    }
+    'build=true' >> $env:GITHUB_OUTPUT
+    return
+}
 
 function Get-Digest($path) {
     (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -150,10 +174,6 @@ try {
     $root = (Get-Location).Path
     $common = @("-version=$version", "-repository=$repo", "-public-key-file=$root/tools/update/mygo-update.pub")
     $files = [ordered]@{}
-    if ($Stage -ne 'Draft' -and (!$IsWindows -or $env:GITHUB_REPOSITORY -cne $repo -or
-        $env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or $env:GITHUB_REF -cne 'refs/heads/main')) {
-        throw 'Expected a manual Windows release from main'
-    }
     if ($staged) {
         $work = "$Artifacts/signing"
         if ($Stage -eq 'Sign') {
@@ -177,15 +197,14 @@ try {
         if (!$IsWindows -or (git status --porcelain)) { throw 'Sign from a clean Windows checkout' }
         $run = gh api "repos/$repo/actions/runs/$RunId" | ConvertFrom-Json
         if ($run.path -ne '.github/workflows/release.yml' -or $run.conclusion -ne 'success' -or
-            $run.event -notin 'workflow_dispatch','push' -or $run.head_sha -ne $commit -or
-            $run.head_repository.full_name -ne $repo -or $run.head_branch -notin 'main',$tag) {
-            throw "Expected a successful Windows Release run for $commit"
+            $run.event -cne 'workflow_dispatch' -or $run.head_sha -cne $commit -or
+            $run.head_repository.full_name -cne $repo -or $run.head_branch -cne 'main') {
+            throw "Expected a successful manual Windows Release run from main for $commit"
         }
         $Artifacts = "$work/artifacts"
         gh run download $RunId --repo $repo --pattern 'windows-*' --dir $Artifacts
-    } elseif ($env:GITHUB_REPOSITORY -ne $repo -or $env:GITHUB_SHA -ne $commit -or
-              $env:GITHUB_REF -cnotin 'refs/heads/main',"refs/tags/$tag") {
-        throw "Expected main or $tag at $commit in $repo"
+    } elseif ($env:GITHUB_SHA -cne $commit) {
+        throw "Expected main at $commit in $repo"
     }
 
     $notes = Get-Notes

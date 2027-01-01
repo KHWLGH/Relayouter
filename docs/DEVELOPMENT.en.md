@@ -177,23 +177,27 @@ Both architectures default to `KHWLGH/Relayouter` and the [repository public key
 
 [Windows CI](../.github/workflows/ci.yml) runs on pushes to `main`, pull requests, and manual dispatch. Native Windows x64 and ARM64 runners build and test installation, reinstall, uninstall, preservation of user files, and portable folder moves. Actions keeps installers, portable ZIPs, and checksums for seven days.
 
-Check the version, date, and both release notes. In [Windows Release](https://github.com/KHWLGH/Relayouter/actions/workflows/release.yml), select **Run workflow → main**. All three modes use the two architecture builds from this run.
+Check the version, date, and both release notes. In [Windows Release](https://github.com/KHWLGH/Relayouter/actions/workflows/release.yml), select **Run workflow → main**. Choose `draft` to build both architectures, sign the updates, and prepare a release draft in one run. The release workflow only runs when started manually from `main`.
 
 | `mode` | Result |
 | --- | --- |
 | `verify` (default) | Sign and verify the updates, then compare both portable packages. Skip signed uploads and drafts. Works even if an older draft points to a different commit. |
 | `draft` | After signing, a separate job checks both sets of SHA-256 hashes, signatures, programs, and guides. It creates a bilingual draft or fills in missing assets. |
-| `local` | Prepare the bilingual draft, four downloads, and `SHA256SUMS` for local signing. A matching `v*` tag also takes this path. |
+| `local` | Prepare the bilingual draft, four downloads, and `SHA256SUMS`. Follow the steps below to sign locally. |
+
+All three modes use the two architecture builds from the same run. Before building, `draft` and `local` check whether the version in the changelog has already been published, including as a prerelease. If so, the workflow skips the builds, signing, and draft creation and explains why in the run summary. You can still use `verify` to test signing.
 
 Automatic signing requires manual dispatch from `main`. Restrict the GitHub `release` environment to `main`, with optional reviewers. Store the MyGo private key file’s Base64 text in the environment secret `MYGO_UPDATER_PRIVATE_KEY`. The Windows `sign` job has read-only repository access. Only the signing step reads the key. Only the `draft` job can write repository contents.
 
 For each architecture the workflow selects up to three earlier published versions with a matching manifest, including prereleases, in descending semantic version order. It downloads manifests and full archives, verifies them with the repository key, and builds deltas. The first release has full updates only. Missing or invalid historical archives stop the workflow.
 
-If an upload stops, select **Re-run failed jobs** in the original run to reuse verified artifacts. Only drafts from the same commit can resume. Existing publications, stale drafts, and mismatched notes or assets stop the release. Review the bilingual notes, architectures, prerelease flag, and assets in [Releases](https://github.com/KHWLGH/Relayouter/releases). The first signed release has nine assets. A maintainer chooses **Publish release**.
+If an upload stops, select **Re-run failed jobs** in the original run to reuse verified artifacts. Only drafts from the same commit can resume. The script stops before writing if the version was published during the build or the draft's commit, notes, or assets differ from this build.
+
+A maintainer reviews the bilingual notes, architectures, prerelease flag, and assets in [Releases](https://github.com/KHWLGH/Relayouter/releases), then selects **Publish release**. The first signed release has nine assets. GitHub creates the version tag at the draft's target commit, so there is no need to push it beforehand. Creating or pushing a tag no longer starts the release workflow.
 
 ### Sign an Actions draft locally
 
-For `local` or tag runs, copy the run ID at the end of the Windows Release URL. Use Windows, PowerShell 7.4 or later, and an authenticated GitHub CLI. Check out the matching commit in a clean worktree.
+Once `local` creates the draft, copy the run ID at the end of the Windows Release URL. Use Windows, PowerShell 7.4 or later, and an authenticated GitHub CLI. Check out the matching commit in a clean worktree.
 
 ```powershell
 $runId = Read-Host 'Windows Release run ID'

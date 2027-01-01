@@ -1,8 +1,8 @@
 name: Windows Release
+run-name: Windows Release (${{ inputs.mode }})
 
+# Publishing the reviewed draft creates its tag. That push must not start a new release.
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
     inputs:
       mode:
@@ -20,11 +20,29 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  preflight:
     if: >-
       github.repository == 'KHWLGH/Relayouter' &&
-      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-       (github.event_name == 'push' && github.ref_type == 'tag'))
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: check
+        name: Check release version before building
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_MODE: ${{ inputs.mode }}
+        run: ./tools/windows/release.ps1 -CheckMode $env:RELEASE_MODE
+
+  build:
+    needs: preflight
+    if: needs.preflight.outputs.build == 'true'
     uses: ./.github/workflows/ci.yml
 
   sign:
@@ -73,7 +91,7 @@ jobs:
     if: >-
       !cancelled() && needs.build.result == 'success' &&
       ((inputs.mode == 'draft' && needs.sign.result == 'success') ||
-       (needs.sign.result == 'skipped' && (inputs.mode == 'local' || github.event_name == 'push')))
+       (inputs.mode == 'local' && needs.sign.result == 'skipped'))
     runs-on: windows-2025
     timeout-minutes: 20
     permissions:
