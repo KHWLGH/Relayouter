@@ -16,6 +16,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"gopkg.in/yaml.v3"
 )
 
@@ -350,40 +351,44 @@ func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 		}
 		shown := d.filtered(kind, lib, items)
 		summary := fmt.Sprintf("本机资源   /   %d 项", len(shown))
-		if kind == "技能" && d.DetailWidth() < 492 {
+		if d.DetailWidth() < 492 {
 			summary = fmt.Sprintf("%d 项", len(shown))
 		}
 		widgets.TitleRow(c, kind, summary, func() {
 			switch kind {
 			case "技能":
-				widgets.Button(c, "检查更新", false, d.CheckSkillUpdates).Disabled(d.Saving || d.Shelf.Busy)
 				install := "安装技能"
 				if d.projectFilter != "" {
 					install = "项目安装"
 				}
+				if widgets.FitsChoices(c, widgets.Values([]string{"检查更新", install}), d.DetailWidth()-164) {
+					widgets.Button(c, "检查更新", false, d.CheckSkillUpdates).Disabled(d.Saving || d.Shelf.Busy)
+				} else {
+					widgets.Quick(c, "refresh", "检查更新", d.CheckSkillUpdates).Disabled(d.Saving || d.Shelf.Busy)
+				}
 				widgets.IconButton(c, "plus", install, true, func() { d.OpenResourceImport(lib, kind) })
 				widgets.MoreMenu(c, "技能选项", func(m *ui.Menu) {
-					if m.Item("新建技能").Chosen() {
+					if m.Item(i18n.T("新建技能")).Chosen() {
 						d.newSkill(lib)
 					}
-					if m.Item("技能分组").Subtitle("整个资源库").Chosen() {
+					if m.Item(i18n.T("技能分组")).Subtitle(i18n.T("整个资源库")).Chosen() {
 						d.skillGroups(lib)
 					}
-					if m.Item("技能管理").Subtitle("整个资源库").Chosen() {
+					if m.Item(i18n.T("技能管理")).Subtitle(i18n.T("整个资源库")).Chosen() {
 						d.OpenLibraryManager(lib, kind)
 					}
-					if m.Item("翻译简介").Subtitle("当前筛选结果").Disabled(len(shown) == 0).Chosen() {
+					if i18n.Lang() != "en" && m.Item(i18n.T("翻译简介")).Subtitle(i18n.T("当前筛选结果")).Disabled(len(shown) == 0).Chosen() {
 						d.translateDescriptions(&lib.skillTexts, true, skillAbouts(shown))
 					}
-					if len(lib.skillTexts.byText) > 0 && m.Item(lib.skillTexts.toggleLabel()).Chosen() {
+					if lib.skillTexts.available() && m.Item(i18n.T(lib.skillTexts.toggleLabel())).Chosen() {
 						lib.skillTexts.original = !lib.skillTexts.original
 					}
-					if lib.canRegroup && m.Item("重新识别来源").Subtitle("整个资源库").Chosen() {
+					if lib.canRegroup && m.Item(i18n.T("重新识别来源")).Subtitle(i18n.T("整个资源库")).Chosen() {
 						d.regroupSkills(lib)
 					}
 				}).Disabled(d.Saving || d.Shelf.Busy)
 			case "MCP 服务":
-				widgets.Button(c, "管理", false, func() { d.OpenLibraryManager(lib, kind) }).Label("MCP 管理")
+				widgets.Button(c, "管理", false, func() { d.OpenLibraryManager(lib, kind) }).Label(i18n.T("MCP 管理"))
 				widgets.IconButton(c, "plus", "添加服务", true, func() { d.addServer(lib) })
 			case "指令集":
 				widgets.IconButton(c, "plus", "新建指令集", false, d.newInstructionSet)
@@ -398,24 +403,24 @@ func (d *Library) LibraryView(c *ui.Context, lib *ResourceLibrary) {
 					})
 				})
 			case "子 Agent":
-				widgets.IconButton(c, "folder", "导入", false, func() { d.OpenResourceImport(lib, kind) }).Label("导入子 Agent")
+				widgets.IconButton(c, "folder", "导入", false, func() { d.OpenResourceImport(lib, kind) }).Label(i18n.T("导入子 Agent"))
 				widgets.IconButton(c, "plus", "新建子 Agent", true, d.NewSubagent)
 			case "规则", "命令", "环境变量", "Hooks":
 				widgets.IconButton(c, "plus", "新建"+kind, true, func() { d.editResource(kind, "") })
 			}
 		})
 		widgets.Rule(c)
-		hint := "搜索" + kind + "或 Agent"
+		hint := i18n.F("搜索%s或 Agent", i18n.T(kind))
 		if kind == "子 Agent" {
 			hint = "搜索子 Agent、模型或说明"
 		}
 		d.resourceSearch(c, lib, kind, hint, shown)
 		if len(shown) == 0 {
 			if d.filteredView() {
-				widgets.Empty(c, "暂无匹配的"+kind)
+				widgets.Empty(c, i18n.F("暂无匹配的%s", i18n.T(kind)))
 				widgets.IconButton(c, "close", "清除筛选", false, func() { d.SetAgentFilter("") })
 			} else {
-				widgets.Empty(c, "暂无"+kind)
+				widgets.Empty(c, i18n.F("暂无%s", i18n.T(kind)))
 			}
 			return
 		}
@@ -530,24 +535,24 @@ func (d *Library) resourceRow(c *ui.Context, lib *ResourceLibrary, kind string, 
 				r.serverMark(c, 30)
 			}
 			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
-				widgets.Tip(c, widgets.Label(c, r.Name, 15, widgets.Ink).FontWeight(600), r.Name)
+				widgets.RawTip(c, widgets.RawLabel(c, r.Name, 15, widgets.Ink).FontWeight(600), r.Name)
 				display := r
 				if kind == "技能" {
 					display.Note = lib.skillTexts.show(r.Note)
 				}
 				note := d.rowNote(kind, display, quick)
 				if kind == "子 Agent" {
-					note = widgets.Fallback(r.model, "模型由 Agent 选择") + "，" + note
+					note = i18n.F("%s，%s", widgets.Fallback(r.model, i18n.T("模型由 Agent 选择")), note)
 				}
 				if r.group != "" {
-					note = "分组「" + r.group + "」，" + note
+					note = i18n.F("分组「%s」，%s", r.group, note)
 				} else if kind == "技能" && d.skillOrder == "source" && r.bundle == "" && r.origin != "" {
-					note = "来自「" + r.origin + "」，" + note
+					note = i18n.F("来自「%s」，%s", r.origin, note)
 				}
 				if r.bundle != "" {
-					note = widgets.Fallback(lib.bundles[r.bundle].kind, "扩展") + "「" + r.bundle + "」，" + note
+					note = i18n.F("%s「%s」，%s", i18n.T(widgets.Fallback(lib.bundles[r.bundle].kind, "扩展")), r.bundle, note)
 				}
-				widgets.Tip(c, widgets.Label(c, note, 13, widgets.Body), r.rowHint(kind, note))
+				widgets.RawTip(c, widgets.RawLabel(c, note, 13, widgets.Body), r.rowHint(kind, note))
 			})
 		})
 		for _, target := range quick {
@@ -584,7 +589,7 @@ func libraryResult(res *library.Result, err error) error {
 	}
 	if len(res.Problems) > 0 {
 		p := res.Problems[0]
-		return committedIssue(fmt.Sprintf("已保存，%d 个同步问题。%s %s，请检查「同步分配」", len(res.Problems), p.Agent, p.What))
+		return committedIssue(i18n.F("已保存，%d 个同步问题。%s %s，请检查「同步分配」", len(res.Problems), p.Agent, p.What))
 	}
 	if len(res.Skipped) > 0 {
 		return fmt.Errorf("已跳过 %d 项。%s", len(res.Skipped), res.Skipped[0].Error)
@@ -637,7 +642,7 @@ func (d *Library) SyncLibrary() {
 				widgets.SectionLabel(c, "外部文件变化")
 				for _, source := range reviewed.files {
 					widgets.KeyValue(c, source.label, source.stamp.State)
-					widgets.Paragraph(c, source.path)
+					widgets.RawParagraph(c, source.path)
 				}
 			}
 			widgets.LinkRow(c, "重新检查", "更新文件和工作树预览", d.SyncLibrary)

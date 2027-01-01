@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // KeyList retains duplicate rows. TestEveryKey uses KeysOn, which tests
@@ -23,7 +24,7 @@ func (p ProviderInfo) modelTestKeys() []widgets.NamedValue {
 			continue
 		}
 		seen[k.ID] = true
-		label := fmt.Sprintf("密钥 %02d  %s", i+1, k.Masked)
+		label := i18n.F("密钥 %02d  %s", i+1, k.Masked)
 		keys = append(keys, widgets.NamedValue{Value: k.ID, Name: label})
 	}
 	return keys

@@ -16,6 +16,7 @@ import (
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // Session titles are user input. A numeric prefix also disambiguates equal
@@ -79,12 +80,12 @@ func writeSessionArchive(ctx context.Context, list []sessions.Session, said bool
 }
 
 func sessionExportScope(c *ui.Context, said *bool) {
-	ui.Checkbox(c.Key("仅导出对话消息"), said, "仅导出对话消息").MarginTop(15)
+	ui.Checkbox(c.Key("仅导出对话消息"), said, i18n.T("仅导出对话消息")).MarginTop(15)
 	hint := "只保存用户消息和助手答复。"
 	if !*said {
 		hint = "包含已记录的工具调用、工具结果、思考和上下文，可能含有密钥或本机文件内容。"
 	}
-	ui.Text(c, hint).FillWidth().Font(c.Theme().Font).FontSize(13).LineHeight(1.5).TextColor(widgets.Body).MarginTop(8)
+	ui.Text(c, i18n.T(hint)).FillWidth().Font(c.Theme().Font).FontSize(13).LineHeight(1.5).TextColor(widgets.Body).MarginTop(8)
 }
 
 func (d *Browser) reviewSessionExport(s sessions.Session) {
@@ -181,7 +182,7 @@ func (d *Browser) exportSessions(list []sessions.Session) {
 					sheet.Issue = core.ErrorText(err)
 				case path != "":
 					d.Host.PromptSheet(nil)
-					d.SavedNotice(fmt.Sprintf("已导出 %d 个会话到 %s", len(list), filepath.Base(path)))
+					d.SavedNotice(i18n.F("已导出 %d 个会话到 %s", len(list), filepath.Base(path)))
 				}
 			})
 		}()

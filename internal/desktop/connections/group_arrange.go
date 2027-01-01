@@ -10,6 +10,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type groupListRow struct {
@@ -31,7 +32,7 @@ func (v *groupRoster) rows() []groupListRow {
 		if g.Disabled {
 			note += "（已停用）"
 		}
-		rows = append(rows, groupListRow{g.ID, v.refs[g.ID], widgets.Fallback(g.Name, g.ID), source, fmt.Sprintf("%s，共 %d 个成员", note, len(g.Members))})
+		rows = append(rows, groupListRow{g.ID, v.refs[g.ID], widgets.Fallback(g.Name, g.ID), source, i18n.F("%s，共 %d 个成员", note, len(g.Members))})
 	}
 	return rows
 }
@@ -146,7 +147,7 @@ func (v *groupRoster) removeSheet(d *Manager) *core.Sheet {
 	s.Body = func(c *ui.Context) {
 		widgets.ChoiceTabs(c, "路由组来源", source, []widgets.NamedValue{{Name: "全部"}, {Value: "own", Name: "自定义"}, {Value: "auto", Name: "自动发现"}}, func(id string) { source = id; filter() })
 		widgets.Row(c, 48).Gap(6).Children(func() {
-			widgets.Flex(widgets.SearchField(c, "筛选要移除的组", &query, "搜索名称或 ID").Label("筛选要移除的组")).OnChange(filter)
+			widgets.Flex(widgets.SearchField(c, "筛选要移除的组", &query, "搜索名称或 ID").Label(i18n.T("筛选要移除的组"))).OnChange(filter)
 			if query != "" {
 				widgets.Quick(c, "close", "清除路由组筛选", func() { query = ""; filter() })
 			}
@@ -167,7 +168,7 @@ func (v *groupRoster) removeSheet(d *Manager) *core.Sheet {
 			r := visible[i]
 			checked := selected.Has(r.id)
 			widgets.Row(c.Key(r.id), 54).Gap(8).Children(func() {
-				box := ui.Checkbox(c.Key("select"), &checked, "").Label("选择路由组 " + r.id)
+				box := ui.Checkbox(c.Key("select"), &checked, "").Label(i18n.T("选择路由组 " + r.id))
 				box.OnChange(func() { selected.Pick(r.id, checked, box.ClickModifiers()&ui.Shift != 0) })
 				var line ui.Element
 				line = widgets.Flex(widgets.Action(c, "切换路由组选择 "+r.id, func() { selected.Pick(r.id, !selected.Has(r.id), line.ClickModifiers()&ui.Shift != 0) })).Height(50).PaddingX(6)
@@ -201,7 +202,7 @@ func (v *groupRoster) skipSheet(d *Manager) *core.Sheet {
 			p := v.sources[i]
 			on := slices.Contains(skip, p.Value)
 			widgets.Row(c.Key(p.Value), 42).Gap(8).Children(func() {
-				ui.Checkbox(c, &on, "").Label("排除 " + p.Value).OnChange(func() { skip = toggleRef(skip, p.Value) })
+				ui.Checkbox(c, &on, "").Label(i18n.T("排除 " + p.Value)).OnChange(func() { skip = toggleRef(skip, p.Value) })
 				widgets.Tip(c, widgets.Flex(widgets.Label(c, p.Name, 14, widgets.Ink)), p.Name)
 				widgets.Tip(c, widgets.Label(c, p.Value, 12, widgets.Body).MaxWidthPercent(42), p.Value)
 			})

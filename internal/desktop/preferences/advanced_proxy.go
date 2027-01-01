@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func proxySlots(key string, s *settings.Settings) (active, remembered *string) {
@@ -69,7 +70,7 @@ func proxyChoiceName(p settings.NamedProxy, index int) string {
 		name = fmt.Sprintf("已保存代理 %d", index+1)
 	}
 	if p.IsGroup() {
-		return fmt.Sprintf("%s（代理组，%d 项）", name, len(p.Members))
+		return i18n.F("%s（代理组，%d 项）", name, len(p.Members))
 	}
 	if p.IsSSH() {
 		return name + "（SSH）"

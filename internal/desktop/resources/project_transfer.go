@@ -23,7 +23,7 @@ var projectFiles = []mygo.FileFilter{{Name: "Magpie 项目配置", Extensions: [
 
 func (d *Library) projectTransfer(lib *ResourceLibrary, p *library.Project) {
 	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "项目配置迁移", Resume: true, Submit: "选择文件导入", Transient: true, Body: func(c *ui.Context) {
-		widgets.Paragraph(c, p.Dir)
+		widgets.RawParagraph(c, p.Dir)
 		widgets.SheetLink(c, "导出当前配置", "预览并另存为 JSON", func() { d.exportProject(lib, p) })
 		widgets.SectionLabel(c, "从文件导入")
 		widgets.Paragraph(c, "选择 Magpie 项目 JSON 后可预览分配和随附定义。确认合并时会写入本项目及其同步范围内的工作树。")

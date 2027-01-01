@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/skillscan"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func (d *Editor) installPlugin() {
@@ -151,7 +152,7 @@ func (f *pluginInstallForm) body(c *ui.Context) {
 			widgets.Paragraph(c, fmt.Sprintf("另有 %d 项发现未列出。", f.report.More))
 		}
 	case f.item == nil:
-		widgets.Input(c, "插件来源", "包名、仓库地址或本机目录", &f.spec).Label("输入插件来源")
+		widgets.Input(c, "插件来源", "包名、仓库地址或本机目录", &f.spec).Label(i18n.T("输入插件来源"))
 		widgets.FormSection(c, "支持的来源", "可填写 npm 包名和版本、GitHub 仓库地址，或包含 package.json 的本机目录。")
 		widgets.Paragraph(c, "仅安装可信来源的插件。包含本机代码的插件可在页面沙箱外访问本机文件。")
 	default:

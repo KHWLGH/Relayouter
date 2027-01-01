@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 	"github.com/yetone/magpie/relayouter/internal/sessionstats"
 )
@@ -75,63 +76,63 @@ func (d *Browser) resumeButton(c *ui.Context, s sessions.Session, primary bool) 
 }
 
 func (d *Browser) conversationMenu(m *ui.Menu, s sessions.Session, tags []string) {
-	if m.Item("会话详情").Chosen() {
+	if m.Item(i18n.T("会话详情")).Chosen() {
 		d.sessionDetails(s, tags)
 	}
-	if m.Item("缓存诊断").Chosen() {
+	if m.Item(i18n.T("缓存诊断")).Chosen() {
 		d.Host.OpenSessionCache(d.SessionHashes(sessionstats.SessionHashes(&s)), widgets.SessionName(s))
 	}
-	if m.Item("添加标签…").Chosen() {
+	if m.Item(i18n.T("添加标签…")).Chosen() {
 		d.EditLabels([]sessions.Session{s}, "")
 	}
 	for _, tag := range tags {
-		if m.Item("移除标签 " + tag).Chosen() {
+		if m.Item(i18n.T("移除标签 " + tag)).Chosen() {
 			d.EditLabels([]sessions.Session{s}, tag)
 		}
 	}
 	m.Separator()
 	d.sessionMenuItems(m, s)
 	m.Separator()
-	if s.Cwd != "" && m.Item("复制项目路径").Chosen() {
+	if s.Cwd != "" && m.Item(i18n.T("复制项目路径")).Chosen() {
 		d.CopyText(s.Cwd)
 	}
-	if s.Path != "" && m.Item("复制会话文件路径").Chosen() {
+	if s.Path != "" && m.Item(i18n.T("复制会话文件路径")).Chosen() {
 		d.CopyText(s.Path)
 	}
-	if canMoveCodex(s) && m.Item("迁移到当前 Codex 供应商…").Disabled(d.Saving).Chosen() {
+	if canMoveCodex(s) && m.Item(i18n.T("迁移到当前 Codex 供应商…")).Disabled(d.Saving).Chosen() {
 		d.planCodexMove([]sessions.Session{s})
 	}
-	if canRelocateClaude(s) && m.Item("迁移 Claude 项目…").Disabled(d.Saving).Chosen() {
+	if canRelocateClaude(s) && m.Item(i18n.T("迁移 Claude 项目…")).Disabled(d.Saving).Chosen() {
 		d.PlanClaudeMove(s)
 	}
-	if m.Item("删除会话…").Disabled(d.Saving).Chosen() {
+	if m.Item(i18n.T("删除会话…")).Disabled(d.Saving).Chosen() {
 		d.planSessionDelete([]sessions.Session{s}, smallSelection{})
 	}
 }
 
 func (d *Browser) sessionMenuItems(m *ui.Menu, s sessions.Session) {
 	if !s.Gateway && s.Resume != "" {
-		if m.Item("终端续聊").Disabled(d.SessionWorking).Chosen() {
+		if m.Item(i18n.T("终端续聊")).Disabled(d.SessionWorking).Chosen() {
 			d.resumeSession(s, "")
 		}
-		if m.Item("复制续聊命令").Chosen() {
+		if m.Item(i18n.T("复制续聊命令")).Chosen() {
 			d.CopyText(s.Resume)
 		}
 	}
 	if !s.Gateway && len(s.Carry) > 0 {
 		d.carryMenu(m, s, true)
-		m.Submenu("复制其他 Agent 续聊命令", func(menu *ui.Menu) {
+		m.Submenu(i18n.T("复制其他 Agent 续聊命令"), func(menu *ui.Menu) {
 			d.carryMenu(menu, s, false)
 		})
 	}
-	if m.Item("复制会话 ID").Chosen() {
+	if m.Item(i18n.T("复制会话 ID")).Chosen() {
 		d.CopyText(s.ID)
 	}
 	m.Separator()
-	if m.Item("导出完整 Markdown…").Disabled(d.SessionWorking).Chosen() {
+	if m.Item(i18n.T("导出完整 Markdown…")).Disabled(d.SessionWorking).Chosen() {
 		d.exportSession(s, false)
 	}
-	if m.Item("仅导出对话消息…").Disabled(d.SessionWorking).Chosen() {
+	if m.Item(i18n.T("仅导出对话消息…")).Disabled(d.SessionWorking).Chosen() {
 		d.exportSession(s, true)
 	}
 }
@@ -152,7 +153,7 @@ func (d *Browser) carryMenu(m *ui.Menu, s sessions.Session, open bool) {
 		if target.Convert {
 			title = "转换后" + title + "…"
 		}
-		if !m.Item(title).Disabled((open || target.Convert) && (d.SessionWorking || d.Saving)).Chosen() {
+		if !m.Item(i18n.T(title)).Disabled((open || target.Convert) && (d.SessionWorking || d.Saving)).Chosen() {
 			continue
 		}
 		switch {

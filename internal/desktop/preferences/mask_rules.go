@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type ruleDraft struct {
@@ -147,7 +148,7 @@ func (e *ruleEditor) view(c *ui.Context, sheet *core.Sheet) {
 		hint = "使用 RE2 语法。有捕获组时取第一个捕获组。"
 	}
 	widgets.Input(form, "匹配内容", "", &row.pattern)
-	ui.Text(c, hint).FillWidth().FontSize(13).TextColor(widgets.Body).MarginY(8)
+	ui.Text(c, i18n.T(hint)).FillWidth().FontSize(13).TextColor(widgets.Body).MarginY(8)
 	widgets.SectionLabel(c, fmt.Sprintf("全部规则（%d）", len(e.rows)))
 	for i, rule := range e.rows {
 		label := fmt.Sprintf("规则 %d", i+1)

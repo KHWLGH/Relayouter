@@ -8,6 +8,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 var budgetPeriods = []widgets.NamedValue{
@@ -65,7 +66,7 @@ func (d *Manager) spendSheet(title string, target spendLimits, period string, to
 	}
 	s.Body = func(c *ui.Context) {
 		widgets.Row(c, 36).Gap(10).Children(func() {
-			widgets.Tip(c, widgets.Flex(widgets.Label(c, target.name, 14, widgets.Body)), target.name)
+			widgets.RawTip(c, widgets.Flex(widgets.RawLabel(c, target.name, 14, widgets.Body)), target.name)
 			site := widgets.Fallback(target.masked, target.host)
 			widgets.Tip(c, widgets.Label(c, site, 14, widgets.Ink).MaxWidth(255), site)
 		})
@@ -98,7 +99,7 @@ func (d *Manager) spendSheet(title string, target spendLimits, period string, to
 		if v.currency == "tokens" {
 			widgets.Row(c, 54).Gap(14).Children(func() {
 				widgets.Label(c, "Token 上限", 14, widgets.Body)
-				widgets.Flex(widgets.SearchField(c, "Token 上限", &v.amount, "例如 500K 或 1.5M")).Label("输入 Token 上限").Height(36).PaddingX(10)
+				widgets.Flex(widgets.SearchField(c, "Token 上限", &v.amount, "例如 500K 或 1.5M")).Label(i18n.T("输入 Token 上限")).Height(36).PaddingX(10)
 			})
 			widgets.SheetSwitch(c, "计入缓存读取", v.cacheReads, false, func(on bool) { v.cacheReads = on })
 			widgets.Rule(c)
@@ -132,7 +133,7 @@ func (d *Manager) spendSheet(title string, target spendLimits, period string, to
 func (v *spendDraft) moneyFields(c *ui.Context, key bool) {
 	widgets.Row(c, 54).Gap(14).Children(func() {
 		widgets.Label(c, "金额上限", 14, widgets.Body)
-		widgets.Flex(widgets.SearchField(c, "金额上限", &v.amount, "例如 25.50")).Label("输入金额上限").Height(36).PaddingX(10)
+		widgets.Flex(widgets.SearchField(c, "金额上限", &v.amount, "例如 25.50")).Label(i18n.T("输入金额上限")).Height(36).PaddingX(10)
 		widgets.ChoiceBar(c, "币种", v.currency, []widgets.NamedValue{{Value: "usd", Name: "美元"}, {Value: "cny", Name: "人民币"}}, false, func(unit string) { v.currency = unit }).PaddingX(0)
 	})
 	if v.currency == "cny" {

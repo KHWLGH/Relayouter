@@ -12,6 +12,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // PlanRow includes account IDs, key labels and balances. The preview only
@@ -73,7 +74,7 @@ func planLines(rows []gateway.PlanRow, skipped bool, g provider.Group, numbers m
 			reasons = append(reasons, "当前不可用")
 		default:
 			if r.Share > 0 {
-				reasons = append(reasons, fmt.Sprintf("成员占比 %.1f%%", r.Share*100))
+				reasons = append(reasons, i18n.F("成员占比 %.1f%%", r.Share*100))
 			}
 			if r.Turn {
 				reasons = append(reasons, "轮到此候选")
@@ -82,7 +83,7 @@ func planLines(rows []gateway.PlanRow, skipped bool, g provider.Group, numbers m
 				reasons = append(reasons, "免费")
 			}
 			if r.LateTTFT > 0 {
-				reasons = append(reasons, fmt.Sprintf("首字 %.0f ms", r.LateTTFT))
+				reasons = append(reasons, i18n.F("首字 %.0f ms", r.LateTTFT))
 			}
 			if r.LateTPS > 0 {
 				reasons = append(reasons, fmt.Sprintf("%.1f token/s", r.LateTPS))
@@ -101,7 +102,7 @@ func showPlanRows(c *ui.Context, title string, lines []planLine) {
 			widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
 				widgets.Tip(c, widgets.Label(c, line.title, 14, widgets.Ink).FillWidth(), line.title)
 				if line.note != "" {
-					ui.Text(c, line.note).FillWidth().FontSize(13).LineHeight(1.45).TextColor(widgets.Body)
+					ui.Text(c, i18n.T(line.note)).FillWidth().FontSize(13).LineHeight(1.45).TextColor(widgets.Body)
 				}
 			})
 		})
@@ -187,7 +188,7 @@ func (v routePreview) body(c *ui.Context, g provider.Group) {
 		}
 	}
 	if s := v.lanes; s != nil {
-		widgets.FormSection(c, "模型分层", fmt.Sprintf("目标为「%s」，最低档位为「%s」。根据 %s 的本地估算，列出各档排名第一的模型。", widgets.NameOf(widgets.DynamicGoals, s.Goal), widgets.NameOf(widgets.DynamicTiers, s.Floor), s.At.Local().Format("15:04:05")))
+		widgets.FormSection(c, "模型分层", i18n.F("目标为「%s」，最低档位为「%s」。根据 %s 的本地估算，列出各档排名第一的模型。", widgets.NameOf(widgets.DynamicGoals, s.Goal), widgets.NameOf(widgets.DynamicTiers, s.Floor), s.At.Local().Format("15:04:05")))
 		for i, m := range []*gateway.DynamicLaneLeader{s.Fast, s.Workhorse, s.Frontier} {
 			tier := widgets.DynamicTiers[i+1].Name
 			if m == nil {
@@ -198,7 +199,7 @@ func (v routePreview) body(c *ui.Context, g provider.Group) {
 			if m.Resting {
 				text += "（冷却中）"
 			}
-			widgets.KeyValue(c, fmt.Sprintf("%s（%d 个）", tier, m.Count), text)
+			widgets.KeyValue(c, i18n.F("%s（%d 个）", i18n.T(tier), m.Count), text)
 		}
 	}
 	if v.decision.Turns > 0 || v.moves.Turns > 0 {
@@ -277,7 +278,7 @@ func replaySheet(ref string, r gateway.ReplayResult) *core.Sheet {
 		case r.FallbackTo != "":
 			target = r.FallbackTo
 		}
-		note := fmt.Sprintf("%s  共 %d token", row.Time.Local().Format("01-02 15:04"), row.Tokens)
+		note := i18n.F("%s  共 %d token", row.Time.Local().Format("01-02 15:04"), row.Tokens)
 		if row.Rule > 0 && row.Unsure == "" && row.Use != "" {
 			note += fmt.Sprintf("，命中规则 %d", row.Rule)
 		}

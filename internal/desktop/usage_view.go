@@ -7,6 +7,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/ledger"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func (d *desktop) usageTab() string {
@@ -18,27 +19,12 @@ func (d *desktop) usageTab() string {
 
 func (d *desktop) usageHeader(c *ui.Context, width float32) {
 	current := d.usageTab()
-	secondRow := (current == "概览" || current == "请求") && d.Inspected == nil && d.WrapPeriodBar(width)
+	secondRow := wideLabels() && width < 745
+	if (current == "概览" || current == "请求") && d.Inspected == nil {
+		secondRow = d.WrapPeriodBar(width)
+	}
 	tabGap := min(10, max(2, (width-520)/10))
-	widgets.Row(c, widgets.UsageHeaderHeight).Children(func() {
-		if width >= 875 {
-			widgets.Label(c, "用量", widgets.Tokens.Type.Title, widgets.Ink).FontWeight(720).MarginRight(26)
-		}
-		ui.Row(c).AlignItems(ui.Center).Gap(tabGap).Children(func() {
-			for _, tab := range []string{"概览", "额度", "请求", "会话", "上下文"} {
-				title := tab
-				if tab == "会话" {
-					title = "会话分析"
-				}
-				widgets.TabControl(c, "用量 "+tab, title, current == tab, func() {
-					d.openEntry(entry{id: "01-Usage", sub: tab})
-				})
-			}
-		})
-		ui.Spacer(c)
-		if current == "概览" {
-			d.PluginActions(c, "usage", "", "")
-		}
+	actions := func() {
 		switch current {
 		case "额度":
 			d.QuotaActions(c)
@@ -58,15 +44,39 @@ func (d *desktop) usageHeader(c *ui.Context, width float32) {
 				widgets.Button(c, "返回请求列表", false, d.LeaveRequest)
 				return
 			}
-			if !secondRow {
-				d.ledgerRange(c, width)
+			d.ledgerRange(c, width)
+		}
+	}
+	widgets.Row(c, widgets.UsageHeaderHeight).Children(func() {
+		if width >= 875 {
+			widgets.Label(c, "用量", widgets.Tokens.Type.Title, widgets.Ink).FontWeight(720).MarginRight(26)
+		}
+		ui.Row(c).AlignItems(ui.Center).Gap(tabGap).Children(func() {
+			for _, tab := range []string{"概览", "额度", "请求", "会话", "上下文"} {
+				title := tab
+				if tab == "会话" {
+					title = "会话分析"
+				}
+				b := widgets.TabControl(c, "用量 "+tab, title, current == tab, func() {
+					d.openEntry(entry{id: "01-Usage", sub: tab})
+				})
+				if i18n.Lang() != "zh" {
+					b.Label(i18n.T(title))
+				}
 			}
+		})
+		ui.Spacer(c)
+		if current == "概览" {
+			d.PluginActions(c, "usage", "", "")
+		}
+		if !secondRow {
+			actions()
 		}
 	})
 	if secondRow {
 		widgets.Row(c, widgets.PeriodRowHeight).PaddingBottom(4).Children(func() {
 			ui.Spacer(c)
-			d.ledgerRange(c, width)
+			actions()
 		})
 	}
 }
@@ -87,7 +97,7 @@ func (d *desktop) analysisRange(c *ui.Context, sessions bool) {
 			case 0:
 				name = "全部"
 			}
-			widgets.Segment(c, "统计 "+name, name, n == selected, func() {
+			b := widgets.Segment(c, "统计 "+name, name, n == selected, func() {
 				if sessions {
 					d.Options.SessionRange = strconv.Itoa(n)
 					d.UpdateActivity(d.ActivityFilter)
@@ -98,6 +108,9 @@ func (d *desktop) analysisRange(c *ui.Context, sessions bool) {
 				}
 				d.SavePreferences()
 			})
+			if i18n.Lang() != "zh" {
+				b.Label(i18n.T(name))
+			}
 		}
 	})
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 )
 
@@ -54,8 +55,8 @@ func (d *Manager) keyEntry(p ProviderInfo, replace *provider.KeyInfo) {
 		})
 		if draft.mode == "批量粘贴" {
 			widgets.Label(c, fmt.Sprintf("已识别 %d 把密钥，自动跳过重复项", len(provider.SplitKeys(bulk))), 13, widgets.Body).MarginBottom(8)
-			ui.TextArea(c.Key("批量 API Key"), &bulk).Password().Label("批量 API Key").
-				Placeholder("每行一把，也可用逗号、分号或空格分隔").FillWidth().Height(115).
+			ui.TextArea(c.Key("批量 API Key"), &bulk).Password().Label(i18n.T("批量 API Key")).
+				Placeholder(i18n.T("每行一把，也可用逗号、分号或空格分隔")).FillWidth().Height(115).
 				Padding(10).Border(1, widgets.Line).Background(widgets.Soft).Radius(5)
 		} else {
 			widgets.Input(c, "名称", "选填", &draft.name)
@@ -157,7 +158,7 @@ func (d *Manager) confirmKeyRemovals(p ProviderInfo, keys []provider.KeyInfo) {
 		}
 		names = append(names, name)
 	}
-	note := fmt.Sprintf("从 %s 移除以下 %d 把密钥。\n\n%s", p.Name, len(keys), strings.Join(names, "\n"))
+	note := i18n.F("从 %s 移除以下 %d 把密钥。\n\n%s", p.Name, len(keys), strings.Join(names, "\n"))
 	d.Host.Confirm("移除密钥", note, "移除", func() error {
 		return removeUpstreamKeys(d.Ctx, magpieapi.Local, p, keys)
 	})

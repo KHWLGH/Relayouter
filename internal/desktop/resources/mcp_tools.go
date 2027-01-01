@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/magpie/internal/tooldefaults"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type toolEntry struct {
@@ -234,18 +235,18 @@ func (p *toolPanel) toolRow(c *ui.Context, e *toolEntry, edit func()) {
 	if len(p.edits[e.Name]) > 0 {
 		note = "默认值待保存  " + note
 	} else if n := len(p.server.ToolDefaults[e.Name]); n > 0 {
-		note = fmt.Sprintf("%d 项默认值  %s", n, note)
+		note = i18n.F("%d 项默认值  %s", n, note)
 	}
 	widgets.Row(c, 60).Gap(10).PaddingRight(widgets.SettingInset).Children(func() {
 		widgets.Flex(widgets.Action(c, "参数 "+e.Name, edit)).Height(52).Gap(8).PaddingX(widgets.SettingInset).Children(func() {
 			widgets.Flex(ui.Column(c)).Gap(5).Children(func() {
-				widgets.Tip(c, widgets.Label(c, e.Name, 14, widgets.Ink).FontWeight(600), e.Name)
+				widgets.RawTip(c, widgets.RawLabel(c, e.Name, 14, widgets.Ink).FontWeight(600), e.Name)
 				widgets.Tip(c, widgets.Label(c, note, 13, widgets.Body), note)
 			})
 			widgets.Icon(c, "next", 16, widgets.Body)
 		})
-		ui.Checkbox(c.Key("pin"), &e.pinned, "常驻").Label("常驻 " + e.Name).Disabled(!e.enabled && !e.pinned)
-		widgets.Switch(c, &e.enabled).Label("启用 " + e.Name)
+		ui.Checkbox(c.Key("pin"), &e.pinned, i18n.T("常驻")).Label(i18n.T("常驻 " + e.Name)).Disabled(!e.enabled && !e.pinned)
+		widgets.Switch(c, &e.enabled).Label(i18n.T("启用 " + e.Name))
 	})
 	widgets.Rule(c)
 }
@@ -305,7 +306,7 @@ func (d *Library) editToolDefaults(p *toolPanel, e *toolEntry) {
 			args[a.Name] = a
 		}
 		if e.Description != "" {
-			widgets.Paragraph(c, e.Description)
+			widgets.RawParagraph(c, e.Description)
 		}
 		widgets.FormSection(c, "参数默认值", "网关只填入调用方省略的参数。返回工具列表后统一保存。")
 		for _, key := range slices.Sorted(maps.Keys(args)) {

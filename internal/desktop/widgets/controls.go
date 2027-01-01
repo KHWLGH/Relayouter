@@ -6,11 +6,12 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func KeyValue(c *ui.Context, name, value string) {
 	Row(c, 36).Gap(10).Children(func() {
-		Label(c, name, 14, Body).Shrink(0)
+		Tip(c, Label(c, name, 14, Body).MaxWidthPercent(48), name)
 		Tip(c, Flex(Label(c, Display(value), 14, Ink)).TextAlign(ui.End), Display(value))
 	})
 }
@@ -70,7 +71,7 @@ var SearchIcon = Symbol("M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6")
 var CloseIcon = Symbol("M5 5L19 19M5 19L19 5")
 
 func MoreMenu(c *ui.Context, key string, menu func(*ui.Menu)) ui.Element {
-	b := Tip(c, ui.ButtonBase(c.Key(key)).Label(key), key).Size(34, 32).Radius(4).Cursor(ui.CursorPointer).PopoverMenuButton(menu)
+	b := Tip(c, ui.ButtonBase(c.Key(key)).Label(i18n.T(key)), key).Size(34, 32).Radius(4).Cursor(ui.CursorPointer).PopoverMenuButton(menu)
 	if b.Hovered() {
 		b.Background(Shade)
 	}
@@ -119,7 +120,7 @@ func ScrollPage(c *ui.Context, id string, fn func()) {
 type Item struct{ ID, Name, Note string }
 
 func SearchField(c *ui.Context, key string, value *string, hint string) ui.Element {
-	return ui.TextInput(c.Key(key), value).Height(30).FontSize(13).FillWidth().Placeholder(hint).
+	return ui.TextInput(c.Key(key), value).Height(30).FontSize(13).FillWidth().Placeholder(i18n.T(hint)).
 		Background(Soft).BorderWidth(0, 0, 1, 0).BorderColor(Dim).Radius(Tokens.Sizes.CornerRadius)
 }
 
@@ -177,7 +178,7 @@ func SheetAction(c *ui.Context, key string, open, body func()) ui.Element {
 	var button ui.Element
 	row := sheetRow(c)
 	row.Children(func() {
-		button = ui.ButtonBase(c.Key(key)).Label(key).Cursor(ui.CursorPointer).OnClick(open).Fill().Gap(10)
+		button = ui.ButtonBase(c.Key(key)).Label(i18n.T(key)).Cursor(ui.CursorPointer).OnClick(open).Fill().Gap(10)
 		if button.Hovered() {
 			row.Background(Shade)
 		}
@@ -203,12 +204,12 @@ func switchRow(c *ui.Context, row ui.Element, inset float32, title string, curre
 		row.Background(Shade)
 	}
 	row.Children(func() {
-		label := ui.ButtonBase(c.Key(title)).Label(title).OnClick(toggle).Cursor(ui.CursorPointer).Disabled(busy)
+		label := ui.ButtonBase(c.Key(title)).Label(i18n.T(title)).OnClick(toggle).Cursor(ui.CursorPointer).Disabled(busy)
 		Flex(label).FillHeight().PaddingLeft(inset).PaddingRight(SettingInset).Justify(ui.Start).Children(func() {
 			Flex(Label(c, title, 14, Ink))
 		})
 		on := current
-		Switch(c.Key("开关 "+title), &on).Label("开关 " + title).Disabled(busy).OnChange(toggle)
+		Switch(c.Key("开关 "+title), &on).Label(i18n.T("开关") + " " + i18n.T(title)).Disabled(busy).OnChange(toggle)
 	})
 }
 
@@ -218,7 +219,7 @@ func Matches(query string, values ...string) bool {
 		return true
 	}
 	for _, s := range values {
-		if strings.Contains(strings.ToLower(s), q) {
+		if strings.Contains(strings.ToLower(s), q) || (i18n.Lang() != "zh" && strings.Contains(strings.ToLower(i18n.T(s)), q)) {
 			return true
 		}
 	}
@@ -226,11 +227,15 @@ func Matches(query string, values ...string) bool {
 }
 
 func TitleRow(c *ui.Context, title, sub string, buttons func()) {
+	RawTitleRow(c, i18n.T(title), i18n.T(sub), buttons)
+}
+
+func RawTitleRow(c *ui.Context, title, sub string, buttons func()) {
 	Row(c, 50).Gap(8).Children(func() {
 		Flex(ui.Column(c)).Gap(5).Children(func() {
-			Tip(c, Label(c, title, 18, Ink).LetterSpacing(-.6).FontWeight(700), title)
+			RawTip(c, RawLabel(c, title, 18, Ink).LetterSpacing(-.6).FontWeight(700), title)
 			if sub != "" {
-				Tip(c, Label(c, sub, 13, Body), sub)
+				RawTip(c, RawLabel(c, sub, 13, Body), sub)
 			}
 		})
 		if buttons != nil {
@@ -249,17 +254,21 @@ func LinkRow(c *ui.Context, title, note string, fn func()) {
 }
 
 func Paragraph(c *ui.Context, text string) {
+	RawParagraph(c, i18n.T(text))
+}
+
+func RawParagraph(c *ui.Context, text string) {
 	ui.Text(c, text).FillWidth().Font(c.Theme().Font).FontSize(15).LineHeight(1.6).TextColor(Ink).MarginBottom(14).Selectable()
 }
 
 func Input(c *ui.Context, title, hint string, value *string) ui.Element {
 	Label(c, title, 14, Body).MarginTop(14).MarginBottom(8)
-	return ui.TextInput(c.Key(title), value).Label(title).Placeholder(hint).FillWidth().Height(38).PaddingX(10).Border(1, Line).Background(Soft).Radius(Tokens.Sizes.CornerRadius)
+	return ui.TextInput(c.Key(title), value).Label(i18n.T(title)).Placeholder(i18n.T(hint)).FillWidth().Height(38).PaddingX(10).Border(1, Line).Background(Soft).Radius(Tokens.Sizes.CornerRadius)
 }
 
 func Area(c *ui.Context, title string, value *string, height float32) {
 	Label(c, title, 14, Body).MarginTop(16).MarginBottom(8)
-	ui.TextArea(c.Key(title), value).Label(title).FillWidth().Height(height).Padding(12).Border(1, Line).Background(Soft).Radius(Tokens.Sizes.CornerRadius).FontSize(14)
+	ui.TextArea(c.Key(title), value).Label(i18n.T(title)).FillWidth().Height(height).Padding(12).Border(1, Line).Background(Soft).Radius(Tokens.Sizes.CornerRadius).FontSize(14)
 }
 
 func SectionLabel(c *ui.Context, title string) {
@@ -268,7 +277,7 @@ func SectionLabel(c *ui.Context, title string) {
 }
 
 func Checked(c *ui.Context, title string, value *bool) ui.Element {
-	return ui.Checkbox(c.Key(title), value, title).MarginTop(16).MarginBottom(6)
+	return ui.Checkbox(c.Key(title), value, i18n.T(title)).MarginTop(16).MarginBottom(6)
 }
 
 func EnabledText(on bool) string {

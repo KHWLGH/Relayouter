@@ -1,6 +1,7 @@
 package preferences
 
 var SettingLabels = map[string]struct{ Category, Title string }{
+	"lang":               {"通用", "界面语言"},
 	"theme":              {"通用", "主题"},
 	"contrast":           {"通用", "对比度"},
 	"reduceMotion":       {"通用", "减少动态效果"},

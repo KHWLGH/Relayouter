@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // Match Magpie's window_rule.go and textsize.go in logical pixels. MyGo
@@ -27,18 +28,33 @@ func validZoom(percent int) int {
 	return 100
 }
 
-func (d *desktop) sidebarWidth(width float32) float32 {
-	if d.preferTopNav || width < minWidth+railWidth {
-		return 0
+// Keep the content area at least as wide as the compact window when the
+// translated navigation needs more room.
+func navigationRail() float32 {
+	switch i18n.Lang() {
+	case "de":
+		return 88
+	case "en", "ja", "ko":
+		return 78
+	case "zh-TW":
+		return 62
 	}
 	return railWidth
 }
 
+func (d *desktop) sidebarWidth(width float32) float32 {
+	rail := navigationRail()
+	if d.preferTopNav || width < minWidth+rail {
+		return 0
+	}
+	return rail
+}
+
 func (d *desktop) toggleRail(width float32) {
 	d.preferTopNav = d.sidebarWidth(width) > 0
-	if width < minWidth+railWidth {
+	if width < minWidth+navigationRail() {
 		// Make room on an explicit toggle, but allow resizing back to the top bar.
-		target := math.Ceil(float64((minWidth+railWidth)*d.zoomPercent) / 100)
+		target := math.Ceil(float64(minWidth+navigationRail()) * float64(d.zoomPercent) / 100)
 		d.fitWindow(false, int(target))
 	}
 	d.SavePreferences()
@@ -120,7 +136,7 @@ func (d *desktop) zoomMenu(m *ui.Menu) {
 		}
 	}
 	m.Separator()
-	if m.Item("恢复默认窗口  660 × 600").Chosen() {
+	if m.Item(i18n.T("恢复默认窗口") + "  660 × 600").Chosen() {
 		d.resetWindow()
 	}
 }

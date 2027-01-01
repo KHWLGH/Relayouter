@@ -12,6 +12,7 @@ import (
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 const (
@@ -71,7 +72,7 @@ func (d *Manager) gatewayKeyForm(rotate *Caller) {
 				view = d.Gate.Data
 				draft.group.options = d.gatewayGroup("").options
 			}
-			widgets.Input(c, "应用名称", "例如 CI Runner", &draft.name).Label("输入应用名称")
+			widgets.Input(c, "应用名称", "例如 CI Runner", &draft.name).Label(i18n.T("输入应用名称"))
 			widgets.Choice(c, "密钥类型", &draft.kind, []string{gatewayNormal, gatewayReadOnly, gatewayBrowser})
 		} else {
 			rotate.formIdentity(c)
@@ -82,7 +83,7 @@ func (d *Manager) gatewayKeyForm(rotate *Caller) {
 				widgets.Paragraph(c, "轮换后，这把密钥已签发的临时密钥将失效。")
 			}
 		}
-		widgets.Input(c, "已有密钥（选填）", "留空自动生成，或输入客户端正在使用的密钥", &draft.secret).Password().Label("输入已有密钥").OnChange(func() {
+		widgets.Input(c, "已有密钥（选填）", "留空自动生成，或输入客户端正在使用的密钥", &draft.secret).Password().Label(i18n.T("输入已有密钥")).OnChange(func() {
 			draft.conflict, draft.allowUpstream, s.Issue = "", false, ""
 		})
 		if draft.conflict != "" {

@@ -17,6 +17,7 @@ import (
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func (a AgentInfo) checkedConnection() (*agent.Agent, error) {
@@ -79,7 +80,7 @@ func (d *Manager) agentConfig(c *ui.Context, a AgentInfo) {
 			}
 		}
 		ui.Row(c.Key(field.ID)).FillWidth().PaddingY(8).Gap(10).Children(func() {
-			ui.Text(c, field.Name).MaxWidthPercent(40).FontSize(13).TextColor(widgets.Body)
+			ui.Text(c, i18n.T(field.Name)).MaxWidthPercent(40).FontSize(13).TextColor(widgets.Body)
 			widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
 				ui.Text(c, value).FillWidth().TextAlign(ui.End).FontSize(14).TextColor(widgets.Ink).Selectable()
 				if route != "" && route != value {
@@ -133,7 +134,7 @@ func (d *Manager) disconnectSheet(title string, a AgentInfo, preview *agentResto
 	if requirePreview && (preview.unavailable || len(preview.files) == 0 && preview.settings == 0) {
 		return &core.Sheet{Title: title, Submit: "重新预览", SubmitLocal: retry, Body: func(c *ui.Context) {
 			widgets.Paragraph(c, "没有可核对的恢复内容。请重试，或在「Agents」中核对本机配置。")
-			widgets.Paragraph(c, a.ID)
+			widgets.RawParagraph(c, a.ID)
 		}}
 	}
 	if preview.unavailable {
@@ -147,7 +148,7 @@ func (d *Manager) disconnectSheet(title string, a AgentInfo, preview *agentResto
 				sheet.Apply = nil
 				sheet.Submit, sheet.SubmitLocal = "重新预览", retry
 			}
-			widgets.Paragraph(c, a.ID)
+			widgets.RawParagraph(c, a.ID)
 		} else if sheet.Issue != "" {
 			widgets.Button(c, "重新预览", false, retry)
 		}
@@ -329,7 +330,7 @@ func restoreSummary(file agent.FileChange) string {
 	}
 	for _, op := range []struct{ key, title string }{{"~", "改回"}, {"+", "恢复"}, {"-", "移除"}} {
 		if n := changes[op.key]; n > 0 {
-			parts = append(parts, fmt.Sprintf("%s %d 行", op.title, n))
+			parts = append(parts, i18n.F("%s %d 行", op.title, n))
 		}
 	}
 	text := strings.Join(parts, "，")
@@ -362,7 +363,7 @@ func (p *agentRestore) view(c *ui.Context) {
 		widgets.Paragraph(c, "预览中没有文件变更。")
 	}
 	for _, file := range p.files {
-		widgets.Tip(c, widgets.Label(c, file.Name, 14, widgets.Ink).FontWeight(600), file.Name)
-		widgets.Paragraph(c, file.Note)
+		widgets.RawTip(c, widgets.RawLabel(c, file.Name, 14, widgets.Ink).FontWeight(600), file.Name)
+		widgets.RawParagraph(c, file.Note)
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/appupdate"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type keyProxyDraft struct {
@@ -71,9 +72,9 @@ func (v *keyProxyDraft) fields(c *ui.Context, s *core.Sheet, original, parent st
 		if v.mode != original || v.custom.replace {
 			widgets.Button(c, "撤销", false, func() {
 				v.mode, v.custom, s.Issue = original, providerValue{}, ""
-			}).Label("撤销代理更改")
+			}).Label(i18n.T("撤销代理更改"))
 		} else if original == "custom" {
-			widgets.Button(c, "更换", false, func() { v.custom.replace = true }).Label("更换代理地址")
+			widgets.Button(c, "更换", false, func() { v.custom.replace = true }).Label(i18n.T("更换代理地址"))
 		}
 	})
 	if v.mode == "custom" {

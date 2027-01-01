@@ -15,6 +15,7 @@ import (
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 	"github.com/yetone/magpie/relayouter/internal/sessionstats"
 	"github.com/yetone/magpie/relayouter/internal/stats"
@@ -472,10 +473,10 @@ func (d *Browser) updateBookSearch(c *ui.Context) {
 	}
 }
 
-func (d *Browser) bookFilters(c *ui.Context, book *Conversations) {
+func (d *Browser) bookFilters(c *ui.Context, book *Conversations, width float32) {
 	d.updateBookSearch(c)
 	widgets.Row(c, 35).Gap(2).Children(func() {
-		field := widgets.Flex(widgets.SearchField(c, "会话全文查找", &d.Phrase, "搜索标题或正文")).Label("会话全文查找")
+		field := widgets.Flex(widgets.SearchField(c, "会话全文查找", &d.Phrase, "搜索标题或正文")).Label(i18n.T("会话全文查找"))
 		widgets.Tip(c, field, "查找标题、目录、模型、标签或正文   Ctrl + F").OnSubmit(d.searchBook).OnChange(d.EditBookSearch)
 		field.OnShortcut(0, ui.KeyDown, func() { d.stepBook(book, 1) })
 		field.OnShortcut(0, ui.KeyUp, func() { d.stepBook(book, -1) })
@@ -494,7 +495,7 @@ func (d *Browser) bookFilters(c *ui.Context, book *Conversations) {
 		}
 	})
 	if d.Phrase != "" || d.Options.TypedOnly {
-		ui.Checkbox(c.Key("仅我的输入"), &d.Options.TypedOnly, "仅搜索我输入的正文").OnChange(func() {
+		ui.Checkbox(c.Key("仅我的输入"), &d.Options.TypedOnly, i18n.T("仅搜索我输入的正文")).OnChange(func() {
 			d.Host.SavePreferences()
 			d.EditBookSearch()
 			d.searchBook()
@@ -517,15 +518,20 @@ func (d *Browser) bookFilters(c *ui.Context, book *Conversations) {
 		if d.sessionFolder != "" {
 			title = sessionstats.PlaceName(d.sessionFolder)
 		}
-		d.Picker.Field(c, "项目", d.sessionFolder, title, false, func() []widgets.Item {
-			opts := make([]widgets.Item, 0, len(book.folders))
-			for _, dir := range book.folders {
-				opts = append(opts, widgets.Item{ID: dir, Name: sessionstats.PlaceName(dir), Note: dir})
-			}
-			return opts
-		}, func(id string) {
-			d.sessionFolder = id
-			d.SessionMenu = core.Collection{}
+		// Reserve space for the longer translated project prompt and its chevron.
+		text, _ := c.MeasureText(0, ui.Span{Text: i18n.T("项目"), Font: c.Theme().Font, Size: 13})
+		right := min(120, max((width-4)*.5, text+35))
+		ui.Row(c).Width(right).AlignItems(ui.Center).Children(func() {
+			d.Picker.Field(c, "项目", d.sessionFolder, title, false, func() []widgets.Item {
+				opts := make([]widgets.Item, 0, len(book.folders))
+				for _, dir := range book.folders {
+					opts = append(opts, widgets.Item{ID: dir, Name: sessionstats.PlaceName(dir), Note: dir})
+				}
+				return opts
+			}, func(id string) {
+				d.sessionFolder = id
+				d.SessionMenu = core.Collection{}
+			})
 		})
 	})
 	if d.sessionLabel != "" {
@@ -534,7 +540,7 @@ func (d *Browser) bookFilters(c *ui.Context, book *Conversations) {
 			d.SessionMenu = core.Collection{}
 		}).FillWidth().Height(28).Gap(6).PaddingX(7).Background(widgets.Soft).Children(func() {
 			widgets.Icon(c, "tag", 14, widgets.Body)
-			widgets.Flex(widgets.Label(c, d.sessionLabel, 13, widgets.Ink))
+			widgets.Flex(widgets.RawLabel(c, d.sessionLabel, 13, widgets.Ink))
 			ui.Icon(c, widgets.CloseIcon).Size(13, 13).TextColor(widgets.Body)
 		})
 	}

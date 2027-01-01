@@ -5,6 +5,7 @@ import (
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/assets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func (d *desktop) closeToTray() bool {
@@ -78,7 +79,7 @@ func (d *desktop) GatewayStatus() string {
 }
 
 func trayAction(label string, run func()) *mygo.MenuItem {
-	return &mygo.MenuItem{Label: label, Click: func(*mygo.MenuItem, *mygo.Window) { run() }}
+	return &mygo.MenuItem{Label: i18n.T(label), Click: func(*mygo.MenuItem, *mygo.Window) { run() }}
 }
 
 func (d *desktop) fromTray(fn func()) func() {
@@ -107,12 +108,16 @@ func (d *desktop) updateTray() {
 		return
 	}
 	d.QuotaChanged()
+	d.tray.SetMenu(mygo.NewMenu(d.trayItems()))
+}
+
+func (d *desktop) trayItems() []*mygo.MenuItem {
 	items := []*mygo.MenuItem{
 		trayAction("打开 Relayouter", d.revealWindow),
 		trayAction("快速面板", func() { d.openPanel(false, nil) }),
 		trayAction("切换模型", func() { d.openPanel(true, nil) }),
 	}
-	if d.Win.IsVisible() && !d.Win.IsMinimized() {
+	if d.Win != nil && d.Win.IsVisible() && !d.Win.IsMinimized() {
 		items = append(items, trayAction("隐藏到托盘", d.Win.Hide))
 	}
 	items = append(items, mygo.Separator())
@@ -120,7 +125,7 @@ func (d *desktop) updateTray() {
 		items = append(items, trayAction(tab, d.fromTray(func() { d.SelectTab(tab) })))
 	}
 	items = append(items, mygo.Separator(),
-		trayAction(d.GatewayStatus()+"  "+gateway.Addr(), d.fromTray(func() { d.Visit("Gateway", "") })),
+		trayAction(i18n.T(d.GatewayStatus())+"  "+gateway.Addr(), d.fromTray(func() { d.Visit("Gateway", "") })),
 		trayAction("复制 OpenAI 兼容地址", func() { d.CopyText(gateway.URL() + "/v1") }))
 	if !d.GatewayBusy && !d.externalGateway {
 		if d.Running != nil {
@@ -134,5 +139,5 @@ func (d *desktop) updateTray() {
 		trayAction("通用设置", d.fromTray(func() { d.OpenSettings("通用") })),
 		trayAction("关于与更新", d.fromTray(func() { d.OpenSettings("关于与更新") })),
 		trayAction("退出 Relayouter", mygo.App.Quit))
-	d.tray.SetMenu(mygo.NewMenu(items))
+	return items
 }

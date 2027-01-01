@@ -7,6 +7,7 @@ import (
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 )
 
@@ -245,7 +246,7 @@ func (i *pluginInfo) permissionControls(c *ui.Context, d *Editor, refresh func()
 			})
 			widgets.Rule(c)
 		}
-		ui.Text(c, "仅控制本机页面和面板的读取接口与浏览器外链。插件仍可访问自身选项，宿主与本机服务可自行联网。").
+		ui.Text(c, i18n.T("仅控制本机页面和面板的读取接口与浏览器外链。插件仍可访问自身选项，宿主与本机服务可自行联网。")).
 			FillWidth().Font(c.Theme().Font).FontSize(13).TextColor(widgets.Body).MarginY(8)
 	}
 	e := i.updateEntry()

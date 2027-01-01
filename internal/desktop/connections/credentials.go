@@ -12,6 +12,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -103,13 +104,13 @@ func (d *Manager) upstreamRow(c *ui.Context, p ProviderInfo, k provider.KeyInfo,
 	replace := func() { d.replaceKey(p, k) }
 	remove := func() { d.confirmKeyRemoval(p, k) }
 	menu := func(m *ui.Menu) {
-		if m.Item("测试密钥").Disabled(busy).Chosen() {
+		if m.Item(i18n.T("测试密钥")).Disabled(busy).Chosen() {
 			d.testUpstreamKeys(p, k.ID, view)
 		}
-		if m.Item("查看请求").Chosen() {
+		if m.Item(i18n.T("查看请求")).Chosen() {
 			requests()
 		}
-		if k.On && !k.Active && m.Item("设为首选").Disabled(busy).Chosen() {
+		if k.On && !k.Active && m.Item(i18n.T("设为首选")).Disabled(busy).Chosen() {
 			d.Host.Change("已设为首选密钥", func() error {
 				if _, err := currentKey(p, k); err != nil {
 					return err
@@ -118,28 +119,28 @@ func (d *Manager) upstreamRow(c *ui.Context, p ProviderInfo, k provider.KeyInfo,
 			})
 		}
 		m.Separator()
-		if m.Item("编辑密钥").Disabled(busy).Chosen() {
+		if m.Item(i18n.T("编辑密钥")).Disabled(busy).Chosen() {
 			edit()
 		}
-		if m.Item("替换密钥").Disabled(busy).Chosen() {
+		if m.Item(i18n.T("替换密钥")).Disabled(busy).Chosen() {
 			replace()
 		}
 		if k.On || k.OffUntil != nil {
-			item := m.Submenu("临时停用", d.pauseMenu("密钥", func(pause time.Duration) error {
+			item := m.Submenu(i18n.T("临时停用"), d.pauseMenu("密钥", func(pause time.Duration) error {
 				return p.setKeyEnabled(k, false, pause)
 			})).Disabled(busy || !canPause)
 			if !canPause {
 				item.Tooltip(lastKeyHint)
 			}
 		}
-		if m.Item("消费上限").Chosen() {
+		if m.Item(i18n.T("消费上限")).Chosen() {
 			d.EditSpendLimit(p.ID, k.ID, "", false)
 		}
-		if p.showKeyBalance(k.ID) && m.Item("手动余额").Chosen() {
+		if p.showKeyBalance(k.ID) && m.Item(i18n.T("手动余额")).Chosen() {
 			d.editKeyBalance(p, k)
 		}
 		m.Separator()
-		if m.Item("移除密钥").Disabled(busy || !canPause).Chosen() {
+		if m.Item(i18n.T("移除密钥")).Disabled(busy || !canPause).Chosen() {
 			remove()
 		}
 	}
@@ -181,7 +182,7 @@ func (d *Manager) upstreamRow(c *ui.Context, p ProviderInfo, k provider.KeyInfo,
 			tip = pauseStatus(k.OffUntil) + "，点击提前启用"
 		}
 		on := k.On
-		widgets.Tip(c, widgets.Switch(c.Key("启用 "+k.ID), &on).Label("启用 "+name), tip).Disabled(busy || !canPause).OnChange(func() {
+		widgets.Tip(c, widgets.Switch(c.Key("启用 "+k.ID), &on).Label(i18n.T("启用 "+name)), tip).Disabled(busy || !canPause).OnChange(func() {
 			d.Host.Change("已"+widgets.SwitchText(k.On)+"密钥", func() error {
 				return p.setKeyEnabled(k, !k.On, 0)
 			})
@@ -192,7 +193,7 @@ func (d *Manager) upstreamRow(c *ui.Context, p ProviderInfo, k provider.KeyInfo,
 		widgets.Label(c, pauseStatus(k.OffUntil), 12, widgets.Body).PaddingX(7).MarginBottom(6)
 	}
 	if note != "" {
-		widgets.Tip(c, ui.Text(c, note).FillWidth().PaddingX(7).MarginBottom(7).FontSize(12).TextColor(widgets.Body).LineHeight(1.4), note)
+		widgets.Tip(c, ui.Text(c, i18n.T(note)).FillWidth().PaddingX(7).MarginBottom(7).FontSize(12).TextColor(widgets.Body).LineHeight(1.4), note)
 	}
 	widgets.Rule(c)
 }

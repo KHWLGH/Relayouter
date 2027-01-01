@@ -9,6 +9,7 @@ import (
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // Both buttons own the same read. Only the active controls in this window
@@ -142,7 +143,7 @@ func (d *Manager) gatewayCopyButton(c *ui.Context, k Caller, sheet *core.Sheet) 
 					read(true)
 				}
 			})
-			widgets.Tip(c, eye.Label(label), label).Disabled(busy)
+			widgets.Tip(c, eye.Label(i18n.T(label)), label).Disabled(busy)
 		}
 		copyKey := func() { read(false) }
 		switch {

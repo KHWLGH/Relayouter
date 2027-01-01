@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -126,7 +127,7 @@ func CostDetails(usd float64, vendor string) string {
 	u := UsageUnits.Load()
 	sign, value := u.convert(usd, vendor)
 	if sign == "$" {
-		return fmt.Sprintf("已计价 $%.5f", usd)
+		return i18n.F("已计价 $%.5f", usd)
 	}
 	source := "离线参考汇率"
 	if !u.Rate.At.IsZero() {
@@ -135,5 +136,5 @@ func CostDetails(usd float64, vendor string) string {
 			source += " 缓存"
 		}
 	}
-	return fmt.Sprintf("已计价 ¥%.5f（$%.5f）\n1 USD ≈ %.4f CNY  %s", value, usd, u.Rate.CNYPerUSD, source)
+	return i18n.F("已计价 ¥%.5f（$%.5f）\n1 USD ≈ %.4f CNY  %s", value, usd, u.Rate.CNYPerUSD, i18n.T(source))
 }

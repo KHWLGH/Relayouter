@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type projectSkill struct {
@@ -84,12 +85,12 @@ func (d *Library) ownSheet(lib *ResourceLibrary, p *library.Project, project lib
 	}
 	query := ""
 	return &core.Sheet{Back: true, Title: "项目自有资源", Body: func(c *ui.Context) {
-		widgets.Paragraph(c, p.Dir)
+		widgets.RawParagraph(c, p.Dir)
 		if len(skills)+len(rows) == 0 {
 			widgets.Empty(c, "未发现项目自行维护的资源")
 			return
 		}
-		widgets.SearchField(c, "查找项目文件", &query, "搜索名称、类型或路径").Label("查找项目文件")
+		widgets.SearchField(c, "查找项目文件", &query, "搜索名称、类型或路径").Label(i18n.T("查找项目文件"))
 		group := ""
 		heading := func(title string) {
 			if group != title {
@@ -113,8 +114,8 @@ func (d *Library) ownSheet(lib *ResourceLibrary, p *library.Project, project lib
 				widgets.LinkRow(c.Key(i), row.Name, row.Note, func() { d.projectPi(lib, p) })
 			} else {
 				widgets.SettingRow(c.Key(i)).Gap(12).Children(func() {
-					widgets.Tip(c, widgets.Label(c, row.Name, 14, widgets.Ink).Width(144), row.Name)
-					widgets.Tip(c, widgets.Flex(widgets.Label(c, row.Note, 14, widgets.Body)), row.Note)
+					widgets.RawTip(c, widgets.RawLabel(c, row.Name, 14, widgets.Ink).Width(144), row.Name)
+					widgets.RawTip(c, widgets.Flex(widgets.RawLabel(c, row.Note, 14, widgets.Body)), row.Note)
 				})
 				widgets.Rule(c)
 			}
@@ -292,7 +293,7 @@ func (d *Library) projectBatch(lib *ResourceLibrary, p *library.Project, done fu
 	change(kind)
 	form := &core.Sheet{Back: true, Title: "批量分配", Submit: "核对分配"}
 	form.Body = func(c *ui.Context) {
-		widgets.Paragraph(c, p.Dir)
+		widgets.RawParagraph(c, p.Dir)
 		if len(kinds) > 1 {
 			widgets.ChoiceBar(c, "资源类型", kind, widgets.Values(kinds), false, func(next string) {
 				if next != kind {
@@ -333,12 +334,12 @@ func (d *Library) projectBatch(lib *ResourceLibrary, p *library.Project, done fu
 			verb = "撤下分配"
 		}
 		d.Host.PromptSheet(&core.Sheet{Back: true, Title: "核对分配", Submit: verb, Body: func(c *ui.Context) {
-			widgets.Paragraph(c, p.Dir)
+			widgets.RawParagraph(c, p.Dir)
 			if !p.MainOnly && len(p.Trees) > 0 {
 				widgets.KeyValue(c, "同步工作树", fmt.Sprint(len(p.Trees)))
 			}
 			widgets.KeyValue(c, "新分配", widgets.Fallback(strings.Join(ids, "、"), "撤下项目直接分配"))
-			widgets.SectionLabel(c, fmt.Sprintf("%s  %d 项", kind, len(names)))
+			widgets.SectionLabel(c, i18n.F("%s  %d 项", kind, len(names)))
 			for _, name := range names {
 				widgets.KeyValue(c, name, projectAssignment(p, kind, name).note())
 			}

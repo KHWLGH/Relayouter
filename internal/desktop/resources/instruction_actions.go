@@ -28,7 +28,7 @@ func (d *Library) previewInstructions(v *library.InstructionsView, global []stri
 		}
 		return &core.Sheet{Back: true, Title: "预览写入内容", Width: 740, Body: func(c *ui.Context) {
 			widgets.KeyValue(c, a.Name, status(out.Status))
-			widgets.Paragraph(c, out.Path)
+			widgets.RawParagraph(c, out.Path)
 			if a.Edited {
 				widgets.Paragraph(c, "文件中的托管段有外部修改，请先核对。")
 			}
@@ -37,12 +37,12 @@ func (d *Library) previewInstructions(v *library.InstructionsView, global []stri
 			}
 			if out.Part != "" {
 				widgets.SectionLabel(c, "托管段")
-				widgets.Paragraph(c, out.Part)
+				widgets.RawParagraph(c, out.Part)
 			}
 			for _, file := range out.Files {
 				widgets.KeyValue(c, file.Path, status(file.Status))
 				if file.Text != "" {
-					widgets.Paragraph(c, file.Text)
+					widgets.RawParagraph(c, file.Text)
 				}
 			}
 			if len(out.Links) > 0 {
@@ -78,7 +78,7 @@ func (d *Library) importInstructions(v *library.InstructionsView, global []strin
 		}
 		to, name := "", a.Name+" 指令"
 		return &core.Sheet{Back: true, Title: "导入已有指令", Submit: "确认导入", Body: func(c *ui.Context) {
-			widgets.Paragraph(c, a.Path)
+			widgets.RawParagraph(c, a.Path)
 			widgets.Paragraph(c, fmt.Sprintf("将 %d 行自有内容移入指令集，备份源文件并改由资源库写入。", a.Own))
 			widgets.NamedChoice(c, "导入到", &to, choices)
 			if to == "" {

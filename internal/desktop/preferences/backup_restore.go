@@ -19,6 +19,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type backupPart struct {
@@ -108,7 +109,7 @@ func (d *Editor) backupImportSheet(name string, bundle backup.Bundle) *core.Shee
 		widgets.Paragraph(c, "仅恢复勾选项。同名配置可能被替换，未带入的技能和 MCP 服务沿用本机内容。")
 		for _, row := range rows {
 			widgets.Row(c, 40).Gap(8).Children(func() {
-				ui.Checkbox(c.Key(row.name), row.selected, row.name).Disabled(row.selected == &parts.SignIns && accountsOff)
+				ui.Checkbox(c.Key(row.name), row.selected, i18n.T(row.name)).Disabled(row.selected == &parts.SignIns && accountsOff)
 				widgets.Tip(c, widgets.Flex(widgets.Label(c, row.description, 13, widgets.Body)).TextAlign(ui.End), row.description)
 			})
 			if row.selected == &parts.SignIns && accountsOff {

@@ -16,6 +16,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // Stored groups include removed IDs. The resolved list also includes found
@@ -53,7 +54,7 @@ func (d *Manager) groupIdentityMenu(c *ui.Context, g, original provider.Group, b
 	}
 	widgets.MoreMenu(c.Key(g.ID), "路由组更多操作", func(m *ui.Menu) {
 		item := func(title string, form func(groupSnapshot) (*core.Sheet, error)) {
-			if !m.Item(title).Chosen() {
+			if !m.Item(i18n.T(title)).Chosen() {
 				return
 			}
 			d.Host.Prepare(title, func(ctx context.Context) (*core.Sheet, error) {
@@ -126,7 +127,7 @@ func (d *Manager) copyGroup(before groupSnapshot) (*core.Sheet, error) {
 	sheet.Body = func(c *ui.Context) {
 		widgets.KeyValue(c, "来源 ID", g.ID)
 		widgets.Paragraph(c, "复制成员、匹配条件和路由规则。副本默认启用，ID 根据名称生成，重名时自动编号。")
-		widgets.Input(c, "副本名称", "显示名称", &name).Label("输入副本名称")
+		widgets.Input(c, "副本名称", "显示名称", &name).Label(i18n.T("输入副本名称"))
 	}
 	d.bindGroupSave(sheet, before, func() (string, string, error) {
 		title := strings.TrimSpace(name)
@@ -180,7 +181,7 @@ func (d *Manager) renameGroup(before groupSnapshot) (*core.Sheet, error) {
 		} else {
 			widgets.Paragraph(c, "同步更新引用此组的路由组、规则和已接入 Agent 的模型选择。")
 		}
-		widgets.Input(c, "新路由组 ID", "小写字母、数字、点和短横线", &id).Label("输入新路由组 ID")
+		widgets.Input(c, "新路由组 ID", "小写字母、数字、点和短横线", &id).Label(i18n.T("输入新路由组 ID"))
 	}
 	d.bindGroupSave(sheet, before, func() (string, string, error) {
 		next := strings.ToLower(strings.TrimSpace(id))

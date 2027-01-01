@@ -10,20 +10,21 @@ import (
 	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func providerInput(c *ui.Context, title, hint string, value *string) ui.Element {
-	return ui.TextInput(c.Key(title), value).Label(title).Placeholder(hint).Height(34).FontSize(14).
+	return ui.TextInput(c.Key(title), value).Label(i18n.T(title)).Placeholder(i18n.T(hint)).Height(34).FontSize(14).
 		PaddingX(9).Border(1, widgets.Line).Background(widgets.Soft).Radius(5)
 }
 
 func providerField(c *ui.Context, title, hint string, value *string) ui.Element {
 	widgets.Label(c, title, 13, widgets.Body).MarginTop(9).MarginBottom(4)
-	return providerInput(c, title, hint, value).Label("输入" + title).FillWidth()
+	return providerInput(c, title, hint, value).Label(i18n.T("输入" + title)).FillWidth()
 }
 
 func providerHint(c *ui.Context, text string) {
-	ui.Text(c, text).FillWidth().Font(c.Theme().Font).FontSize(13).LineHeight(1.45).TextColor(widgets.Body).MarginTop(5)
+	ui.Text(c, i18n.T(text)).FillWidth().Font(c.Theme().Font).FontSize(13).LineHeight(1.45).TextColor(widgets.Body).MarginTop(5)
 }
 
 func (v *providerEditor) tabs(c *ui.Context) {
@@ -153,12 +154,12 @@ func (v *providerValue) actions(c *ui.Context, title string) {
 		if v.remove {
 			widgets.Label(c, "将移除", 13, widgets.Body)
 		}
-		widgets.Button(c, "撤销", false, func() { *v = providerValue{} }).Label("撤销" + title)
+		widgets.Button(c, "撤销", false, func() { *v = providerValue{} }).Label(i18n.T("撤销" + title))
 		return
 	}
 	widgets.Label(c, "已保留", 13, widgets.Body)
-	widgets.Button(c, "更换", false, func() { v.replace = true }).Label("更换" + title)
-	widgets.Button(c, "移除", false, func() { v.remove = true }).Label("移除" + title)
+	widgets.Button(c, "更换", false, func() { v.replace = true }).Label(i18n.T("更换" + title))
+	widgets.Button(c, "移除", false, func() { v.remove = true }).Label(i18n.T("移除" + title))
 }
 
 func (v *providerValue) field(c *ui.Context, title, hint string, saved bool) {
@@ -233,7 +234,7 @@ func (v *providerEditor) params(c *ui.Context, title, keyHint, valueHint string,
 		}
 		widgets.IconButton(c, "plus", "添加", false, func() {
 			*rows = append(*rows, &providerParam{})
-		}).Label("添加" + title)
+		}).Label(i18n.T("添加" + title))
 	})
 	widgets.Rule(c)
 	for i, param := range *rows {
@@ -253,7 +254,7 @@ func (v *providerEditor) params(c *ui.Context, title, keyHint, valueHint string,
 			widgets.Flex(providerInput(row, label+" 值", valueHint, &param.text).Password()).Grow(1.4)
 			widgets.Button(row, "移除", false, func() {
 				*rows = slices.Delete(*rows, i, i+1)
-			}).Label("移除" + label)
+			}).Label(i18n.T("移除" + label))
 		})
 		if param.replace {
 			providerInput(row, label+" 值", valueHint, &param.text).Password().FillWidth()
@@ -284,9 +285,9 @@ func (v *providerEditor) networkFields(c *ui.Context, p *provider.Provider) {
 		if o.proxyMode != proxyChoice(p.Proxy) || o.proxy.replace {
 			widgets.Button(c, "撤销", false, func() {
 				o.proxyMode, o.proxy = proxyChoice(p.Proxy), providerValue{}
-			}).Label("撤销代理更改")
+			}).Label(i18n.T("撤销代理更改"))
 		} else if custom {
-			widgets.Button(c, "更换", false, func() { o.proxy.replace = true }).Label("更换代理地址")
+			widgets.Button(c, "更换", false, func() { o.proxy.replace = true }).Label(i18n.T("更换代理地址"))
 		}
 	})
 	if o.proxyMode == "custom" {

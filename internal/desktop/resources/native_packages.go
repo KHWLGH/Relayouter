@@ -187,7 +187,7 @@ func (d *Library) nativePiRow(c *ui.Context, lib *ResourceLibrary, pi library.Pi
 func (d *Library) nativePackageRow(c *ui.Context, lib *ResourceLibrary, p nativePackage) {
 	nativeActionRow(c, claudeKind, p.name, p.status(lib.projects), func() {
 		d.Host.PromptSheet(&core.Sheet{Title: "Claude 插件", Body: func(c *ui.Context) {
-			widgets.Paragraph(c, p.name)
+			widgets.RawParagraph(c, p.name)
 			widgets.SectionLabel(c, "项目分配")
 			if len(lib.projects) == 0 {
 				widgets.Empty(c, "请先在资源库添加项目")
@@ -210,7 +210,7 @@ func (d *Library) nativePackageRow(c *ui.Context, lib *ResourceLibrary, p native
 func (d *Library) confirmClaude(lib *ResourceLibrary, p nativePackage, project *library.Project, verb string) {
 	d.Host.PromptSheet(&core.Sheet{Back: true, Title: verb + "  Claude 插件", Submit: verb, Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "Claude 插件", p.name)
-		widgets.Paragraph(c, project.Dir)
+		widgets.RawParagraph(c, project.Dir)
 		if !project.MainOnly {
 			widgets.Paragraph(c, "范围包含此项目的关联工作树。")
 		}

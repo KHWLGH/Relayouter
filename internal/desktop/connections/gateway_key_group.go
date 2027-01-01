@@ -12,6 +12,7 @@ import (
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // A control character can never be an access.CleanGroup name.
@@ -33,7 +34,7 @@ func (d *Manager) gatewayGroup(current string) gatewayGroup {
 	}
 	g := gatewayGroup{choice: current, options: []widgets.NamedValue{{Name: "不分组"}}}
 	for _, group := range slices.Sorted(maps.Keys(counts)) {
-		g.options = append(g.options, widgets.NamedValue{Value: group, Name: fmt.Sprintf("%s（%d 把）", group, counts[group])})
+		g.options = append(g.options, widgets.NamedValue{Value: group, Name: i18n.F("%s（%d 把）", group, counts[group])})
 	}
 	g.options = append(g.options, widgets.NamedValue{Value: newGatewayGroup, Name: "新建密钥组"})
 	return g
@@ -43,7 +44,7 @@ func (g *gatewayGroup) view(c *ui.Context, current string) {
 	widgets.NamedChoice(c, "密钥组", &g.choice, g.options)
 	switch g.choice {
 	case newGatewayGroup:
-		widgets.Input(c, "密钥组名称", "最多 60 个字符", &g.name).Label("输入密钥组名称")
+		widgets.Input(c, "密钥组名称", "最多 60 个字符", &g.name).Label(i18n.T("输入密钥组名称"))
 		widgets.Paragraph(c, "新组沿用这把密钥的设置。")
 	case "":
 		if current != "" {

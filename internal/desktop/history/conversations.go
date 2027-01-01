@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 	"github.com/yetone/magpie/relayouter/internal/sessionstats"
 	"github.com/yetone/magpie/relayouter/internal/stats"
@@ -558,7 +559,8 @@ func (d *Browser) SessionView(c *ui.Context, book *Conversations) {
 		d.SessionSub = ""
 		d.readTranscript(id, book.ByID[id])
 	}
-	width := min(258, max(178, d.ContentWidth*.29))
+	projectWidth, _ := c.MeasureText(0, ui.Span{Text: i18n.T("项目"), Font: c.Theme().Font, Size: 13})
+	width := min(258, max(178, d.ContentWidth*.29, projectWidth+114))
 	d.bookPane(c, book, width, open, func(id string) {
 		if id == "" {
 			if d.Books.Busy {
@@ -600,9 +602,9 @@ func (d *Browser) SessionView(c *ui.Context, book *Conversations) {
 		}
 		current := d.location(id)
 		if current.sub != "" {
-			line = "子 Agent  /  " + widgets.SessionName(s)
+			line = i18n.T("子 Agent") + "  /  " + widgets.SessionName(s)
 		}
-		widgets.TitleRow(c, book.locationName(current), line, func() {
+		widgets.RawTitleRow(c, book.locationName(current), line, func() {
 			if id == d.ReadingID && d.Reader.Data != nil {
 				widgets.Tip(c, widgets.Action(c, "会话内查找", d.OpenReaderSearch).Size(28, 32), "在当前会话中查找   Ctrl + Shift + F").Children(func() {
 					ui.Icon(c, widgets.SearchIcon).Size(16, 16).TextColor(widgets.Ink)
@@ -613,13 +615,13 @@ func (d *Browser) SessionView(c *ui.Context, book *Conversations) {
 				widgets.MoreMenu(c, "会话更多操作", func(m *ui.Menu) { d.conversationMenu(m, s, book.Tags[id]) })
 			} else {
 				widgets.MoreMenu(c, "子 Agent 更多操作", func(m *ui.Menu) {
-					if m.Item("返回所属会话").Chosen() {
+					if m.Item(i18n.T("返回所属会话")).Chosen() {
 						d.followThread(book, sessionLocation{id: id})
 					}
-					if m.Item("复制子 Agent ID").Chosen() {
+					if m.Item(i18n.T("复制子 Agent ID")).Chosen() {
 						d.CopyText(current.sub)
 					}
-					if m.Item("所属会话详情").Chosen() {
+					if m.Item(i18n.T("所属会话详情")).Chosen() {
 						d.sessionDetails(s, book.Tags[id])
 					}
 				})
@@ -654,11 +656,11 @@ func (d *Browser) SessionView(c *ui.Context, book *Conversations) {
 		widgets.Rule(c)
 		widgets.Row(c, 40).Gap(7).Children(func() {
 			whole := s.Conversation()
-			tip := "会话详情 " + widgets.Number(d.sessionTokens(whole.Tokens)) + " Token"
+			tip := i18n.F("会话详情 %s Token", widgets.Number(d.sessionTokens(whole.Tokens)))
 			if current.sub != "" {
-				tip = "用量、上下文和请求均来自所属会话「" + widgets.SessionName(s) + "」"
+				tip = i18n.F("用量、上下文和请求均来自所属会话「%s」", widgets.SessionName(s))
 			}
-			widgets.Tip(c, widgets.Flex(widgets.TextAction(c, "会话用量详情", func() { d.sessionDetails(s, book.Tags[id]) })).Height(36).Gap(10).Justify(ui.Start), tip).Children(func() {
+			widgets.RawTip(c, widgets.Flex(widgets.TextAction(c, "会话用量详情", func() { d.sessionDetails(s, book.Tags[id]) })).Height(36).Gap(10).Justify(ui.Start), tip).Children(func() {
 				widgets.Icon(c, "details", 16, widgets.Body)
 				if current.sub != "" {
 					widgets.Label(c, "所属会话", 13, widgets.Body)
@@ -669,7 +671,13 @@ func (d *Browser) SessionView(c *ui.Context, book *Conversations) {
 				widgets.Label(c, widgets.ShortNum(d.sessionTokens(whole.Tokens))+" Token", 14, widgets.Ink)
 				widgets.Label(c, widgets.SessionCost(whole.Cost, whole.Unpriced > 0), 14, widgets.Body)
 			})
-			widgets.Button(c, "上下文", false, func() { d.Host.OpenSessionContext(&sessionstats.LocalConversation{Session: s}) })
+			openContext := func() { d.Host.OpenSessionContext(&sessionstats.LocalConversation{Session: s}) }
+			remaining := d.ContentWidth - width - widgets.PaneGap(d.ContentWidth) - 184
+			if widgets.FitsChoices(c, widgets.Values([]string{"上下文", "会话请求"}), remaining) {
+				widgets.Button(c, "上下文", false, openContext)
+			} else {
+				widgets.Quick(c, "上下文", "上下文", openContext)
+			}
 			widgets.Button(c, "会话请求", false, func() {
 				d.Host.Requests(stats.Query{Period: usage.All, Session: sessionstats.SessionHashes(&s)})
 			})

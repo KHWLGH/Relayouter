@@ -16,6 +16,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func catalogItem(e provider.Entry) widgets.Item {
@@ -28,7 +29,7 @@ func catalogItem(e provider.Entry) widgets.Item {
 
 func catalogLabel(c *ui.Context, item widgets.Item) {
 	widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
-		widgets.Tip(c, widgets.Label(c, item.Name, 14, widgets.Ink).FontWeight(600), item.Name)
+		widgets.RawTip(c, widgets.RawLabel(c, item.Name, 14, widgets.Ink).FontWeight(600), item.Name)
 		widgets.Tip(c, widgets.Label(c, item.Note, 12, widgets.Body), item.Note)
 	})
 }
@@ -408,7 +409,7 @@ func (d *Manager) providerModels(c *ui.Context, p ProviderInfo) {
 	list := &d.modelList
 	toolbar.Children(func() {
 		hint := fmt.Sprintf("搜索 %d 个模型", len(p.AllModels))
-		search := widgets.Tip(c, widgets.Flex(widgets.SearchField(c, "模型查找", &d.modelQuery, hint)).Label("模型查找"), "搜索模型   Ctrl F")
+		search := widgets.Tip(c, widgets.Flex(widgets.SearchField(c, "模型查找", &d.modelQuery, hint)).Label(i18n.T("模型查找")), "搜索模型   Ctrl F")
 		if d.focusModels {
 			search.Focus()
 			d.focusModels = false
@@ -421,14 +422,14 @@ func (d *Manager) providerModels(c *ui.Context, p ProviderInfo) {
 		} else {
 			identityAction(c, width < 410 || d.modelQuery != "", "refresh", "拉取模型", func() { d.refetchModels(p) }).Disabled(busy)
 		}
-		widgets.Button(c, "批量", false, nil).Label("模型批量操作").Disabled(busy).PopoverMenuButton(func(menu *ui.Menu) {
+		widgets.Button(c, "批量", false, nil).Label(i18n.T("模型批量操作")).Disabled(busy).PopoverMenuButton(func(menu *ui.Menu) {
 			d.modelBatchMenu(menu, p, list.rows(p, d.modelQuery), list.filter)
 		})
 		icon := "plus"
 		if width < 330 {
 			icon = ""
 		}
-		widgets.IconButton(c, icon, "添加", true, func() { d.addModel(p) }).Label("添加模型").Disabled(busy)
+		widgets.IconButton(c, icon, "添加", true, func() { d.addModel(p) }).Label(i18n.T("添加模型")).Disabled(busy)
 	})
 	widgets.Row(c, 38).Gap(5).Children(func() {
 		choose := func(mode string) {
@@ -443,7 +444,7 @@ func (d *Manager) providerModels(c *ui.Context, p ProviderInfo) {
 		if width < 345 {
 			count = fmt.Sprintf("已选 %d", len(p.Models))
 		}
-		countWidth, _ := c.MeasureText(0, ui.Span{Text: count, Size: 13, Font: c.Theme().Font, Weight: 650})
+		countWidth, _ := c.MeasureText(0, ui.Span{Text: i18n.T(count), Size: 13, Font: c.Theme().Font, Weight: 650})
 		const pickerWidth = 96
 		// Reserve the filter, three gaps and the count button's padding.
 		if !widgets.FitsChoices(c, modelModes, width-pickerWidth-15-countWidth-16) {
@@ -501,80 +502,80 @@ func (d *Manager) providerModelRow(c *ui.Context, p ProviderInfo, m widgets.Item
 		d.Host.Requests(q)
 	}
 	menu := func(menu *ui.Menu) {
-		menu.Submenu("复制", func(copy *ui.Menu) {
-			if copy.Item("复制模型 ID").Chosen() {
+		menu.Submenu(i18n.T("复制"), func(copy *ui.Menu) {
+			if copy.Item(i18n.T("复制模型 ID")).Chosen() {
 				d.CopyText(m.ID)
 			}
-			if copy.Item("复制网关模型 ID").Chosen() {
+			if copy.Item(i18n.T("复制网关模型 ID")).Chosen() {
 				d.CopyText(ref)
 			}
-			if copy.Item("复制显示名称").Chosen() {
+			if copy.Item(i18n.T("复制显示名称")).Chosen() {
 				d.CopyText(m.Name)
 			}
 		})
-		if menu.Item("查看模型请求").Chosen() {
+		if menu.Item(i18n.T("查看模型请求")).Chosen() {
 			requests()
 		}
 		menu.Separator()
-		if menu.Item("单模型价格").Disabled(busy || m.ID == "*").Chosen() {
+		if menu.Item(i18n.T("单模型价格")).Disabled(busy || m.ID == "*").Chosen() {
 			d.modelPrice(p, m)
 		}
-		if menu.Item("模型代理").Disabled(busy || m.ID == "*").Chosen() {
+		if menu.Item(i18n.T("模型代理")).Disabled(busy || m.ID == "*").Chosen() {
 			d.OpenModelProxy(p, m)
 		}
-		menu.Submenu("模型参数", func(options *ui.Menu) {
-			if options.Item("系统提示词").Chosen() {
+		menu.Submenu(i18n.T("模型参数"), func(options *ui.Menu) {
+			if options.Item(i18n.T("系统提示词")).Chosen() {
 				d.modelText(p, m, false)
 			}
-			if p.login == "" && options.Item("模型请求头").Chosen() {
+			if p.login == "" && options.Item(i18n.T("模型请求头")).Chosen() {
 				d.modelHeaders(p, m)
 			}
-			if options.Item("服务速度").Chosen() {
+			if options.Item(i18n.T("服务速度")).Chosen() {
 				d.modelSpeed(p, m)
 			}
-			if options.Item("模型备注").Chosen() {
+			if options.Item(i18n.T("模型备注")).Chosen() {
 				d.modelText(p, m, true)
 			}
 		}).Disabled(busy || !on || m.ID == "*")
-		if menu.Item("设置模型别名").Disabled(busy || !on).Chosen() {
+		if menu.Item(i18n.T("设置模型别名")).Disabled(busy || !on).Chosen() {
 			d.modelAlias(p, m)
 		}
-		if menu.Item("模型 ID 映射").Disabled(busy || m.ID == "*").Chosen() {
+		if menu.Item(i18n.T("模型 ID 映射")).Disabled(busy || m.ID == "*").Chosen() {
 			d.modelMapping(p, m)
 		}
-		menu.Submenu("协议与能力", func(options *ui.Menu) {
-			if options.Item("模型 API 协议").Chosen() {
+		menu.Submenu(i18n.T("协议与能力"), func(options *ui.Menu) {
+			if options.Item(i18n.T("模型 API 协议")).Chosen() {
 				d.modelProtocol(p, m)
 			}
-			if options.Item("图片输入").Chosen() {
+			if options.Item(i18n.T("图片输入")).Chosen() {
 				d.modelImages(p, m)
 			}
-			if p.marksKinds && options.Item("模型用途").Disabled(m.ID == "*").Chosen() {
+			if p.marksKinds && options.Item(i18n.T("模型用途")).Disabled(m.ID == "*").Chosen() {
 				d.modelKind(p, m)
 			}
-			if options.Item("推理等级").Chosen() {
+			if options.Item(i18n.T("推理等级")).Chosen() {
 				d.modelReasoning(p, m)
 			}
-			if options.Item("按轮选择推理强度").Disabled(m.ID == "*").Chosen() {
+			if options.Item(i18n.T("按轮选择推理强度")).Disabled(m.ID == "*").Chosen() {
 				d.modelEffortBy(p, m)
 			}
-			if options.Item("上下文窗口").Chosen() {
+			if options.Item(i18n.T("上下文窗口")).Chosen() {
 				d.modelLimit(p, m, false)
 			}
-			if options.Item("最大输出").Chosen() {
+			if options.Item(i18n.T("最大输出")).Chosen() {
 				d.modelLimit(p, m, true)
 			}
 		}).Disabled(busy || !on)
 		if p.Mode == "selected" && (on || slices.Contains(p.picks, m.ID)) {
 			menu.Separator()
-			if menu.Item("从自选模型中移除").Disabled(busy || fixed).Chosen() {
+			if menu.Item(i18n.T("从自选模型中移除")).Disabled(busy || fixed).Chosen() {
 				d.setModelEnabled(p, m.ID, false)
 			}
 		}
 	}
 	ui.Row(c).FillWidth().MinHeight(52).Shrink(0).AlignItems(ui.Center).Gap(4).Padding(3, 2).Children(func() {
 		checked := on
-		ui.Checkbox(c.Key(m.ID), &checked, "").Label("提供 " + m.ID).
+		ui.Checkbox(c.Key(m.ID), &checked, "").Label(i18n.T("提供 " + m.ID)).
 			Disabled(busy || fixed || !on && p.noAPI[m.ID]).OnChange(func() {
 			d.setModelEnabled(p, m.ID, checked)
 		})
@@ -598,7 +599,7 @@ func (d *Manager) providerModelRow(c *ui.Context, p ProviderInfo, m widgets.Item
 			widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
 				ui.Text(c, m.Name).FillWidth().FontSize(14).FontWeight(600).LineHeight(1.27).TextColor(widgets.Ink).MaxLines(2).TruncateMiddle()
 				if m.Name != m.ID {
-					widgets.Label(c, m.ID, 12, widgets.Body).FillWidth().TruncateMiddle()
+					widgets.RawLabel(c, m.ID, 12, widgets.Body).FillWidth().TruncateMiddle()
 				}
 				if note != "" && note != m.Name {
 					providerText(c, note, 12, 400, widgets.Body)

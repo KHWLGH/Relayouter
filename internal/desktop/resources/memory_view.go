@@ -2,7 +2,6 @@ package resources
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -11,6 +10,7 @@ import (
 	"github.com/yetone/magpie/internal/memory"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func (d *Library) memoryView(c *ui.Context, lib *ResourceLibrary) {
@@ -22,7 +22,7 @@ func (d *Library) memoryView(c *ui.Context, lib *ResourceLibrary) {
 	core.ShowData(load, c, data, func(c *ui.Context, b *memoryBook) {
 		scope, tab := d.selectedMemoryScope(b), memoryTab(d.resourceFilter)
 		shown := b.filter(tab, scope, d.ResourceQuery)
-		widgets.TitleRow(c, memoryKind, fmt.Sprintf("%s   /   %d 项", widgets.NameOf(memoryStates, tab), len(shown)), func() {
+		widgets.TitleRow(c, memoryKind, i18n.F("%s   /   %d 项", widgets.NameOf(memoryStates, tab), len(shown)), func() {
 			widgets.Button(c, "指令摘要", false, func() { d.memoryDigest(b) }).Disabled(data.Busy)
 			widgets.IconButton(c, "plus", "新建记忆", true, d.NewMemory).Disabled(data.Busy)
 		})
@@ -165,7 +165,7 @@ func (d *Library) memoryDetail(b *memoryBook, m *memory.Memory) {
 				d.confirmMemory(b, m, "彻底删除", "此操作永久删除这条记忆。若需稍后恢复，请使用归档。", func() error { return memory.Remove(m.ID) })
 			})
 		})
-		widgets.Paragraph(c, m.Text)
+		widgets.RawParagraph(c, m.Text)
 		if m.Why != "" {
 			widgets.Paragraph(c, "原因　"+m.Why)
 		}
@@ -226,7 +226,7 @@ func (d *Library) confirmMemory(b *memoryBook, m *memory.Memory, verb, note stri
 	d.Host.PromptSheet(&core.Sheet{Title: verb + "记忆", Submit: verb, Body: func(c *ui.Context) {
 		widgets.Paragraph(c, note)
 		widgets.KeyValue(c, "适用范围", b.names[m.Scope])
-		widgets.Paragraph(c, m.Text)
+		widgets.RawParagraph(c, m.Text)
 	}, Apply: func(ctx context.Context) (string, error) {
 		return b.change(ctx, m, func() (string, error) { return "已" + verb, write() })
 	}, Success: d.Tell})

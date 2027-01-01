@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 var affinities = []widgets.NamedValue{
@@ -119,7 +120,7 @@ func (d *Manager) groupView(c *ui.Context, cat *ProviderCatalog) {
 			}
 		}
 		narrow := d.ContentWidth < 735
-		widgets.TitleRow(c, widgets.Fallback(g.Name, id), ref, func() {
+		widgets.RawTitleRow(c, widgets.Fallback(g.Name, id), ref, func() {
 			if !narrow {
 				assign()
 			}
@@ -127,7 +128,7 @@ func (d *Manager) groupView(c *ui.Context, cat *ProviderCatalog) {
 			d.groupIdentityMenu(c, g, original, busy)
 			if stored {
 				enabled := !g.Disabled
-				widgets.Tip(c, widgets.Switch(c.Key(id), &enabled).Label("启用路由组"), widgets.SwitchText(enabled)+"路由组").Disabled(busy).OnChange(func() {
+				widgets.Tip(c, widgets.Switch(c.Key(id), &enabled).Label(i18n.T("启用路由组")), widgets.SwitchText(enabled)+"路由组").Disabled(busy).OnChange(func() {
 					d.Host.Change("已"+widgets.SwitchText(!g.Disabled)+g.Name, func() error { return provider.SwitchGroup(id, g.Disabled) })
 				})
 			}
@@ -329,7 +330,7 @@ func (d *Manager) memberControls(c *ui.Context, g provider.Group, member string)
 		})
 	}
 	on := !g.IsOff(member)
-	widgets.Switch(c.Key(member), &on).Label("启用成员 " + member).Disabled(busy).OnChange(func() {
+	widgets.Switch(c.Key(member), &on).Label(i18n.T("启用成员 " + member)).Disabled(busy).OnChange(func() {
 		next := g
 		next.Off = slices.Clone(g.Off)
 		if g.IsOff(member) {

@@ -12,6 +12,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func categoryCount(choices map[string]bool) string {
@@ -66,13 +67,13 @@ func (d *Editor) editMaskCategories() {
 				if pack.Off {
 					continue
 				}
-				widgets.SectionLabel(c, "规则包 "+widgets.Fallback(pack.Name.Pick("zh"), pack.ID))
+				widgets.SectionLabel(c, "规则包 "+widgets.Fallback(pack.Name.Pick(i18n.Lang()), pack.ID))
 				if pack.Err() != nil {
 					widgets.Paragraph(c, "规则包不可用，个人信息脱敏可能拦截请求。请在插件中检查。")
 					continue
 				}
 				for _, category := range pack.Categories {
-					categorySwitch(category.ID, widgets.Fallback(category.Name.Pick("zh"), category.Label), category.On)
+					categorySwitch(category.ID, widgets.Fallback(category.Name.Pick(i18n.Lang()), category.Label), category.On)
 				}
 			}
 		}, Apply: func(context.Context) (string, error) {
@@ -135,7 +136,7 @@ func (d *Editor) editMaskActions() {
 		var query string
 		return &core.Sheet{Title: "按类型处理", Body: func(c *ui.Context) {
 			widgets.Paragraph(c, "「替换」会隐藏命中的内容，「仅提醒」会记录并按原文发送，「拦截」会阻止整条请求。")
-			widgets.SearchField(c, "查找类型", &query, "查找类型或标识").Label("查找类型")
+			widgets.SearchField(c, "查找类型", &query, "查找类型或标识").Label(i18n.T("查找类型"))
 			count := 0
 			for _, kind := range kinds {
 				title := widgets.MaskKindName(kind)

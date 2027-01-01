@@ -18,6 +18,7 @@ import (
 	"github.com/yetone/magpie/internal/pluginrt"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 )
 
@@ -121,9 +122,10 @@ func (d *Editor) OpenPluginReplacement(kind string) bool {
 }
 
 type pluginUpdate struct {
-	Dark    bool           `json:"dark"`
-	Visible bool           `json:"visible"`
-	Action  map[string]any `json:"action,omitempty"`
+	Locale  *magpieapi.PluginLocale `json:"locale,omitempty"`
+	Dark    bool                    `json:"dark"`
+	Visible bool                    `json:"visible"`
+	Action  map[string]any          `json:"action,omitempty"`
 }
 
 var pluginUpdates = mygo.NewEvent[pluginUpdate]("relayouter-plugin")
@@ -237,7 +239,7 @@ func (d *Editor) pluginPageBody(c *ui.Context, v *pluginView, subject map[string
 			}
 		})
 	} else if v.web != nil {
-		ui.WebView(c, v.web).Label("插件页面 " + p.Label()).FillWidth().Grow(1).Basis(0).MinHeight(0)
+		ui.WebView(c, v.web).Label(i18n.T("插件页面 ") + p.Label()).FillWidth().Grow(1).Basis(0).MinHeight(0)
 	}
 }
 
@@ -410,6 +412,24 @@ func (d *Editor) SetPluginVisibility(visible bool) {
 	}
 }
 
+// A suspended page can resume without navigation. Send the same theme
+// language as a newly opened page, keeping its document and grants intact.
+func (d *Editor) UpdatePluginLanguage() {
+	if len(d.pluginViews) == 0 {
+		return
+	}
+	locale := magpieapi.PluginLanguage()
+	for _, v := range d.pluginViews {
+		if v.web == nil || v.retiring || v.web.IsDestroyed() {
+			continue
+		}
+		state := pluginUpdate{Locale: &locale, Visible: v.visible, Dark: v.dark}
+		if err := pluginUpdates.EmitPage(v.web.Page(), state); err != nil {
+			v.issue = core.ErrorText(err)
+		}
+	}
+}
+
 func (d *Editor) leavePlugin(v *pluginView) {
 	d.pluginActive = nil
 	v.closeDetail()
@@ -535,7 +555,7 @@ func (d *Editor) BusyPlugins(c *ui.Context) {
 		}).Disabled(d.Saving)
 	default:
 		title := "后台运行的插件（" + widgets.Number(len(pages)) + "）"
-		button := ui.ButtonBase(c.Key("后台插件")).Label(title).Size(28, 28).Shrink(0).Cursor(ui.CursorPointer).Disabled(d.Saving)
+		button := ui.ButtonBase(c.Key("后台插件")).Label(i18n.T(title)).Size(28, 28).Shrink(0).Cursor(ui.CursorPointer).Disabled(d.Saving)
 		widgets.Tip(c, button, title).PopoverMenuButton(func(m *ui.Menu) {
 			for _, p := range pages {
 				if m.Item(p.Label()).ID(p.URL).Chosen() {
@@ -572,7 +592,7 @@ func (d *Editor) PluginActions(c *ui.Context, kind, id, name string) {
 			if a.Menu != kind || id == "" {
 				continue
 			}
-			label := widgets.Fallback(a.Titles["zh"], a.Title)
+			label := i18n.Localized(a.Titles, a.Title)
 			list = append(list, option{label, func() { d.OpenPlugin(p, nil, map[string]any{"id": a.ID, kind: subject}) }})
 		}
 	}
@@ -583,7 +603,7 @@ func (d *Editor) PluginActions(c *ui.Context, kind, id, name string) {
 		widgets.Quick(c.Key(kind), "插件", list[0].title, list[0].open)
 		return
 	}
-	widgets.Tip(c, ui.ButtonBase(c.Key(kind+" 插件操作")).Label("插件操作").Size(28, 28).Cursor(ui.CursorPointer), "插件操作").PopoverMenuButton(func(m *ui.Menu) {
+	widgets.Tip(c, ui.ButtonBase(c.Key(kind+" 插件操作")).Label(i18n.T("插件操作")).Size(28, 28).Cursor(ui.CursorPointer), "插件操作").PopoverMenuButton(func(m *ui.Menu) {
 		for i, opt := range list {
 			if m.Item(opt.title).ID(widgets.Number(i)).Chosen() {
 				opt.open()

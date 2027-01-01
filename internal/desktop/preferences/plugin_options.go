@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // magpie.options is an example, not a schema. Project the actual values
@@ -231,7 +232,7 @@ func (f *pluginOptions) change(v *optionField) {
 }
 
 func (f *pluginOptions) body(c *ui.Context, p extension) {
-	pluginIdentity(c, p.icon, "插件", widgets.Fallback(p.pageTitle, p.name), "")
+	pluginIdentity(c, p.icon, "插件", p.title(), "")
 	showExample := f.example != "" && f.example != f.initial
 	widgets.Row(c, 38).Gap(8).Children(func() {
 		if f.source {
@@ -250,7 +251,7 @@ func (f *pluginOptions) body(c *ui.Context, p extension) {
 		widgets.Button(c, "还原", false, func() { f.reset(f.initial) }).Disabled(!f.dirty())
 	})
 	if showExample {
-		ui.Text(c, "示例仅补充缺少的字段，保存后生效。").FillWidth().FontSize(13).TextColor(widgets.Body).MarginY(6)
+		ui.Text(c, i18n.T("示例仅补充缺少的字段，保存后生效。")).FillWidth().FontSize(13).TextColor(widgets.Body).MarginY(6)
 	}
 	if f.source {
 		widgets.FormSection(c, "JSON 源码", "可能包含密钥。使用 {} 会清空所有选项，保存时按紧凑格式限制为 1 MiB。")
@@ -258,7 +259,7 @@ func (f *pluginOptions) body(c *ui.Context, p extension) {
 			widgets.Button(c, "显示并编辑源码", false, func() { f.revealed = true })
 			return
 		}
-		ui.TextArea(c.Key("源码"), &f.raw).Label("插件选项 JSON").FillWidth().Height(240).Padding(10).Font(widgets.Tokens.Font.Mo).
+		ui.TextArea(c.Key("源码"), &f.raw).Label(i18n.T("插件选项 JSON")).FillWidth().Height(240).Padding(10).Font(widgets.Tokens.Font.Mo).
 			FontSize(13).Border(1, widgets.Line).Radius(6).Background(widgets.Soft).AccessHidden(true).
 			OnChange(func() { _, f.issue = parsePluginOptions(f.raw) })
 		return
@@ -298,11 +299,11 @@ func (f *pluginOptions) control(c *ui.Context, v *optionField) {
 		} else {
 			input = ui.TextInput(c, &v.text).Height(36).PaddingX(10)
 			if v.secret {
-				input.Password().AccessHidden(true).Placeholder("输入新值，留空保留原值")
+				input.Password().AccessHidden(true).Placeholder(i18n.T("输入新值，留空保留原值"))
 			} else if v.kind == "number" {
-				input.Placeholder("数字")
+				input.Placeholder(i18n.T("数字"))
 			}
 		}
-		input.Label("编辑 "+v.label).FillWidth().Border(1, widgets.Line).Radius(6).Background(widgets.Soft).OnChange(func() { f.change(v) })
+		input.Label(i18n.T("编辑 ")+v.label).FillWidth().Border(1, widgets.Line).Radius(6).Background(widgets.Soft).OnChange(func() { f.change(v) })
 	}
 }

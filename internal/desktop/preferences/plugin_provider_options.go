@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // Magpie stores auth.options by provider, separate from package options.
@@ -134,11 +135,11 @@ func (detail *pluginDetail) providerSwitches(c *ui.Context, d *Editor) {
 			widgets.FormSection(c, v.name+" 的供应商选项", "")
 		}
 		o := v.option
-		title := widgets.Fallback(o.Labels["zh"], widgets.Fallback(o.Label, o.Key))
+		title := i18n.Localized(o.Labels, widgets.Fallback(o.Label, o.Key))
 		widgets.SheetSwitch(c.Key(j), title, v.on, d.Saving, func(on bool) {
 			v.change(d, detail.info.Data, title, on)
 		})
-		if hint := widgets.Fallback(o.Descriptions["zh"], o.Description); hint != "" {
+		if hint := i18n.Localized(o.Descriptions, o.Description); hint != "" {
 			widgets.Paragraph(c, hint)
 		}
 		if o.FiltersModels {
@@ -166,7 +167,7 @@ func (v *pluginProviderSwitch) change(d *Editor, info *pluginInfo, title string,
 			d.Tell("选项已保存，插件宿主暂未同步，下次启动时生效")
 		}
 	}
-	if confirm := widgets.Fallback(v.option.Confirms["zh"], v.option.Confirm); on && confirm != "" {
+	if confirm := i18n.Localized(v.option.Confirms, v.option.Confirm); on && confirm != "" {
 		s := core.Confirmation("开启「"+title+"」", v.name+"\n"+confirm, "开启", apply)
 		s.Resume = true
 		s.Success = func(string) {

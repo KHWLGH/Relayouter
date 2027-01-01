@@ -12,6 +12,7 @@ import (
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // Magpie v0.1.7906 keeps the parsed definition in SubagentCandidate.s.
@@ -213,7 +214,7 @@ func (p *sourceImport) finishSubagents(res *library.Result, picked []sourceItem,
 	}
 	summary := fmt.Sprintf("新增 %d 个子 Agent，更新 %d 个", len(imported.Added), len(imported.Updated))
 	if project != nil {
-		return fmt.Sprintf("%s，项目分配 %d", summary, len(picked))
+		return i18n.F("%s，项目分配 %d", summary, len(picked))
 	}
-	return fmt.Sprintf("%s  保留 %d", summary, len(imported.Had)+len(imported.Kept))
+	return i18n.F("%s  保留 %d", summary, len(imported.Had)+len(imported.Kept))
 }

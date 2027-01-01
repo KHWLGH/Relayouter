@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/allowance"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -183,10 +184,10 @@ func (d *Manager) accountRow(c *ui.Context, p ProviderInfo, a provider.Login, na
 	}
 	row.Children(func() {
 		menu := func(m *ui.Menu) {
-			if m.Item("设置账号别名").Disabled(busy).Chosen() {
+			if m.Item(i18n.T("设置账号别名")).Disabled(busy).Chosen() {
 				d.renameAccount(p, a)
 			}
-			if m.Item("移除账号").Disabled(busy).Chosen() {
+			if m.Item(i18n.T("移除账号")).Disabled(busy).Chosen() {
 				d.confirmAccountRemoval(p, a, name)
 			}
 		}
@@ -197,7 +198,7 @@ func (d *Manager) accountRow(c *ui.Context, p ProviderInfo, a provider.Login, na
 					if a.Plan != "" {
 						widgets.Tip(c, widgets.Label(c, a.Plan, 12, widgets.Body).FontWeight(600), a.Plan)
 					}
-					ui.Text(c, accountStatus(a)).FontSize(12).TextColor(widgets.Body)
+					ui.Text(c, i18n.T(accountStatus(a))).FontSize(12).TextColor(widgets.Body)
 				})
 			})
 		})
@@ -222,7 +223,7 @@ func (d *Manager) accountRow(c *ui.Context, p ProviderInfo, a provider.Login, na
 		}
 		widgets.MoreMenu(c, "账号管理 "+name, menu)
 		on := enabled
-		widgets.Tip(c, widgets.Switch(c.Key("登录"), &on).Label("启用账号 "+name), widgets.SwitchText(enabled)+"账号").Disabled(busy).OnChange(func() {
+		widgets.Tip(c, widgets.Switch(c.Key("登录"), &on).Label(i18n.T("启用账号 "+name)), widgets.SwitchText(enabled)+"账号").Disabled(busy).OnChange(func() {
 			d.Host.Change("已"+widgets.SwitchText(enabled)+"账号", func() error { return p.setAccount(a, !enabled, 0) })
 		})
 	})

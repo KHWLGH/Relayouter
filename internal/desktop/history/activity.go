@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/sessionstats"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
@@ -136,13 +137,13 @@ func (d *Browser) sessionStats(c *ui.Context, x *sessionstats.SessionActivity) {
 			d.sessionRow(c, s)
 		}
 		if len(list) > 6 {
-			widgets.Button(c, fmt.Sprintf("查看全部 %d 条活动会话", len(list)), false, d.FindActivity).MarginTop(14)
+			widgets.Button(c, i18n.F("查看全部 %d 条活动会话", len(list)), false, d.FindActivity).MarginTop(14)
 		}
 	}
 }
 
 func (d *Browser) activityLinks(c *ui.Context, x *sessionstats.SessionActivity) {
-	widgets.Row(c, 54).Gap(12).Children(func() {
+	ui.Row(c).Wrap().FillWidth().Shrink(0).PaddingY(10).GapX(12).GapY(3).Children(func() {
 		ov := &x.Overview
 		for _, link := range []struct {
 			title, label string
@@ -224,10 +225,10 @@ func (d *Browser) activityFilters(c *ui.Context, x *sessionstats.SessionActivity
 		}
 	}
 	searchAndView := func() {
-		search := widgets.Flex(widgets.SearchField(c, "搜索会话用量", &d.ActivitySearch, "搜索会话")).Grow(1.8).Label("搜索会话用量")
-		tip := "搜索标题、目录、标签、模型或 ID   Ctrl + F"
+		search := widgets.Flex(widgets.SearchField(c, "搜索会话用量", &d.ActivitySearch, "搜索会话")).Grow(1.8).Label(i18n.T("搜索会话用量"))
+		tip := i18n.T("搜索标题、目录、标签、模型或 ID   Ctrl + F")
 		if !d.DisabledPages.Sessions {
-			tip += "\n只有一条结果时按 Enter 阅读"
+			tip += "\n" + i18n.T("只有一条结果时按 Enter 阅读")
 		}
 		widgets.Tip(c, search, tip).OnChange(func() {
 			d.CloseRecentDetail()
@@ -264,7 +265,25 @@ func (d *Browser) activityFilters(c *ui.Context, x *sessionstats.SessionActivity
 	}
 	// On a small display, give selected values a full row. The search
 	// and view controls stay together even with long paths and model ids.
-	if filtered && width < 770 {
+	n := 3
+	if len(x.List.Labels) > 0 || f.Label != "" {
+		n++
+	}
+	// All facets have the same flex weight, so the longest prompt needs
+	// to fit in each cell. The search field takes 1.8 of those cells.
+	cell := float32(86)
+	for _, key := range []string{"Agent", "模型", "项目", "标签"}[:n] {
+		w, _ := c.MeasureText(0, ui.Span{Text: i18n.T(key), Font: c.Theme().Font, Size: 13})
+		cell = max(cell, w+35)
+	}
+	room := width - cell*(float32(n)+1.8) - float32(n+1)*6
+	if filtered {
+		room -= 32
+	}
+	if d.ActivitySearch != "" {
+		room -= 32
+	}
+	if filtered && width < 770 || !widgets.FitsChoices(c, widgets.Values([]string{"统计", "最近活动"}), room) {
 		widgets.Row(c, 41).PaddingTop(5).Gap(7).Children(facets)
 		widgets.Row(c, 44).PaddingBottom(6).Gap(7).Children(searchAndView)
 		return
@@ -315,10 +334,10 @@ func (d *Browser) sessionTotals(c *ui.Context, x *sessionstats.SessionActivity) 
 	if x.Filter.Model != "" {
 		active, note = "—", "活跃时间未按模型统计"
 	}
-	tokenNote := "输入 " + widgets.ShortNum(t.Input) + "，输出 " + widgets.ShortNum(t.Output)
+	tokenNote := i18n.F("输入 %s，输出 %s", widgets.ShortNum(t.Input), widgets.ShortNum(t.Output))
 	median := "中位 " + widgets.ShortNum(ov.Median) + "，P90 " + widgets.ShortNum(ov.P90)
 	if d.ContentWidth < 645 {
-		median = "中位 " + widgets.ShortNum(ov.Median) + " / P90 " + widgets.ShortNum(ov.P90)
+		median = i18n.F("中位 %s / P90 %s", widgets.ShortNum(ov.Median), widgets.ShortNum(ov.P90))
 		if x.Filter.Model == "" && t.Seconds >= 3600 {
 			active = fmt.Sprintf("%dh %02dm", t.Seconds/3600, t.Seconds%3600/60)
 		}
@@ -356,7 +375,7 @@ func (d *Browser) sessionTotals(c *ui.Context, x *sessionstats.SessionActivity) 
 			if v.metric == "tokens" {
 				box.Cursor(ui.CursorPointer).PopoverMenuButton(d.Host.TokenMenu)
 			} else if v.metric == "cost" && len(x.Unpriced) > 0 {
-				box.Label("会话未计价模型")
+				box.Label(i18n.T("会话未计价模型"))
 				d.Host.PricePicker(c, box, func() map[string]int {
 					totals := map[string]int{}
 					for _, model := range x.Models {
@@ -379,7 +398,11 @@ func (d *Browser) sessionTotals(c *ui.Context, x *sessionstats.SessionActivity) 
 					}
 				})
 				widgets.Tip(c, widgets.Label(c, v.value, 23, widgets.Ink).FontWeight(700).LetterSpacing(-.6), v.value)
-				widgets.Tip(c, widgets.Label(c, v.note, 13, widgets.Body), v.note)
+				fontSize := float32(13)
+				if d.ContentWidth < 645 {
+					fontSize = 12
+				}
+				widgets.Tip(c, widgets.Label(c, v.note, fontSize, widgets.Body), v.note)
 			})
 		}
 	})
@@ -388,15 +411,15 @@ func (d *Browser) sessionTotals(c *ui.Context, x *sessionstats.SessionActivity) 
 			if i > 0 {
 				ui.Box(c).Size(1, 18).Background(widgets.Line)
 			}
-			info := widgets.Tip(c, widgets.Flex(ui.Row(c.Key(v.name))).Height(40).Gap(10).PaddingX(3).AlignItems(ui.Center), v.note)
+			info := widgets.Tip(c, widgets.Flex(ui.Row(c.Key(v.name))).Height(40).Gap(6).PaddingX(3).AlignItems(ui.Center), v.note)
 			if v.metric == "active" && x.Filter.Model == "" && len(x.Daily) > 1 {
 				info.Cursor(ui.CursorPointer).OnClick(func() { d.Options.SessionMetric = "active"; d.Host.SavePreferences() })
 			} else if v.name == "项目" {
 				info.Cursor(ui.CursorPointer).OnClick(func() { d.ActivityJump = "项目与模型" })
 			}
 			info.Children(func() {
-				widgets.Label(c, v.name, 14, widgets.Body).Shrink(0)
-				widgets.Tip(c, widgets.Flex(widgets.Label(c, v.value, 16, widgets.Ink)).FontWeight(620), v.value+"  "+v.note)
+				widgets.Tip(c, widgets.Flex(widgets.Label(c, v.name, 13, widgets.Body)), v.name)
+				widgets.Tip(c, widgets.Label(c, v.value, 16, widgets.Ink).FontWeight(620).Shrink(0), v.value+"  "+v.note)
 			})
 		}
 	})
@@ -443,7 +466,11 @@ func (d *Browser) sessionRanking(c *ui.Context, title string, groups []sessionst
 				slices.Sort(where)
 				help += "\n" + strings.Join(where, "\n")
 			}
-			button := widgets.Tip(c, widgets.Action(c, "筛选"+title+" "+id, func() {
+			label := i18n.F("筛选项目 %s", id)
+			if title == "模型" {
+				label = i18n.F("筛选模型 %s", id)
+			}
+			button := widgets.RawTip(c, widgets.Action(c, label, func() {
 				if g.Away {
 					return
 				}
@@ -463,7 +490,7 @@ func (d *Browser) sessionRanking(c *ui.Context, title string, groups []sessionst
 			}
 			if title == "模型" {
 				button.PopoverMenu(func(m *ui.Menu) {
-					if m.Item("设置价格…").Chosen() {
+					if m.Item(i18n.T("设置价格…")).Chosen() {
 						d.Host.ModelPrice(id[strings.LastIndex(id, "/")+1:])
 					}
 				})
@@ -471,7 +498,7 @@ func (d *Browser) sessionRanking(c *ui.Context, title string, groups []sessionst
 			button.Children(func() {
 				ui.Column(c).FillWidth().Gap(7).Children(func() {
 					widgets.Row(c, 21).Gap(8).Children(func() {
-						widgets.Tip(c, widgets.Flex(widgets.Label(c, g.Name, 14, widgets.Ink)), help)
+						widgets.RawTip(c, widgets.Flex(widgets.RawLabel(c, g.Name, 14, widgets.Ink)), help)
 						if g.Cost > 0 || g.Unpriced {
 							cost := widgets.SessionCost(g.Cost, g.Unpriced)
 							widgets.Label(c, cost, 13, widgets.Body)
@@ -561,13 +588,13 @@ func (d *Browser) sessionRow(c *ui.Context, s *sessionstats.LocalConversation) {
 	if s.Cwd != "" {
 		sub = append(sub, sessionstats.PlaceName(s.Cwd))
 	} else if s.Gateway {
-		sub = append(sub, "网关会话")
+		sub = append(sub, i18n.T("网关会话"))
 	}
 	if model != "" {
 		sub = append(sub, model)
 	}
 	if whole.Subagents > 0 {
-		sub = append(sub, fmt.Sprintf("%d 个子 Agent", whole.Subagents))
+		sub = append(sub, i18n.F("%d 个子 Agent", whole.Subagents))
 	}
 	sub = append(sub, s.Labels...)
 	id := s.Hash()
@@ -580,13 +607,13 @@ func (d *Browser) sessionRow(c *ui.Context, s *sessionstats.LocalConversation) {
 		action, hint = "查看上下文 ", "点击查看上下文"
 	}
 	menu := func(m *ui.Menu) {
-		if !d.DisabledPages.Sessions && m.Item("阅读会话").Chosen() {
+		if !d.DisabledPages.Sessions && m.Item(i18n.T("阅读会话")).Chosen() {
 			open()
 		}
-		if m.Item("查看请求").Chosen() {
+		if m.Item(i18n.T("查看请求")).Chosen() {
 			d.sessionRequests(s)
 		}
-		if m.Item("上下文").Chosen() {
+		if m.Item(i18n.T("上下文")).Chosen() {
 			d.Host.OpenSessionContext(s)
 		}
 		if !d.DisabledPages.Sessions {
@@ -599,10 +626,11 @@ func (d *Browser) sessionRow(c *ui.Context, s *sessionstats.LocalConversation) {
 			widgets.Flex(ui.Column(c)).Gap(6).Children(func() {
 				title := widgets.SessionName(s.Session)
 				if s.Gateway && s.Title == "" && s.Nickname == "" {
-					title = "未记录提示词的网关会话"
+					title = i18n.T("未记录提示词的网关会话")
 				}
-				widgets.Tip(c, widgets.Label(c, title, 14, widgets.Ink).FontWeight(640), title+"\n"+hint)
-				widgets.Tip(c, widgets.Label(c, strings.Join(sub, "，"), 13, widgets.Body), strings.Join(sub, "，")+"\n"+s.Cwd)
+				summary := strings.Join(sub, i18n.T("，"))
+				widgets.RawTip(c, widgets.RawLabel(c, title, 14, widgets.Ink).FontWeight(640), title+"\n"+i18n.T(hint))
+				widgets.RawTip(c, widgets.RawLabel(c, summary, 13, widgets.Body), summary+"\n"+s.Cwd)
 			})
 		})
 		expense := widgets.Tip(c, widgets.Action(c, "展开会话用量 "+id, func() {

@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // Magpie distinguishes nil (inherit the plugin/provider) from zero (no cap).
@@ -94,7 +95,7 @@ func trafficSummary(p *provider.Provider) string {
 		kind = "每个账号"
 	}
 	if count := p.Concurrency(); count > 0 {
-		parts = append(parts, fmt.Sprintf("%s并发 %d", kind, count))
+		parts = append(parts, i18n.F("%s并发 %d", i18n.T(kind), count))
 	}
 	if count := p.AtOnce(); count > 0 {
 		parts = append(parts, fmt.Sprintf("同时使用 %d 个", count))
@@ -194,7 +195,7 @@ func (d *Manager) editTraffic(info ProviderInfo) {
 			draft.requests.row(c, "每"+unit+kind+"的并发请求", base, initial.inheritedRequests)
 			note := "不同模型和客户端共用此上限。"
 			if initial.overrides > 0 {
-				note += fmt.Sprintf("已有 %d %s%s使用独立上限，仍按各自设置执行。", initial.overrides, unit, kind)
+				note += i18n.F("已有 %d %s%s使用独立上限，仍按各自设置执行。", initial.overrides, i18n.T(unit), i18n.T(kind))
 			}
 			providerHint(c, note)
 			draft.accounts.row(c, "同时使用的"+kind, base, initial.inheritedAccounts)

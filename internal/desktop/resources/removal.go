@@ -12,6 +12,7 @@ import (
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type committedIssue string
@@ -40,7 +41,7 @@ func syncCommitted(kind, action string) error {
 		return committedIssue(action + "，同步中断，请重试「同步分配」")
 	}
 	if len(res.Problems) > 0 {
-		return committedIssue(fmt.Sprintf("%s，%d 个同步问题，详见「同步分配」", action, len(res.Problems)))
+		return committedIssue(i18n.F("%s，%d 个同步问题，详见「同步分配」", i18n.T(action), len(res.Problems)))
 	}
 	return nil
 }
@@ -48,25 +49,25 @@ func syncCommitted(kind, action string) error {
 func impact(r Resource) string {
 	var lines []string
 	if r.bundle != "" {
-		lines = append(lines, "所属插件　"+r.bundle)
+		lines = append(lines, i18n.T("所属插件")+"　"+r.bundle)
 	}
 	if len(r.Agents) > 0 {
-		lines = append(lines, "全局 Agent　"+strings.Join(r.Agents, "、"))
+		lines = append(lines, i18n.T("全局 Agent")+"　"+strings.Join(r.Agents, "、"))
 	}
 	for _, p := range r.projects {
-		lines = append(lines, "项目　"+p.Dir+"  "+p.note())
+		lines = append(lines, i18n.T("项目")+"　"+p.Dir+"  "+p.note())
 	}
 	if r.subRules > 0 {
-		lines = append(lines, fmt.Sprintf("包含 %d 条子规则及其锁定状态。", r.subRules))
+		lines = append(lines, i18n.F("包含 %d 条子规则及其锁定状态。", r.subRules))
 	}
 	if r.external {
-		lines = append(lines, "外部链接，原文件保留在原位置。")
+		lines = append(lines, i18n.T("外部链接，原文件保留在原位置。"))
 	}
 	if r.disabled {
-		lines = append(lines, "当前已禁用。")
+		lines = append(lines, i18n.T("当前已禁用。"))
 	}
 	if len(lines) == 0 {
-		return "没有 Agent 或项目分配。"
+		return i18n.T("没有 Agent 或项目分配。")
 	}
 	return strings.Join(lines, "\n")
 }
@@ -160,7 +161,7 @@ func (d *Library) trashRow(c *ui.Context, lib *ResourceLibrary, r Resource) {
 			}
 		}).Disabled(d.Saving || d.Shelf.Busy).Height(49).PaddingX(5).Justify(ui.Start).Children(func() {
 			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
-				widgets.Tip(c, widgets.Label(c, r.Name, 15, widgets.Ink).FontWeight(600), r.Name)
+				widgets.RawTip(c, widgets.RawLabel(c, r.Name, 15, widgets.Ink).FontWeight(600), r.Name)
 				widgets.Tip(c, widgets.Label(c, note, 13, widgets.Body), note)
 			})
 		})
@@ -178,7 +179,7 @@ func (d *Library) trashRow(c *ui.Context, lib *ResourceLibrary, r Resource) {
 			}
 			text += "此操作无法撤销。外部文件与 Magpie 原有备份保留。"
 			d.Host.Confirm("彻底删除", text, "彻底删除", func() error { return lib.purge(r) })
-		}).Label("彻底删除 " + r.Name).Disabled(r.trash.Pending || d.Saving || d.Shelf.Busy)
+		}).Label(i18n.T("彻底删除 " + r.Name)).Disabled(r.trash.Pending || d.Saving || d.Shelf.Busy)
 	})
 	widgets.Rule(c)
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/assets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type palette struct{ Paper, Rail, Ink, Text, Line, Dim, Shade, Soft, Reverse string }
@@ -223,6 +224,11 @@ func Icon(c *ui.Context, id string, size float32, color ui.Color) {
 }
 
 func Label(c *ui.Context, s string, size float32, color ui.Color) ui.Element {
+	return RawLabel(c, i18n.T(s), size, color)
+}
+
+// RawLabel renders a user-supplied name, path or message verbatim.
+func RawLabel(c *ui.Context, s string, size float32, color ui.Color) ui.Element {
 	t := ui.Text(c, s).FontSize(size).TextColor(color).SingleLine()
 	for _, r := range s {
 		if unicode.Is(unicode.Han, r) {
@@ -269,7 +275,7 @@ func Row(c *ui.Context, h float32) ui.Element {
 }
 
 func Action(c *ui.Context, key string, fn func()) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Label(key).Cursor(ui.CursorPointer).Radius(Tokens.Sizes.CornerRadius).OnClick(fn)
+	b := ui.ButtonBase(c.Key(key)).Label(i18n.T(key)).Cursor(ui.CursorPointer).Radius(Tokens.Sizes.CornerRadius).OnClick(fn)
 	if b.Hovered() {
 		b.Background(Shade)
 	}

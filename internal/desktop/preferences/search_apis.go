@@ -16,6 +16,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 const (
@@ -235,7 +236,7 @@ func (s searchService) summary() string {
 }
 
 func (p *searchPanel) list(c *ui.Context) {
-	ui.Text(c, "独立于搜索模型。按列表顺序尝试已启用的服务，调用时会发送搜索词并可能产生费用。").FillWidth().Font(c.Theme().Font).FontSize(14).TextColor(widgets.Body).LineHeight(1.5)
+	ui.Text(c, i18n.T("独立于搜索模型。按列表顺序尝试已启用的服务，调用时会发送搜索词并可能产生费用。")).FillWidth().Font(c.Theme().Font).FontSize(14).TextColor(widgets.Body).LineHeight(1.5)
 	widgets.Row(c, 64).Gap(8).Children(func() {
 		widgets.IconButton(c, "plus", "添加服务", true, p.add).Disabled(p.Saving || len(p.available) == 0)
 		if len(p.items) > 1 {
@@ -261,7 +262,7 @@ func (p *searchPanel) list(c *ui.Context) {
 				widgets.Icon(row, "next", 16, widgets.Body)
 			})
 			on := !s.off
-			widgets.Switch(row, &on).Label("启用 " + s.v.ID).Disabled(p.Saving || s.off && s.problem != "").OnChange(func() {
+			widgets.Switch(row, &on).Label(i18n.T("启用 ") + s.v.ID).Disabled(p.Saving || s.off && s.problem != "").OnChange(func() {
 				p.toggle(s.v.Name+widgets.EnabledText(s.off), func() error { return provider.SwitchSearchAPI(s.v.ID, s.off) })
 			})
 			widgets.Quick(row, "trash", "移除 "+s.v.ID, func() {
@@ -309,8 +310,8 @@ func (p *searchPanel) arrange(service *searchService) {
 			widgets.Row(row, 58).Gap(6).Children(func() {
 				widgets.Label(row, fmt.Sprint(i+1), 13, widgets.Body).Width(17)
 				searchLabel(row, it.name, it.note)
-				widgets.Button(row, "上移", false, func() { order[i], order[i-1] = order[i-1], order[i] }).Label(fmt.Sprintf("上移第 %d 项", i+1)).Disabled(i == 0)
-				widgets.Button(row, "下移", false, func() { order[i], order[i+1] = order[i+1], order[i] }).Label(fmt.Sprintf("下移第 %d 项", i+1)).Disabled(i+1 == len(order))
+				widgets.Button(row, "上移", false, func() { order[i], order[i-1] = order[i-1], order[i] }).Label(i18n.F("上移第 %d 项", i+1)).Disabled(i == 0)
+				widgets.Button(row, "下移", false, func() { order[i], order[i+1] = order[i+1], order[i] }).Label(i18n.F("下移第 %d 项", i+1)).Disabled(i+1 == len(order))
 			})
 			widgets.Rule(row)
 		}

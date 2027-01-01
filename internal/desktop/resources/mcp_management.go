@@ -284,7 +284,7 @@ func (d *Library) pickServerIcon(lib *ResourceLibrary, r Resource) {
 			return &core.Sheet{Back: true, Title: "预览图标", Body: func(c *ui.Context) {
 				widgets.Row(c, 64).Gap(12).Children(func() {
 					widgets.BrandImage(c, img, 48)
-					widgets.Flex(widgets.Label(c, r.Name, 16, widgets.Ink))
+					widgets.Flex(widgets.RawLabel(c, r.Name, 16, widgets.Ink))
 				})
 			}, Apply: func(ctx context.Context) (string, error) {
 				if err := bundleCurrent(ctx, lib); err != nil {

@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -132,7 +133,7 @@ func (d *Explorer) Overview(c *ui.Context, width float32) {
 
 func (d *Explorer) firstConnection(c *ui.Context) {
 	widgets.Heading(c, "接入第一个供应商").MarginTop(12)
-	ui.Text(c, "使用 API 密钥或登录订阅，然后在 Agents 中为客户端选择模型。").
+	ui.Text(c, i18n.T("使用 API 密钥或登录订阅，然后在 Agents 中为客户端选择模型。")).
 		FontSize(14).TextColor(widgets.Body).FillWidth().MarginTop(6)
 	widgets.Row(c, 60).Gap(10).Children(func() {
 		widgets.IconButton(c, "plus", "添加供应商", true, func() {
@@ -180,7 +181,7 @@ func (d *Explorer) recentRequests(c *ui.Context, p *stats.Page) {
 func (d *Explorer) TokenMenu(m *ui.Menu) {
 	for i, name := range []string{"仅输入与输出", "计入缓存读写"} {
 		with := i == 1
-		if m.Item(name).Radio(d.Options.WithCache == with).Chosen() {
+		if m.Item(i18n.T(name)).Radio(d.Options.WithCache == with).Chosen() {
 			d.Options.WithCache = with
 			d.Host.SavePreferences()
 		}
@@ -190,18 +191,18 @@ func (d *Explorer) TokenMenu(m *ui.Menu) {
 func (d *Explorer) scopeMenu(m *ui.Menu) {
 	for i, name := range []string{"全部来源", "经网关 及应用上报"} {
 		through := i == 1
-		if m.Item(name).Radio(d.Options.Through == through).Chosen() {
+		if m.Item(i18n.T(name)).Radio(d.Options.Through == through).Chosen() {
 			d.Options.Through = through
 			d.Host.SavePreferences()
 		}
 	}
 	m.Separator()
-	if m.Item("查看直连请求").Chosen() {
+	if m.Item(i18n.T("查看直连请求")).Chosen() {
 		q := d.Base()
 		q.Source = usage.SourceSession
 		d.Host.Requests(q)
 	}
-	if m.Item("会话读取权限").Chosen() {
+	if m.Item(i18n.T("会话读取权限")).Chosen() {
 		d.Host.Visit("Advanced", "会话权限")
 	}
 }
@@ -244,7 +245,11 @@ func (d *Explorer) banner(c *ui.Context, p *stats.Page, width, h float32) {
 		// Reserve the wires at the top and just the distant pole at the bottom.
 		ui.Row(c).Absolute().Left(inset).MaxWidth(width - inset - 1.9*h).Top(h * .065).
 			Height(27).Background(widgets.Paper).Gap(gap).AlignItems(ui.Center).Children(func() {
-			widgets.Tip(c, widgets.Label(c, title+" Token 总量", 15, widgets.Ink).FontWeight(680).MinWidth(0), title)
+			heading := i18n.T("今日 Token 总量")
+			if d.Query.Period != usage.Today {
+				heading = i18n.T(title) + " " + i18n.T("Token 总量")
+			}
+			widgets.RawTip(c, widgets.RawLabel(c, heading, 15, widgets.Ink).FontWeight(680).MinWidth(0), heading)
 			ui.Box(c).Size(1, 14).Shrink(0).Background(widgets.Line)
 			for _, v := range []struct {
 				key, name, tip string
@@ -254,7 +259,7 @@ func (d *Explorer) banner(c *ui.Context, p *stats.Page, width, h float32) {
 				{"Token 口径", cacheLabel, "切换是否计入缓存读写", &d.Options.WithCache, d.TokenMenu},
 				{"统计来源", source, "切换全部来源与仅经网关 及应用上报", &d.Options.Through, d.scopeMenu},
 			} {
-				b := ui.ButtonBase(c.Key(v.key)).Label(v.key).Height(29).Shrink(0).Gap(6).PaddingX(4).Radius(3).Cursor(ui.CursorPointer)
+				b := ui.ButtonBase(c.Key(v.key)).Label(i18n.T(v.key)).Height(29).Shrink(0).Gap(6).PaddingX(4).Radius(3).Cursor(ui.CursorPointer)
 				if b.Hovered() {
 					b.Background(widgets.Shade)
 				}
@@ -311,9 +316,9 @@ func (d *Explorer) banner(c *ui.Context, p *stats.Page, width, h float32) {
 }
 
 func (d *Explorer) tokenDetails(c *ui.Context, m stats.Metrics) {
-	note := "输入 " + widgets.ShortNum(m.Input) + "，输出 " + widgets.ShortNum(m.Output)
+	note := i18n.F("输入 %s，输出 %s", widgets.ShortNum(m.Input), widgets.ShortNum(m.Output))
 	if d.Options.WithCache {
-		note += "，缓存 " + widgets.ShortNum(m.Read+m.Write)
+		note += i18n.F("，缓存 %s", widgets.ShortNum(m.Read+m.Write))
 	}
 	anchor := widgets.Tip(c, widgets.Action(c, "Token 明细", func() {
 		d.TokenDetailsOpen = !d.TokenDetailsOpen
@@ -355,7 +360,7 @@ func (d *Explorer) tokenDetails(c *ui.Context, m stats.Metrics) {
 			if v.metric != "" {
 				// Extend the highlight into the popover padding to keep both columns aligned.
 				line.MarginX(-overviewInset).PaddingX(overviewInset).Radius(4)
-				widgets.Tip(c, line.Label("查看"+v.metric+"趋势").Cursor(ui.CursorPointer), "查看"+v.metric+"趋势").OnClick(func() {
+				widgets.Tip(c, line.Label(i18n.T("查看"+v.metric+"趋势")).Cursor(ui.CursorPointer), "查看"+v.metric+"趋势").OnClick(func() {
 					d.TrendMetric = v.metric
 					d.TokenDetailsOpen = false
 				})
@@ -376,17 +381,17 @@ func (d *Explorer) tokenDetails(c *ui.Context, m stats.Metrics) {
 			})
 		}
 		widgets.Rule(c)
-		ui.Checkbox(c.Key("明细计入缓存"), &d.Options.WithCache, "总量计入缓存读写").MarginTop(checkboxGap).OnChange(d.Host.SavePreferences)
+		ui.Checkbox(c.Key("明细计入缓存"), &d.Options.WithCache, i18n.T("总量计入缓存读写")).MarginTop(checkboxGap).OnChange(d.Host.SavePreferences)
 	})
 }
 
 func performanceTip(m stats.Metrics) string {
 	tip := ""
 	if m.TPS > 0 {
-		tip += fmt.Sprintf("\n输出中位速度 %.1f Token/s，实测 %d 次", m.TPS, m.Measured)
+		tip += i18n.F("\n输出中位速度 %.1f Token/s，实测 %d 次", m.TPS, m.Measured)
 	}
 	if m.FloorTPS > 0 {
-		tip += fmt.Sprintf("\n速度下限 ≥ %.1f Token/s，估算 %d 次", m.FloorTPS, m.Estimated)
+		tip += i18n.F("\n速度下限 ≥ %.1f Token/s，估算 %d 次", m.FloorTPS, m.Estimated)
 	}
 	if m.UpBytes+m.DownBytes > 0 {
 		tip += "\n上行 " + widgets.ByteLabel(m.UpBytes) + "，下行 " + widgets.ByteLabel(m.DownBytes)
@@ -411,7 +416,7 @@ const (
 )
 
 func overviewButton(c *ui.Context, label string, height float32) ui.Element {
-	b := ui.ButtonBase(c.Key(label)).Label(label).Height(height).PaddingX(overviewInset).Radius(4).Cursor(ui.CursorPointer)
+	b := ui.ButtonBase(c.Key(label)).Label(i18n.T(label)).Height(height).PaddingX(overviewInset).Radius(4).Cursor(ui.CursorPointer)
 	if b.Hovered() {
 		b.Background(widgets.Shade)
 	}
@@ -458,7 +463,7 @@ func (d *Explorer) requestLinks(c *ui.Context, m stats.Metrics, tip string) {
 
 func (d *Explorer) metricMenu(m *ui.Menu, ids ...string) {
 	for _, id := range ids {
-		if m.Item("查看" + widgets.NameOf(requestMeasures, id) + "的请求").Chosen() {
+		if m.Item(i18n.T("查看" + widgets.NameOf(requestMeasures, id) + "的请求")).Chosen() {
 			d.openMetric("", id)
 		}
 	}
@@ -485,7 +490,7 @@ func (d *Explorer) summary(c *ui.Context, p *stats.Page, width, height float32, 
 		requestTip += fmt.Sprintf("\n其中 %d 次因回复循环而中止", m.Loops)
 	}
 	if m.Credited > 0 {
-		requestTip += fmt.Sprintf("\n%g 积分，%d 次有读数", m.Credits, m.Credited)
+		requestTip += i18n.F("\n%g 积分，%d 次有读数", m.Credits, m.Credited)
 	}
 	if m.TTFT > 0 {
 		requestTip += "\n平均首字 " + widgets.Seconds(m.TTFT)
@@ -544,18 +549,18 @@ func (d *Explorer) summary(c *ui.Context, p *stats.Page, width, height float32, 
 				})
 				item.PopoverMenu(func(m *ui.Menu) {
 					d.metricMenu(m, "unpriced")
-					if m.Item("费用趋势").Chosen() {
+					if m.Item(i18n.T("费用趋势")).Chosen() {
 						toggle()
 					}
 				})
 			} else if v.title == "请求次数" {
 				item.OnClick(func() { d.openMetric("", "") }).PopoverMenu(func(m *ui.Menu) {
-					if m.Item("请求趋势").Chosen() {
+					if m.Item(i18n.T("请求趋势")).Chosen() {
 						toggle()
 					}
 					m.Separator()
 					for _, o := range outcomes {
-						if m.Item("查看" + o.name + "请求").Chosen() {
+						if m.Item(i18n.T("查看" + o.name + "请求")).Chosen() {
 							d.openMetric(o.id, "")
 						}
 					}
@@ -653,7 +658,7 @@ func (d *Explorer) usageChart(c *ui.Context, p *stats.Page, height float32) {
 	widgets.Row(c, trendHeaderHeight).Gap(12).Children(func() {
 		overviewButton(c, "趋势指标", 34).Gap(9).PopoverMenuButton(func(m *ui.Menu) {
 			for _, name := range []string{"Token", "请求次数", "预估费用", "缓存读取", "推理 Token", "缓存命中率", "平均首字耗时", "输出速度", "上行流量", "下行流量"} {
-				if m.Item(name).Radio(metric == name).Chosen() {
+				if m.Item(i18n.T(name)).Radio(metric == name).Chosen() {
 					d.TrendMetric = name
 					if name == "Token" {
 						d.TrendMetric = ""
@@ -661,7 +666,11 @@ func (d *Explorer) usageChart(c *ui.Context, p *stats.Page, height float32) {
 				}
 			}
 		}).Children(func() {
-			widgets.Heading(c, metric+" 趋势")
+			if metric == "Token" {
+				widgets.Heading(c, "Token 趋势")
+			} else {
+				widgets.Heading(c, i18n.T(metric)+" "+i18n.T("趋势"))
+			}
 			ui.Icon(c, widgets.DownIcon).Size(16, 16).TextColor(widgets.Body)
 		})
 		if metric != "Token" {
@@ -741,7 +750,7 @@ func (d *Explorer) stack(c *ui.Context, p *stats.Page, height float32) {
 	for _, v := range p.Series {
 		peak = max(peak, d.CountTokens(v.Tokens, v.Input, v.Output))
 	}
-	b := ui.Box(c.Key("Token 分布")).Label("Token 分布").FillWidth().Height(height)
+	b := ui.Box(c.Key("Token 分布")).Label(i18n.T("Token 分布")).FillWidth().Height(height)
 	mx, _, hover := widgets.ChartPointer(c, b)
 	n := len(p.Series)
 	index := max(0, min(n-1, int((mx-56)/max(1, b.Bounds().W-64)*float32(n))))
@@ -755,7 +764,7 @@ func (d *Explorer) stack(c *ui.Context, p *stats.Page, height float32) {
 	}
 	if hover && !v.At.After(p.Updated) {
 		total := d.CountTokens(v.Tokens, v.Input, v.Output)
-		widgets.Tip(c, b, fmt.Sprintf("%s，%s Token，%s 次请求\n输入 %s   输出 %s   缓存 %s   %s", v.At.Format("01/02 15:04"), widgets.Number(total), widgets.Number(v.Calls), widgets.Number(v.Input), widgets.Number(v.Output), widgets.Number(v.Read+v.Write), widgets.EstimatedCost(v.Cost, v.Unpriced > 0, "")))
+		widgets.Tip(c, b, i18n.F("%s，%s Token，%s 次请求\n输入 %s   输出 %s   缓存 %s   %s", v.At.Format("01/02 15:04"), widgets.Number(total), widgets.Number(v.Calls), widgets.Number(v.Input), widgets.Number(v.Output), widgets.Number(v.Read+v.Write), widgets.EstimatedCost(v.Cost, v.Unpriced > 0, "")))
 	}
 	b.Draw(func(paint *ui.Painter, r ui.Rect) {
 		left, base := r.X+56, r.Y+r.H-28
@@ -893,7 +902,7 @@ func (d *Explorer) trend(c *ui.Context, page *stats.Page, height float32) {
 		layout = "06/01"
 	}
 	steps := max(1, n-1)
-	e := ui.Box(c.Key("trend")).Label("对比趋势").FillWidth().Height(height)
+	e := ui.Box(c.Key("trend")).Label(i18n.T("对比趋势")).FillWidth().Height(height)
 	mx, _, hover := widgets.ChartPointer(c, e)
 	width := max(1, e.Bounds().W-inset-20)
 	index := min(n-1, max(0, int(math.Round(float64((mx-inset)/width*float32(steps))))))
@@ -966,7 +975,7 @@ func (d *Explorer) trend(c *ui.Context, page *stats.Page, height float32) {
 			p.StrokePath(&hatch, .85, widgets.Dim.Alpha(.78))
 			p.StrokePath(&path, 2.7, widgets.Ink)
 		} else if !hover {
-			p.Text(left+8, top+8, "这一时段暂无读数", 13, widgets.Body)
+			p.Text(left+8, top+8, i18n.T("这一时段暂无读数"), 13, widgets.Body)
 		}
 		if !hover {
 			if last >= 0 {

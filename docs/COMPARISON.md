@@ -2,9 +2,11 @@
 
 # Relayouter 与 Magpie
 
-Relayouter 0.1.0 内置 [Magpie v0.1.8124](https://github.com/yetone/magpie/releases/tag/v0.1.8124) 网关，可独立运行。以下对比这两个版本在 Windows 上的功能和默认设置。
+Relayouter 0.2.0 内置 [Magpie v0.1.8124](https://github.com/yetone/magpie/releases/tag/v0.1.8124) 网关，可独立运行。以下对比这两个版本在 Windows 上的功能和默认设置。
 
 ## 配置与数据
+
+- **界面语言**沿用 Magpie 的六种语言和系统语言识别规则。Relayouter 在本机单独保存语言偏好，更改后不会影响 Magpie。
 
 - **供应商、密钥和路由组**默认一起导入。订阅登录状态需要另选「登录与账户状态」，已有对话的账号和路由绑定需要选「会话路由与账号亲和性」。
 - **客户端和脚本**在原端口空闲时可以沿用网关地址。更换端口后，在「Agents」中重新连接客户端，手动接入的应用也需[更新地址](GATEWAY.md#填写应用设置)。

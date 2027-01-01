@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/history"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type commandFinder struct {
@@ -85,11 +86,39 @@ func commandLabel(c *ui.Context, label string, words []string, size float32, ton
 	if spans := commandSpans(label, words); len(spans) > 0 {
 		return ui.RichText(c, spans...).Font(c.Theme().Font).FontSize(size).TextColor(tone).SingleLine()
 	}
-	return widgets.Label(c, label, size, tone)
+	return widgets.RawLabel(c, label, size, tone)
+}
+
+// Only translate application-owned commands. Files, account names and
+// session titles can be identical to a UI label. Keep the original wording
+// searchable too, e.g. when following a Chinese guide in another locale.
+func (f *commandFinder) builtin(cmd command, fields ...string) {
+	if i18n.Lang() != "zh" {
+		fields = append(fields, cmd.title, cmd.note)
+		cmd.title = i18n.T(cmd.title)
+		if parent, child, ok := strings.Cut(cmd.note, " → "); ok {
+			cmd.note = i18n.T(parent) + " → " + i18n.T(child)
+		} else {
+			cmd.note = i18n.T(cmd.note)
+		}
+	}
+	f.add(cmd, fields...)
 }
 
 func (f *commandFinder) includes(scope string) bool {
 	return f.scope == "" || f.scope == scope
+}
+
+func (f *commandFinder) contains(label string) bool {
+	return strings.Contains(f.term, label) || strings.Contains(f.term, strings.ToLower(i18n.T(label)))
+}
+
+func (f *commandFinder) addField(cmd command, terms, parentID string) {
+	if i18n.Lang() != "zh" {
+		terms += " " + cmd.title
+		cmd.title = i18n.T(cmd.title)
+	}
+	f.addChild(cmd, terms, parentID)
 }
 
 // Require a match on the child itself. A provider name by itself should
@@ -128,7 +157,7 @@ func (f *commandFinder) add(cmd command, fields ...string) {
 				cmd.rank += 10
 			} else {
 				if len(f.words) == 1 && len(f.results) == 0 && len(f.term) >= 5 && closeTitle(f.term, title) {
-					cmd.note = "近似匹配 " + cmd.note
+					cmd.note = i18n.T("近似匹配") + " " + cmd.note
 					f.near = append(f.near, cmd)
 				}
 				return

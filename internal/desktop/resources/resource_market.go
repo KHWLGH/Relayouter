@@ -15,6 +15,7 @@ import (
 	"github.com/yetone/magpie/internal/skillscan"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type marketEntry struct {
@@ -252,17 +253,17 @@ func (d *Library) openMarket(lib *ResourceLibrary, kind, dir string, done func(s
 			})
 		}
 		widgets.Row(c, 50).Gap(8).Children(func() {
-			field := widgets.Flex(widgets.SearchField(c, title+"搜索", &query, hint)).Label(title + "搜索").OnSubmit(open)
+			field := widgets.Flex(widgets.SearchField(c, title+"搜索", &query, hint)).Label(i18n.T(title + "搜索")).OnSubmit(open)
 			if privateMarketAddress(query) || privateSearchTerm(query) {
 				field.Password()
 			}
 			widgets.Button(c, "搜索", true, open).Disabled(github && strings.TrimSpace(query) == "")
-			if page := results.Data; page != nil && !results.Busy && len(page.entries) > 0 {
+			if page := results.Data; page != nil && !results.Busy && len(page.entries) > 0 && i18n.Lang() != "en" {
 				widgets.MoreMenu(c, "市场简介", func(m *ui.Menu) {
-					if m.Item("翻译简介").Subtitle("本次已读取的简介").Chosen() {
+					if m.Item(i18n.T("翻译简介")).Subtitle(i18n.T("本次已读取的简介")).Chosen() {
 						d.translateDescriptions(&page.texts, false, page.abouts(details))
 					}
-					if len(page.texts.byText) > 0 && m.Item(page.texts.toggleLabel()).Chosen() {
+					if page.texts.available() && m.Item(i18n.T(page.texts.toggleLabel())).Chosen() {
 						page.texts.original = !page.texts.original
 					}
 				})

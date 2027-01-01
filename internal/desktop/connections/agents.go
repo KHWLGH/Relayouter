@@ -9,6 +9,7 @@ import (
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -78,7 +79,7 @@ func (d *Manager) agentHeader(c *ui.Context, catalog *AgentCatalog, a AgentInfo)
 	widgets.Row(c, 48).Gap(6).Children(func() {
 		widgets.Brand(c, a.ID, widgets.Fallback(d.Clients.Icons[a.ID], a.Icon), brandSize)
 		widgets.Flex(ui.Column(c)).Gap(2).Children(func() {
-			widgets.Tip(c, widgets.Label(c, name, 16, widgets.Ink).FontWeight(680).TruncateMiddle(), widgets.MagpieCaption(a.Name)+"\n"+a.ID)
+			widgets.RawTip(c, widgets.RawLabel(c, name, 16, widgets.Ink).FontWeight(680).TruncateMiddle(), widgets.MagpieCaption(a.Name)+"\n"+a.ID)
 			widgets.Tip(c, widgets.Label(c, status, 12, widgets.Body).TruncateMiddle(), status)
 		})
 		ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(actionGap).Children(func() {
@@ -117,7 +118,7 @@ func (d *Manager) agentHeader(c *ui.Context, catalog *AgentCatalog, a AgentInfo)
 	})
 	widgets.Row(c, 34).Gap(4).Children(func() {
 		link := func(icon, name string, open func()) {
-			textWidth, _ := c.MeasureText(0, ui.Span{Text: name, Font: c.Theme().Font, Size: 13})
+			textWidth, _ := c.MeasureText(0, ui.Span{Text: i18n.T(name), Font: c.Theme().Font, Size: 13})
 			b := widgets.Action(c, name, open).Basis(textWidth).Grow(1).Height(28).Gap(4)
 			b.Children(func() {
 				if width >= 395 {
@@ -211,7 +212,7 @@ func (d *Manager) agentModels(c *ui.Context, a AgentInfo, field widgets.Item) {
 	header.Children(func() {
 		widgets.Icon(c, "model", 16, widgets.Body)
 		widgets.Heading(c, field.Name)
-		search := widgets.Flex(widgets.SearchField(c, "查找 Agent 模型", &menu.Search, fmt.Sprintf("搜索 %d 个模型", len(options)))).Label("查找 Agent 模型")
+		search := widgets.Flex(widgets.SearchField(c, "查找 Agent 模型", &menu.Search, fmt.Sprintf("搜索 %d 个模型", len(options)))).Label(i18n.T("查找 Agent 模型"))
 		if menu.FocusSearch {
 			menu.FocusSearch = false
 			search.Focus()
@@ -332,7 +333,7 @@ func (d *Manager) showUsage(c *ui.Context, id string, byAgent bool, width float3
 		}
 	}
 	widgets.Row(c, headerHeight).Gap(8).Children(func() {
-		widgets.Heading(c, widgets.Periods[q.Period]+"用量")
+		widgets.Heading(c, i18n.F("%s用量", i18n.T(widgets.Periods[q.Period])))
 		ui.Spacer(c)
 		if byAgent {
 			widgets.IconButton(c, "02-Requests", "查看请求", false, func() { d.Host.Requests(q) })
@@ -411,7 +412,7 @@ func (d *Manager) agentFields(c *ui.Context, a AgentInfo, all []widgets.Item, wi
 		// Share a label column so that model names can use the rest of the pane.
 		labelWidth := float32(72)
 		for _, f := range all {
-			w, _ := c.MeasureText(0, ui.Span{Text: f.Name, Size: 13, Font: c.Theme().Font})
+			w, _ := c.MeasureText(0, ui.Span{Text: i18n.T(f.Name), Size: 13, Font: c.Theme().Font})
 			labelWidth = max(labelWidth, w+2)
 		}
 		labelWidth = min(labelWidth, width*.42)
@@ -419,7 +420,7 @@ func (d *Manager) agentFields(c *ui.Context, a AgentInfo, all []widgets.Item, wi
 			row := widgets.Row(c.Key(f.ID), 36).Gap(8)
 			d.agentTarget.reveal(c, f.Name, row)
 			row.Children(func() {
-				agentFieldLabel(c, a, f).Width(labelWidth)
+				agentFieldLabel(c, a, f, labelWidth).Width(labelWidth)
 				widgets.Flex(ui.Column(c)).Children(func() {
 					d.agentFieldControl(c, a, f, width-labelWidth-8)
 				})
@@ -434,23 +435,31 @@ func (d *Manager) agentFields(c *ui.Context, a AgentInfo, all []widgets.Item, wi
 				group := widgets.Flex(ui.Column(c.Key(f.ID))).Gap(5)
 				d.agentTarget.reveal(c, f.Name, group)
 				group.Children(func() {
-					agentFieldLabel(c, a, f).FillWidth()
-					d.agentFieldControl(c, a, f, (width+10)/float32(len(fields))-10)
+					cellWidth := (width+10)/float32(len(fields)) - 10
+					agentFieldLabel(c, a, f, cellWidth).FillWidth()
+					d.agentFieldControl(c, a, f, cellWidth)
 				})
 			}
 		})
 	}
 }
 
-func agentFieldLabel(c *ui.Context, a AgentInfo, f widgets.Item) ui.Element {
+func agentFieldLabel(c *ui.Context, a AgentInfo, f widgets.Item, width float32) ui.Element {
 	return ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
-		widgets.Tip(c, widgets.Label(c, f.Name, 13, widgets.Ink).MinWidth(0), f.Name)
+		label := widgets.Label(c, f.Name, 13, widgets.Ink).MinWidth(0)
+		tip := i18n.T(f.Name)
 		if f.ID == "model" && f.Note != "" {
 			o := a.selectedOption(f)
 			if kind := agentRouteKind(o); kind != "" && !strings.HasPrefix(widgets.NameOf(a.Choices[f.ID], f.Note), kind) {
-				widgets.Tip(c, widgets.Label(c, kind, 12, widgets.Body), agentRoute(f.Note, o))
+				route := agentRoute(f.Note, o)
+				tip += "\n" + route
+				w, _ := c.MeasureText(0, ui.Span{Text: i18n.T(f.Name), Size: 13, Font: c.Theme().Font}, ui.Span{Text: i18n.T(kind), Size: 12, Font: c.Theme().Font})
+				if w+8 <= width {
+					widgets.RawTip(c, widgets.Label(c, kind, 12, widgets.Body), route)
+				}
 			}
 		}
+		widgets.RawTip(c, label, tip)
 	})
 }
 
@@ -463,7 +472,7 @@ func (d *Manager) agentFieldControl(c *ui.Context, a AgentInfo, f widgets.Item, 
 	}
 	choose := func(value string) { d.applyChoice(a, f, value) }
 	busy := d.Saving || d.Agents.Busy
-	if !strings.Contains(f.Name, "模型") && widgets.FitsChoices(c, options, available) {
+	if f.ID != "model" && !strings.Contains(f.Name, "模型") && widgets.FitsChoices(c, options, available) {
 		widgets.ChoiceBar(c, f.Name, f.Note, options, busy, choose).AlignSelf(ui.Start)
 	} else {
 		d.agentSelect(c, f.Name, f.Note, options, a.selectedOption(f), choose).FillWidth().Disabled(busy)
@@ -485,8 +494,8 @@ func (d *Manager) assignModel(c *ui.Context, ref string) {
 	busy := d.Saving || d.Agents.Busy || d.Providers.Busy
 	// Keep the adjacent model name readable in both split and full-width rows.
 	size := func(button ui.Element, title string) {
-		width, _ := c.MeasureText(0, ui.Span{Text: title, Size: 13, Font: c.Theme().Font})
-		button.Width(width + 38).MaxWidthPercent(36)
+		width, _ := c.MeasureText(0, ui.Span{Text: i18n.T(title), Size: 13, Font: c.Theme().Font})
+		button.Width(width + 44).MaxWidthPercent(40)
 	}
 	apply := func(t modelTarget) {
 		if d.Agents.Data == cat && !d.Saving && !d.Agents.Busy && !d.Providers.Busy && t.field.Note != t.value {
@@ -497,12 +506,12 @@ func (d *Manager) assignModel(c *ui.Context, ref string) {
 	if len(targets) == 1 {
 		t := targets[0]
 		a := cat.Agents[t.agentID]
-		title := "用于 " + a.Name
+		title := i18n.F("用于 %s", a.Name)
 		active := t.value == t.field.Note
 		if active {
 			title = a.Name
 		} else if !a.Connected {
-			title = "接入 " + a.Name
+			title = i18n.F("接入 %s", a.Name)
 		}
 		button := widgets.Action(c, key, func() { apply(t) }).Height(28).Gap(5).PaddingX(6).Disabled(busy || active)
 		size(button, title)
@@ -525,7 +534,7 @@ func (d *Manager) assignModel(c *ui.Context, ref string) {
 			using = append(using, name)
 			name += "   ✓"
 		} else if !a.Connected {
-			name += "（接入并使用）"
+			name = i18n.F("%s（接入并使用）", name)
 		}
 		options = append(options, widgets.NamedValue{Value: target.agentID, Name: name})
 	}

@@ -3,6 +3,7 @@ package connections
 import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // Use the full Agents catalog, including hidden installations. Quick only
@@ -21,7 +22,7 @@ func (d *Manager) ConnectedAgents(c *ui.Context, catalog *AgentCatalog) {
 		widgets.TitleRow(row, a.Name, a.ID, func() {
 			widgets.Button(row, "预览恢复", false, func() {
 				d.previewDisconnect(a, true)
-			}).Label("预览恢复 " + a.ID).Disabled(d.Saving || stale)
+			}).Label(i18n.T("预览恢复 " + a.ID)).Disabled(d.Saving || stale)
 		})
 		if a.path != "" {
 			ui.Text(row, a.path).FillWidth().FontSize(13).TextColor(widgets.Body).Selectable().MarginBottom(10)

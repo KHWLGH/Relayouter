@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/allowance"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -421,7 +422,7 @@ func (d *Dashboard) AccountVisibility(c *ui.Context) {
 func (d *Dashboard) QuotaToolbar(c *ui.Context) {
 	widgets.Rule(c)
 	widgets.Row(c, 52).Gap(8).Children(func() {
-		search := widgets.Tip(c, widgets.Flex(widgets.SearchField(c, "搜索额度", &d.QuotaQuery, "搜索供应商、账号或套餐")).Label("搜索额度"), "搜索额度   Ctrl + F")
+		search := widgets.Tip(c, widgets.Flex(widgets.SearchField(c, "搜索额度", &d.QuotaQuery, "搜索供应商、账号或套餐")).Label(i18n.T("搜索额度")), "搜索额度   Ctrl + F")
 		search.OnChange(func() { d.QuotaScroll.Y = 0 })
 		if d.FocusQuotaSearch {
 			search.Focus()
@@ -438,24 +439,24 @@ func (d *Dashboard) QuotaToolbar(c *ui.Context) {
 		d.quotaRangeMenu(c)
 		d.AccountVisibility(c)
 		widgets.MoreMenu(c, "额度选项", func(m *ui.Menu) {
-			if m.Item("临时显示已隐藏的项目").Checked(d.ShowHiddenCards).Chosen() {
+			if m.Item(i18n.T("临时显示已隐藏的项目")).Checked(d.ShowHiddenCards).Chosen() {
 				d.toggleHiddenQuotas()
 			}
-			if m.Item("全部取消隐藏").Disabled(len(d.Options.HiddenCards)+len(d.Options.HiddenWindows) == 0).Chosen() {
+			if m.Item(i18n.T("全部取消隐藏")).Disabled(len(d.Options.HiddenCards)+len(d.Options.HiddenWindows) == 0).Chosen() {
 				d.RestoreQuotaLayout()
 			}
-			if m.Item("恢复供应商顺序").Chosen() {
+			if m.Item(i18n.T("恢复供应商顺序")).Chosen() {
 				d.Options.CardOrder = nil
 				d.SaveLayout()
 			}
 			m.Separator()
-			if m.Item("管理供应商").Chosen() {
+			if m.Item(i18n.T("管理供应商")).Chosen() {
 				d.Host.Visit("03-Providers", "")
 			}
-			if m.Item("额度设置").Chosen() {
+			if m.Item(i18n.T("额度设置")).Chosen() {
 				d.Host.OpenSettings("用量与通知")
 			}
-			if m.Item("托盘设置").Chosen() {
+			if m.Item(i18n.T("托盘设置")).Chosen() {
 				d.Host.OpenSettings("托盘")
 			}
 		})
@@ -535,54 +536,54 @@ func (d *Dashboard) Quota(c *ui.Context, width float32) {
 
 func (d *Dashboard) cardMenu(q provider.SubscriptionQuota) func(*ui.Menu) {
 	return func(m *ui.Menu) {
-		if m.Item("刷新此账号").Disabled(d.RefreshStatus(&q) != "").Chosen() {
+		if m.Item(i18n.T("刷新此账号")).Disabled(d.RefreshStatus(&q) != "").Chosen() {
 			d.FetchQuota(true, &q)
 		}
-		if m.Item("额度明细与估算").Chosen() {
+		if m.Item(i18n.T("额度明细与估算")).Chosen() {
 			d.quotaDetails(q)
 		}
 		target, canCap := d.capTargets[allowance.CardID(q)]
-		if canCap && m.Item(capTitle+"…").Disabled(d.Saving).Chosen() {
+		if canCap && m.Item(i18n.T(capTitle+"…")).Disabled(d.Saving).Chosen() {
 			d.openCaps(q, target)
 		}
-		if d.canWarm(q, time.Now()) && m.Item("立即预热此账号…").Disabled(d.QuotaLoading || d.checking || d.Saving).Chosen() {
+		if d.canWarm(q, time.Now()) && m.Item(i18n.T("立即预热此账号…")).Disabled(d.QuotaLoading || d.checking || d.Saving).Chosen() {
 			d.warmAccount(q)
 		}
-		if d.canScheduleWarm(q) && m.Item("账号预热时间…").Disabled(d.QuotaLoading || d.checking || d.Saving).Chosen() {
+		if d.canScheduleWarm(q) && m.Item(i18n.T("账号预热时间…")).Disabled(d.QuotaLoading || d.checking || d.Saving).Chosen() {
 			d.editSchedule(q, true)
 		}
 		if q.From == "" && !slices.Contains(d.TrayPrefs.Hidden, q.Provider) {
-			if m.Item("固定到托盘").Checked(d.pinIndex(q) >= 0).Disabled(d.Saving).Chosen() {
+			if m.Item(i18n.T("固定到托盘")).Checked(d.pinIndex(q) >= 0).Disabled(d.Saving).Chosen() {
 				d.togglePin(q)
 			}
 		}
-		if canReset(q) && m.Item("使用重置卡…").Disabled(d.resetBlocked(q)).Chosen() {
+		if canReset(q) && m.Item(i18n.T("使用重置卡…")).Disabled(d.resetBlocked(q)).Chosen() {
 			d.ConfirmReset(q)
 		}
-		if canSetAutoReset(q, target) && m.Item(automaticResetTitle+"…").Disabled(d.Saving).Chosen() {
+		if canSetAutoReset(q, target) && m.Item(i18n.T(automaticResetTitle+"…")).Disabled(d.Saving).Chosen() {
 			d.autoResetOptions(q, target)
 		}
 		d.checkinOptions(m, q)
-		if m.Item("查看请求").Chosen() {
+		if m.Item(i18n.T("查看请求")).Chosen() {
 			d.cardRequests(q)
 		}
-		if m.Item("管理供应商").Chosen() {
+		if m.Item(i18n.T("管理供应商")).Chosen() {
 			d.Host.OpenProvider(q.Provider)
 		}
 		m.Separator()
-		if m.Item("上移").Chosen() {
+		if m.Item(i18n.T("上移")).Chosen() {
 			d.MoveCard(q, -1)
 		}
-		if m.Item("下移").Chosen() {
+		if m.Item(i18n.T("下移")).Chosen() {
 			d.MoveCard(q, 1)
 		}
 		if d.Options.Bound[q.Provider] != "" {
-			if m.Item("独立显示").Chosen() {
+			if m.Item(i18n.T("独立显示")).Chosen() {
 				delete(d.Options.Bound, q.Provider)
 				d.SaveLayout()
 			}
 		} else if q.From == "" && len(d.Quotas) > 1 {
-			if m.Item("合并到其他卡片…").Chosen() {
+			if m.Item(i18n.T("合并到其他卡片…")).Chosen() {
 				d.bindCard(q)
 			}
 		}
@@ -592,18 +593,18 @@ func (d *Dashboard) cardMenu(q provider.SubscriptionQuota) func(*ui.Menu) {
 		if at >= 0 {
 			name = "取消隐藏"
 		}
-		if m.Item(name).Chosen() {
+		if m.Item(i18n.T(name)).Chosen() {
 			d.ToggleQuotaVisibility(key)
 		}
 		if balance, ok := d.QuotaDisplay.Balance[key]; ok {
 			balanceKey := allowance.CardID(balance)
 			idx := slices.Index(d.Options.HiddenCards, balanceKey)
-			if m.Item("显示密钥余额").Checked(idx < 0).Chosen() {
+			if m.Item(i18n.T("显示密钥余额")).Checked(idx < 0).Chosen() {
 				d.SetCardHidden(balanceKey, idx < 0)
 				d.SaveLayout()
 			}
 		}
-		if len(d.Options.HiddenCards)+len(d.Options.HiddenWindows) > 0 && m.Item("查看已隐藏的项目").Chosen() {
+		if len(d.Options.HiddenCards)+len(d.Options.HiddenWindows) > 0 && m.Item(i18n.T("查看已隐藏的项目")).Chosen() {
 			d.ShowHiddenCards = true
 			d.OpenProviderQuota("")
 		}
@@ -1026,15 +1027,15 @@ func resetLabels(w provider.QuotaWindow, now time.Time) (short, full string) {
 		return "", ""
 	}
 	remaining := w.ResetsAt.Sub(now)
-	eta := fmt.Sprintf("%d 分钟", max(1, int(remaining.Minutes())))
+	eta := i18n.F("%d 分钟", max(1, int(remaining.Minutes())))
 	if remaining >= time.Hour {
-		eta = fmt.Sprintf("%d 小时 %d 分", int(remaining.Hours()), int(remaining.Minutes())%60)
+		eta = i18n.F("%d 小时 %d 分", int(remaining.Hours()), int(remaining.Minutes())%60)
 	}
 	if remaining > 48*time.Hour {
-		eta = fmt.Sprintf("%d 天 %d 小时", int(remaining.Hours())/24, int(remaining.Hours())%24)
+		eta = i18n.F("%d 天 %d 小时", int(remaining.Hours())/24, int(remaining.Hours())%24)
 	}
-	short = eta + "后重置"
-	return short, short + "（" + w.ResetsAt.In(widgets.DisplayZone()).Format("01/02 15:04") + "）"
+	short = i18n.F("%s后重置", eta)
+	return short, i18n.F("%s（%s）", short, w.ResetsAt.In(widgets.DisplayZone()).Format("01/02 15:04"))
 }
 
 // A window's elapsed time is independent of the provider's own marker.
@@ -1051,7 +1052,7 @@ func (d *Dashboard) quotaPercentage(c *ui.Context, key string, w provider.QuotaW
 		tip = "点击切换为剩余额度"
 	}
 	if elapsed >= 0 {
-		tip += fmt.Sprintf("\n周期已过 %.0f%%，已用 %.1f%%", elapsed, w.Used)
+		tip += i18n.F("\n周期已过 %.0f%%，已用 %.1f%%", elapsed, w.Used)
 	}
 	widgets.Tip(c, widgets.Action(c, "切换额度口径 "+key+" "+w.LineName(), func() {
 		d.setQuotaUsed(!d.Options.QuotaUsed)
@@ -1091,7 +1092,7 @@ func (d *Dashboard) windowMeter(c *ui.Context, key string, w provider.QuotaWindo
 		widgets.Tip(c, widgets.Label(c, note, 13, widgets.Body).Height(meterNoteHeight), note)
 	}
 	if w.CanPace && elapsed >= 0 && share >= 0 {
-		widgets.Label(c, fmt.Sprintf("周期已过 %.0f%%，已用 %.1f%%", elapsed, w.Used), 13, widgets.Body).Height(meterNoteHeight)
+		widgets.Label(c, i18n.F("周期已过 %.0f%%，已用 %.1f%%", elapsed, w.Used), 13, widgets.Body).Height(meterNoteHeight)
 	}
 }
 

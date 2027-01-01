@@ -15,6 +15,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 var gatewayTiers = []widgets.NamedValue{
@@ -49,7 +50,7 @@ func (d *Manager) gatewayRequestSettings(c *ui.Context, k Caller) {
 		if k.NoQueue {
 			mode = "超出拒绝"
 		}
-		requests = fmt.Sprintf("%d 个，%s", k.MaxConcurrency, mode)
+		requests = i18n.F("%d 个，%s", k.MaxConcurrency, i18n.T(mode))
 	}
 	widgets.LinkRow(c, "并发限制", requests, func() {
 		d.editKeyNumber(k, "concurrency-key", "同时进行的请求数", k.MaxConcurrency, access.MaxKeyConcurrency,
@@ -61,7 +62,7 @@ func (d *Manager) gatewayRequestSettings(c *ui.Context, k Caller) {
 	}
 	widgets.LinkRow(c, "会话并发", sessions, func() {
 		d.editKeyNumber(k, "sessions-key", "同时活跃的会话数", k.MaxSessions, access.MaxKeySessions,
-			fmt.Sprintf("最近 %.0f 分钟有请求的会话计为活跃。达到上限时仅拒绝新会话，0 为不限。", access.SessionIdle.Minutes()))
+			i18n.F("最近 %.0f 分钟有请求的会话计为活跃。达到上限时仅拒绝新会话，0 为不限。", access.SessionIdle.Minutes()))
 	})
 	effort := "跟随请求"
 	if k.EffortMin != "" || k.EffortMax != "" {
@@ -160,7 +161,7 @@ func (d *Manager) keySetting(c *ui.Context, title, value string, options []widge
 		widgets.Flex(widgets.SelectValue(c, title, value, options, change)).Disabled(d.Saving || d.Gate.Busy)
 	})
 	if hint != "" {
-		ui.Text(c, hint).FillWidth().Font(c.Theme().Font).FontSize(13).LineHeight(1.45).TextColor(widgets.Body).PaddingX(6).MarginBottom(8)
+		ui.Text(c, i18n.T(hint)).FillWidth().Font(c.Theme().Font).FontSize(13).LineHeight(1.45).TextColor(widgets.Body).PaddingX(6).MarginBottom(8)
 	}
 	widgets.Rule(c)
 }
@@ -180,7 +181,7 @@ func (d *Manager) editKeyNumber(k Caller, action, title string, current, maximum
 	}, Body: func(c *ui.Context) {
 		k.sharedNote(c)
 		widgets.Paragraph(c, help)
-		widgets.Input(c, title, fmt.Sprintf("0 至 %d", maximum), &count).Label("输入" + title)
+		widgets.Input(c, title, fmt.Sprintf("0 至 %d", maximum), &count).Label(i18n.T("输入" + title))
 		if action == "concurrency-key" {
 			widgets.Checked(c, "超过限制时直接拒绝", &skip)
 		}

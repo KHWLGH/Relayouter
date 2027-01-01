@@ -9,6 +9,7 @@ import (
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -214,37 +215,37 @@ func (d *Explorer) filterRow(kind string, r stats.Request) {
 }
 
 func (d *Explorer) rowMenu(m *ui.Menu, i int, r stats.Request) {
-	if m.Item("请求详情").Chosen() {
+	if m.Item(i18n.T("请求详情")).Chosen() {
 		d.inspectRow(i, r)
 	}
-	if !r.Remote && r.Route > 0 && m.Item("打开请求路由").Chosen() {
+	if !r.Remote && r.Route > 0 && m.Item(i18n.T("打开请求路由")).Chosen() {
 		d.Selected = i
 		d.Host.OpenRoute(r)
 	}
-	if d.canReadSession(r) && m.Item("阅读会话").Chosen() {
+	if d.canReadSession(r) && m.Item(i18n.T("阅读会话")).Chosen() {
 		d.Selected = i
 		d.Host.OpenConversation(r.Session)
 	}
-	if !r.Remote && (r.Route > 0 || r.Session != "") && m.Item("查看上下文").Chosen() {
+	if !r.Remote && (r.Route > 0 || r.Session != "") && m.Item(i18n.T("查看上下文")).Chosen() {
 		d.Selected = i
 		d.Host.OpenRequestContext(r)
 	}
-	if hasLocalContent(r) && m.Item("本次输入与输出").Chosen() {
+	if hasLocalContent(r) && m.Item(i18n.T("本次输入与输出")).Chosen() {
 		d.Selected = i
 		d.Host.OpenRequestContent(r)
 	}
-	if !r.Remote && r.Route > 0 && m.Item("请求与响应").Chosen() {
+	if !r.Remote && r.Route > 0 && m.Item(i18n.T("请求与响应")).Chosen() {
 		d.Selected = i
 		d.Host.OpenRequestWire(r)
 	}
-	if r.Computer != "" && m.Item("同一设备的请求").Chosen() {
+	if r.Computer != "" && m.Item(i18n.T("同一设备的请求")).Chosen() {
 		q := d.Query.TimeRange()
 		q.Computer = r.Computer
 		d.Host.Requests(q)
 	}
 	m.Separator()
 	for _, target := range []struct{ name, value string }{{"模型", r.Model}, {"供应商", r.Provider}, {"Agent", r.Agent}} {
-		if target.value != "" && m.Item("筛选"+target.name+"  "+target.value).Chosen() {
+		if target.value != "" && m.Item(i18n.F("筛选%s", i18n.T(target.name))+"  "+target.value).Chosen() {
 			d.filterRow(target.name, r)
 		}
 	}
@@ -284,7 +285,7 @@ func (d *Explorer) peekBar(c *ui.Context, r stats.Request) {
 				widgets.Button(c, "阅读会话", false, func() { d.Host.OpenConversation(r.Session) })
 			}
 			if !r.Remote && (r.Route > 0 || r.Session != "") {
-				widgets.Button(c, "上下文", false, func() { d.Host.OpenRequestContext(r) }).Label("速览上下文")
+				widgets.Button(c, "上下文", false, func() { d.Host.OpenRequestContext(r) }).Label(i18n.T("速览上下文"))
 			}
 			widgets.Tip(c, widgets.Button(c, "请求详情", true, func() { d.inspectRow(d.Selected, r) }), "打开请求详情   Enter")
 		})

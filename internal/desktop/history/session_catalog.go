@@ -10,6 +10,7 @@ import (
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // A session id is a digest, so these headings cannot alias a real row.
@@ -129,7 +130,7 @@ func (d *Browser) bookPane(c *ui.Context, book *Conversations, width float32, op
 	ui.Row(c.Key("会话或项目")).FillWidth().MinHeight(0).Grow(1).Basis(0).AlignItems(ui.Stretch).Gap(widgets.PaneGap(d.ContentWidth)).Children(func() {
 		chosen := ""
 		ui.Column(c).Width(width).PaddingTop(9).PaddingBottom(6).Gap(6).Children(func() {
-			d.bookFilters(c, book)
+			d.bookFilters(c, book, width)
 			rows := d.BookRows(book)
 			visible := d.catalogRows(book, rows)
 			if len(book.tree.family.Roots) > 0 {
@@ -260,10 +261,10 @@ func (d *Browser) bookEntry(c *ui.Context, book *Conversations, e widgets.Item, 
 		children = 0
 	}
 	menu := func(m *ui.Menu) {
-		if m.Item("打开会话").Chosen() {
+		if m.Item(i18n.T("打开会话")).Chosen() {
 			open()
 		}
-		if book.related(e.ID) && m.Item("会话关系").Chosen() {
+		if book.related(e.ID) && m.Item(i18n.T("会话关系")).Chosen() {
 			d.browseRelations(book, e.ID)
 		}
 		d.conversationMenu(m, s, tags)
@@ -276,7 +277,7 @@ func (d *Browser) bookEntry(c *ui.Context, book *Conversations, e widgets.Item, 
 		treeGuides(c, t.depth[e.ID], height)
 		if d.BookSelection != nil {
 			on := d.BookSelection[e.ID]
-			ui.Checkbox(c.Key("选中 "+e.ID), &on, "").Height(30).Label("选中 " + e.ID).OnChange(func() {
+			ui.Checkbox(c.Key("选中 "+e.ID), &on, "").Height(30).Label(i18n.T("选中 " + e.ID)).OnChange(func() {
 				d.selectBookRow(visible, e.ID, on, c.Modifiers()&ui.Shift != 0)
 			})
 		}
@@ -313,7 +314,7 @@ func (d *Browser) bookEntry(c *ui.Context, book *Conversations, e widgets.Item, 
 				}
 				if book.older[e.ID] && !other && d.Phrase != "" && !s.Last.IsZero() {
 					widgets.Row(c, 19).Gap(5).Children(func() {
-						widgets.Tip(c, widgets.Flex(widgets.Label(c, e.Name, 14, widgets.Ink).FontWeight(640)), e.Name)
+						widgets.RawTip(c, widgets.Flex(widgets.RawLabel(c, e.Name, 14, widgets.Ink).FontWeight(640)), e.Name)
 						date := widgets.SessionLast(s.Last)
 						if d.ContentWidth < 700 {
 							date = "较早"
@@ -321,7 +322,7 @@ func (d *Browser) bookEntry(c *ui.Context, book *Conversations, e widgets.Item, 
 						widgets.Tip(c, widgets.Label(c, date, 12, widgets.Body), "搜索补入的较早会话\n"+s.Last.In(widgets.DisplayZone()).Format("2006/01/02 15:04"))
 					})
 				} else {
-					widgets.Tip(c, widgets.Label(c, e.Name, 14, widgets.Ink).FontWeight(640), e.Name)
+					widgets.RawTip(c, widgets.RawLabel(c, e.Name, 14, widgets.Ink).FontWeight(640), e.Name)
 				}
 				if h, hit := d.bookHit(e.ID); hit && h.Match != "" {
 					before := []rune(h.Before)
@@ -390,13 +391,13 @@ func (d *Browser) bookFooter(c *ui.Context, book *Conversations, rows, visible [
 			})
 		} else {
 			count := book.tree.conversations
-			widgets.Tip(c, widgets.Flex(widgets.Label(c, fmt.Sprintf("%s 个会话", widgets.Number(count)), 13, widgets.Body)), fmt.Sprintf("共 %d 条记录，含 %d 个独立子 Agent", len(rows), len(rows)-count))
+			widgets.Tip(c, widgets.Flex(widgets.Label(c, widgets.Number(count)+" 个会话", 13, widgets.Body)), fmt.Sprintf("共 %d 条记录，含 %d 个独立子 Agent", len(rows), len(rows)-count))
 		}
 		if book.tree.grouped && len(book.tree.projects) > 0 {
 			d.projectToggle(c, book)
 		}
 		if len(book.Marked.Counts()) > 0 {
-			widgets.Tip(c, ui.ButtonBase(c.Key("按标签筛选")).Size(29, 31).Label("按标签筛选"), "按标签筛选").Cursor(ui.CursorPointer).PopoverMenuButton(func(m *ui.Menu) {
+			widgets.Tip(c, ui.ButtonBase(c.Key("按标签筛选")).Size(29, 31).Label(i18n.T("按标签筛选")), "按标签筛选").Cursor(ui.CursorPointer).PopoverMenuButton(func(m *ui.Menu) {
 				for _, tag := range book.Marked.Counts() {
 					on := d.sessionLabel == tag.Name
 					if m.Item(tag.Name).Checked(on).Chosen() {
@@ -466,14 +467,14 @@ func (d *Browser) tokenSelectionMenu(c *ui.Context, book *Conversations, rows []
 	if d.smallPick.limit > 0 {
 		label = fmt.Sprintf("低于 %dk Token", d.smallPick.limit/1000)
 	}
-	widgets.Tip(c, ui.ButtonBase(c.Key("按 Token 选择会话")).Label("按 Token 选择会话").FillWidth().Height(27).Gap(5),
+	widgets.Tip(c, ui.ButtonBase(c.Key("按 Token 选择会话")).Label(i18n.T("按 Token 选择会话")).FillWidth().Height(27).Gap(5),
 		"选择筛选范围内低于指定用量的会话，跳过正在生成和最近一分钟活跃的会话").Cursor(ui.CursorPointer).PopoverMenuButton(func(m *ui.Menu) {
 		matches := d.smallSessions(book, rows, time.Now())
 		for i, limit := range smallLimits {
 			pick := smallSelection{limit, d.Options.WithCache}
 			ids := matches[i]
 			title := fmt.Sprintf("低于 %dk Token  %d 个会话", limit/1000, len(ids))
-			if m.Item(title).Checked(pick == d.smallPick).Chosen() {
+			if m.Item(i18n.T(title)).Checked(pick == d.smallPick).Chosen() {
 				d.BookSelection = make(map[string]bool, len(ids))
 				for _, id := range ids {
 					d.BookSelection[id] = true
@@ -503,7 +504,7 @@ func (d *Browser) bookBulk(c *ui.Context, book *Conversations, rows []widgets.It
 	d.tokenSelectionMenu(c, book, rows)
 	widgets.Row(c, 32).Gap(3).Children(func() {
 		all := len(rows) > 0 && len(d.BookSelection) == len(rows)
-		widgets.Tip(c, ui.Checkbox(c.Key("全选会话"), &all, widgets.Number(len(d.BookSelection))).Height(28).Label("全选会话"), "全选当前筛选结果").OnChange(func() {
+		widgets.Tip(c, ui.Checkbox(c.Key("全选会话"), &all, widgets.Number(len(d.BookSelection))).Height(28).Label(i18n.T("全选会话")), "全选当前筛选结果").OnChange(func() {
 			clear(d.BookSelection)
 			d.selectionAnchor = ""
 			d.smallPick = smallSelection{}

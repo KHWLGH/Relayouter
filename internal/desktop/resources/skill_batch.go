@@ -4,13 +4,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
-	"fmt"
 	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 const (
@@ -157,10 +157,10 @@ func (lib *ResourceLibrary) changeSkillsInOrder(ctx context.Context, action stri
 		if len(done) == 0 {
 			return "", err
 		}
-		return fmt.Sprintf("%s已中止，已完成 %d / %d 项　%s\n处理「%s」时遇到问题　%s",
-			action, len(done), len(targets), strings.Join(done, "、"), target.name, core.ErrorText(err)), nil
+		return i18n.F("%s已中止，已完成 %d / %d 项　%s\n处理「%s」时遇到问题　%s",
+			i18n.T(action), len(done), len(targets), strings.Join(done, "、"), target.name, core.ErrorText(err)), nil
 	}
-	return fmt.Sprintf("%s完成，共 %d 项　%s", action, len(done), strings.Join(done, "、")), nil
+	return i18n.F("%s完成，共 %d 项　%s", i18n.T(action), len(done), strings.Join(done, "、")), nil
 }
 
 func (lib *ResourceLibrary) changeOneSkill(ctx context.Context, action string, target skillBatchTarget) error {

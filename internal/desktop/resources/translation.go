@@ -17,18 +17,24 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/modelchoices"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 )
 
 // Keep presentation separate from the stored definition and from the
 // installation preview. Magpie caches translations by original text.
 type translations struct {
+	lang     string
 	byText   map[string]string
 	original bool
 }
 
+func (t translations) available() bool {
+	return len(t.byText) > 0 && t.lang == i18n.Lang()
+}
+
 func (t translations) show(text string) string {
-	if !t.original {
+	if !t.original && t.available() {
 		if translated := t.byText[text]; translated != "" {
 			return translated
 		}
@@ -131,6 +137,7 @@ func translationDestination(installed bool) (translationTarget, error) {
 }
 
 type translationPlan struct {
+	lang      string
 	target    translationTarget
 	installed bool
 	items     []library.TranslateItem
@@ -140,14 +147,14 @@ type translationPlan struct {
 
 func prepareTranslation(installed bool, items []library.TranslateItem) (translationPlan, error) {
 	target, err := translationDestination(installed)
-	p := translationPlan{installed: installed, target: target, cached: map[string]string{}}
+	p := translationPlan{lang: i18n.Lang(), installed: installed, target: target, cached: map[string]string{}}
 	if err != nil || target.reason != "" {
 		return p, err
 	}
 	seen := map[string]bool{}
-	cached := library.TranslatedAbouts("zh", items)
+	cached := library.TranslatedAbouts(p.lang, items)
 	for i, item := range items {
-		if seen[item.Text] || !library.NeedsTranslation("zh", item.Text) {
+		if seen[item.Text] || !library.NeedsTranslation(p.lang, item.Text) {
 			continue
 		}
 		seen[item.Text] = true
@@ -173,7 +180,7 @@ func (p translationPlan) run(ctx context.Context, client magpieapi.Client, gw *g
 	if err != nil {
 		return nil, err
 	}
-	if now != p.target || now.reason != "" {
+	if now != p.target || now.reason != "" || p.lang != i18n.Lang() {
 		return nil, core.ErrChanged
 	}
 	out := maps.Clone(p.cached)
@@ -184,7 +191,7 @@ func (p translationPlan) run(ctx context.Context, client magpieapi.Client, gw *g
 		Texts           []string
 		Off, Unanswered bool
 	}
-	if err := client.ModelJob(ctx, gw, "library/market/translate", map[string]any{"lang": "zh", "installed": p.installed, "items": p.items}, &response); err != nil {
+	if err := client.ModelJob(ctx, gw, "library/market/translate", map[string]any{"lang": p.lang, "installed": p.installed, "items": p.items}, &response); err != nil {
 		return nil, err
 	}
 	if response.Off || response.Unanswered {
@@ -253,13 +260,13 @@ func (d *Library) translateDescriptions(view *translations, installed bool, item
 			}
 			widgets.KeyValue(c, "目标模型", p.target.model)
 			if p.target.source != "" {
-				widgets.Paragraph(c, p.target.source)
+				widgets.RawParagraph(c, p.target.source)
 			}
 			text := "市场条目的名称与简介"
 			if installed {
 				text = "已安装技能的简介正文，不包含技能名称和文件内容"
 			}
-			widgets.Paragraph(c, fmt.Sprintf("本次将发送 %d 条%s，可能产生模型费用。原文和配置会保留。", n, text))
+			widgets.Paragraph(c, i18n.F("本次将发送 %d 条%s，可能产生模型费用。原文和配置会保留。", n, i18n.T(text)))
 			if p.more {
 				widgets.Paragraph(c, "本次最多翻译 40 条，完成后可再次点击翻译剩余简介。")
 			}
@@ -268,7 +275,7 @@ func (d *Library) translateDescriptions(view *translations, installed bool, item
 				if item.Name != "" {
 					widgets.SectionLabel(c, item.Name)
 				}
-				widgets.Paragraph(c, item.Text)
+				widgets.RawParagraph(c, item.Text)
 			}
 		}, Progress: func(c *ui.Context) {
 			widgets.Paragraph(c, "正在翻译简介，已发送的请求可能仍会完成并产生费用。")
@@ -292,8 +299,11 @@ func (d *Library) translateDescriptions(view *translations, installed bool, item
 			}
 			return fmt.Sprintf("已显示 %d / %d 条译文", len(result), n+cached), nil
 		}, Success: func(message string) {
-			if view.byText == nil {
-				view.byText = map[string]string{}
+			if p.lang != i18n.Lang() {
+				return
+			}
+			if view.byText == nil || view.lang != p.lang {
+				*view = translations{lang: p.lang, byText: map[string]string{}}
 			}
 			maps.Copy(view.byText, result)
 			view.original = false

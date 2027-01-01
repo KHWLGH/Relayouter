@@ -8,6 +8,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/backend"
 	"github.com/yetone/magpie/relayouter/internal/desktop/preferences"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // Machine preferences keep their original storage and side effects while
@@ -19,7 +20,7 @@ func (d *desktop) LocalSetting(c *ui.Context, field preferences.Preference) {
 			widgets.Flex(widgets.Label(c, field.Title, 14, widgets.Ink))
 			ui.Row(c).Width(widgets.SettingControlWidth).AlignItems(ui.Center).Gap(5).Children(func() {
 				widgets.Tip(c, widgets.Button(c, "−", false, func() { d.stepZoom(-1) }).Size(28, 30).PaddingX(4).Disabled(d.zoomPercent == zoomSteps[0]), "缩小   Ctrl −")
-				widgets.Tip(c, ui.ButtonBase(c.Key(field.Title)).Label(field.Title).Size(64, 30).Border(1, widgets.Line).Radius(widgets.Tokens.Sizes.CornerRadius).Cursor(ui.CursorPointer),
+				widgets.Tip(c, ui.ButtonBase(c.Key(field.Title)).Label(i18n.T(field.Title)).Size(64, 30).Border(1, widgets.Line).Radius(widgets.Tokens.Sizes.CornerRadius).Cursor(ui.CursorPointer),
 					"选择缩放比例   Ctrl + / − / 0").PopoverMenuButton(d.zoomMenu).Children(func() {
 					widgets.Label(c, fmt.Sprintf("%d%%  ⌄", d.zoomPercent), 13, widgets.Ink)
 				})
@@ -64,7 +65,7 @@ func (d *desktop) LocalSetting(c *ui.Context, field preferences.Preference) {
 			d.PauseResourceSync.Store(!enabled)
 			d.SavePreferences()
 		})
-		ui.Text(c, "内置网关在 WSL 唤醒或工作树变化时同步全库分配，每天发布记忆摘要。").FontSize(13).TextColor(widgets.Body).FillWidth().MarginY(8).PaddingX(widgets.SettingInset)
+		ui.Text(c, i18n.T("内置网关在 WSL 唤醒或工作树变化时同步全库分配，每天发布记忆摘要。")).FontSize(13).TextColor(widgets.Body).FillWidth().MarginY(8).PaddingX(widgets.SettingInset)
 	case "refreshEvery":
 		widgets.SettingRow(c).Children(func() {
 			widgets.Flex(widgets.Label(c, field.Title, 14, widgets.Ink))
@@ -91,5 +92,5 @@ func (d *desktop) codexRestartSetting(c *ui.Context, title string) {
 	} else if d.allowCodexRestart {
 		hint = "接入或断开时，内置网关可能重启本机其他配置目录的 Codex 后台服务。"
 	}
-	ui.Text(c, hint).FontSize(13).TextColor(widgets.Body).FillWidth().MarginY(8).PaddingX(widgets.SettingInset)
+	ui.Text(c, i18n.T(hint)).FontSize(13).TextColor(widgets.Body).FillWidth().MarginY(8).PaddingX(widgets.SettingInset)
 }

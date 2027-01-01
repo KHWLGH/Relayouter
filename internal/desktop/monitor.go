@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/relayouter/internal/desktop/history"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 var refreshChoices = []widgets.NamedValue{
@@ -32,12 +33,19 @@ func (d *desktop) setRefreshEvery(id string) {
 }
 
 func (d *desktop) refreshMenu(m *ui.Menu) {
-	m.Item("自动刷新间隔").Disabled(true)
+	m.Item(i18n.T("自动刷新间隔")).Disabled(true)
 	for _, v := range refreshChoices {
-		if m.Item(v.Name).Radio(v.Value == widgets.Fallback(d.Options.RefreshEvery, "5")).Chosen() {
+		if m.Item(refreshName(v.Name)).Radio(v.Value == widgets.Fallback(d.Options.RefreshEvery, "5")).Chosen() {
 			d.setRefreshEvery(v.Value)
 		}
 	}
+}
+
+func refreshName(name string) string {
+	if name == "关闭" && i18n.Lang() != "zh" {
+		return i18n.T("关闭自动刷新")
+	}
+	return i18n.T(name)
 }
 
 func (d *desktop) refreshControls(c *ui.Context) {
@@ -64,12 +72,12 @@ func (d *desktop) refreshControls(c *ui.Context) {
 			updated = d.Page.Updated
 		}
 	}
-	tip += "   F5"
+	tip = i18n.T(tip) + "   F5"
 	if !updated.IsZero() {
-		tip += "\n上次更新 " + updated.Local().Format("01/02 15:04:05")
+		tip += "\n" + i18n.T("上次更新") + " " + updated.Local().Format("01/02 15:04:05")
 	}
 	if busy {
-		tip = "正在刷新…\n" + tip
+		tip = i18n.T("正在刷新…") + "\n" + tip
 	}
 	widgets.Tip(c, widgets.Action(c, name, d.Reload).Size(28, 26), tip).PopoverMenu(d.refreshMenu).Children(func() {
 		color := widgets.Body
@@ -79,8 +87,8 @@ func (d *desktop) refreshControls(c *ui.Context) {
 		widgets.Icon(c, "refresh", 15, color)
 	})
 	choice := widgets.NameOf(refreshChoices, widgets.Fallback(d.Options.RefreshEvery, "5"))
-	widgets.Tip(c, ui.ButtonBase(c.Key("用量刷新间隔")).Label("用量刷新间隔").Height(26).PaddingX(4).Gap(4).Cursor(ui.CursorPointer), "更改自动刷新间隔").PopoverMenuButton(d.refreshMenu).Children(func() {
-		widgets.Label(c, choice, 13, widgets.Body)
+	widgets.Tip(c, ui.ButtonBase(c.Key("用量刷新间隔")).Label(i18n.T("用量刷新间隔")).Height(26).PaddingX(4).Gap(4).Cursor(ui.CursorPointer), "更改自动刷新间隔").PopoverMenuButton(d.refreshMenu).Children(func() {
+		widgets.RawLabel(c, refreshName(choice), 13, widgets.Body)
 		ui.Icon(c, widgets.DownIcon).Size(12, 12).TextColor(widgets.Body)
 	})
 	ui.Box(c).Size(1, 13).Background(widgets.Line).MarginX(9)

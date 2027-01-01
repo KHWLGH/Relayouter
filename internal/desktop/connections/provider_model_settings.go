@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func (p ProviderInfo) selectedModel(ctx context.Context, id string) (*provider.Provider, error) {
@@ -74,7 +75,7 @@ func (d *Manager) modelMapping(p ProviderInfo, m widgets.Item) {
 				if sent != original {
 					widgets.KeyValue(c, "当前请求 ID", sent)
 				}
-				widgets.Input(c, "本地模型 ID", original, &value).Label("输入本地模型 ID")
+				widgets.Input(c, "本地模型 ID", original, &value).Label(i18n.T("输入本地模型 ID"))
 				widgets.KeyValue(c, "网关模型 ID", p.ID+"/"+widgets.Fallback(strings.TrimSpace(value), original))
 				widgets.Paragraph(c, "Agent、路由组、网关密钥和用量记录使用本地 ID。保存后会迁移相关引用，向供应商请求时沿用原有映射。留空恢复原始 ID。")
 				if len(p.patterns) != 0 {
@@ -263,7 +264,7 @@ func (d *Manager) modelReasoning(p ProviderInfo, m widgets.Item) {
 				}
 				for _, level := range levels {
 					on := kept[level]
-					ui.Checkbox(c.Key(level), &on, level).Height(35).Label("推理等级 " + level).OnChange(func() { kept[level] = on })
+					ui.Checkbox(c.Key(level), &on, level).Height(35).Label(i18n.T("推理等级 " + level)).OnChange(func() { kept[level] = on })
 				}
 			default:
 				if known {

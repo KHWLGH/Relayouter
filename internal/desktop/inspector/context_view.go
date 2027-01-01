@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -125,7 +126,7 @@ func (d *Inspector) ContextToolbar(c *ui.Context) {
 	}
 	widgets.Rule(c)
 	widgets.Row(c, 46).Gap(6).Children(func() {
-		field := widgets.Tip(c, widgets.Flex(widgets.SearchField(c, "搜索上下文会话", &d.ContextQuery, "搜索会话、模型或 ID")).Label("搜索上下文会话"), "查找会话窗口   Ctrl + F")
+		field := widgets.Tip(c, widgets.Flex(widgets.SearchField(c, "搜索上下文会话", &d.ContextQuery, "搜索会话、模型或 ID")).Label(i18n.T("搜索上下文会话")), "查找会话窗口   Ctrl + F")
 		if d.FocusContextSearch {
 			field.Focus()
 			d.FocusContextSearch = false
@@ -212,10 +213,10 @@ func (d *Inspector) contextProfile(c *ui.Context, a *ContextAgent, open, hasSess
 					d.ExpandedProfile = a.Agent
 				}
 			})).Height(56).PaddingX(3).Gap(9), "查看典型提示词、启动基线、增长和缓存").PopoverMenu(func(m *ui.Menu) {
-				if hasSessions && m.Item("只看 "+name+" 的会话窗口").Chosen() {
+				if hasSessions && m.Item(i18n.T("只看 "+name+" 的会话窗口")).Chosen() {
 					filterSessions()
 				}
-				if m.Item("查看请求").Chosen() {
+				if m.Item(i18n.T("查看请求")).Chosen() {
 					period := map[int]usage.Period{1: usage.Today, 7: usage.Week, 30: usage.Month}[d.ContextDays()]
 					d.Host.Requests(stats.Query{Period: period, Agent: a.Agent, Source: usage.SourceGateway})
 				}
@@ -297,7 +298,7 @@ func (d *Inspector) contextProfile(c *ui.Context, a *ContextAgent, open, hasSess
 				models[i] = m[strings.LastIndex(m, "/")+1:]
 			}
 			widgets.Tip(c, widgets.Flex(widgets.Label(c, strings.Join(models, "   /   "), 14, widgets.Ink)), strings.Join(a.Models, "\n"))
-			facts := fmt.Sprintf("MCP %s，压缩 %d 次，失败 %d / %d", widgets.ShortNum(a.MCP), a.Compacts, a.Errors, a.Calls)
+			facts := i18n.F("MCP %s，压缩 %d 次，失败 %d / %d", widgets.ShortNum(a.MCP), a.Compacts, a.Errors, a.Calls)
 			if a.PeakFill > 0 {
 				facts = "峰值 " + widgets.Pct(a.PeakFill) + "  " + facts
 			}
@@ -454,19 +455,19 @@ func (d *Inspector) contextSessions(c *ui.Context, list *contextResults, width f
 		widgets.Row(c, 76).Gap(8).Children(func() {
 			b := widgets.Flex(widgets.Action(c, "会话时间线 "+id, openWindow)).Height(64).PaddingX(10)
 			b.PopoverMenu(func(m *ui.Menu) {
-				if m.Item("打开完整时间线").Chosen() {
+				if m.Item(i18n.T("打开完整时间线")).Chosen() {
 					openWindow()
 				}
-				if m.Item("缓存诊断").Chosen() {
+				if m.Item(i18n.T("缓存诊断")).Chosen() {
 					d.OpenSessionCache(d.Host.SessionHashesFor(s.Agent, s.Key), title)
 				}
-				if !d.DisabledPages.Sessions && m.Item("阅读会话").Chosen() {
+				if !d.DisabledPages.Sessions && m.Item(i18n.T("阅读会话")).Chosen() {
 					read()
 				}
-				if m.Item("查看请求").Chosen() {
+				if m.Item(i18n.T("查看请求")).Chosen() {
 					viewRequests()
 				}
-				if m.Item("复制会话 ID").Chosen() {
+				if m.Item(i18n.T("复制会话 ID")).Chosen() {
 					d.CopyText(s.Key)
 				}
 			}).Children(func() {

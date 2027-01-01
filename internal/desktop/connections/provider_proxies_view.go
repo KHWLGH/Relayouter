@@ -12,6 +12,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 var proxyModes = []widgets.NamedValue{
@@ -63,23 +64,23 @@ func (d *Manager) proxyListRow(c *ui.Context, rows []proxyRow, row proxyRow) {
 	widgets.Row(c, 42).Gap(6).Children(func() {
 		summary := row.protocol
 		if len(row.members) > 0 {
-			summary = fmt.Sprintf("%d 个代理，%s", len(row.members), widgets.NameOf(proxyModes, row.mode))
+			summary = i18n.F("%d 个代理，%s", len(row.members), widgets.NameOf(proxyModes, row.mode))
 		}
 		widgets.Flex(widgets.Label(c, row.label(), 14, widgets.Ink)).FontWeight(600)
 		widgets.Label(c, summary, 13, widgets.Body)
 		widgets.Button(c, "编辑", false, func() {
 			d.proxyForm(rows, editProxyDraft(row), false)
-		}).Label("编辑代理 " + row.label())
+		}).Label(i18n.T("编辑代理 " + row.label()))
 		widgets.Button(c, "删除", false, func() {
 			d.proxyForm(rows, editProxyDraft(row), true)
-		}).Label("删除代理 " + row.label()).Disabled(row.uses != "")
+		}).Label(i18n.T("删除代理 " + row.label())).Disabled(row.uses != "")
 	})
 	if row.uses != "" {
 		providerHint(c, "引用位置包括 "+row.uses)
 	}
 	if len(row.models) != 0 {
 		widgets.Row(c.Key("models "+row.id), 42).Children(func() {
-			widgets.Button(c, "管理模型引用", false, func() { d.proxyModelReferences(row) }).Label("模型引用 " + row.label())
+			widgets.Button(c, "管理模型引用", false, func() { d.proxyModelReferences(row) }).Label(i18n.T("模型引用 " + row.label()))
 		})
 	}
 }
@@ -94,7 +95,7 @@ func (d *Manager) proxyModelReferences(row proxyRow) {
 			if strings.Contains(name, "://") || strings.ContainsAny(name, "@?#") {
 				name = fmt.Sprintf("已隐藏名称的模型 %d", i+1)
 			}
-			widgets.Tip(c, ui.Checkbox(c.Key(i), &selected[i], name).Label("解除 "+name).FillWidth().Height(40), name)
+			widgets.Tip(c, ui.Checkbox(c.Key(i), &selected[i], name).Label(i18n.T("解除 "+name)).FillWidth().Height(40), name)
 		}).FillWidth().PaddingRight(widgets.ScrollGutter).Height(float32(min(len(row.models), 6) * 40))
 	}, Apply: func(ctx context.Context) (string, error) {
 		return "", row.clearModelProxies(ctx, selected)
@@ -183,9 +184,9 @@ func (v *proxyDraft) proxyFields(c *ui.Context) {
 			if v.address.replace {
 				widgets.Button(c, "撤销", false, func() {
 					v.address, v.key = providerValue{}, providerValue{}
-				}).Label("撤销更换代理地址")
+				}).Label(i18n.T("撤销更换代理地址"))
 			} else {
-				widgets.Button(c, "更换", false, func() { v.address.replace = true }).Label("更换代理地址")
+				widgets.Button(c, "更换", false, func() { v.address.replace = true }).Label(i18n.T("更换代理地址"))
 			}
 		})
 	}
@@ -242,13 +243,13 @@ func (v *proxyDraft) groupFields(c *ui.Context, rows []proxyRow) {
 			widgets.Flex(widgets.Label(member, name, 14, widgets.Ink))
 			widgets.Button(member, "上移", false, func() {
 				v.members[i-1], v.members[i] = v.members[i], v.members[i-1]
-			}).Label("上移 " + name).Disabled(i == 0)
+			}).Label(i18n.T("上移 " + name)).Disabled(i == 0)
 			widgets.Button(member, "下移", false, func() {
 				v.members[i], v.members[i+1] = v.members[i+1], v.members[i]
-			}).Label("下移 " + name).Disabled(i == len(v.members)-1)
+			}).Label(i18n.T("下移 " + name)).Disabled(i == len(v.members)-1)
 			widgets.Button(member, "移除", false, func() {
 				v.members = slices.Delete(v.members, i, i+1)
-			}).Label("移除 " + name)
+			}).Label(i18n.T("移除 " + name))
 		})
 	}
 }

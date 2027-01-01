@@ -15,6 +15,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -388,7 +389,7 @@ func (e *keyScope) view(c *ui.Context) {
 		info = "指定了账号的供应商默认开放其全部模型，可在这里缩小范围"
 	}
 	widgets.Row(c, 45).Gap(8).Children(func() {
-		input := widgets.Flex(widgets.SearchField(c, "搜索授权范围", &e.query, hint)).Label("搜索授权范围").OnChange(e.filter)
+		input := widgets.Flex(widgets.SearchField(c, "搜索授权范围", &e.query, hint)).Label(i18n.T("搜索授权范围")).OnChange(e.filter)
 		if c.Shortcut(ui.Cmd, ui.KeyF) {
 			input.Focus()
 		}
@@ -452,6 +453,6 @@ func (e *keyScope) scopeRow(c *ui.Context, item widgets.Item) {
 		e.choose(item.ID, value)
 	}
 	on := checked
-	ui.Checkbox(c.Key(item.ID), &on, "").Label("授权" + label + item.ID).OnChange(toggle)
+	ui.Checkbox(c.Key(item.ID), &on, "").Label(i18n.T("授权" + label + item.ID)).OnChange(toggle)
 	widgets.Flex(widgets.TextAction(c, "切换授权"+label+item.ID, toggle)).Height(45).Children(func() { catalogLabel(c, item) })
 }

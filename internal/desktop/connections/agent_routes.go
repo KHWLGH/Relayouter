@@ -10,6 +10,7 @@ import (
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -44,17 +45,17 @@ func agentRoute(value string, o *agent.Option) string {
 			model = widgets.MagpieCaption(o.Label) + "（" + model + "）"
 		}
 	}
-	return kind + "  " + model
+	return i18n.T(kind) + "  " + model
 }
 
 func (a AgentInfo) configuredRoute() string {
 	f, o := a.configuredModel()
 	if f.ID == "" {
-		return "在 Agent 内选择模型"
+		return i18n.T("在 Agent 内选择模型")
 	}
-	model := widgets.Fallback(agentRoute(f.Note, o), "使用默认模型")
+	model := widgets.Fallback(agentRoute(f.Note, o), i18n.T("使用默认模型"))
 	if f.ID != "model" {
-		return f.Name + "  " + model
+		return i18n.T(f.Name) + "  " + model
 	}
 	return model
 }

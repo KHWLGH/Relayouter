@@ -15,6 +15,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/clientprefs"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // MyGo enumerates the families its renderer can use. Build the menu once
@@ -54,7 +55,12 @@ func localFields() []Preference {
 	}
 }
 
-func (f Preference) SearchTerms() string { return f.aliases }
+func (f Preference) SearchTerms() string {
+	if i18n.Lang() == "zh" {
+		return f.aliases
+	}
+	return f.aliases + " " + i18n.T(f.Title) + " " + i18n.T(f.Category)
+}
 
 // SettingsFields builds a catalog or preview from one supplied snapshot.
 // The live editor passes its independent display choices to settingsFields.
@@ -161,7 +167,7 @@ func (d *Editor) settingString(key string) string {
 
 func (d *Editor) SettingsSearch(c *ui.Context) {
 	width := min(float32(300), d.ContentWidth*.43)
-	field := widgets.Tip(c, widgets.SearchField(c, "设置查找", &d.settingsFilter, "查找设置").Label("查找设置").Width(width), "查找设置   Ctrl F")
+	field := widgets.Tip(c, widgets.SearchField(c, "设置查找", &d.settingsFilter, "查找设置").Label(i18n.T("查找设置")).Width(width), "查找设置   Ctrl F")
 	if c.Shortcut(ui.Cmd, ui.KeyF) {
 		field.Focus()
 	}
@@ -186,22 +192,34 @@ func (d *Editor) UpdateDisplayField(s *settings.Settings, key string) {
 	}
 }
 
-func (d *Editor) fontRow(c *ui.Context, field Preference, face *fonts.Face) {
+func (d *Editor) fontRow(c *ui.Context, field Preference, face *fonts.Face, width float32) {
 	current := ""
 	if face != nil {
 		current = face.Family
 	}
 	widgets.SettingRow(c).Gap(8).Children(func() {
-		widgets.Label(c, field.Title, 14, widgets.Ink)
-		preview := "Aa 用量 123"
+		title := i18n.T(field.Title)
+		preview := i18n.T("Aa 用量 123")
 		family := c.Theme().Font
 		if field.Key == "codeFont" {
 			preview, family = "0O 1l {} =>", widgets.Tokens.Font.Mo
 		}
-		widgets.Flex(widgets.Label(c, preview, 12, widgets.Body)).Font(family)
+		tw, _ := c.MeasureText(0, ui.Span{Text: title, Font: c.Theme().Font, Size: 14})
+		pw, _ := c.MeasureText(0, ui.Span{Text: preview, Font: family, Size: 12})
+		pickerWidth := settingPickerWidth(width, tw)
+		if width-2*widgets.SettingInset-pickerWidth >= tw+pw+18 {
+			widgets.Label(c, field.Title, 14, widgets.Ink)
+			widgets.Flex(widgets.RawLabel(c, preview, 12, widgets.Body)).Font(family)
+		} else {
+			widgets.Tip(c, widgets.Flex(widgets.Label(c, field.Title, 14, widgets.Ink)), field.Title)
+		}
+		label := "选择界面字体"
+		if field.Key == "codeFont" {
+			label = "选择等宽字体"
+		}
 		widgets.SelectValue(c, field.Title, current, fontOptions()[field.Key], func(value string) {
 			d.chooseSetting(field, value)
-		}).Label("选择" + field.Title).Width(widgets.SettingControlWidth).Disabled(d.Saving || d.Settings.Busy)
+		}).Label(i18n.T(label)).Width(pickerWidth).Disabled(d.Saving || d.Settings.Busy)
 	})
 	widgets.Rule(c)
 }
@@ -296,6 +314,18 @@ func settingOptions(key string) []widgets.NamedValue {
 	// Use the canonical values returned by settings.Load. The CLI accepts
 	// aliases such as "off" and "model", but stores the defaults as "".
 	switch key {
+	case "lang":
+		// Language names remain in their own writing system, even if a
+		// user has accidentally chosen a language they cannot read.
+		return []widgets.NamedValue{
+			{Value: "system", Name: "跟随系统"},
+			{Value: "zh", Name: "简体中文"},
+			{Value: "zh-TW", Name: "繁體中文"},
+			{Value: "en", Name: "English"},
+			{Value: "ja", Name: "日本語"},
+			{Value: "de", Name: "Deutsch"},
+			{Value: "ko", Name: "한국어"},
+		}
 	case "codexWarmup", "claudeWarmup":
 		return []widgets.NamedValue{{Name: "关闭"}, {Value: "week", Name: "每周"}, {Value: "all", Name: "全部"}}
 	case "replyModel":

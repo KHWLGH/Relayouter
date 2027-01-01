@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // Select by immutable deletion ID, even when names repeat.
@@ -54,7 +55,7 @@ func (r *TrashReview) Progress(title string, total int) func(*ui.Context) {
 
 func (s *TrashSelection) Checkbox(c *ui.Context, id, name string) {
 	on := s.Has(id)
-	check := Tip(c, ui.Checkbox(c.Key(id), &on, "").Label("选择回收记录 "+id), name+"   Shift 连选")
+	check := Tip(c, ui.Checkbox(c.Key(id), &on, "").Label(i18n.T("选择回收记录")+" "+id), name+"   Shift 连选")
 	check.OnChange(func() {
 		s.Pick(id, on, check.ClickModifiers()&ui.Shift != 0)
 	})
@@ -69,7 +70,7 @@ func (s *TrashSelection) Bar(c *ui.Context, busy bool, restore, purge func()) {
 		if n > 0 {
 			label = fmt.Sprintf("已选 %d / %d", n, total)
 		}
-		Tip(c, ui.Checkbox(c.Key("全选回收记录"), &all, label).Label("全选回收记录"), "全选当前结果   Ctrl+A").OnChange(func() {
+		Tip(c, ui.Checkbox(c.Key("全选回收记录"), &all, i18n.T(label)).Label(i18n.T("全选回收记录")), "全选当前结果   Ctrl+A").OnChange(func() {
 			if all {
 				s.All()
 			} else {
@@ -85,7 +86,7 @@ func (s *TrashSelection) Bar(c *ui.Context, busy bool, restore, purge func()) {
 		if restore == nil {
 			Tip(c, b, "清理中断的记录只能继续删除")
 		}
-		b = Button(c, "永久删除", false, purge).Label("永久删除所选").Disabled(busy || purge == nil)
+		b = Button(c, "永久删除", false, purge).Label(i18n.T("永久删除所选")).Disabled(busy || purge == nil)
 		if purge == nil {
 			Tip(c, b, "请先恢复移入中断的记录")
 		}

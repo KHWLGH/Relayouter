@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/datadir"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type ArtCollection struct {
@@ -93,21 +94,36 @@ func (d *Library) artifactItems(art *ArtCollection) []widgets.Item {
 
 func (d *Library) ArtifactActions(c *ui.Context) {
 	current := widgets.Fallback(d.ArtifactTab, "当前作品")
-	for _, tab := range []string{"当前作品", "已置顶", "已分享", "已归档"} {
-		widgets.TabButton(c, tab, current == tab, func() {
-			d.ArtifactTab = tab
-			d.artMenu = core.Collection{}
-		})
+	tabs := widgets.Values([]string{"当前作品", "已置顶", "已分享", "已归档"})
+	choose := func(tab string) {
+		d.ArtifactTab = tab
+		d.artMenu = core.Collection{}
+	}
+	// Reserve the page title and action buttons before laying out the tabs.
+	available := d.ContentWidth - 168
+	for _, key := range []string{"新建作品", "导入"} {
+		if key == "导入" && d.ContentWidth < 690 {
+			continue
+		}
+		width, _ := c.MeasureText(0, ui.Span{Text: i18n.T(key), Size: 13, Font: c.Theme().Font})
+		available -= width + 37
+	}
+	if widgets.FitsChoices(c, tabs, available) {
+		for _, tab := range tabs {
+			widgets.TabButton(c, tab.Name, current == tab.Value, func() { choose(tab.Value) })
+		}
+	} else {
+		widgets.SelectValue(c, "作品筛选", current, tabs, choose).Width(min(175, max(120, available)))
 	}
 	if d.ContentWidth >= 690 {
 		widgets.Button(c, "导入", false, d.importArtifact)
 	}
 	widgets.IconButton(c, "plus", "新建作品", true, d.newArtifact)
 	widgets.MoreMenu(c, "作品选项", func(m *ui.Menu) {
-		if m.Item("导入分享链接").Chosen() {
+		if m.Item(i18n.T("导入分享链接")).Chosen() {
 			d.importArtifact()
 		}
-		if m.Item("分享服务器").Chosen() {
+		if m.Item(i18n.T("分享服务器")).Chosen() {
 			d.editShareSite(nil)
 		}
 	})
@@ -170,11 +186,11 @@ func (d *Library) Artifacts(c *ui.Context, art *ArtCollection) {
 				})
 			}()
 		}
-		meta := widgets.Fallback(a.Folder, "本机作品")
+		meta := widgets.Fallback(a.Folder, i18n.T("本机作品"))
 		if art.shared[id] {
-			meta += "  已分享"
+			meta += "  " + i18n.T("已分享")
 		}
-		widgets.TitleRow(c, a.Title, meta, func() {
+		widgets.RawTitleRow(c, a.Title, meta, func() {
 			widgets.Button(c, "编辑", false, func() { d.editArtifact(a) })
 			widgets.IconButton(c, "up", "打开", true, func() { open(0) }).Disabled(len(a.Versions) == 0)
 		})
@@ -222,13 +238,13 @@ func (d *Library) Artifacts(c *ui.Context, art *ArtCollection) {
 		})
 		widgets.ScrollPage(c, "versions", func() {
 			if strings.TrimSpace(a.Description) != "" {
-				widgets.Paragraph(c, a.Description)
+				widgets.RawParagraph(c, a.Description)
 			}
 			widgets.Row(c, 38).Gap(8).Children(func() {
 				widgets.Heading(c, "版本历史")
 				widgets.Label(c, widgets.Number(len(a.Versions)), 13, widgets.Body)
 				ui.Spacer(c)
-				widgets.Label(c, "更新于 "+a.Updated.Local().Format("01-02 15:04"), 13, widgets.Body)
+				widgets.Label(c, i18n.F("更新于 %s", a.Updated.Local().Format("01-02 15:04")), 13, widgets.Body)
 			})
 			widgets.Rule(c)
 			versions := slices.Clone(a.Versions)
@@ -241,8 +257,13 @@ func (d *Library) Artifacts(c *ui.Context, art *ArtCollection) {
 					}
 					widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 						title := widgets.Fallback(v.Label, widgets.Fallback(v.Title, a.Title))
-						widgets.Tip(c, widgets.Label(c, title, 14, widgets.Ink).FontWeight(620), title)
-						widgets.Label(c, fmt.Sprintf("%d 个文件  %s", len(v.Files)+1, widgets.ByteLabel(v.Size)), 12, widgets.Body)
+						widgets.RawTip(c, widgets.RawLabel(c, title, 14, widgets.Ink).FontWeight(620), title)
+						size := widgets.ByteLabel(v.Size)
+						files := i18n.F("%d 个文件  %s", len(v.Files)+1, size)
+						if len(v.Files) == 0 {
+							files = i18n.F("1 个文件  %s", size)
+						}
+						widgets.Label(c, files, 12, widgets.Body)
 					})
 					widgets.Label(c, v.At.Local().Format("01-02 15:04"), 13, widgets.Body)
 					widgets.Icon(c, "up", 16, widgets.Ink)

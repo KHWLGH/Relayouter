@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +16,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/history"
 	"github.com/yetone/magpie/relayouter/internal/desktop/resources"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 )
 
@@ -34,6 +34,7 @@ type commandState struct {
 }
 
 type commandSource struct {
+	locale    string
 	scope     string
 	keyNames  *[]widgets.Item
 	shelf     *resources.ResourceLibrary
@@ -108,12 +109,29 @@ var morePages = []entry{
 	{"Sessions", "会话回收站", "Trash", "回收站"},
 }
 
+// Page subtitles also serve as search aliases. Show the localized
+// destination on secondary pages while retaining those original aliases.
+func (v entry) commandNote() string {
+	if i18n.Lang() == "zh" {
+		return v.subtitle
+	}
+	for _, parent := range navigation {
+		if parent.id == primarySection(v.id, v.sub) && parent.sub != "插件" {
+			if v.sub == "插件" || parent == v {
+				return ""
+			}
+			return parent.label()
+		}
+	}
+	return ""
+}
+
 func (d *desktop) matchingCommands() []command {
 	term := strings.TrimSpace(d.find)
 	if d.scope == "会话" && d.DisabledPages.Sessions || d.scope == "资源" && d.DisabledPages.Library {
 		d.scope = ""
 	}
-	key := commandSource{term: term, scope: d.scope, agents: d.Agents.Data, providers: d.Providers.Data,
+	key := commandSource{term: term, scope: d.scope, locale: i18n.Lang(), agents: d.Agents.Data, providers: d.Providers.Data,
 		reveal: d.Options.RevealAccounts, plugins: d.PluginPages.Data, disabled: d.DisabledPages, hits: d.commandHits(term)}
 	key.keyNames = d.keyNames.Data
 	if key.keyNames == nil && d.Gate.Data != nil && !d.Gate.Stale {
@@ -142,14 +160,14 @@ func (d *desktop) matchingCommands() []command {
 		for _, pages := range [][]entry{navigation, providerTabs[1:], gatewayTabs[1:], morePages} {
 			for _, v := range pages {
 				if !key.disabled.Hides(v.id, v.sub) {
-					f.add(command{title: v.name, note: v.subtitle, icon: v.icon(), run: func() { d.openEntry(v) }})
+					f.builtin(command{title: v.name, note: v.commandNote(), icon: v.icon(), run: func() { d.openEntry(v) }}, v.subtitle)
 				}
 			}
 		}
 		d.actionCommands(f)
 		if raw, ok := strings.CutPrefix(term, "#"); ok {
 			if route, err := strconv.ParseInt(raw, 10, 64); err == nil && route > 0 {
-				f.results = append(f.results, command{title: "查看请求路由 " + term, note: "全部时间的关联请求", icon: "请求路由", rank: 110, run: func() {
+				f.results = append(f.results, command{title: i18n.T("查看请求路由") + " " + term, note: i18n.T("全部时间的关联请求"), icon: "请求路由", rank: 110, run: func() {
 					q := d.Base()
 					q.Route, q.Period = route, usage.All
 					d.Requests(q)
@@ -179,14 +197,14 @@ func (d *desktop) matchingCommands() []command {
 		slices.SortStableFunc(results, func(a, b command) int { return b.rank - a.rank })
 	}
 	if term != "" && d.scope == "" {
-		results = append(results, command{title: "在请求记录中搜索", note: term, icon: "02-Requests", run: func() {
+		results = append(results, command{title: i18n.T("在请求记录中搜索"), note: term, icon: "02-Requests", run: func() {
 			q := d.Base()
 			q.Search = term
 			d.Requests(q)
 		}})
 	}
 	if term != "" && f.includes("会话") && !key.disabled.Sessions {
-		results = append(results, command{title: "在会话标题和正文中搜索", note: term, icon: "Sessions", run: func() {
+		results = append(results, command{title: i18n.T("在会话标题和正文中搜索"), note: term, icon: "Sessions", run: func() {
 			d.ResetBookNavigation()
 			d.RequestedSession, d.LinkedSession = "", nil
 			d.Phrase = term
@@ -194,7 +212,7 @@ func (d *desktop) matchingCommands() []command {
 			d.Visit("Sessions", "")
 		}})
 	}
-	if term != d.source.term || d.scope != d.source.scope {
+	if term != d.source.term || d.scope != d.source.scope || key.locale != d.source.locale {
 		d.cursor = 0
 		d.results.ScrollTo(0, ui.Start)
 	} else if d.cursor > 0 && d.cursor < len(d.matches) {
@@ -268,10 +286,13 @@ func (d *desktop) actionCommands(f *commandFinder) {
 		)
 	}
 	for _, v := range actions {
-		if v.title == "退出 Relayouter" && f.term != "退出" && f.term != "退出 relayouter" {
-			continue
+		if v.title == "退出 Relayouter" {
+			// Never offer Quit on a partial match, in any language.
+			if f.term != "退出" && f.term != "退出 relayouter" && !strings.EqualFold(f.term, i18n.T("退出")) && !strings.EqualFold(f.term, i18n.T(v.title)) {
+				continue
+			}
 		}
-		f.add(v)
+		f.builtin(v)
 	}
 }
 
@@ -279,12 +300,16 @@ func (d *desktop) commandPalette(c *ui.Context, height float32) {
 	ui.DialogBase(c, &d.commands, func(back, panel ui.Element) {
 		back.Background(ui.RGBA(0, 0, 0, .23))
 		panel.Width(480).Padding(8).Background(widgets.Paper).Border(1, widgets.Line).Radius(12)
-		search := widgets.SearchField(c, "find", &d.find, "搜索名称、模型、设置或项目，可用空格组合关键词").Label("快速查找输入").Height(39).FontSize(15).PaddingX(12)
+		search := widgets.SearchField(c, "find", &d.find, "搜索名称、模型、设置或项目，可用空格组合关键词").Label(i18n.T("快速查找输入")).Height(39).FontSize(15).PaddingX(12)
 		if d.focusSearch {
 			search.Focus()
 			d.focusSearch = false
 		}
-		widgets.Row(c, 38).Gap(4).PaddingX(3).Children(func() {
+		padding, gap := float32(6), float32(4)
+		if wideLabels() {
+			padding, gap = 4, 2
+		}
+		ui.Row(c).FillWidth().Wrap().Gap(gap).Padding(5, 3).Children(func() {
 			for _, scope := range []string{"", "连接", "模型", "资源", "会话", "设置"} {
 				if scope == "资源" && d.DisabledPages.Library || scope == "会话" && d.DisabledPages.Sessions {
 					continue
@@ -296,7 +321,10 @@ func (d *desktop) commandPalette(c *ui.Context, height float32) {
 				if scope == "资源" {
 					title = "资源与作品"
 				}
-				button := widgets.Action(c, "查找范围 "+widgets.Fallback(scope, "全部"), func() { d.scope = scope; d.focusSearch = true }).KeepFocus().Height(27).PaddingX(10)
+				button := widgets.Action(c, "查找范围 "+widgets.Fallback(scope, "全部"), func() { d.scope = scope; d.focusSearch = true }).KeepFocus().Height(27).PaddingX(padding)
+				if i18n.Lang() != "zh" {
+					button.Label(i18n.T(title))
+				}
 				if scope == d.scope {
 					button.Background(widgets.Shade)
 				}
@@ -334,14 +362,17 @@ func (d *desktop) commandPalette(c *ui.Context, height float32) {
 		})
 		if len(results) == 0 {
 			widgets.Row(c, 68).PaddingX(12).Children(func() {
-				widgets.Label(c, "当前范围内没有匹配项，试试更短的关键词或切换到全部", 13, widgets.Body)
+				ui.Text(c, i18n.T("当前范围内没有匹配项，试试更短的关键词或切换到全部")).FillWidth().Font(c.Theme().Font).FontSize(13).TextColor(widgets.Body)
 			})
 		}
 		words := commandWords(strings.ToLower(d.source.term))
-		rows := min(len(results), 10, max(1, int((height-180)/35)))
+		rows := min(len(results), 10, max(1, int((height-204)/35)))
 		ui.List(c.Key("命令列表"), &d.results, len(results), func(i int) {
 			v := results[i]
 			b := widgets.Action(c.Key(i), "打开 "+v.title, func() { run(v) }).KeepFocus().FillWidth().Height(35).PaddingX(10).Gap(10)
+			if i18n.Lang() != "zh" {
+				b.Label(v.title)
+			}
 			if d.cursor == i {
 				b.Background(widgets.Shade)
 			}
@@ -351,15 +382,14 @@ func (d *desktop) commandPalette(c *ui.Context, height float32) {
 				} else {
 					widgets.Icon(c, v.icon, 16, widgets.Ink)
 				}
-				widgets.Tip(c, widgets.Flex(commandLabel(c, v.title, words, 14, widgets.Ink)), v.title)
-				widgets.Tip(c, commandLabel(c, v.note, words, 12, widgets.Body).MaxWidth(180), v.note)
+				widgets.RawTip(c, widgets.Flex(commandLabel(c, v.title, words, 14, widgets.Ink)), v.title)
+				widgets.RawTip(c, commandLabel(c, v.note, words, 12, widgets.Body).MaxWidth(180), v.note)
 			})
 		}).PaddingRight(widgets.ScrollGutter).FillWidth().Height(float32(rows * 35)).MarginY(6)
 		widgets.Rule(c)
 		widgets.Row(c, 27).PaddingX(9).Children(func() {
 			widgets.Label(c, "↑ ↓  选择      Enter  打开", 12, widgets.Body)
-			ui.Spacer(c)
-			status := fmt.Sprintf("%d 项", len(results))
+			status := i18n.F("%d 项", len(results))
 			switch {
 			case d.hits.Busy:
 				status = "正在查找正文…"
@@ -370,7 +400,7 @@ func (d *desktop) commandPalette(c *ui.Context, height float32) {
 			case d.Providers.Busy || d.Agents.Busy || d.Shelf.Busy || d.Books.Busy || d.Works.Busy:
 				status = "正在读取本机目录…"
 			}
-			widgets.Label(c, status, 12, widgets.Body).MarginRight(15)
+			widgets.Tip(c, widgets.Flex(widgets.Label(c, status, 12, widgets.Body)).TextAlign(ui.End).MarginLeft(8).MarginRight(15), status)
 			widgets.Label(c, "Esc  关闭", 12, widgets.Body)
 		})
 	})

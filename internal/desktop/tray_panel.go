@@ -15,6 +15,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/tray"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -322,7 +323,7 @@ func (d *desktop) trayUsage(c *ui.Context) {
 				failed.Outcome = "failed"
 				d.Requests(failed)
 			})).Height(28).Gap(5).Children(func() {
-				widgets.Label(c, widgets.Number(p.Sum.Errors)+" 次失败", 13, widgets.Body)
+				widgets.Label(c, i18n.F("%s 次失败", widgets.Number(p.Sum.Errors)), 13, widgets.Body)
 				widgets.Icon(c, "next", 14, widgets.Body)
 			})
 		}
@@ -402,9 +403,13 @@ func (d *desktop) trayQuotas(c *ui.Context) {
 	start := d.trayPage * 3
 	for _, q := range cards[start:min(len(cards), start+3)] {
 		value, share, tip := d.trayReading(q)
-		widgets.CardTip(c, widgets.TextAction(c, "托盘额度 "+allowance.CardID(q), d.fromTray(func() { d.OpenCard(q) })).FillWidth().Height(32).Gap(7), tip).Children(func() {
+		action := widgets.TextAction(c, "托盘额度 "+allowance.CardID(q), d.fromTray(func() { d.OpenCard(q) })).FillWidth().Height(32).Gap(7)
+		if i18n.Lang() != "zh" {
+			action.Label(i18n.T("额度") + " " + d.TrayCardName(q))
+		}
+		widgets.CardTip(c, action, tip).Children(func() {
 			d.QuotaBrand(c, q, 17)
-			widgets.Flex(widgets.Label(c, d.TrayCardName(q), 13, widgets.Body)).TruncateMiddle()
+			widgets.Flex(widgets.RawLabel(c, d.TrayCardName(q), 13, widgets.Body)).TruncateMiddle()
 			if share < 0 {
 				widgets.Label(c, value, 14, widgets.Ink).FontWeight(600).MaxWidth(116)
 				return

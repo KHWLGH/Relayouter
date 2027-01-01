@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/datadir"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func (d *Editor) OpenStorage() {
@@ -124,7 +125,7 @@ func (d *Editor) previewStorage(s datadir.State, dir string, done func(string)) 
 
 func importTotal(p *datadir.Preview) string {
 	n, size := p.Total()
-	return fmt.Sprintf("共 %d 个文件，%s", n, backupSize(size))
+	return i18n.F("共 %d 个文件，%s", n, backupSize(size))
 }
 
 func importHTTPSNotice(c *ui.Context, p *datadir.Preview) {
@@ -150,8 +151,8 @@ func importSelection(s datadir.State, p *datadir.Preview, done func(string)) *co
 					widgets.Paragraph(c, g.Issue)
 				} else {
 					widgets.Row(c, 46).Gap(8).Children(func() {
-						widgets.Flex(ui.Checkbox(c.Key(g.Title), &g.Selected, g.Title))
-						widgets.Label(c, fmt.Sprintf("%d 个文件，%s", g.Count(), backupSize(g.Bytes)), 13, widgets.Body)
+						widgets.Flex(ui.Checkbox(c.Key(g.Title), &g.Selected, i18n.T(g.Title)))
+						widgets.Label(c, i18n.F("%d 个文件，%s", g.Count(), backupSize(g.Bytes)), 13, widgets.Body)
 					})
 				}
 				widgets.Rule(c)

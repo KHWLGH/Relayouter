@@ -9,6 +9,7 @@ import (
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 var modelTasks = map[string]struct{ hint, mcp string }{
@@ -89,7 +90,7 @@ func fallbackNote(model string) string {
 }
 
 func modelHint(c *ui.Context, note string) {
-	ui.Text(c, note).FillWidth().Font(c.Theme().Font).FontSize(13).LineHeight(1.5).TextColor(widgets.Body).Shrink(0)
+	ui.Text(c, i18n.T(note)).FillWidth().Font(c.Theme().Font).FontSize(13).LineHeight(1.5).TextColor(widgets.Body).Shrink(0)
 }
 
 func (p *jobPicker) view(c *ui.Context) {
@@ -97,7 +98,7 @@ func (p *jobPicker) view(c *ui.Context) {
 	widgets.Row(c, 46).Gap(6).Children(func() {
 		widgets.Button(c, "自动", p.choice == "", func() { p.choice = "" })
 		if p.field.Key != "groupDraft" {
-			widgets.Button(c, "关闭", p.choice == "off", func() { p.choice = "off" })
+			widgets.Button(c, settingDisplayValue("关闭"), p.choice == "off", func() { p.choice = "off" })
 		}
 		if p.assign != nil {
 			ui.Spacer(c)
@@ -110,7 +111,7 @@ func (p *jobPicker) view(c *ui.Context) {
 			widgets.Tip(c, widgets.Button(c, "分配 MCP 服务", false, p.assign).Disabled(p.dirty() || p.choice == "off"), tip)
 		}
 	})
-	ui.Text(c, p.status()).FillWidth().Font(c.Theme().Font).FontSize(14).LineHeight(1.45).TextColor(widgets.Ink).Shrink(0)
+	ui.Text(c, i18n.T(p.status())).FillWidth().Font(c.Theme().Font).FontSize(14).LineHeight(1.45).TextColor(widgets.Ink).Shrink(0)
 	if !p.dirty() && p.note != "" {
 		modelHint(c, p.note)
 	}
@@ -158,7 +159,7 @@ func (p *jobPicker) view(c *ui.Context) {
 func (p *jobPicker) search(c *ui.Context) {
 	widgets.Row(c, 50).Gap(8).Children(func() {
 		const name = "查找可用模型"
-		search := widgets.Flex(widgets.SearchField(c, name, &p.query, "搜索名称、供应商或模型 ID")).Label(name)
+		search := widgets.Flex(widgets.SearchField(c, name, &p.query, "搜索名称、供应商或模型 ID")).Label(i18n.T(name))
 		search.OnChange(p.filter).OnSubmit(func() {
 			if p.cursor < len(p.visible) {
 				p.choice = p.visible[p.cursor].Value

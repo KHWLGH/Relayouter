@@ -2,7 +2,6 @@
 package tray
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -11,6 +10,7 @@ import (
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/relayouter/internal/desktop/connections"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // Switcher is local to one flyout. It retains IDs, never an old catalog's
@@ -19,6 +19,7 @@ type Switcher struct {
 	all              bool
 	agentID, fieldID string
 	search, filter   string
+	locale           string
 	focus            bool
 	cursor           int
 	list             ui.ListState
@@ -75,7 +76,7 @@ func (s *Switcher) Home(c *ui.Context, catalog *connections.AgentCatalog, manage
 		s.status(c, "")
 		if len(ids) > 3 {
 			widgets.Tip(c, widgets.TextAction(c, "全部 Agent", s.All).Height(30).Gap(4), "查找 Agent   Ctrl+K").Children(func() {
-				widgets.Label(c, "全部 "+widgets.Number(len(ids)), 13, widgets.Body)
+				widgets.Label(c, i18n.T("全部")+" "+widgets.Number(len(ids)), 13, widgets.Body)
 				widgets.Icon(c, "next", 14, widgets.Body)
 			})
 		}
@@ -107,31 +108,34 @@ func effortOf(a connections.AgentInfo) (widgets.Item, bool) {
 func current(a connections.AgentInfo, field widgets.Item) string {
 	for _, o := range a.Options[field.ID] {
 		if o.Value == field.Note {
-			return optionName(o)
+			return optionName(o, field.ID)
 		}
 	}
-	return widgets.Fallback(field.Note, "默认")
+	return widgets.Fallback(field.Note, i18n.T("默认"))
 }
 
 func (s *Switcher) row(c *ui.Context, a connections.AgentInfo, highlighted bool) {
 	field := a.Primary()
 	title := current(a, field)
 	effort, hasEffort := effortOf(a)
-	const effortWidth = 46
+	effortWidth := float32(46)
+	if i18n.Lang() != "zh" && i18n.Lang() != "zh-TW" {
+		effortWidth = 68
+	}
 	widgets.Row(c, 33).Gap(4).PaddingRight(8).Children(func() {
 		main := widgets.Flex(widgets.TextAction(c, "切换模型 "+a.ID, func() { s.Select(a.ID, field.ID) })).Height(30).Gap(6)
 		detail := widgets.NameOf(a.Choices[field.ID], field.Note)
 		if !strings.Contains(detail, title) {
 			detail = strings.TrimSpace(title + "  " + detail)
 		}
-		widgets.Tip(c, main, widgets.MagpieCaption(a.Name)+"  "+field.Name+"  "+detail)
+		widgets.RawTip(c, main.Label(i18n.T("切换模型")+" "+a.ID), widgets.MagpieCaption(a.Name)+"  "+i18n.T(field.Name)+"  "+detail)
 		if highlighted {
 			main.Background(widgets.Shade)
 		}
 		main.Children(func() {
 			widgets.Brand(c, a.ID, a.Icon, 17)
-			widgets.Label(c, widgets.MagpieCaption(a.Name), 13, widgets.Ink).MarginLeft(1).MaxWidth(100).Shrink(0).FontWeight(600)
-			widgets.Flex(widgets.Label(c, title, 13, widgets.Body)).TruncateMiddle().TextAlign(ui.End)
+			widgets.RawLabel(c, widgets.MagpieCaption(a.Name), 13, widgets.Ink).MarginLeft(1).MaxWidth(100).Shrink(0).FontWeight(600)
+			widgets.Flex(widgets.RawLabel(c, title, 13, widgets.Body)).TruncateMiddle().TextAlign(ui.End)
 			widgets.Icon(c, "switch", 14, widgets.Body)
 		})
 		if !hasEffort || effort.ID == field.ID {
@@ -139,8 +143,9 @@ func (s *Switcher) row(c *ui.Context, a connections.AgentInfo, highlighted bool)
 			return
 		}
 		value := current(a, effort)
-		widgets.Tip(c, widgets.Action(c, "推理强度 "+a.ID, func() { s.Select(a.ID, effort.ID) }).Size(effortWidth, 24).Shrink(0).PaddingX(5).Background(widgets.Soft), "推理强度 "+value).Children(func() {
-			widgets.Label(c, value, 12, widgets.Body)
+		label := i18n.T("推理强度") + " " + a.ID
+		widgets.RawTip(c, widgets.Action(c, "推理强度 "+a.ID, func() { s.Select(a.ID, effort.ID) }).Label(label).Size(effortWidth, 24).Shrink(0).PaddingX(5).Background(widgets.Soft), i18n.T("推理强度")+" "+value).Children(func() {
+			widgets.RawLabel(c, value, 12, widgets.Body)
 		})
 	})
 }
@@ -148,7 +153,7 @@ func (s *Switcher) row(c *ui.Context, a connections.AgentInfo, highlighted bool)
 func (s *Switcher) searchBox(c *ui.Context, hint string, submit func()) {
 	widgets.Row(c, 44).Gap(7).Children(func() {
 		ui.Icon(c, widgets.SearchIcon).Size(15, 15).TextColor(widgets.Body)
-		field := widgets.Flex(widgets.SearchField(c, "tray-search", &s.search, hint)).Label(hint)
+		field := widgets.Flex(widgets.SearchField(c, "tray-search", &s.search, hint)).Label(i18n.T(hint))
 		if s.focus || c.Shortcut(ui.Cmd, ui.KeyF) {
 			field.Focus()
 			s.focus = false
@@ -175,14 +180,14 @@ func (s *Switcher) move(c *ui.Context, count int) {
 }
 
 func (s *Switcher) filterAgents(catalog *connections.AgentCatalog) {
-	if s.source == catalog && s.filter == s.search {
+	if s.source == catalog && s.filter == s.search && s.locale == i18n.Lang() {
 		return
 	}
 	var selected string
 	if s.source != nil && s.search == s.filter && s.cursor < len(s.visible) {
 		selected = s.source.Quick[s.visible[s.cursor]]
 	}
-	s.source, s.filter = catalog, s.search
+	s.source, s.filter, s.locale = catalog, s.search, i18n.Lang()
 	s.visible, s.cursor = s.visible[:0], 0
 	for i, id := range catalog.Quick {
 		a := catalog.Agents[id]
@@ -235,7 +240,10 @@ func (s *Switcher) fields(c *ui.Context, a connections.AgentInfo, field widgets.
 			tabs = append(tabs, effort)
 		}
 		for _, f := range tabs {
-			widgets.TabControl(c, "字段 "+f.ID, f.Name, s.fieldID == f.ID, func() { s.Select(a.ID, f.ID) }).MaxWidth(118)
+			tab := widgets.TabControl(c, "字段 "+f.ID, f.Name, s.fieldID == f.ID, func() { s.Select(a.ID, f.ID) }).MaxWidth(118)
+			if i18n.Lang() != "zh" {
+				tab.Label(i18n.T(f.Name))
+			}
 		}
 		other := field.ID != main.ID && field.ID != effort.ID
 		if other {
@@ -246,7 +254,7 @@ func (s *Switcher) fields(c *ui.Context, a connections.AgentInfo, field widgets.
 		if len(a.Options) > len(tabs) {
 			widgets.MoreMenu(c, "其他模型字段", func(m *ui.Menu) {
 				for _, f := range a.Fields {
-					if f.ID != main.ID && f.ID != effort.ID && len(a.Options[f.ID]) > 0 && m.Item(f.Name).Chosen() {
+					if f.ID != main.ID && f.ID != effort.ID && len(a.Options[f.ID]) > 0 && m.Item(i18n.T(f.Name)).Chosen() {
 						s.Select(a.ID, f.ID)
 					}
 				}
@@ -255,18 +263,22 @@ func (s *Switcher) fields(c *ui.Context, a connections.AgentInfo, field widgets.
 	})
 }
 
-func optionName(o agent.Option) string {
-	return widgets.Fallback(o.Label, widgets.Fallback(o.Value, "默认"))
+func optionName(o agent.Option, field string) string {
+	title := widgets.Fallback(o.Label, widgets.Fallback(o.Value, "默认"))
+	if o.Value == "" || field == "effort" || strings.HasSuffix(field, "_effort") {
+		return i18n.T(title)
+	}
+	return title
 }
 
 func optionSource(o agent.Option) string {
 	switch {
 	case strings.HasPrefix(o.Ref, "group/"):
-		return "路由组"
+		return i18n.T("路由组")
 	case o.Direct != "":
-		return "直连 " + o.Direct
+		return i18n.T("直连") + " " + o.Direct
 	case o.Ref != "" || o.Via:
-		return widgets.Fallback(o.Group, "网关")
+		return widgets.Fallback(o.Group, i18n.T("网关"))
 	case o.Takes != "":
 		return o.Takes
 	}
@@ -274,7 +286,7 @@ func optionSource(o agent.Option) string {
 }
 
 func (s *Switcher) filterOptions(catalog *connections.AgentCatalog, field widgets.Item, options []agent.Option) {
-	if catalog == s.source && s.search == s.filter {
+	if catalog == s.source && s.search == s.filter && s.locale == i18n.Lang() {
 		return
 	}
 	// Rebind by value when a refresh reorders rows under an open picker.
@@ -284,10 +296,10 @@ func (s *Switcher) filterOptions(catalog *connections.AgentCatalog, field widget
 		wanted = old[s.visible[s.cursor]].Value
 	}
 	retain := s.source == nil || s.filter == s.search
-	s.source, s.filter = catalog, s.search
+	s.source, s.filter, s.locale = catalog, s.search, i18n.Lang()
 	s.visible, s.cursor = s.visible[:0], 0
 	for i, option := range options {
-		if !widgets.Matches(s.filter, option.Value, optionName(option), optionSource(option), option.Ref, option.Group) {
+		if !widgets.Matches(s.filter, option.Value, optionName(option, field.ID), optionSource(option), option.Ref, option.Group) {
 			continue
 		}
 		if retain && option.Value == wanted {
@@ -336,7 +348,7 @@ func (s *Switcher) View(c *ui.Context, catalog *connections.AgentCatalog, blocke
 	widgets.Row(c, 40).Gap(7).Children(func() {
 		widgets.Quick(c, "prev", "返回", s.back)
 		title := widgets.MagpieCaption(a.Name)
-		widgets.Tip(c, widgets.Flex(widgets.Label(c, title, 16, widgets.Ink)).FontWeight(700), title)
+		widgets.RawTip(c, widgets.Flex(widgets.RawLabel(c, title, 16, widgets.Ink)).FontWeight(700), title)
 		state := "未接入"
 		if a.Connected {
 			state = "已接入"
@@ -347,7 +359,7 @@ func (s *Switcher) View(c *ui.Context, catalog *connections.AgentCatalog, blocke
 	widgets.Rule(c)
 	s.fields(c, a, field)
 	s.move(c, len(s.visible))
-	s.searchBox(c, fmt.Sprintf("在 %d 项中搜索名称、ID 或供应商", len(options)), func() {
+	s.searchBox(c, i18n.F("在 %d 项中搜索名称、ID 或供应商", len(options)), func() {
 		// MyGo can deliver the final input and Enter before the next view.
 		s.filterOptions(catalog, field, options)
 		pick(s.cursor)
@@ -357,13 +369,13 @@ func (s *Switcher) View(c *ui.Context, catalog *connections.AgentCatalog, blocke
 	} else {
 		ui.List(c.Key("tray-options-"+field.ID), &s.list, len(s.visible), func(i int) {
 			option := options[s.visible[i]]
-			title, source := optionName(option), optionSource(option)
+			title, source := optionName(option, field.ID), optionSource(option)
 			active := option.Value == field.Note
 			tip := title + "  " + widgets.Fallback(option.Ref, option.Value)
 			if option.Note != "" {
 				tip += "  " + option.Note
 			}
-			b := widgets.Tip(c, widgets.Action(c, "使用 "+option.Value, func() { pick(i) }).FillWidth().Height(36).Gap(6).PaddingX(7).KeepFocus(), tip).Disabled(blocked != "")
+			b := widgets.RawTip(c, widgets.Action(c, "使用 "+option.Value, func() { pick(i) }).Label(i18n.T("使用")+" "+option.Value).FillWidth().Height(36).Gap(6).PaddingX(7).KeepFocus(), tip).Disabled(blocked != "")
 			if i == s.cursor {
 				b.Background(widgets.Shade)
 			}
@@ -373,9 +385,9 @@ func (s *Switcher) View(c *ui.Context, catalog *connections.AgentCatalog, blocke
 				} else {
 					ui.Box(c).Size(15, 15)
 				}
-				widgets.Flex(widgets.Label(c, title, 14, widgets.Ink))
+				widgets.Flex(widgets.RawLabel(c, title, 14, widgets.Ink))
 				if source != "" {
-					widgets.Tip(c, widgets.Label(c, source, 12, widgets.Body).MaxWidth(102), source)
+					widgets.RawTip(c, widgets.RawLabel(c, source, 12, widgets.Body).MaxWidth(102), source)
 				}
 			})
 		}).PaddingRight(widgets.ScrollGutter).Height(float32(min(8, len(options))) * 36).FillWidth()
@@ -389,6 +401,6 @@ func (s *Switcher) View(c *ui.Context, catalog *connections.AgentCatalog, blocke
 			hint = "选择网关模型会自动接入此 Agent"
 		}
 		s.status(c, hint)
-		widgets.Label(c, widgets.Number(len(s.visible))+" 项", 12, widgets.Body)
+		widgets.Label(c, i18n.F("%d 项", len(s.visible)), 12, widgets.Body)
 	})
 }

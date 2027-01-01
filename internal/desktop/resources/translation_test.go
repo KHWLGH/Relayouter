@@ -10,10 +10,13 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 )
 
 func TestTranslationScopeAndWithdrawal(t *testing.T) {
+	defer i18n.Set(i18n.Lang())
+	i18n.Set("zh")
 	isolateResources(t)
 	if err := provider.Save(provider.Provider{ID: "local", Name: "Local", Chat: "http://127.0.0.1:1", Key: "fixture", Models: []string{"model"}, NoBalanceProbe: true}); err != nil {
 		t.Fatal(err)
@@ -47,10 +50,11 @@ func TestTranslationScopeAndWithdrawal(t *testing.T) {
 	client := magpieapi.Client{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		var in struct {
+			Lang      string
 			Installed bool
 			Items     []library.TranslateItem
 		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil || !in.Installed || len(in.Items) != 1 || in.Items[0].Name != "" {
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Lang != i18n.Lang() || !in.Installed || len(in.Items) != 1 || in.Items[0].Name != "" {
 			t.Fatal("private text", err, in)
 		}
 		json.NewEncoder(w).Encode(map[string]any{"texts": []string{"查看当前目录。"}})
@@ -64,11 +68,27 @@ func TestTranslationScopeAndWithdrawal(t *testing.T) {
 	if err != nil || calls != 1 {
 		t.Fatal("translation failed", err, calls)
 	}
-	lib := ResourceLibrary{skillTexts: translations{byText: got}}
+	lib := ResourceLibrary{skillTexts: translations{lang: "zh", byText: got}}
 	d := Library{ResourceQuery: "当前目录"}
 	if len(d.filtered("技能", &lib, rows)) != 2 || rows[0].Note != src {
 		t.Fatal("translated search or source lost")
 	}
+	i18n.Set("de")
+	if lib.skillTexts.available() || lib.skillTexts.show(src) != src || len(d.filtered("技能", &lib, rows)) != 0 {
+		t.Fatal("previous language leaked into a new search")
+	}
+	german, err := prepareTranslation(true, skillAbouts(rows[:1]))
+	if err != nil || german.lang != "de" || len(german.items) != 1 {
+		t.Fatal("incorrect target language", err, german)
+	}
+	if _, err := german.run(t.Context(), client, nil); err != nil || calls != 2 {
+		t.Fatal("translation in new language failed", err, calls)
+	}
+	i18n.Set("ko")
+	if _, err := german.run(t.Context(), client, nil); !errors.Is(err, core.ErrChanged) || calls != 2 {
+		t.Fatal("a stale plan sent private text after a language switch", err, calls)
+	}
+	i18n.Set("zh")
 	lib.skillTexts.original = true
 	if len(d.filtered("技能", &lib, rows)) != 0 || lib.skillTexts.show(src) != src {
 		t.Fatal("original not restored")

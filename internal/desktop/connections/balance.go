@@ -16,6 +16,7 @@ import (
 	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func supportsBalance(p provider.Provider) bool {
@@ -262,7 +263,7 @@ func (v balanceDraft) test(ctx context.Context, before *provider.Provider) (stri
 		return "", errors.New("返回内容与余额格式不符，请核对余额字段")
 	}
 	if len(groups) > 0 {
-		amount = strings.TrimSpace(fmt.Sprintf("%s   %d 个额度窗口", amount, len(groups)))
+		amount = strings.TrimSpace(i18n.F("%s   %d 个额度窗口", amount, len(groups)))
 	}
 	return redact.Scrub(amount), nil
 }

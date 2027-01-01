@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/allowance"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type keyBalance struct {
@@ -185,7 +186,7 @@ func (d *Manager) keyBalanceSheet(b *keyBalance) *core.Sheet {
 					widgets.Flex(widgets.Label(c, "余额币种", 14, widgets.Body))
 					widgets.SheetChoices(c, "余额币种", v.currency, []widgets.NamedValue{{Value: "usd", Name: "美元"}, {Value: "cny", Name: "人民币"}}, func(currency string) { v.currency = currency })
 				})
-				widgets.Input(c, "基础余额", "不含限时赠款", &v.amount).Label("输入基础余额").MarginBottom(8)
+				widgets.Input(c, "基础余额", "不含限时赠款", &v.amount).Label(i18n.T("输入基础余额")).MarginBottom(8)
 				if !b.exists {
 					v.schedule(c)
 				}
@@ -242,7 +243,7 @@ func (v *balanceEdit) schedule(c *ui.Context) {
 	})
 	switch v.every {
 	case provider.RefillMonth:
-		widgets.Input(c, "每月重置日", "1 – 31", &v.day).Label("每月重置日").MarginBottom(10)
+		widgets.Input(c, "每月重置日", "1 – 31", &v.day).Label(i18n.T("每月重置日")).MarginBottom(10)
 	case provider.RefillWeek:
 		var days []widgets.NamedValue
 		for i, name := range []string{"一", "二", "三", "四", "五", "六", "日"} {
@@ -256,17 +257,17 @@ func (v *balanceEdit) schedule(c *ui.Context) {
 }
 
 func (d *Manager) grants(c *ui.Context, b *keyBalance, v *balanceEdit) {
-	widgets.Input(c, "添加赠款", "与基础余额同币种", &v.grant).Label("添加赠款")
+	widgets.Input(c, "添加赠款", "与基础余额同币种", &v.grant).Label(i18n.T("添加赠款"))
 	widgets.Row(c, 52).Gap(8).Children(func() {
 		widgets.Flex(widgets.Label(c, "最后使用日", 14, widgets.Body))
-		ui.DateInput(c.Key("赠款到期"), &v.until).Label("最后使用日").Width(164).Height(33)
+		ui.DateInput(c.Key("赠款到期"), &v.until).Label(i18n.T("最后使用日")).Width(164).Height(33)
 	})
 	widgets.Paragraph(c, "优先抵扣先到期的赠款，剩余部分再从基础余额扣除。")
 	for i, grant := range b.before.Expiring {
 		widgets.Row(c.Key(strconv.Itoa(i)), 38).Gap(8).Children(func() {
 			widgets.Label(c, grant.Until, 13, widgets.Body)
 			ui.Spacer(c)
-			widgets.Label(c, fmt.Sprintf("赠款 %.2f", grant.Amount), 14, widgets.Ink)
+			widgets.Label(c, i18n.F("赠款 %.2f", grant.Amount), 14, widgets.Ink)
 			widgets.Button(c, "移除", false, func() { d.removeBalance(b, &grant) })
 		})
 	}
@@ -275,7 +276,7 @@ func (d *Manager) grants(c *ui.Context, b *keyBalance, v *balanceEdit) {
 func (d *Manager) removeBalance(b *keyBalance, grant *provider.Expiring) {
 	title, note := "移除手动余额", "移除该密钥的手动余额、自动重置周期和全部限时赠款。"
 	if grant != nil {
-		title, note = "移除赠款", fmt.Sprintf("移除 %s 到期的 %.2f 赠款。", grant.Until, grant.Amount)
+		title, note = "移除赠款", i18n.F("移除 %s 到期的 %.2f 赠款。", grant.Until, grant.Amount)
 	}
 	d.Host.PromptSheet(&core.Sheet{Title: title, Submit: "移除", Transient: true,
 		Body: func(c *ui.Context) { widgets.Paragraph(c, note) },

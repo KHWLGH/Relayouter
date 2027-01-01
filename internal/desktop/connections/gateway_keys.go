@@ -16,6 +16,7 @@ import (
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -74,7 +75,7 @@ func (d *Manager) gatewayKeyControls(c *ui.Context, k Caller) {
 	if k.issuerIssue != "" {
 		tip = k.issuerIssue + "，可单独停用此密钥"
 	}
-	widgets.Tip(c, widgets.Switch(c.Key(k.ID), &on).Label("启用 "+k.Name), tip).Disabled(d.Saving || d.Gate.Busy).OnChange(func() {
+	widgets.Tip(c, widgets.Switch(c.Key(k.ID), &on).Label(i18n.T("启用 "+k.Name)), tip).Disabled(d.Saving || d.Gate.Busy).OnChange(func() {
 		message := "已" + widgets.SwitchText(!k.Off) + k.Name
 		if k.Off && k.Issuer != "" {
 			message = "已打开密钥开关，访问权限同时受签发密钥限制"
@@ -91,20 +92,25 @@ func (d *Manager) gatewayKeyControls(c *ui.Context, k Caller) {
 }
 
 func (d *Manager) keyDetail(c *ui.Context, k Caller) {
-	status := k.status() + "  " + k.Masked
+	status := i18n.T(k.status()) + "  " + k.Masked
 	if d.DetailWidth() < 520 {
 		widgets.Row(c, 32).Gap(8).Children(func() {
-			widgets.Tip(c, widgets.Flex(widgets.Label(c, k.Name, 18, widgets.Ink)).FontWeight(700), k.Name)
+			widgets.RawTip(c, widgets.Flex(widgets.RawLabel(c, k.Name, 18, widgets.Ink)).FontWeight(700), k.Name)
 			d.gatewayKeyControls(c, k)
 		})
 		widgets.Tip(c, widgets.Label(c, status, 13, widgets.Body).FillWidth().Shrink(0).MarginBottom(4), status)
 	} else {
-		widgets.TitleRow(c, k.Name, status, func() { d.gatewayKeyControls(c, k) })
+		widgets.RawTitleRow(c, k.Name, status, func() { d.gatewayKeyControls(c, k) })
 	}
 	gatewayKeyValue(c, k, nil)
 	widgets.Rule(c)
 	widgets.ScrollPage(c, k.ID, func() {
-		widgets.Row(c, 94).Gap(14).Children(func() {
+		compact := d.DetailWidth() < 540
+		height := float32(94)
+		if compact {
+			height = 112
+		}
+		widgets.Row(c, height).Gap(14).Children(func() {
 			for _, v := range []struct {
 				label string
 				spend budget.Spend
@@ -112,7 +118,12 @@ func (d *Manager) keyDetail(c *ui.Context, k Caller) {
 				{"今日", k.Spend.Today}, {"本月", k.Spend.Month}, {"累计", k.Spend.Total},
 			} {
 				widgets.Flex(ui.Column(c)).Gap(6).Children(func() {
-					calls := v.label + "   /   " + widgets.Number(v.spend.Calls) + " 次"
+					calls := i18n.T(widgets.Number(v.spend.Calls) + " 次")
+					if compact {
+						widgets.Label(c, v.label, 14, widgets.Body)
+					} else {
+						calls = i18n.T(v.label) + "   /   " + calls
+					}
 					cost := fmt.Sprintf("$%.2f", v.spend.Cost)
 					tokens := fmt.Sprintf("%d Token", v.spend.Tokens)
 					widgets.Tip(c, widgets.Label(c, calls, 14, widgets.Body), calls)

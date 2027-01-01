@@ -16,6 +16,7 @@ import (
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func (d *Library) newSkill(lib *ResourceLibrary) {
@@ -134,7 +135,7 @@ func (d *Library) editSkill(name, file string) {
 		case canUpdate:
 			source = "仓库技能"
 		}
-		subtitle := fmt.Sprintf("%d 个文本文件，%s", len(f.Files), skillAssignmentNote(skill))
+		subtitle := i18n.F("%d 个文本文件，%s", len(f.Files), skillAssignmentNote(skill))
 		status := widgets.EnabledText(!skill.OffHere)
 		files := widgets.Values(f.Files)
 		return &core.Sheet{Back: true, Title: name, Width: 815, Dirty: func() bool { return value != original }, Validate: func() string {

@@ -4,6 +4,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type entry struct {
@@ -61,13 +62,17 @@ func (v entry) beginsGroup() bool {
 // Request history keeps its own filters and scroll state. Its list and
 // inspector belong to Usage, while live routing and masking belong to Gateway.
 func (d *desktop) primarySection() string {
-	if d.Section == "02-Requests" {
-		if d.Sub == "" {
+	return primarySection(d.Section, d.Sub)
+}
+
+func primarySection(section, sub string) string {
+	if section == "02-Requests" {
+		if sub == "" {
 			return "01-Usage"
 		}
 		return "Gateway"
 	}
-	return d.Section
+	return section
 }
 
 func (d *desktop) active(v entry) bool {
@@ -149,19 +154,33 @@ func (d *desktop) view(c *ui.Context) {
 func (d *desktop) ledgerAction() (func(), string, string) {
 	refresh, tip, glyph := d.Refresh, "刷新本机账本，右键设置自动刷新", "refresh"
 	if d.Refreshing {
-		refresh, tip, glyph = d.cancelIndex, d.refreshStage+"，点击取消", ""
+		refresh, tip, glyph = d.cancelIndex, i18n.T(d.refreshStage)+i18n.T("，点击取消"), ""
 	} else if d.RefreshError != "" || d.ReadError != "" {
 		refresh, tip = d.retryLedger, widgets.Fallback(d.ReadError, d.RefreshError)
 	} else if d.Page != nil && !d.Page.Updated.IsZero() {
-		tip += "\n上次同步 " + d.Page.Updated.Local().Format("15:04:05")
+		tip = i18n.T(tip) + "\n" + i18n.T("上次同步") + " " + d.Page.Updated.Local().Format("15:04:05")
 	}
 	return refresh, tip, glyph
 }
 
 const topNavHeight = 36
 
-func (d *desktop) navButton(c *ui.Context, v entry, icon, vertical bool) ui.Element {
-	b := widgets.Action(c, "导航 "+v.name, func() { d.openEntry(v) }).Label(v.name).Shrink(0)
+// In these locales, a row of labels needs more space than the short
+// Chinese captions. Keep the vertical budget for forms and lists when
+// the user has enough horizontal space.
+func wideLabels() bool {
+	switch i18n.Lang() {
+	case "en", "de", "ja", "ko":
+		return true
+	}
+	return false
+}
+
+func (d *desktop) navButton(c *ui.Context, v entry, icon, vertical, text bool, size float32) ui.Element {
+	b := widgets.Action(c, "导航 "+v.name, func() { d.openEntry(v) }).Label(i18n.T(v.name)).Shrink(0)
+	if !text {
+		widgets.Tip(c, b, v.name)
+	}
 	active := d.active(v)
 	color := widgets.Body
 	if active {
@@ -176,16 +195,19 @@ func (d *desktop) navButton(c *ui.Context, v entry, icon, vertical bool) ui.Elem
 			ui.Box(c).Absolute().Top(4).Right(3).Size(6, 6).Radius(3).Background(ui.Hex("#de653b")).IgnoreInput(true)
 		}
 		var layout ui.Element
-		symbol, size := float32(16), float32(13)
+		symbol := float32(16)
 		if vertical {
 			layout = ui.Column(c).Gap(2)
-			symbol, size = 18, 11
+			symbol = 18
 		} else {
 			layout = ui.Row(c).Gap(4)
 		}
 		layout.AlignItems(ui.Center).Children(func() {
 			if icon {
 				widgets.Icon(c, v.icon(), symbol, color)
+			}
+			if !text {
+				return
 			}
 			label := widgets.Label(c, v.label(), size, color)
 			if active {
@@ -196,26 +218,55 @@ func (d *desktop) navButton(c *ui.Context, v entry, icon, vertical bool) ui.Elem
 }
 
 func (d *desktop) topNavigation(c *ui.Context, width float32) {
-	// Keep every label visible down to the minimum window width.
-	symbols := width >= defaultWidth
-	slot := min(float32(100), (width-32-2*17-3*16)/float32(len(navigation)))
-	if !symbols {
-		slot = min(68, slot)
+	// The labels are very different lengths in e.g. German and Japanese.
+	// Budget for the actual visible tabs. At the smallest sizes, keep every
+	// destination one click away with tooltips and full accessible names.
+	sizes := make([]float32, len(navigation))
+	var space, count float32
+	size, margin, inset := float32(13), float32(8), float32(5)
+	if wideLabels() && width < 660 {
+		size, margin, inset = 12, 4, 4
 	}
-	widgets.Row(c, topNavHeight).PaddingX(12).Background(widgets.Rail).Children(func() {
-		ui.Spacer(c)
-		for _, v := range navigation {
+	for {
+		space, count = width-28, 0
+		for i, v := range navigation {
 			if d.DisabledPages.Hides(v.id, v.sub) {
 				continue
 			}
 			if v.beginsGroup() {
-				ui.Box(c).Size(1, 14).Background(widgets.Line).MarginX(8)
+				space -= 1 + 2*margin
 			}
-			w := slot
-			if len([]rune(v.label())) > 2 {
-				w += 16
+			w, _ := c.MeasureText(0, ui.Span{Text: i18n.T(v.label()), Font: c.Theme().Font, Size: size, Weight: 700})
+			sizes[i] = max(31, w+2*inset)
+			space -= sizes[i]
+			count++
+		}
+		if space >= 0 || size == 11 {
+			break
+		}
+		size, margin, inset = 11, 4, 3
+	}
+	symbols, text := space >= count*27, space >= 0
+	if symbols {
+		space -= count * 20
+	}
+	padding := min(float32(30), max(0, space)/max(1, count))
+	widgets.Row(c, topNavHeight).PaddingX(12).Background(widgets.Rail).Children(func() {
+		ui.Spacer(c)
+		for i, v := range navigation {
+			if sizes[i] == 0 {
+				continue
 			}
-			d.navButton(c, v, symbols, false).Size(w, 28)
+			if v.beginsGroup() {
+				ui.Box(c).Size(1, 14).Background(widgets.Line).MarginX(margin)
+			}
+			w := sizes[i] + padding
+			if !text {
+				w = min(72, (width-62)/count)
+			} else if symbols {
+				w += 20
+			}
+			d.navButton(c, v, symbols || !text, false, text, size).Size(w, 28)
 		}
 		ui.Spacer(c)
 	})
@@ -224,7 +275,7 @@ func (d *desktop) topNavigation(c *ui.Context, width float32) {
 func (d *desktop) sidebar(c *ui.Context, h float32) {
 	space := min(float32(19), max(6, (h-400)/8))
 	step := min(float32(56), (h-2*space-8)/float32(len(navigation)))
-	ui.Column(c).Width(railWidth).FillHeight().Shrink(0).Background(widgets.Rail).PaddingY(4).Children(func() {
+	ui.Column(c).Width(navigationRail()).FillHeight().Shrink(0).Background(widgets.Rail).PaddingY(4).Children(func() {
 		for _, v := range navigation {
 			if d.DisabledPages.Hides(v.id, v.sub) {
 				continue
@@ -235,7 +286,7 @@ func (d *desktop) sidebar(c *ui.Context, h float32) {
 			if v.beginsGroup() {
 				ui.Box(c).Height(space)
 			}
-			d.navButton(c, v, true, true).FillWidth().Height(step - 2).MarginBottom(2).Radius(0)
+			d.navButton(c, v, true, true, true, 11).FillWidth().Height(step - 2).MarginBottom(2).Radius(0)
 		}
 	})
 }
@@ -263,6 +314,9 @@ func (d *desktop) header(c *ui.Context, width float32) {
 		if d.Sub == "请求路由" && !d.RouteContext {
 			_, replacement := d.PluginReplacement("routing")
 			wrap = !d.Live && width < 730 || replacement && width < 562
+		}
+		if section == "Gateway" && wideLabels() {
+			wrap = wrap || width < 660 || !d.Live && d.Sub == "请求路由" && width < 870
 		}
 		widgets.Row(c, 46).Gap(6).Children(func() {
 			for _, tab := range tabs {
@@ -299,7 +353,7 @@ func (d *desktop) header(c *ui.Context, width float32) {
 			} else if d.Section == "Sessions" && d.Sub != "" {
 				title = d.Sub
 			}
-			widgets.Label(c, title, widgets.Tokens.Type.Title, widgets.Ink).LetterSpacing(-.7).FontWeight(740)
+			widgets.Tip(c, widgets.Label(c, title, widgets.Tokens.Type.Title, widgets.Ink).MinWidth(0).Shrink(1).LetterSpacing(-.7).FontWeight(740), title)
 			break
 		}
 		ui.Spacer(c)

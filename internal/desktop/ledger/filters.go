@@ -16,6 +16,7 @@ import (
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -146,7 +147,7 @@ func FilterDescription(q stats.Query) string {
 		parts = append(parts, fmt.Sprintf("首字 ≥ %d ms", q.MinTTFT))
 	}
 	if q.MaxTPS > 0 {
-		parts = append(parts, fmt.Sprintf("输出 ≤ %g Token/s", q.MaxTPS))
+		parts = append(parts, i18n.F("输出 ≤ %g Token/s", q.MaxTPS))
 	}
 	switch q.Computer {
 	case "":
@@ -248,14 +249,14 @@ func (f *filterForm) Dates(c *ui.Context) {
 			t    *time.Time
 		}{{"开始", &f.From}, {"结束", &f.To}} {
 			widgets.Label(c, v.name, 14, widgets.Body)
-			widgets.Flex(ui.DateInput(c.Key(v.name), v.t).Label(v.name)).Height(42)
+			widgets.Flex(ui.DateInput(c.Key(v.name), v.t).Label(i18n.T(v.name))).Height(42)
 		}
 	})
 	widgets.Checked(c, "指定时分（截止时间不含当前分钟）", &f.Timed)
 	if f.Timed {
 		widgets.Row(c, 60).Gap(18).Children(func() {
-			widgets.Flex(ui.TimeInput(c.Key("起点"), &f.From).Label("开始时间")).Height(42)
-			widgets.Flex(ui.TimeInput(c.Key("终点"), &f.To).Label("结束时间")).Height(42)
+			widgets.Flex(ui.TimeInput(c.Key("起点"), &f.From).Label(i18n.T("开始时间"))).Height(42)
+			widgets.Flex(ui.TimeInput(c.Key("终点"), &f.To).Label(i18n.T("结束时间"))).Height(42)
 		})
 	}
 }

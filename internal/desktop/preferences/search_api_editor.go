@@ -9,6 +9,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 var searchPickOptions = []widgets.NamedValue{
@@ -37,7 +38,7 @@ func searchKeyInput(c *ui.Context, value *string, optional bool) {
 	if optional {
 		label += "（可选）"
 	}
-	widgets.Input(c, label, "多把密钥可用英文逗号或空格分隔", value).Label("输入 API 密钥").Password().AccessHidden(true)
+	widgets.Input(c, label, "多把密钥可用英文逗号或空格分隔", value).Label(i18n.T("输入 API 密钥")).Password().AccessHidden(true)
 }
 
 // Editing a service and appending keys are separate operations. SetSearchAPI
@@ -109,7 +110,7 @@ func (p *searchPanel) configure(a searchService, adding bool) {
 			if v.WantsURL() {
 				heading, hint = "服务地址", "https://search.example.com"
 			}
-			widgets.Input(c, heading, hint, &address).Label("输入服务地址").AccessHidden(true).OnChange(func() { trust = false })
+			widgets.Input(c, heading, hint, &address).Label(i18n.T("输入服务地址")).AccessHidden(true).OnChange(func() { trust = false })
 		}
 		if takesSearchKey(v) {
 			widgets.NamedChoice(c, "密钥调用方式", &pick, searchPickOptions)
@@ -212,11 +213,11 @@ func (p *searchPanel) keys(c *ui.Context, a searchService) {
 		widgets.Row(row, 56).Gap(7).Children(func() {
 			searchLabel(row, fmt.Sprintf("%d   %s", i+1, k.masked), widgets.Fallback(k.rest, widgets.EnabledText(!k.off)))
 			on := !k.off
-			widgets.Switch(row, &on).Label(fmt.Sprintf("启用密钥 %d", i+1)).Disabled(p.Saving || last || !a.known || k.off && invalidAddress).OnChange(func() {
+			widgets.Switch(row, &on).Label(i18n.F("启用密钥 %d", i+1)).Disabled(p.Saving || last || !a.known || k.off && invalidAddress).OnChange(func() {
 				p.toggle("密钥"+widgets.EnabledText(k.off), func() error { return provider.SwitchSearchKey(id, k.ref, k.off) })
 			})
 			widgets.Quick(row, "trash", fmt.Sprintf("移除密钥 %d", i+1), func() {
-				s := core.Confirmation("移除密钥", fmt.Sprintf("从 %s 移除第 %d 把密钥（%s）后，需要重新输入才能恢复。", a.v.Name, i+1, k.masked), "移除", nil)
+				s := core.Confirmation("移除密钥", i18n.F("从 %s 移除第 %d 把密钥（%s）后，需要重新输入才能恢复。", a.v.Name, i+1, k.masked), "移除", nil)
 				p.submit(s, "已移除密钥", func() error { return provider.RemoveSearchKey(id, k.ref) })
 			}).Disabled(p.Saving || last || !a.known)
 		})

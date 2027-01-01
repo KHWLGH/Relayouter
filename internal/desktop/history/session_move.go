@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 )
 
@@ -39,7 +40,7 @@ func (d *Browser) PlanClaudeMove(s sessions.Session) {
 			widgets.KeyValue(c, "WSL", move.WSL)
 		}
 		widgets.KeyValue(c, "原项目", move.From)
-		widgets.Input(c, "新项目路径", "输入已有目录的绝对路径", &move.To).Label("迁入项目路径").OnChange(reset)
+		widgets.Input(c, "新项目路径", "输入已有目录的绝对路径", &move.To).Label(i18n.T("迁入项目路径")).OnChange(reset)
 		if move.WSL == "" {
 			widgets.Button(c, "选择文件夹…", false, func() {
 				folders, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: d.Win, Title: "选择新项目路径", Directory: true})
@@ -200,7 +201,7 @@ func (d *Browser) CodexMoveSheet(changes []CodexChange, undo bool) *core.Sheet {
 		ui.List(c.Key("待迁移会话"), &list, len(changes), func(i int) {
 			mv := changes[i]
 			widgets.Row(c, 62).Gap(10).Children(func() {
-				ui.Checkbox(c.Key(mv.ID), &selected[i], "").Label("选择迁移 " + mv.ID).OnChange(func() {
+				ui.Checkbox(c.Key(mv.ID), &selected[i], "").Label(i18n.T("选择迁移 " + mv.ID)).OnChange(func() {
 					if selected[i] {
 						count++
 					} else {
@@ -208,7 +209,7 @@ func (d *Browser) CodexMoveSheet(changes []CodexChange, undo bool) *core.Sheet {
 					}
 				})
 				widgets.Flex(ui.Column(c)).Gap(5).Children(func() {
-					widgets.Tip(c, widgets.Label(c, mv.Title, 15, widgets.Ink), mv.Title)
+					widgets.RawTip(c, widgets.RawLabel(c, mv.Title, 15, widgets.Ink), mv.Title)
 					widgets.Label(c, mv.From+" → "+mv.To, 14, widgets.Body)
 				})
 			})
@@ -239,7 +240,7 @@ func (d *Browser) CodexMoveSheet(changes []CodexChange, undo bool) *core.Sheet {
 			}
 			d.sessionsChanged()
 		}
-		d.reportSessionOutcome(fmt.Sprintf("已%s %d 个会话", submit, outcome.done), outcome)
+		d.reportSessionOutcome(i18n.F("已%s %d 个会话", i18n.T(submit), outcome.done), outcome)
 	}}
 }
 

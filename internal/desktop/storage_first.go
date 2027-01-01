@@ -8,6 +8,7 @@ import (
 	"github.com/yetone/magpie/relayouter/assets"
 	"github.com/yetone/magpie/relayouter/internal/datadir"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // Reuse the desktop's async sheets without starting its settings, tray,
@@ -20,7 +21,7 @@ func openFirstStorage(s datadir.State, ready func(*mygo.Window)) {
 	d.Ctx = ctx
 	work := mygo.Screen.PrimaryDisplay().WorkArea
 	d.Win = mygo.NewWindow(mygo.WindowOptions{
-		Title: "为 Relayouter 选择数据目录", BackgroundColor: d.paperColor(),
+		Title: i18n.T("为 Relayouter 选择数据目录"), BackgroundColor: d.paperColor(),
 		Width: min(600, work.Width), Height: min(510, work.Height),
 		MinWidth: min(500, work.Width), MinHeight: min(450, work.Height),
 		Content: ui.View(func(c *ui.Context) {
@@ -54,7 +55,7 @@ func (d *desktop) firstStorageView(c *ui.Context, s datadir.State, done func(str
 		})
 		widgets.Rule(c)
 		widgets.Row(c, 60).Gap(10).Children(func() {
-			widgets.Flex(widgets.Label(c, "取消后，下次启动时再选择。", 13, widgets.Body))
+			widgets.Flex(ui.Text(c, i18n.T("取消后，下次启动时再选择。"))).Font(c.Theme().Font).FontSize(13).TextColor(widgets.Body).MaxLines(2)
 			widgets.Button(c, "取消并退出", false, func() { d.Win.Close() })
 		})
 		if d.Dialog != nil {

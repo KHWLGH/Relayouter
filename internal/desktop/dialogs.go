@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func (d *desktop) EditText(title, field, value string, private bool, save func(string) error) {
@@ -105,7 +106,7 @@ func (d *desktop) discardDialog(c *ui.Context) {
 		} else if action == leaveAll && len(d.parents) > 0 {
 			title = "放弃修改并关闭所有面板？"
 		}
-		widgets.Label(c, title, 18, widgets.Ink).FontWeight(650)
+		ui.Text(c, i18n.T(title)).FillWidth().Font(c.Theme().Font).FontSize(18).TextColor(widgets.Ink).FontWeight(650)
 		widgets.Row(c, 40).MarginTop(20).Gap(10).Justify(ui.End).Children(func() {
 			widgets.Button(c, confirm, false, func() {
 				d.discard = 0
@@ -329,7 +330,7 @@ func (d *desktop) renderDialog(c *ui.Context, h float32) {
 			if nested {
 				widgets.Quick(c, "prev", "返回上一级", backOne).Size(34, 34).Disabled(s.Working)
 			}
-			widgets.Tip(c, widgets.Flex(ui.Text(c, s.Title)).FontSize(22).TextColor(widgets.Ink).FontWeight(700).MaxLines(2).LineHeight(1.24), s.Title)
+			widgets.Tip(c, widgets.Flex(ui.Text(c, i18n.T(s.Title))).FontSize(22).TextColor(widgets.Ink).FontWeight(700).MaxLines(2).LineHeight(1.24), s.Title)
 			widgets.Action(c, "关闭面板", func() { d.leaveSheet(leaveAll) }).Size(38, 38).Disabled(s.Working).Children(func() {
 				ui.Icon(c, widgets.CloseIcon).Size(20, 20).TextColor(widgets.Ink)
 			})
@@ -367,7 +368,7 @@ func (d *desktop) renderDialog(c *ui.Context, h float32) {
 		if !s.Working && s.Issue != "" {
 			widgets.Row(c, 62).Gap(9).PaddingX(10).Radius(6).Background(widgets.Soft).MarginBottom(6).Children(func() {
 				widgets.Icon(c, "alert", 18, widgets.Ink)
-				widgets.Tip(c, widgets.Flex(ui.Text(c, s.Issue)).Font(c.Theme().Font).FontSize(14).TextColor(widgets.Ink).MaxLines(3).Selectable(), s.Issue)
+				widgets.Tip(c, widgets.Flex(ui.Text(c, i18n.T(s.Issue))).Font(c.Theme().Font).FontSize(14).TextColor(widgets.Ink).MaxLines(3).Selectable(), s.Issue)
 				widgets.Quick(c, "close", "关闭提示", func() { s.Issue = "" })
 			})
 		}
@@ -375,7 +376,7 @@ func (d *desktop) renderDialog(c *ui.Context, h float32) {
 		widgets.Row(c, 66).Gap(10).Justify(ui.End).Children(func() {
 			if problem != "" {
 				widgets.Icon(c, "details", 16, widgets.Body)
-				widgets.Tip(c, widgets.Flex(ui.Text(c, problem)).Font(c.Theme().Font).FontSize(13).TextColor(widgets.Body).MaxLines(3), problem)
+				widgets.Tip(c, widgets.Flex(ui.Text(c, i18n.T(problem))).Font(c.Theme().Font).FontSize(13).TextColor(widgets.Body).MaxLines(3), problem)
 			} else if !s.Working && s.Dirty != nil && s.Dirty() {
 				widgets.Flex(widgets.Label(c, "未保存", 13, widgets.Body))
 			}

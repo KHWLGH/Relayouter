@@ -16,6 +16,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/allowance"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func checkinDue(q provider.SubscriptionQuota, day string) bool {
@@ -91,7 +92,7 @@ func (d *Dashboard) showCheckinResults() {
 			widgets.Row(c, 46).Gap(12).Children(func() {
 				widgets.Tip(c, widgets.Flex(widgets.Label(c, name, 15, widgets.Ink)), name)
 				if r.Credit > 0 && r.Asked && r.Outcome == provider.CheckinClaimed {
-					widgets.Label(c, fmt.Sprintf("+%g 积分", r.Credit), 14, widgets.Body)
+					widgets.Label(c, i18n.F("+%g 积分", r.Credit), 14, widgets.Body)
 				}
 				widgets.Label(c, checkinStatus(r), 14, widgets.Ink)
 			})
@@ -184,27 +185,27 @@ func (d *Dashboard) checkinOptions(m *ui.Menu, q provider.SubscriptionQuota) {
 	m.Separator()
 	by := settings.CheckinKey(q.CheckinBy)
 	on := d.checkinAuto[q.CheckinBy]
-	if m.Item("此供应商自动签到").Checked(on).Disabled(d.Saving || d.checking).Chosen() {
+	if m.Item(i18n.T("此供应商自动签到")).Checked(on).Disabled(d.Saving || d.checking).Chosen() {
 		d.Host.Change("已更新供应商签到设置", func() error {
 			return d.AccountAPI.SetProviderCheckin(d.Ctx, q.CheckinBy, !on)
 		})
 	}
-	if m.Item("供应商签到时间…").Disabled(d.Saving || d.checking).Chosen() {
+	if m.Item(i18n.T("供应商签到时间…")).Disabled(d.Saving || d.checking).Chosen() {
 		d.editSchedule(q, false)
 	}
-	if m.Item("此账号参与自动签到").Checked(!q.CheckinOff).Disabled(d.Saving || d.checking || !on).Chosen() {
+	if m.Item(i18n.T("此账号参与自动签到")).Checked(!q.CheckinOff).Disabled(d.Saving || d.checking || !on).Chosen() {
 		d.Host.Change("已更新账号签到设置", func() error {
 			return d.AccountAPI.SetAccountCheckin(d.Ctx, q.CheckinKey, q.CheckinOff)
 		})
 	}
 	skipVendor := slices.Contains(d.quotaExcludedBy, by)
 	skipAccount := slices.Contains(d.quotaExcluded, q.CheckinKey)
-	if m.Item("此供应商参与一键签到").Checked(!skipVendor).Disabled(d.Saving || d.checking).Chosen() {
+	if m.Item(i18n.T("此供应商参与一键签到")).Checked(!skipVendor).Disabled(d.Saving || d.checking).Chosen() {
 		d.Host.Change("已更新一键签到范围", func() error {
 			return provider.SetCheckinAll(q.CheckinBy, !skipVendor, nil)
 		})
 	}
-	if m.Item("此账号参与一键签到").Checked(!skipVendor && !skipAccount).Disabled(d.Saving || d.checking || skipVendor).Chosen() {
+	if m.Item(i18n.T("此账号参与一键签到")).Checked(!skipVendor && !skipAccount).Disabled(d.Saving || d.checking || skipVendor).Chosen() {
 		d.Host.Change("已更新一键签到范围", func() error {
 			return settings.Edit(func(s *settings.Settings) error {
 				off := slices.DeleteFunc(slices.Clone(s.CheckinAllOff), func(key string) bool { return key == q.CheckinKey })
@@ -219,7 +220,7 @@ func (d *Dashboard) checkinOptions(m *ui.Menu, q provider.SubscriptionQuota) {
 }
 
 func translated(values map[string]string, plain string) string {
-	return widgets.Fallback(values["zh-CN"], widgets.Fallback(values["zh"], plain))
+	return i18n.Localized(values, plain)
 }
 
 func (d *Dashboard) pluginActions(c *ui.Context, q provider.SubscriptionQuota) {
@@ -310,7 +311,7 @@ func (d *Dashboard) runCheckins(cards []provider.SubscriptionQuota) {
 			summary = append(summary, fmt.Sprintf("%s %d", say, counts[say]))
 		}
 		if credit > 0 {
-			summary = append(summary, fmt.Sprintf("+%g 积分", credit))
+			summary = append(summary, i18n.F("+%g 积分", credit))
 		}
 		d.Win.Update(func() {
 			d.checking = false
@@ -440,7 +441,7 @@ func (d *Dashboard) ConfirmReset(q provider.SubscriptionQuota) {
 		if card.Until != nil {
 			until = card.Until.Local().Format("2006/01/02 15:04") + " 到期"
 		}
-		choices = append(choices, widgets.NamedValue{Value: card.ID, Name: fmt.Sprintf("第 %d 张  %s", i+1, until)})
+		choices = append(choices, widgets.NamedValue{Value: card.ID, Name: i18n.F("第 %d 张  %s", i+1, until)})
 	}
 	if len(choices) == 0 && len(q.Resets.Each) > 0 {
 		d.Tell("请先刷新该账号的重置卡")

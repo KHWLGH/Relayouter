@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 )
 
@@ -113,14 +114,14 @@ func (p *sessionLabelPlan) edit(c *ui.Context, d *Browser, tag *string, on *bool
 		widgets.Segment(c, "批量添加", "添加", *on, func() { *on = true })
 		widgets.Segment(c, "批量移除", "移除", !*on, func() { *on = false })
 	})
-	widgets.Input(c, "标签", "输入名称或从下方选择", tag).Label("输入会话标签")
+	widgets.Input(c, "标签", "输入名称或从下方选择", tag).Label(i18n.T("输入会话标签"))
 	if p.issue(*tag, *on) == "" {
 		name := p.name(*tag)
-		msg := fmt.Sprintf("将从 %d 个会话移除「%s」", p.count[name], name)
+		msg := i18n.F("将从 %d 个会话移除「%s」", p.count[name], name)
 		if *on {
-			msg = fmt.Sprintf("将为 %d 个会话添加「%s」", p.total-p.count[name], name)
+			msg = i18n.F("将为 %d 个会话添加「%s」", p.total-p.count[name], name)
 		}
-		ui.Text(c, msg).FillWidth().FontSize(13).TextColor(widgets.Body).MarginTop(8)
+		ui.Text(c, i18n.T(msg)).FillWidth().FontSize(13).TextColor(widgets.Body).MarginTop(8)
 	}
 	if len(p.names) == 0 {
 		widgets.FormSection(c, "还没有标签", "输入新名称即可创建标签。之后可按标签筛选会话和用量。")
@@ -139,7 +140,7 @@ func (p *sessionLabelPlan) edit(c *ui.Context, d *Browser, tag *string, on *bool
 		})
 	}
 	for _, name := range p.names[:min(6, len(p.names))] {
-		widgets.SheetLink(c.Key(name), name, p.covered(name), func() { *tag = name }).Label("选择标签 " + name)
+		widgets.SheetLink(c.Key(name), name, p.covered(name), func() { *tag = name }).Label(i18n.T("选择标签 " + name))
 	}
 }
 

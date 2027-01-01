@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func (p ProviderInfo) identitySource(before *provider.Provider) (*provider.Provider, error) {
@@ -59,8 +60,8 @@ func (d *Manager) copyProvider(p ProviderInfo) {
 			widgets.KeyValue(c, "来源", p.Name)
 			widgets.KeyValue(c, "服务地址", p.DisplayHost())
 			widgets.Paragraph(c, "副本使用相同的接口地址、认证凭据和模型配置。创建后可独立编辑。")
-			widgets.Input(c, "副本名称", "显示名称", &name).Label("输入副本名称")
-			widgets.Input(c, "副本 ID", "小写字母、数字和短横线", &id).Label("输入副本 ID")
+			widgets.Input(c, "副本名称", "显示名称", &name).Label(i18n.T("输入副本名称"))
+			widgets.Input(c, "副本 ID", "小写字母、数字和短横线", &id).Label(i18n.T("输入副本 ID"))
 		}
 		sheet.Apply = func(ctx context.Context) (string, error) {
 			if err := ctx.Err(); err != nil {
@@ -121,7 +122,7 @@ func (d *Manager) renameProvider(p ProviderInfo) {
 		sheet.Body = func(c *ui.Context) {
 			widgets.KeyValue(c, p.Name, p.ID)
 			widgets.Paragraph(c, "同步修改路由组、备用模型和已接入 Agent 的模型引用。历史用量会归到新 ID 下。")
-			widgets.Input(c, "新供应商 ID", "小写字母、数字和短横线", &id).Label("输入新供应商 ID")
+			widgets.Input(c, "新供应商 ID", "小写字母、数字和短横线", &id).Label(i18n.T("输入新供应商 ID"))
 		}
 		sheet.Apply = func(ctx context.Context) (string, error) {
 			if err := ctx.Err(); err != nil {

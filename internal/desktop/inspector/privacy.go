@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -166,7 +167,7 @@ func (d *Inspector) loadMasks(force, typing bool) {
 }
 
 func (d *Inspector) MaskSummary(c *ui.Context, s maskrec.Summary) {
-	full := fmt.Sprintf("近 7 天   请求 %s   替换 %s 处   拦截 %s   提醒 %s",
+	full := i18n.F("近 7 天   请求 %s   替换 %s 处   拦截 %s   提醒 %s",
 		widgets.Number(s.Requests), widgets.Number(s.N), widgets.Number(s.Blocked), widgets.Number(s.Warned))
 	if s.Unread > 0 {
 		full += "   图片未识别 " + widgets.Number(s.Unread) + " 张"
@@ -179,8 +180,8 @@ func (d *Inspector) MaskSummary(c *ui.Context, s maskrec.Summary) {
 	if fits(full) {
 		widgets.Label(c, full, 13, widgets.Body)
 	} else {
-		first := fmt.Sprintf("7 天   %s 请求   %s 替换", widgets.ShortNum(s.Requests), widgets.ShortNum(s.N))
-		second := fmt.Sprintf("%s 拦截   %s 提醒", widgets.ShortNum(s.Blocked), widgets.ShortNum(s.Warned))
+		first := i18n.F("7 天   %s 请求   %s 替换", widgets.ShortNum(s.Requests), widgets.ShortNum(s.N))
+		second := i18n.F("%s 拦截   %s 提醒", widgets.ShortNum(s.Blocked), widgets.ShortNum(s.Warned))
 		if s.Unread > 0 {
 			second += "   " + widgets.ShortNum(s.Unread) + " 未识别"
 		}
@@ -286,7 +287,7 @@ func (d *Inspector) MaskPage(c *ui.Context, v *MaskView) {
 			}
 			widgets.Flex(widgets.SelectValue(c, f.title, *f.field, options, func(value string) { *f.field = value; reset() }))
 		}
-		ui.Checkbox(c.Key("只看拦截"), &d.maskFilter.Blocked, "只看拦截").OnChange(reset)
+		ui.Checkbox(c.Key("只看拦截"), &d.maskFilter.Blocked, i18n.T("只看拦截")).OnChange(reset)
 		n := len(d.maskBefore)
 		if n == 0 && !v.more {
 			return
@@ -322,7 +323,7 @@ func (d *Inspector) maskDetail(c *ui.Context, r maskrec.Record) {
 	widgets.TitleRow(c, widgets.Fallback(r.Model, r.What), r.Time.In(widgets.DisplayZone()).Format(time.DateTime), func() { widgets.Label(c, status, 14, widgets.Ink).FontWeight(600) })
 	widgets.Rule(c)
 	widgets.KeyValue(c, "Agent / 供应商", widgets.Display(r.Agent)+"   /   "+widgets.Display(r.Provider))
-	widgets.KeyValue(c, "替换 / 耗时", fmt.Sprintf("%d 处   /   %.2f ms", r.N, float64(r.Took)/1000))
+	widgets.KeyValue(c, "替换 / 耗时", i18n.F("%d 处   /   %.2f ms", r.N, float64(r.Took)/1000))
 	canRead := !r.Blocked && d.Running != nil
 	if r.Route != 0 || canRead {
 		widgets.Row(c, 48).Gap(8).Children(func() {

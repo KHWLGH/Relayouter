@@ -10,13 +10,14 @@ import (
 	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func identityBar(c *ui.Context, id, icon, name, subtitle string, actions func()) {
 	widgets.Row(c, 64).Gap(9).Children(func() {
 		widgets.Brand(c, id, icon, 34)
 		widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
-			widgets.Tip(c, widgets.Label(c, name, 17, widgets.Ink).FontWeight(680), name)
+			widgets.RawTip(c, widgets.RawLabel(c, name, 17, widgets.Ink).FontWeight(680), name)
 			widgets.Tip(c, widgets.Label(c, subtitle, 12, widgets.Body), subtitle)
 		})
 		ui.Row(c).Shrink(0).Gap(4).AlignItems(ui.Center).Children(actions)
@@ -73,19 +74,19 @@ func (d *Manager) providerControls(c *ui.Context, p ProviderInfo) {
 		if width < 410 {
 			icon = ""
 		}
-		widgets.Tip(c, widgets.IconButton(c, icon, verb, false, run).Label(title), title).Disabled(busy)
+		widgets.Tip(c, widgets.IconButton(c, icon, verb, false, run).Label(i18n.T(title)), title).Disabled(busy)
 	}
 	button("edit", "编辑", "编辑配置", func() { d.editAddresses(p.ID) })
 	if p.login == "" {
 		widgets.MoreMenu(c, "供应商更多操作", func(m *ui.Menu) {
-			if m.Item("复制供应商").Chosen() {
+			if m.Item(i18n.T("复制供应商")).Chosen() {
 				d.copyProvider(p)
 			}
-			if m.Item("修改供应商 ID").Chosen() {
+			if m.Item(i18n.T("修改供应商 ID")).Chosen() {
 				d.renameProvider(p)
 			}
 			m.Separator()
-			if m.Item("删除供应商").Chosen() {
+			if m.Item(i18n.T("删除供应商")).Chosen() {
 				d.confirmProviderDelete(p)
 			}
 		}).Disabled(busy)
@@ -102,7 +103,7 @@ func (d *Manager) providerControls(c *ui.Context, p ProviderInfo) {
 		}))
 	}
 	enabled := !p.off
-	widgets.Tip(c, widgets.Switch(c.Key("供应商开关"), &enabled).Label("启用供应商"), tip).Disabled(busy).OnChange(func() {
+	widgets.Tip(c, widgets.Switch(c.Key("供应商开关"), &enabled).Label(i18n.T("启用供应商")), tip).Disabled(busy).OnChange(func() {
 		d.Host.Change("已"+widgets.SwitchText(!p.off)+p.Name, func() error {
 			return p.setEnabled(p.off, 0)
 		})

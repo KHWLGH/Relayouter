@@ -56,7 +56,7 @@ func TestPluginMarket(t *testing.T) {
 		t.Fatalf("market read %d: %v", reads.Load(), err)
 	}
 	m.catalog.Data = catalog
-	if items := m.filtered(); len(items) != 1 || items[0].summary != "本地样本" || items[0].icon != "opencode" {
+	if items := m.filtered(); len(items) != 1 || items[0].localSummary() != "本地样本" || items[0].icon != "opencode" {
 		t.Fatalf("unexpected browse result: %+v", items)
 	}
 	m.query = "作者"

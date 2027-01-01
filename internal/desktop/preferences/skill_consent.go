@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type skillConsent struct {
@@ -79,7 +80,7 @@ func (e *skillConsent) view(c *ui.Context) {
 		return
 	}
 	widgets.Row(c, 54).Gap(10).Children(func() {
-		widgets.Flex(widgets.SearchField(c, "查找翻译供应商", &e.query, "搜索供应商名称或 ID")).Label("查找翻译供应商").OnChange(e.filter)
+		widgets.Flex(widgets.SearchField(c, "查找翻译供应商", &e.query, "搜索供应商名称或 ID")).Label(i18n.T("查找翻译供应商")).OnChange(e.filter)
 		widgets.Button(c, "清除全部记录", false, func() { clear(e.draft) }).Disabled(len(e.draft) == 0)
 	})
 	if len(e.filtered) == 0 {

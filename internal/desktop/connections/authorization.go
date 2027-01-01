@@ -3,7 +3,6 @@ package connections
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/url"
 	"strings"
 	"time"
@@ -14,6 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func loginHost(address string) string {
@@ -247,7 +247,7 @@ func (d *Manager) waitingForLogin(c *ui.Context, st provider.SignInState, callba
 		if st.CallbackBlocked == "reserved" {
 			why = "已被 Windows 保留"
 		}
-		widgets.Paragraph(c, fmt.Sprintf("回调端口 %d %s。授权后请复制浏览器地址栏里的完整回调地址，粘贴到下方。", st.CallbackPort, why))
+		widgets.Paragraph(c, i18n.F("回调端口 %d %s。授权后请复制浏览器地址栏里的完整回调地址，粘贴到下方。", st.CallbackPort, why))
 	case st.Code != "":
 		widgets.Paragraph(c, "在授权页面输入以下设备码。")
 	case st.Instructions == "" && st.URL == "":
@@ -256,7 +256,7 @@ func (d *Manager) waitingForLogin(c *ui.Context, st provider.SignInState, callba
 		widgets.Paragraph(c, "等待浏览器完成授权…")
 	}
 	if st.Instructions != "" {
-		widgets.Paragraph(c, st.Instructions)
+		widgets.RawParagraph(c, st.Instructions)
 	}
 	if st.Code != "" {
 		widgets.Row(c, 58).Gap(16).Children(func() {

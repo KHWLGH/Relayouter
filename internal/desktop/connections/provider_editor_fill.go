@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type providerQuickFill struct {
@@ -29,7 +30,7 @@ func (v *providerEditor) undoField(c *ui.Context, form *core.Sheet) {
 		widgets.Tip(c, widgets.Button(c, "撤销", false, func() {
 			v.fill.undo()
 			v.fill.undo, form.Issue = nil, ""
-		}).Label("撤销地址填写"), "撤销地址填写")
+		}).Label(i18n.T("撤销地址填写")), "撤销地址填写")
 	}
 }
 

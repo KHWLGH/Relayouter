@@ -16,6 +16,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 const (
@@ -31,7 +32,7 @@ func (d *Library) skillScanScope(lib *ResourceLibrary, options []assignment) {
 		widgets.Paragraph(c, "勾选要跳过的 Agent。共享目录仍会扫描。清空选择可恢复扫描全部 Agent。")
 		for i := range options {
 			a := &options[i]
-			widgets.Checked(c, a.agent.Name, &a.on).Label("跳过 " + a.agent.ID)
+			widgets.Checked(c, a.agent.Name, &a.on).Label(i18n.T("跳过 " + a.agent.ID))
 		}
 	}, Apply: func(ctx context.Context) (string, error) {
 		trashMu.Lock()

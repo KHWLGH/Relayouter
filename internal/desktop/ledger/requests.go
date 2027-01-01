@@ -10,6 +10,7 @@ import (
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -165,7 +166,7 @@ func (d *Explorer) quickFilters(c *ui.Context, p *stats.Page) {
 			d.FilterRequests(q)
 		}).Width(103).MinWidth(0).Height(30)
 		term := d.Query.Search
-		search := widgets.Tip(c, widgets.Flex(widgets.SearchField(c, "search", &term, "搜索请求")).Grow(1.25).Label("搜索请求"), "搜索请求与应答模型、上游、供应商、Agent、推理强度、完整会话 ID 或 MCP 服务器与工具   Ctrl + F").OnChange(func() { d.SearchRequests(term) }).OnSubmit(d.Host.Read)
+		search := widgets.Tip(c, widgets.Flex(widgets.SearchField(c, "search", &term, "搜索请求")).Grow(1.25).Label(i18n.T("搜索请求")), "搜索请求与应答模型、上游、供应商、Agent、推理强度、完整会话 ID 或 MCP 服务器与工具   Ctrl + F").OnChange(func() { d.SearchRequests(term) }).OnSubmit(d.Host.Read)
 		if d.FocusLedgerSearch {
 			d.FocusRequestList = false
 			search.Focus()
@@ -187,7 +188,7 @@ func (d *Explorer) quickFilters(c *ui.Context, p *stats.Page) {
 			} else {
 				v := p.Selection
 				vendor := widgets.RankedVendor(d.Query.Provider, d.Query.Rank)
-				widgets.Tip(c, widgets.Label(c, fmt.Sprintf("%s 次请求    /    %s Token    /    %s", widgets.Number(v.Calls), widgets.Number(v.Tokens), widgets.Money(v.Cost, vendor, 4)), 13, widgets.Ink), "当前筛选范围内的全部用量\n"+widgets.CostDetails(v.Cost, vendor)).MinWidth(0)
+				widgets.Tip(c, widgets.Label(c, i18n.F("%s 次请求    /    %s Token    /    %s", widgets.Number(v.Calls), widgets.Number(v.Tokens), widgets.Money(v.Cost, vendor, 4)), 13, widgets.Ink), "当前筛选范围内的全部用量\n"+widgets.CostDetails(v.Cost, vendor)).MinWidth(0)
 			}
 			if d.Query.Pick.Active() || d.Query.Rank.By != "" {
 				ui.Spacer(c)
@@ -269,9 +270,43 @@ func (d *Explorer) Records(c *ui.Context, width float32) {
 	}
 	d.quickFilters(c, p)
 	small := width < 665
+	// Keep chart, filter and export actions reachable when translated
+	// outcome tabs no longer fit on one line.
+	q := d.Query
+	q.Offset = 0
+	collapse := false
+	if i18n.Lang() != "zh" && width < 1040 {
+		available := width - 82
+		reserve := func(text string) {
+			w, _ := c.MeasureText(0, ui.Span{Text: i18n.T(text), Size: 14, Font: c.Theme().Font, Weight: 650})
+			available -= w + 18
+		}
+		for _, title := range []string{"趋势", "热力图", "筛选"} {
+			reserve(title)
+		}
+		if !small {
+			reserve("导出 CSV")
+		}
+		if !q.Overview() {
+			reserve("重置")
+		}
+		for _, t := range outcomes {
+			reserve(t.name)
+		}
+		collapse = available < 0
+	}
 	widgets.Row(c, 39).Gap(min(6, max(3, (width-510)/20))).Children(func() {
+		var options []widgets.NamedValue
 		for _, t := range outcomes {
 			if d.Query.PicksMCP() && t.id != "" && t.id != "success" && t.id != "failed" && t.id != d.Query.Outcome {
+				continue
+			}
+			if collapse {
+				name := t.name
+				if t.id == "canceled" {
+					name = "已取消"
+				}
+				options = append(options, widgets.NamedValue{Name: name, Value: t.id})
 				continue
 			}
 			b := widgets.TabControl(c, t.name, t.name, d.Query.Outcome == t.id, func() { q := d.Query; q.Outcome = t.id; q.Offset = 0; d.FilterRequests(q) })
@@ -279,9 +314,14 @@ func (d *Explorer) Records(c *ui.Context, width float32) {
 				b.PaddingX(4)
 			}
 		}
+		if collapse {
+			widgets.SelectValue(c, "请求状态", d.Query.Outcome, options, func(value string) {
+				q := d.Query
+				q.Outcome, q.Offset = value, 0
+				d.FilterRequests(q)
+			}).Width(138).MinWidth(86).Shrink(1)
+		}
 		ui.Spacer(c)
-		q := d.Query
-		q.Offset = 0
 		if !q.Overview() {
 			widgets.Action(c, "清空筛选", d.ResetRequestFilters).Padding(6).Children(func() { widgets.Label(c, "重置", 14, widgets.Body) })
 		}

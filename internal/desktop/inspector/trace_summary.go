@@ -10,6 +10,7 @@ import (
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // Keep only presentation metadata. Upstream errors can contain request text,
@@ -204,7 +205,7 @@ func traceSummary(r *gateway.Route) *TraceRow {
 	}
 	row.decision = routeDecision(r)
 	if v := r.Rule; v != nil && v.N > 0 {
-		row.rule = fmt.Sprintf("规则 %d    /    %s", v.N, widgets.Display(v.Use))
+		row.rule = i18n.F("规则 %d    /    %s", v.N, widgets.Display(v.Use))
 	}
 	if m := r.Moved; m != nil && m.To != "" {
 		row.target = m.To

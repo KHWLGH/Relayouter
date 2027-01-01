@@ -3,7 +3,6 @@ package resources
 import (
 	"context"
 	"crypto/sha256"
-	"fmt"
 	"strings"
 	"time"
 
@@ -12,6 +11,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type backgroundReport struct {
@@ -48,7 +48,7 @@ func (r *backgroundReport) record(task string, res *library.Result, err error) {
 	}
 	r.updated = append(r.updated, task)
 	if n := len(library.Failed(res.Problems)); n > 0 {
-		r.issues = append(r.issues, fmt.Sprintf("%s（%d 项写入受阻），请核对同步分配", task, n))
+		r.issues = append(r.issues, i18n.F("%s（%d 项写入受阻），请核对同步分配", task, n))
 	}
 }
 

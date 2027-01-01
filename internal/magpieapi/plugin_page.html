@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh">
+<html>
 <meta charset="utf-8">
 <style>
   html, body, iframe { width: 100%; height: 100%; margin: 0; border: 0; display: block }
@@ -11,14 +11,23 @@
   output[hidden] { display: none }
 </style>
 <body>
-<iframe title="插件页面" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
-<output><span>正在打开插件…</span><button hidden>继续查看</button></output>
+<iframe sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
+<output><span></span><button hidden></button></output>
 <script nonce="{{.Nonce}}">
   const nonce = document.currentScript.nonce
   const initial = {{.Initial}}
   const frame = document.querySelector("iframe")
   const statusBox = document.querySelector("output")
   const dismiss = statusBox.querySelector("button")
+  let {lang, words} = initial.locale
+  function applyLocale() {
+    document.documentElement.lang = lang
+    frame.title = words.title
+    dismiss.textContent = words.dismiss
+    if (!statusBox.classList.contains("warning") && !failed) {
+      statusBox.querySelector("span").textContent = words.opening
+    }
+  }
   dismiss.onclick = () => { statusBox.hidden = true }
   const entry = new URL(initial.src, location.href)
   const folder = new URL(".", entry)
@@ -32,13 +41,14 @@
   let busyUpdate = Promise.resolve()
   const actions = [initial.action].filter(Boolean)
   document.body.classList.toggle("dark", dark)
+  applyLocale()
 
   function theme() {
     const tokens = dark
       ? {bg:"#191919", card:"#242424", fg:"#fafafa", "fg-2":"#ddd", muted:"#bbb", faint:"#999", line:"#444", green:"#80d9a2", red:"#ff918d", amber:"#f6c56b"}
       : {bg:"#fafafa", card:"#fff", fg:"#151515", "fg-2":"#333", muted:"#626262", faint:"#888", line:"#ddd", green:"#218449", red:"#be3636", amber:"#a36308"}
     Object.assign(tokens, {accent:tokens.fg, "accent-fg":tokens.bg, "accent-soft":tokens.line, pane:tokens.card, font:'"Microsoft YaHei UI", sans-serif', code:"Consolas, monospace"})
-    return {dark, tokens, lang:"zh", wall:false}
+    return {dark, tokens, lang, wall:false}
   }
   const send = data => frame.contentWindow.postMessage({magpie:1, ...data}, "*")
   function flushActions() {
@@ -47,7 +57,12 @@
     }
   }
   window.mygo?.on("relayouter-plugin", state => {
-    if (dark !== state.dark) {
+    if (dark !== state.dark || state.locale) {
+      if (state.locale) {
+        lang = state.locale.lang
+        words = state.locale.words
+        applyLocale()
+      }
       dark = state.dark
       document.body.classList.toggle("dark", dark)
       if (ready) send({event:"theme", data:theme()})
@@ -68,7 +83,7 @@
     // UI without a bridge, and a slow service can still finish loading.
     if (!statusBox.classList.contains("warning")) statusBox.hidden = true
     reportLoad("timeout").catch(() => {
-      if (!ready && !failed) showError("插件未响应，请检查页面文件和本机服务。", true)
+      if (!ready && !failed) showError(words.timeout, true)
     })
   }, 10000)
   function loaded() {
@@ -76,7 +91,7 @@
     ready = true
     clearTimeout(timeout)
     if (!statusBox.classList.contains("warning")) statusBox.hidden = true
-    reportLoad("ready").catch(() => showError("无法向宿主报告页面状态，请重新加载。"))
+    reportLoad("ready").catch(() => showError(words.report))
     flushActions()
   }
   function showError(message, warning = false) {
@@ -94,15 +109,15 @@
     statusBox.hidden = false
   }
   addEventListener("securitypolicyviolation", event => {
-    if (event.effectiveDirective === "frame-src") showError("插件尝试打开未授权的页面，请检查插件声明的服务地址。")
+    if (event.effectiveDirective === "frame-src") showError(words.blocked)
   })
   function requireVisible() {
-    if (!visible || document.hidden || !frame.isConnected) throw new Error("请先打开插件页面")
+    if (!visible || document.hidden || !frame.isConnected) throw new Error(words.openFirst)
   }
   function requireGesture() {
     requireVisible()
     if (document.activeElement !== frame || !document.hasFocus() || !navigator.userActivation?.isActive) {
-      throw new Error("请在当前插件页面点击相应操作")
+      throw new Error(words.gesture)
     }
   }
   async function post(path, type, body) {
@@ -115,8 +130,8 @@
     const text = await response.text()
     let info
     try { info = JSON.parse(text) } catch {}
-    const message = info?.code === "options_too_large" ? "插件选项不能超过 1 MiB" : info?.error || text
-    throw Object.assign(new Error(message || "插件请求失败"), {code:info?.code, status:response.status})
+    const message = info?.code === "options_too_large" ? words.optionsLimit : info?.error || text
+    throw Object.assign(new Error(message || words.requestFailed), {code:info?.code, status:response.status})
   }
   function call(method, params) {
     return post("/bridge", "application/json", JSON.stringify({method, params}))
@@ -124,8 +139,8 @@
   // Each call gets its own result. Keep reads behind earlier writes so
   // a delayed save cannot be overtaken by an options.get from this view.
   const writeInterval = 1025
-  const saveFailure = "未能保存插件选项　"
-  const readDenied = "插件页面没有读取权限　"
+  let saveFailure = ""
+  let readDenied = ""
   let optionsTail = Promise.resolve()
   let nextWrite = 0
   function optionsCall(method, params) {
@@ -144,7 +159,7 @@
           if (error.status !== 429) throw error
           nextWrite = performance.now() + writeInterval
           if (attempt >= 2) {
-            throw Object.assign(new Error("插件选项保存过于频繁，请稍后重试"), {code:"options_rate_limited"})
+            throw Object.assign(new Error(words.rateLimit), {code:"options_rate_limited"})
           }
         }
       }
@@ -159,9 +174,9 @@
   }
   async function asset(raw) {
     const url = new URL(raw, folder)
-    if (!url.href.startsWith(folder.href) || url.hash) throw new Error("只能读取本插件目录中的文件")
+    if (!url.href.startsWith(folder.href) || url.hash) throw new Error(words.folder)
     const response = await fetch(url, {credentials:"omit", redirect:"error"})
-    if (!response.ok) throw new Error("无法读取插件文件")
+    if (!response.ok) throw new Error(words.file)
     return {type:response.headers.get("content-type") || "", data:await response.arrayBuffer()}
   }
   let opened = -Infinity
@@ -169,7 +184,7 @@
     const msg = event.data
     if (failed || event.source !== frame.contentWindow || event.origin !== "null") return
     if (localService && Number.isInteger(msg?.relayouterService)) {
-      if (msg.relayouterService >= 400) showError("插件本机服务返回 HTTP " + msg.relayouterService)
+      if (msg.relayouterService >= 400) showError(words.service + " " + msg.relayouterService)
       else loaded()
       return
     }
@@ -199,9 +214,9 @@
         case "error": {
           // Magpie reports unhandled rejections with just their message.
           // A denied optional read must leave the rest of the page usable.
-          const message = String(params?.message || "请检查插件版本").slice(0, 500)
-          if (message.startsWith(readDenied)) showError(message, true)
-          else if (!message.startsWith(saveFailure)) showError("插件运行出错　" + message)
+          const message = String(params?.message || words.version).slice(0, 500)
+          if (readDenied && message.startsWith(readDenied)) showError(message, true)
+          else if (!saveFailure || !message.startsWith(saveFailure)) showError(words.runtime + " " + message)
           break
         }
         case "plugin.open":
@@ -213,17 +228,17 @@
           break
         case "url.open": {
           requireGesture()
-          if (typeof params?.url !== "string" || params.url.length > 4096) throw new Error("无效的网页地址")
+          if (typeof params?.url !== "string" || params.url.length > 4096) throw new Error(words.badURL)
           const u = new URL(params.url)
-          if (!["http:", "https:"].includes(u.protocol) || u.username || u.password || u.origin === location.origin) throw new Error("仅支持打开外部网页")
-          if (performance.now() - opened < 500) throw new Error("请稍后再打开链接")
+          if (!["http:", "https:"].includes(u.protocol) || u.username || u.password || u.origin === location.origin) throw new Error(words.external)
+          if (performance.now() - opened < 500) throw new Error(words.wait)
           opened = performance.now()
           send({id, result:await call(method, {url:u.href})})
           break
         }
         case "text.copy":
           requireGesture()
-          if (typeof params?.text !== "string" || !params.text || params.text.length > 65536) throw new Error("请复制 1 到 65536 个字符")
+          if (typeof params?.text !== "string" || !params.text || params.text.length > 65536) throw new Error(words.copy)
           await navigator.clipboard.writeText(params.text)
           send({id, result:{ok:true}})
           break
@@ -231,15 +246,15 @@
         case "image.save": {
           requireGesture()
           const png = params?.png
-          if (!(png instanceof Blob) || png.type !== "image/png" || !png.size || png.size > 16 * 1024 * 1024) throw new Error("请提供 16 MB 以内的 PNG 图片")
+          if (!(png instanceof Blob) || png.type !== "image/png" || !png.size || png.size > 16 * 1024 * 1024) throw new Error(words.png)
           const query = new URLSearchParams({action:method.slice(6), name:String(params.name || "").slice(0,120)})
           send({id, result:await post("/image?" + query, "image/png", png)})
           break
         }
         case "options.set": {
-          if (!params?.options || typeof params.options !== "object" || Array.isArray(params.options)) throw new Error("选项应为对象")
+          if (!params?.options || typeof params.options !== "object" || Array.isArray(params.options)) throw new Error(words.options)
           const result = await optionsCall(method, {options:params.options})
-          if (statusBox.querySelector("span").textContent.startsWith(saveFailure)) statusBox.hidden = true
+          if (saveFailure && statusBox.querySelector("span").textContent.startsWith(saveFailure)) statusBox.hidden = true
           send({id, result})
           break
         }
@@ -250,16 +265,18 @@
           send({id, result:await call(method, params)})
           break
         default:
-          throw new Error("暂不支持此插件操作　" + method)
+          throw new Error(words.unsupported + " " + method)
       }
     } catch (error) {
       if (method === "read" && error.status === 403) {
         // Both the frame and Magpie recheck reads. The manifest can
         // change while this document is open.
         const name = typeof params?.name === "string" ? params.name.slice(0, 100) : ""
+        readDenied = words.readDenied + " "
         send({id, error:readDenied + name, code:"permission_denied"})
         return
       }
+      if (method === "options.set") saveFailure = words.saveFailure + " "
       const message = method === "options.set" ? saveFailure + error.message : error.message
       if (method === "options.set" && !failed) showError(message.slice(0, 500), true)
       send({id, error:message, code:error.code})

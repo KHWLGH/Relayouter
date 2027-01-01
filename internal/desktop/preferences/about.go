@@ -1,7 +1,6 @@
 package preferences
 
 import (
-	"fmt"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/appupdate"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 const AboutGroup = "关于与更新"
@@ -115,7 +115,7 @@ func (d *Editor) openProject(c *ui.Context, address string) {
 }
 
 func aboutText(c *ui.Context, text string) {
-	ui.Text(c, text).Font(c.Theme().Font).FontSize(13).LineHeight(1.55).TextColor(widgets.Body).FillWidth().PaddingX(widgets.SettingInset).MarginY(10)
+	ui.Text(c, i18n.T(text)).Font(c.Theme().Font).FontSize(13).LineHeight(1.55).TextColor(widgets.Body).FillWidth().PaddingX(widgets.SettingInset).MarginY(10)
 }
 
 func (d *Editor) updateAction(c *ui.Context) {
@@ -163,7 +163,7 @@ func (d *Editor) updateDetails(c *ui.Context) {
 			aboutText(c, "正在创建本机快照并准备更新…")
 		} else {
 			progress := min(1, float64(u.received)/float64(u.total))
-			label := fmt.Sprintf("正在下载   %.0f%%     %s  /  %s", 100*progress, backupSize(u.received), backupSize(u.total))
+			label := i18n.F("正在下载   %.0f%%     %s  /  %s", 100*progress, backupSize(u.received), backupSize(u.total))
 			if progress == 1 {
 				label = "正在校验并安装更新…"
 			}
@@ -178,22 +178,25 @@ func (d *Editor) updateDetails(c *ui.Context) {
 		widgets.SettingRow(c).Gap(8).Children(func() {
 			widgets.Flex(widgets.Heading(c, "新版本 "+offer.Version))
 			widgets.MoreMenu(c, "更新选项", func(m *ui.Menu) {
-				if m.Item("重新检查更新").Chosen() {
+				if m.Item(i18n.T("重新检查更新")).Chosen() {
 					d.checkUpdate(true)
 				}
-				if !u.Options.Manual && m.Item("24 小时后提醒").Chosen() {
+				if !u.Options.Manual && m.Item(i18n.T("24 小时后提醒")).Chosen() {
 					d.remindLater()
 				}
-				if m.Item("跳过此版本").Chosen() {
+				if m.Item(i18n.T("跳过此版本")).Chosen() {
 					d.skipUpdate()
 				}
 			})
 		})
 		if offer.Notes != "" {
-			notes := offer.Notes
+			zh, en, _ := strings.Cut(strings.ReplaceAll(offer.Notes, "\r\n", "\n"), changelog.EnglishHeading)
+			notes := zh
+			if notesLanguage() == "English" && en != "" {
+				notes = en
+			}
 			summary, _, _ := strings.Cut(notes, "\n")
 			settingLink(c, "更新日志", strings.TrimPrefix(strings.TrimSpace(summary), "- "), func() {
-				zh, en, _ := strings.Cut(strings.ReplaceAll(notes, "\r\n", "\n"), changelog.EnglishHeading)
 				d.showNotes("更新日志", []changelog.Release{{Title: offer.Version, Chinese: zh, English: en}})
 			})
 		}
@@ -203,6 +206,15 @@ func (d *Editor) updateDetails(c *ui.Context) {
 	}
 	if u.issue != "" {
 		aboutText(c, u.issue)
+	}
+}
+
+func notesLanguage() string {
+	switch i18n.Lang() {
+	case "zh", "zh-TW":
+		return "简体中文"
+	default:
+		return "English"
 	}
 }
 
@@ -218,7 +230,7 @@ func (d *Editor) showNotes(title string, releases []changelog.Release) {
 		byVersion[release.Version] = release
 	}
 	current := releases[0]
-	language := "简体中文"
+	language := notesLanguage()
 	d.Host.PromptSheet(&core.Sheet{Title: title, FullBody: func(c *ui.Context) {
 		widgets.Row(c, 54).Gap(10).Children(func() {
 			if len(versions) == 1 {
@@ -247,9 +259,9 @@ func (d *Editor) showNotes(title string, releases []changelog.Release) {
 					continue
 				}
 				if name, ok := strings.CutPrefix(line, "## "); ok {
-					widgets.Heading(c, name).MarginTop(6).MarginBottom(10)
+					ui.Text(c, name).FillWidth().Font(c.Theme().Font).FontSize(16).FontWeight(650).TextColor(widgets.Ink).MarginTop(6).MarginBottom(10)
 				} else {
-					widgets.Paragraph(c, strings.TrimPrefix(line, "- "))
+					widgets.RawParagraph(c, strings.TrimPrefix(line, "- "))
 				}
 			}
 		})

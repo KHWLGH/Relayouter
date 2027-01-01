@@ -6,11 +6,42 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/clientprefs"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type appearance struct {
 	contrast, family, mono string
 	onTop                  bool
+}
+
+// The first directory chooser and the uninstall review run before the
+// normal display migration. Do not create a profile just to read its language.
+func startupLanguage() string {
+	if p, err := clientprefs.Load(); err == nil {
+		return p.Lang
+	}
+	return "system"
+}
+
+func loadStartupLanguage() {
+	pref := startupLanguage()
+	i18n.Set(pref)
+	// Magpie's list starts with "system", followed by the BCP 47 tags
+	// with English as the fallback for an unsupported system language.
+	mygo.App.SetLanguages(settings.Langs[1:]...)
+	mygo.App.WhenReady(func() { setNativeLanguage(pref) })
+}
+
+// MyGo owns native edit menus, calendar controls and the text engine.
+// Clear its override when following the system and avoid rewriting the
+// framework's locale file on each focus or unrelated display change.
+func setNativeLanguage(pref string) {
+	if pref == "system" {
+		pref = ""
+	}
+	if mygo.App.ChosenLocale() != pref {
+		mygo.App.SetLocale(pref)
+	}
 }
 
 // A restore can change display units and reminders while the settings
@@ -77,6 +108,21 @@ func (d *desktop) refreshDisplay(s *settings.Settings) *clientprefs.Display {
 }
 
 func (d *desktop) loadAppearance(s *clientprefs.Display) {
+	before := i18n.Lang()
+	// Resolve "system" again when the window or tray regains focus.
+	i18n.Set(s.Lang)
+	if mygo.App.IsReady() {
+		setNativeLanguage(s.Lang)
+	}
+	changed := i18n.Lang() != before
+	if changed {
+		d.Agents.Stale, d.Providers.Stale = true, true
+		if d.Win != nil && (d.Section == "Agents" || d.Section == "03-Providers") {
+			d.FetchSection(true)
+		}
+		d.UpdatePluginLanguage()
+		d.updateTray()
+	}
 	old := d.appearance
 	d.ReduceMotion = s.ReduceMotion
 	d.appearance = appearance{contrast: s.Contrast, onTop: s.OnTop}
@@ -87,7 +133,7 @@ func (d *desktop) loadAppearance(s *clientprefs.Display) {
 		d.appearance.mono = s.CodeFont.Family
 	}
 	source := mygo.ThemeSource(s.Theme)
-	if d.Win != nil && d.appearance == old && mygo.Theme.Source() == source {
+	if d.Win != nil && !changed && d.appearance == old && mygo.Theme.Source() == source {
 		return
 	}
 	if mygo.Theme.Source() != source {

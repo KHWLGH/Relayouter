@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 var presetKinds = []struct {
@@ -105,7 +106,7 @@ func (p *presetPicker) filter(options []presetOption, selected string) {
 }
 
 func presetField(c *ui.Context, options []presetOption, current provider.PresetDef, choose func(string)) {
-	button := widgets.Flex(ui.ButtonBase(c.Key("供应商预设")).Label("供应商预设")).
+	button := widgets.Flex(ui.ButtonBase(c.Key("供应商预设")).Label(i18n.T("供应商预设"))).
 		Height(34).Gap(8).PaddingX(10).Radius(5).Background(widgets.Soft).Cursor(ui.CursorPointer)
 	p := ui.Local(button, "picker", func() presetPicker { return presetPicker{} })
 	button.OnClick(func() {
@@ -143,7 +144,7 @@ func presetField(c *ui.Context, options []presetOption, current provider.PresetD
 		space := max(r.Y, h-r.Y-r.H)
 		panel.Width(min(528, w-52)).MarginTop(5).Padding(10).Radius(8).Background(widgets.Paper).
 			Border(1, widgets.Line).Shadow(0, 4, 16, 0, ui.RGBA(0, 0, 0, .15))
-		search := widgets.SearchField(c, "查找供应商预设", &p.query, "搜索名称、ID 或域名").Label("查找供应商预设").Height(34).PaddingX(10)
+		search := widgets.SearchField(c, "查找供应商预设", &p.query, "搜索名称、ID 或域名").Label(i18n.T("查找供应商预设")).Height(34).PaddingX(10)
 		if p.query != "" {
 			search.PaddingRight(36)
 			widgets.Action(c, "清除预设搜索", func() {

@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -83,7 +84,7 @@ func (d *Manager) keyToolbar(c *ui.Context, p ProviderInfo) *credentialList {
 				v.hide()
 				clear(v.selected)
 			}
-			field := widgets.Flex(widgets.SearchField(c, "筛选密钥", &v.query, "筛选密钥")).Label("筛选密钥").OnChange(reset)
+			field := widgets.Flex(widgets.SearchField(c, "筛选密钥", &v.query, "筛选密钥")).Label(i18n.T("筛选密钥")).OnChange(reset)
 			widgets.Tip(c, field, "按名称、末位字符、协议或状态查找")
 			if v.query != "" {
 				widgets.Quick(c, "close", "清除密钥筛选", func() {
@@ -107,7 +108,7 @@ func (d *Manager) keyToolbar(c *ui.Context, p ProviderInfo) *credentialList {
 			widgets.Button(c, "批量", false, func() {
 				v.hide()
 				v.selected = map[string]bool{}
-			}).Label("批量管理").Disabled(busy)
+			}).Label(i18n.T("批量管理")).Disabled(busy)
 			add()
 		})
 		if v.selected != nil {
@@ -147,7 +148,7 @@ func keyMatches(query string, k provider.KeyInfo, note string) bool {
 
 func (v *credentialList) selectionRow(c *ui.Context, k provider.KeyInfo, name string) {
 	selected := v.selected[k.ID]
-	widgets.Flex(ui.Checkbox(c.Key(k.ID), &selected, name)).Label("选择密钥 " + name).OnChange(func() {
+	widgets.Flex(ui.Checkbox(c.Key(k.ID), &selected, name)).Label(i18n.T("选择密钥 " + name)).OnChange(func() {
 		v.hide()
 		v.selected[k.ID] = selected
 	})
@@ -180,13 +181,13 @@ func (d *Manager) keySelection(c *ui.Context, p ProviderInfo, v *credentialList)
 	widgets.Row(c, 39).Gap(4).Children(func() {
 		widgets.Button(c, "全选匹配", false, func() { choose(nil) })
 		widgets.Button(c, "按状态选择", false, nil).PopoverMenuButton(func(m *ui.Menu) {
-			if m.Item("选已停用").Chosen() {
+			if m.Item(i18n.T("选已停用")).Chosen() {
 				choose(func(k provider.KeyInfo, _ keyCheck) bool { return !k.On })
 			}
-			if m.Item("选有错误").Chosen() {
+			if m.Item(i18n.T("选有错误")).Chosen() {
 				choose(func(_ provider.KeyInfo, status keyCheck) bool { return status.failed })
 			}
-			if m.Item("取消选择").Chosen() {
+			if m.Item(i18n.T("取消选择")).Chosen() {
 				v.hide()
 				clear(v.selected)
 			}

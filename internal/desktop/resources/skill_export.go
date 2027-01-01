@@ -4,7 +4,6 @@ import (
 	"archive/zip"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -17,6 +16,7 @@ import (
 	"github.com/yetone/magpie/internal/skillscan"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // ExportSkill opens a searchable picker even when invoked outside Library.
@@ -205,5 +205,5 @@ func exportSkillZip(ctx context.Context, name, path string) (string, error) {
 	if err = moveExclusive(f.Name(), path); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("已导出 %s，共 %d 个文件，跳过 %d 项", filepath.Base(path), written, skipped), nil
+	return i18n.F("已导出 %s，共 %d 个文件，跳过 %d 项", filepath.Base(path), written, skipped), nil
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type agentPreferences struct {
@@ -209,7 +210,7 @@ func (e *agentWindows) view(c *ui.Context) {
 		widgets.Row(c.Key(id), 42).Gap(6).Children(func() {
 			widgets.Tip(c, widgets.Flex(widgets.Label(c, name, 13, widgets.Ink)), name)
 			value := e.values[id]
-			widgets.SearchField(c, "窗口大小 "+id, &value, "如 300K").Label("窗口大小 " + id).Width(86).OnChange(func() { e.values[id] = value })
+			widgets.SearchField(c, "窗口大小 "+id, &value, "如 300K").Label(i18n.T("窗口大小 " + id)).Width(86).OnChange(func() { e.values[id] = value })
 			widgets.PickValue(c, "常用窗口 "+id, "上下文", "常用", value, windowPresets, func(v string) { e.values[id] = v }).Width(72)
 			widgets.Quick(c, "close", "移除窗口 "+id, func() {
 				delete(e.values, id)

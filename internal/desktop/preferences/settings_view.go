@@ -9,6 +9,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 var settingsGroups = []struct{ name, icon string }{
@@ -73,10 +74,26 @@ func (d *Editor) settingsView(c *ui.Context, v *Configuration) {
 	group, query := d.SettingsSelection()
 	query = strings.TrimSpace(query)
 	navWidth := min(float32(158), max(118, d.ContentWidth*.21))
+	showIcons := true
+	if i18n.Lang() != "zh" {
+		need := navWidth
+		for _, group := range settingsGroups {
+			w, _ := c.MeasureText(0, ui.Span{Text: i18n.T(group.name), Font: c.Theme().Font, Size: 14, Weight: 650})
+			need = max(need, w+51)
+		}
+		// At minimum window size the icon column is less useful than
+		// uncropped navigation labels. Leave room for the zoom controls.
+		limit := min(float32(220), max(118, d.ContentWidth-360))
+		showIcons = limit >= need
+		if !showIcons {
+			need = max(navWidth, need-25)
+		}
+		navWidth = min(limit, need)
+	}
 	gap := widgets.PaneGap(d.ContentWidth)
 	ui.Row(c).FillWidth().Grow(1).Basis(0).MinHeight(0).Gap(gap).Children(func() {
 		ui.Column(c).Width(navWidth).Shrink(0).FillHeight().Children(func() {
-			d.settingsMenu(c, group, query != "")
+			d.settingsMenu(c, group, query != "", showIcons)
 		})
 		widgets.Flex(ui.Column(c)).FillHeight().Children(func() {
 			width := d.ContentWidth - navWidth - gap
@@ -111,7 +128,7 @@ func (d *Editor) settingsView(c *ui.Context, v *Configuration) {
 	})
 }
 
-func (d *Editor) settingsMenu(c *ui.Context, current string, searching bool) {
+func (d *Editor) settingsMenu(c *ui.Context, current string, searching, showIcons bool) {
 	const spacing = 3
 	h := min(float32(38), max(30, (d.ContentHeight-47-24)/float32(len(settingsGroups)))) - spacing
 	widgets.Scroll(c.Key("设置分类")).Children(func() {
@@ -135,8 +152,11 @@ func (d *Editor) settingsMenu(c *ui.Context, current string, searching bool) {
 					if active {
 						widgets.SelectionMark(c, h)
 					}
-					widgets.Icon(c, group.icon, 16, tone)
-					name := widgets.Label(c, group.name, 14, tone)
+					if showIcons {
+						widgets.Icon(c, group.icon, 16, tone)
+					}
+					name := widgets.Flex(widgets.Label(c, group.name, 14, tone))
+					widgets.Tip(c, name, group.name)
 					if active {
 						name.FontWeight(650)
 					}
@@ -159,8 +179,9 @@ func settingLink(c *ui.Context, title, value string, open func()) {
 }
 
 func settingDetail(c *ui.Context, key, title, value string, open func()) {
+	value = settingDisplayValue(value)
 	widgets.SettingAction(c, key, open).Children(func() {
-		widgets.Tip(c, widgets.Label(c, title, 14, widgets.Ink), strings.TrimPrefix(key, "设置 "))
+		widgets.Tip(c, widgets.Label(c, title, 14, widgets.Ink).MaxWidthPercent(54), title)
 		widgets.Tip(c, widgets.Flex(widgets.Label(c, value, 14, widgets.Body)).TextAlign(ui.End), value)
 		widgets.Icon(c, "next", 16, widgets.Body)
 	})
@@ -169,7 +190,7 @@ func settingDetail(c *ui.Context, key, title, value string, open func()) {
 
 func settingStatus(c *ui.Context, title, value string) {
 	widgets.Row(c, 40).PaddingX(widgets.SettingInset).Gap(10).Children(func() {
-		widgets.Label(c, title, 14, widgets.Body).Shrink(0)
+		widgets.Tip(c, widgets.Label(c, title, 14, widgets.Body).MaxWidthPercent(54), title)
 		widgets.Tip(c, widgets.Flex(widgets.Label(c, value, 14, widgets.Ink)).TextAlign(ui.End), value)
 		ui.Box(c).Width(16) // Reserve the arrow column used by settingLink.
 	})
@@ -192,12 +213,12 @@ func (d *Editor) searchSettings(c *ui.Context, v *Configuration, query string, w
 func (d *Editor) groupSettings(c *ui.Context, v *Configuration, group, query string, width float32) bool {
 	c = c.Key(group)
 	var fields []Preference
-	if group == "模型与路由" && !v.localOnly && widgets.Matches(query, group, "模型名称格式", "Agent 全局模型列表名称 plainNames modelNameFormat 供应商在前") {
+	if group == "模型与路由" && !v.localOnly && widgets.Matches(query, group, "模型名称格式", i18n.T(group), i18n.T("模型名称格式"), "Agent 全局模型列表名称 plainNames modelNameFormat 供应商在前") {
 		fields = append(fields, Preference{Key: "modelNameFormat", Title: "模型名称格式",
 			Inline: widgets.Fallback(v.nameFormat, provider.SuffixOn), options: widgets.ModelNameFormats})
 	}
 	for _, field := range v.Fields {
-		if field.Category == group && widgets.Matches(query, field.Key, field.Title, group, field.aliases) {
+		if field.Category == group && (query == "" || widgets.Matches(query, field.Key, field.Title, group, field.SearchTerms())) {
 			fields = append(fields, field)
 		}
 	}
@@ -212,7 +233,7 @@ func (d *Editor) groupSettings(c *ui.Context, v *Configuration, group, query str
 		}
 	}
 	link := func(name, note, terms string, open func()) {
-		if widgets.Matches(query, name, group, terms) {
+		if query == "" || widgets.Matches(query, name, group, terms, i18n.T(name), i18n.T(group), i18n.T(note)) {
 			begin()
 			settingLink(c, name, note, open)
 		}

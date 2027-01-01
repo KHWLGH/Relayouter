@@ -18,6 +18,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 )
 
@@ -76,7 +77,7 @@ func readPluginInfo(name string, exact bool) (*pluginInfo, error) {
 			}
 		}
 		_, summary, descriptions := plugin.PackageAbout(plugin.Target(e.Spec))
-		info.description = widgets.Fallback(descriptions["zh"], summary)
+		info.description = i18n.Localized(descriptions, summary)
 		return info, nil
 	}
 	if exact {
@@ -174,7 +175,7 @@ func (d *Editor) pluginDetailBody(c *ui.Context, v *pluginView) {
 		core.ShowData(func() { d.showPluginDetail(v, detail.name) }, c, &detail.info, func(c *ui.Context, info *pluginInfo) {
 			title, icon := detail.name, ""
 			if info.installed != nil {
-				title = widgets.Fallback(info.installed.pageTitle, info.installed.name)
+				title = info.installed.title()
 				icon = info.installed.icon
 			}
 			pluginIdentity(c, icon, "插件", title, detail.name)
@@ -230,7 +231,7 @@ func (d *Editor) showInstalledPlugin(p *extension) {
 
 func (i *pluginInfo) render(c *ui.Context) {
 	if i.description != "" {
-		widgets.Paragraph(c, i.description)
+		widgets.RawParagraph(c, i.description)
 	}
 	widgets.Rule(c)
 	if p := i.installed; p != nil {
@@ -254,7 +255,7 @@ func (i *pluginInfo) render(c *ui.Context) {
 	if w := i.window; w != nil {
 		widgets.Heading(c, "页面与权限").MarginTop(12).MarginBottom(5)
 		if p := w.Page; p != nil {
-			pluginFact(c, "页面", widgets.Fallback(p.Titles["zh"], widgets.Fallback(p.Title, i.installed.name)))
+			pluginFact(c, "页面", i18n.Localized(p.Titles, widgets.Fallback(p.Title, i.installed.name)))
 			if target := builtinViews[p.Replaces].title; target != "" {
 				pluginFact(c, "声明替换", target)
 			}
@@ -263,14 +264,14 @@ func (i *pluginInfo) render(c *ui.Context) {
 			}
 		}
 		for _, p := range w.Panels {
-			pluginFact(c, panelSlots[p.Slot], widgets.Fallback(p.Titles["zh"], widgets.Fallback(p.Title, i.installed.name)))
+			pluginFact(c, panelSlots[p.Slot], i18n.Localized(p.Titles, widgets.Fallback(p.Title, i.installed.name)))
 		}
 		for _, a := range w.Actions {
 			menu := "供应商菜单"
 			if a.Menu == "agent" {
 				menu = "Agent 菜单"
 			}
-			pluginFact(c, menu, widgets.Fallback(a.Titles["zh"], widgets.Fallback(a.Title, i.installed.pageTitle)))
+			pluginFact(c, menu, i18n.Localized(a.Titles, widgets.Fallback(a.Title, i.installed.title())))
 		}
 		pluginFact(c, "页面读取权限", i.pageReads(false))
 	}
@@ -304,7 +305,11 @@ func (detail *pluginDetail) actions(c *ui.Context, d *Editor, edit func()) {
 			name = plugin.Target(p.id)
 		}
 		core.LoadData(d.Runtime, &detail.readme, true, func(ctx context.Context) (*plugin.Page, error) {
-			doc, err := plugin.ReadmeIn(ctx, name, "zh-CN")
+			lang := i18n.Lang()
+			if lang == "zh" {
+				lang = "zh-CN"
+			}
+			doc, err := plugin.ReadmeIn(ctx, name, lang)
 			return &doc, err
 		})
 	}
@@ -363,7 +368,7 @@ func (d *Editor) openPluginInfo(p extension, refresh func()) {
 func (detail *pluginDetail) installedBody(c *ui.Context, d *Editor) {
 	info := detail.info.Data
 	p := info.installed
-	pluginIdentity(c, p.icon, "插件", widgets.Fallback(p.pageTitle, p.name), plugin.WithoutUser(p.id))
+	pluginIdentity(c, p.icon, "插件", p.title(), plugin.WithoutUser(p.id))
 	detail.runtimeBody(c, d)
 	detail.providerConflicts(c, d)
 	if detail.refresh != nil {

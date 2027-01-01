@@ -6,7 +6,7 @@
 基于 [Magpie](https://github.com/yetone/magpie) 的原生桌面客户端，集中管理 AI 模型、账号和用量。
 
   <p>
-    <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/Version-0.1.0-2563EB?style=flat-square&amp;labelColor=1E293B" alt="版本 0.1.0" /></a>
+    <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/Version-0.2.0-2563EB?style=flat-square&amp;labelColor=1E293B" alt="版本 0.2.0" /></a>
     <a href="https://github.com/KHWLGH/Relayouter/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/KHWLGH/Relayouter/ci.yml?style=flat-square&amp;labelColor=1E293B&amp;branch=main&amp;label=CI&amp;logo=githubactions&amp;logoColor=white" alt="双架构构建与测试" /></a>
     <a href="https://github.com/KHWLGH/Relayouter/issues"><img src="https://img.shields.io/github/issues/KHWLGH/Relayouter?style=flat-square&amp;labelColor=1E293B&amp;label=Issues&amp;color=0F766E" alt="待处理的 GitHub 议题" /></a>
     <a href="https://github.com/KHWLGH/Relayouter/releases"><img src="https://img.shields.io/github/downloads/KHWLGH/Relayouter/total?style=flat-square&amp;labelColor=1E293B&amp;label=Downloads&amp;color=059669&amp;logo=github&amp;logoColor=white" alt="GitHub 发布附件累计下载量" /></a>
@@ -49,17 +49,19 @@
 
 ## 与 Magpie 的关系
 
-Relayouter 0.1.0 内置 Magpie v0.1.8124 网关，无需另装 Magpie。已有的配置和用量记录可以[导入为副本](docs/MIGRATION.md)。发行版移除了上游的产品统计上报和推广请求。
+Relayouter 0.2.0 内置 Magpie v0.1.8124 网关，无需另装 Magpie。已有的配置和用量记录可以[导入为副本](docs/MIGRATION.md)。发行版移除了上游的产品统计上报和推广请求。
 
 Relayouter 通过 [MyGo](https://github.com/egoist/mygo) 在 GPU 上原生绘制主窗口和托盘面板，网页插件按需加载 WebView2。导入历史记录时，用量页可以先显示当天的请求数。本地 SQLite 索引建好后，在请求列表中按 `Ctrl+G` 跳页会保留当前筛选条件。
 
-在同一台电脑上用 1 万条模拟请求测试了三轮。从启动到用量页首次显示当天的请求数，Relayouter 的中位耗时为 0.63 秒，Magpie 默认模式为 1.37 秒。
+在同一台电脑上用 1 万条模拟请求测试了三轮。从启动到用量页首次显示当天的请求数，Relayouter 0.1.0 的中位耗时为 0.63 秒，Magpie 默认模式为 1.37 秒。
 
 [功能与兼容性对照](docs/COMPARISON.md) · [性能实测](docs/PERFORMANCE.md) · [联网与隐私](docs/REFERENCE.md#联网与隐私)
 
 ## 开始使用
 
-目前支持 Windows x64 和 ARM64，界面为简体中文。安装版运行 `*-setup.exe`，便携版解压 `*-portable.zip` 后打开 `Relayouter.exe`。
+目前支持 Windows x64 和 ARM64。界面可跟随系统，也可在「设置 → 通用 → 界面语言」中选择简体中文、繁体中文、英语、日语、德语或韩语。
+
+安装版运行 `*-setup.exe`，便携版解压 `*-portable.zip` 后打开 `Relayouter.exe`。
 
 在「供应商」添加 API 密钥、登录订阅或连接本地服务，勾选模型后到「Agents」为客户端选择主模型。[快速上手](docs/USAGE.md)介绍了接入和验证步骤。
 

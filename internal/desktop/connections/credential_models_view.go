@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type credentialScope struct {
@@ -175,7 +176,7 @@ func (data credentialModels) scopeSheet(t keyTarget, name string, save saveCrede
 
 func (l *credentialScope) view(c *ui.Context) {
 	widgets.Row(c, 46).Gap(5).Children(func() {
-		search := widgets.Flex(widgets.SearchField(c, "搜索范围模型", &l.query, "搜索名称、ID 或状态")).Label("搜索范围模型")
+		search := widgets.Flex(widgets.SearchField(c, "搜索范围模型", &l.query, "搜索名称、ID 或状态")).Label(i18n.T("搜索范围模型"))
 		search.OnChange(l.filter)
 		if l.focus || c.Shortcut(ui.Cmd, ui.KeyF) {
 			l.focus = false
@@ -208,9 +209,9 @@ func (l *credentialScope) view(c *ui.Context) {
 		}).Disabled(len(l.filtered) == 0 || len(l.selection) == 0)
 	})
 	if l.unserved > 0 {
-		widgets.Tip(c, ui.Text(c, l.impact()).FillWidth().FontSize(13).TextColor(widgets.Body).LineHeight(1.4).MarginTop(6).MaxLines(2), l.impact())
+		widgets.Tip(c, ui.Text(c, i18n.T(l.impact())).FillWidth().FontSize(13).TextColor(widgets.Body).LineHeight(1.4).MarginTop(6).MaxLines(2), l.impact())
 		label := fmt.Sprintf("确认仍排除这 %d 个模型", l.unserved)
-		ui.Checkbox(c.Key("确认范围"), &l.confirmed, label).Label("确认范围变更").FillWidth().Height(38)
+		ui.Checkbox(c.Key("确认范围"), &l.confirmed, i18n.T(label)).Label(i18n.T("确认范围变更")).FillWidth().Height(38)
 	}
 	widgets.Rule(c)
 	if len(l.filtered) == 0 {
@@ -228,12 +229,12 @@ func (l *credentialScope) view(c *ui.Context) {
 		note := m.status()
 		widgets.Row(c.Key(m.ID), 50).Gap(5).Children(func() {
 			on := l.selection[m.ID]
-			ui.Checkbox(c.Key("勾选"), &on, "").Label("勾选范围 " + m.ID).Disabled(locked).OnChange(func() { l.choose(m, on) })
+			ui.Checkbox(c.Key("勾选"), &on, "").Label(i18n.T("勾选范围 " + m.ID)).Disabled(locked).OnChange(func() { l.choose(m, on) })
 			widgets.Tip(c, widgets.Flex(widgets.TextAction(c, "切换范围 "+m.ID, func() { l.choose(m, !on) })).Height(48).Gap(5).Disabled(locked), m.ID+"\n"+note).Children(func() {
 				widgets.Flex(ui.Column(c)).Gap(2).Children(func() {
-					widgets.Label(c, m.Name, 14, widgets.Ink).FontWeight(600).TruncateMiddle()
+					widgets.RawLabel(c, m.Name, 14, widgets.Ink).FontWeight(600).TruncateMiddle()
 					if m.ID != m.Name {
-						widgets.Label(c, m.ID, 12, widgets.Body).TruncateMiddle()
+						widgets.RawLabel(c, m.ID, 12, widgets.Body).TruncateMiddle()
 					}
 				})
 				widgets.Label(c, note, 13, widgets.Body).MaxWidthPercent(38).TruncateMiddle()
@@ -293,7 +294,7 @@ func (data credentialModels) extraSheet(t keyTarget, name string, save saveCrede
 			providerHint(c, "供应商已停用全部模型。重新启用供应商的模型后，额外模型才可使用。")
 		}
 		widgets.Label(c, "添加模型 ID", 14, widgets.Ink).FontWeight(600).MarginTop(14)
-		ui.TextArea(c.Key("额外模型输入"), &raw).Label("添加额外模型").Placeholder("每行一个，或用逗号分隔").OnChange(refresh).FillWidth().Height(94).Padding(8).Border(1, widgets.Line).Radius(5).MarginTop(6)
+		ui.TextArea(c.Key("额外模型输入"), &raw).Label(i18n.T("添加额外模型")).Placeholder(i18n.T("每行一个，或用逗号分隔")).OnChange(refresh).FillWidth().Height(94).Padding(8).Border(1, widgets.Line).Radius(5).MarginTop(6)
 		providerHint(c, fmt.Sprintf("保存后共 %d 个模型，新增 %d 个，移除 %d 个。重复 ID 会自动合并。", len(draft), added, dropped))
 		if dropped > 0 {
 			providerHint(c, "移除最后一份额外配置后，供应商未列出的模型可能不再可用。")

@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // A key may reach a provider via a nested group, its automatic alias, or
@@ -146,7 +147,7 @@ func (d *Manager) providerKeySheet(p ProviderInfo, v *providerKeyView) *core.She
 			widgets.Empty(c, "暂无可调用模型的网关密钥")
 			return
 		}
-		widgets.SearchField(c, "搜索网关密钥", &query, "搜索密钥名或密钥组").Label("搜索网关密钥")
+		widgets.SearchField(c, "搜索网关密钥", &query, "搜索密钥名或密钥组").Label(i18n.T("搜索网关密钥"))
 		count := 0
 		for _, k := range v.keys {
 			group := v.sets[k.ID]
@@ -167,7 +168,7 @@ func (d *Manager) providerKeySheet(p ProviderInfo, v *providerKeyView) *core.She
 			row := c.Key(k.ID)
 			ui.Row(row).FillWidth().MinHeight(54).Shrink(0).AlignItems(ui.Center).Gap(8).Padding(7, 6).Children(func() {
 				on := selected[k.ID]
-				ui.Checkbox(row, &on, "").Label("授权 " + k.Name).Disabled(k.Only).OnChange(func() {
+				ui.Checkbox(row, &on, "").Label(i18n.T("授权 " + k.Name)).Disabled(k.Only).OnChange(func() {
 					s.Issue = ""
 					for _, peer := range v.keys {
 						if peer.ID == k.ID || group != "" && v.sets[peer.ID] == group {
@@ -177,7 +178,7 @@ func (d *Manager) providerKeySheet(p ProviderInfo, v *providerKeyView) *core.She
 				})
 				widgets.Flex(ui.Column(row)).Gap(4).Children(func() {
 					providerText(row, k.Name, 14, 600, widgets.Ink)
-					ui.Text(row, note).FillWidth().FontSize(12).LineHeight(1.35).TextColor(widgets.Body)
+					ui.Text(row, i18n.T(note)).FillWidth().FontSize(12).LineHeight(1.35).TextColor(widgets.Body)
 				})
 				widgets.Button(row, "查看密钥", false, func() {
 					if s.Dirty() {
@@ -186,7 +187,7 @@ func (d *Manager) providerKeySheet(p ProviderInfo, v *providerKeyView) *core.She
 					}
 					d.Host.PromptSheet(nil)
 					d.OpenGatewayKey(k.ID)
-				}).Label("查看密钥 " + k.Name)
+				}).Label(i18n.T("查看密钥 " + k.Name))
 			})
 			if len(k.Via) > 0 {
 				providerHint(c, "还可能通过路由组或匹配规则访问以下来源 "+strings.Join(k.Via, "、"))

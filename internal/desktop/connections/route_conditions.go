@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // All draft lists are copy-on-write. The loaded catalog and the original
@@ -61,7 +62,7 @@ func orderedFallbacks(c *ui.Context, title, primary string, more *[]string, choi
 				next := slices.Clone(*more)
 				next[up], next[i] = next[i], next[up]
 				*more = next
-			}).Label("上移" + title + " " + ref).Disabled(up < 0)
+			}).Label(i18n.T("上移" + title + " " + ref)).Disabled(up < 0)
 			widgets.Quick(c, "close", "移除"+title+" "+ref, func() { *more = toggleRef(*more, ref) })
 		})
 	}

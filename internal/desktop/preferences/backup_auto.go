@@ -18,6 +18,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // Register this loop with gateway.WhileServing so only the process holding
@@ -88,7 +89,7 @@ func (p *backupPage) autoRows(c *ui.Context, v backup.AutoView) {
 	widgets.Row(c, 40).PaddingX(widgets.SettingInset).Gap(7).Children(func() {
 		widgets.Icon(c, "clock", 16, widgets.Body)
 		widgets.Flex(widgets.Label(c, "自动备份", 14, widgets.Ink))
-		widgets.Label(c, fmt.Sprintf("%s，每类保留 %d 份", schedule, v.Keep), 13, widgets.Body)
+		widgets.Label(c, i18n.F("%s，每类保留 %d 份", schedule, v.Keep), 13, widgets.Body)
 	})
 	widgets.Row(c, 32).PaddingX(widgets.SettingInset).Gap(7).Children(func() {
 		widgets.Icon(c, "folder", 16, widgets.Body)
@@ -169,7 +170,7 @@ func (p *backupPage) backupNow() {
 }
 
 func backupNote(c *ui.Context, text string) ui.Element {
-	return ui.Text(c, text).FillWidth().Font(c.Theme().Font).FontSize(13).LineHeight(1.55).
+	return ui.Text(c, i18n.T(text)).FillWidth().Font(c.Theme().Font).FontSize(13).LineHeight(1.55).
 		TextColor(widgets.Body).MarginBottom(12).Selectable()
 }
 
@@ -196,10 +197,10 @@ const backupChildInset = 24
 func libraryOptions(c *ui.Context, skills, mcp *bool) {
 	ui.Row(c).AlignItems(ui.Center).Gap(24).Children(func() {
 		if skills != nil {
-			ui.Checkbox(c.Key("技能"), skills, "技能")
+			ui.Checkbox(c.Key("技能"), skills, i18n.T("技能"))
 		}
 		if mcp != nil {
-			ui.Checkbox(c.Key("MCP 服务"), mcp, "MCP 服务")
+			ui.Checkbox(c.Key("MCP 服务"), mcp, i18n.T("MCP 服务"))
 		}
 	})
 }

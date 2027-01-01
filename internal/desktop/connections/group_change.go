@@ -16,6 +16,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type groupOp uint8
@@ -356,7 +357,7 @@ func (d *Manager) groupChangeSheet(ctx context.Context, v *groupRoster, change g
 			if change.op == removeGroups {
 				label = "将移除"
 			}
-			widgets.FormSection(c, fmt.Sprintf("%s %d 组", label, len(impact.gone)), "")
+			widgets.FormSection(c, i18n.F("%s %d 组", label, len(impact.gone)), "")
 			showPlanRows(c, "受影响的组", impact.gone)
 		}
 	}, Apply: func(ctx context.Context) (string, error) {

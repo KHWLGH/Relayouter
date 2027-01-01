@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func ruleSummary(r provider.Rule) string {
@@ -255,8 +256,8 @@ func ruleSheet(g provider.Group, members []string, index int, stage func([]provi
 				widgets.Flex(ui.Column(c)).Children(func() { widgets.NamedChoice(c, "请求推理强度至少", &rule.Effort, effortLevels) })
 			})
 			widgets.Row(c, 48).Gap(24).Children(func() {
-				ui.Checkbox(c.Key("图片"), &rule.Images, "带图片")
-				ui.Checkbox(c.Key("压缩"), &rule.Compact, "压缩上下文")
+				ui.Checkbox(c.Key("图片"), &rule.Images, i18n.T("带图片"))
+				ui.Checkbox(c.Key("压缩"), &rule.Compact, i18n.T("压缩上下文"))
 			})
 		} else {
 			widgets.Input(c, "用量达到后暂停", "可选，例如 100m", &f.after)

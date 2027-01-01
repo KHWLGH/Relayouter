@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func (d *Editor) editSearchModels(field Preference) {
@@ -214,7 +215,7 @@ func (e *searchModelEditor) view(c *ui.Context) {
 		ui.List(c.Key("备用搜索顺序"), &e.selected, len(e.order), func(i int) {
 			id := e.order[i]
 			widgets.Row(c.Key(id), searchModelRowHeight).Gap(8).Children(func() {
-				widgets.Tip(c, ui.Box(c).Label("拖动排序 "+id).Size(24, 38).Center().Cursor(ui.CursorGrab), "拖动排序").Children(func() {
+				widgets.Tip(c, ui.Box(c).Label(i18n.T("拖动排序 ")+id).Size(24, 38).Center().Cursor(ui.CursorGrab), "拖动排序").Children(func() {
 					widgets.Icon(c, "grip", 17, widgets.Body)
 				})
 				widgets.Label(c, fmt.Sprint(i+1), 13, widgets.Body).Width(20)

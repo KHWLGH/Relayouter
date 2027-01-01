@@ -10,6 +10,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // Keep saved entries in order, including private addresses. A replacement
@@ -128,7 +129,7 @@ func (v *providerEditor) alternateFields(c *ui.Context, form *core.Sheet) {
 			if row.original == "" {
 				widgets.Button(rc, "移除", false, func() {
 					v.alternates = slices.Delete(v.alternates, i, i+1)
-				}).Label("移除" + title)
+				}).Label(i18n.T("移除" + title))
 			}
 		})
 	}

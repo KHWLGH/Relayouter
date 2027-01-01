@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/preferences"
 	"github.com/yetone/magpie/relayouter/internal/desktop/resources"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 var searchSettings = sync.OnceValue(func() []preferences.Preference {
@@ -18,9 +19,9 @@ var searchSettings = sync.OnceValue(func() []preferences.Preference {
 })
 
 func (d *desktop) settingCommands(f *commandFinder) {
-	f.add(command{title: "搜索 API", note: "设置 → 模型与路由", icon: "search", run: d.ManageSearchAPIs}, "联网搜索 搜索服务 搜索密钥 并行搜索 Tavily Brave Exa SearXNG")
+	f.builtin(command{title: "搜索 API", note: "设置 → 模型与路由", icon: "search", run: d.ManageSearchAPIs}, "联网搜索 搜索服务 搜索密钥 并行搜索 Tavily Brave Exa SearXNG")
 	for _, field := range searchSettings() {
-		f.add(command{title: field.Title, note: "设置 → " + field.Category, icon: "Advanced", run: func() {
+		f.builtin(command{title: field.Title, note: "设置 → " + field.Category, icon: "Advanced", run: func() {
 			if field.Category == "脱敏" {
 				d.Visit("02-Requests", "脱敏规则")
 				return
@@ -36,20 +37,20 @@ func (d *desktop) settingCommands(f *commandFinder) {
 		{"会话读取权限", "隐私与安全", "会话权限 读取权限"},
 		{"请求归档", "隐私与安全", "archive 保存位置 容量"},
 	} {
-		f.add(command{title: link.title, note: "设置 → " + link.group, icon: "Advanced", run: func() {
+		f.builtin(command{title: link.title, note: "设置 → " + link.group, icon: "Advanced", run: func() {
 			d.FindSetting(link.group, link.title)
 		}}, link.terms)
 	}
-	f.add(command{title: "网关会话记录", note: "隐私与安全", icon: "Gateway", run: d.GatewayRecording}, "保留天数 保留时间 空间上限 清除记录 聊天记录 history")
-	f.add(command{title: "数据目录与迁移", note: "设置 → 备份与恢复", icon: "备份", run: d.OpenStorage}, "独立目录 本机导入 共用 切换 Magpie storage")
-	f.add(command{title: "备份与恢复", note: "设置 → 备份与恢复", icon: "备份", run: func() { d.OpenSettings("备份与恢复") }}, "WebDAV S3 R2 MinIO GitHub Azure Blob 自动备份 导出 导入 同步 加密 还原 backup export import restore")
-	f.add(command{title: "运行诊断", note: "设置 → 运行状态与配置检查", icon: "诊断", run: func() { d.OpenSettings("运行诊断") }}, "检查网关 用量索引 重新同步 复制诊断摘要 diagnostics")
-	f.add(command{title: preferences.AboutGroup, note: "设置 → Relayouter", icon: "details", run: func() { d.OpenSettings(preferences.AboutGroup) }}, preferences.AboutTerms())
-	f.add(command{title: "局域网共享", note: "网关 → LAN", icon: "Gateway", run: d.EditGatewayLAN}, "端口 监听地址 共享网关 内网 远程 手机")
-	f.add(command{title: "代理管理", note: "供应商 命名代理与代理组", icon: "03-Providers", run: d.ManageProxies}, "proxy proxies 网络代理 VPN SOCKS")
+	f.builtin(command{title: "网关会话记录", note: "隐私与安全", icon: "Gateway", run: d.GatewayRecording}, "保留天数 保留时间 空间上限 清除记录 聊天记录 history")
+	f.builtin(command{title: "数据目录与迁移", note: "设置 → 备份与恢复", icon: "备份", run: d.OpenStorage}, "独立目录 本机导入 共用 切换 Magpie storage")
+	f.builtin(command{title: "备份与恢复", note: "设置 → 备份与恢复", icon: "备份", run: func() { d.OpenSettings("备份与恢复") }}, "WebDAV S3 R2 MinIO GitHub Azure Blob 自动备份 导出 导入 同步 加密 还原 backup export import restore")
+	f.builtin(command{title: "运行诊断", note: "设置 → 运行状态与配置检查", icon: "诊断", run: func() { d.OpenSettings("运行诊断") }}, "检查网关 用量索引 重新同步 复制诊断摘要 diagnostics")
+	f.builtin(command{title: preferences.AboutGroup, note: "设置 → Relayouter", icon: "details", run: func() { d.OpenSettings(preferences.AboutGroup) }}, preferences.AboutTerms())
+	f.builtin(command{title: "局域网共享", note: "网关 → LAN", icon: "Gateway", run: d.EditGatewayLAN}, "端口 监听地址 共享网关 内网 远程 手机")
+	f.builtin(command{title: "代理管理", note: "供应商 命名代理与代理组", icon: "03-Providers", run: d.ManageProxies}, "proxy proxies 网络代理 VPN SOCKS")
 	// Unscoped searches already include the dedicated MCP commands.
 	if d.scope == "设置" {
-		f.add(command{title: "MCP Hub", note: "网络与共享 → MCP 管理", icon: "Gateway", run: d.OpenMCPPrivacy}, "接入 MCP Hub 工具与说明 本机标识 代码模式 run_code")
+		f.builtin(command{title: "MCP Hub", note: "网络与共享 → MCP 管理", icon: "Gateway", run: d.OpenMCPPrivacy}, "接入 MCP Hub 工具与说明 本机标识 代码模式 run_code")
 	}
 }
 
@@ -65,9 +66,9 @@ func (d *desktop) connectionCommands(f *commandFinder, src commandSource) {
 			addFields := func(tab string, fields []widgets.Item) {
 				for _, field := range fields {
 					entry := cmd
-					entry.title, entry.note = field.Name, item.Name+"  "+tab
+					entry.title, entry.note = field.Name, item.Name+"  "+i18n.T(tab)
 					entry.run = func() { d.OpenAgentField(item.ID, tab, field.Name) }
-					f.addChild(entry, field.ID, item.ID)
+					f.addField(entry, field.ID, item.ID)
 				}
 			}
 			addFields("快捷切换", quick)
@@ -85,62 +86,62 @@ func (d *desktop) connectionCommands(f *commandFinder, src commandSource) {
 				entry := cmd
 				entry.title, entry.note = tab.name, "Agent "+item.Name
 				entry.run = func() { d.OpenAgentTab(item.ID, tab.name) }
-				f.addChild(entry, tab.terms, item.ID)
+				f.addField(entry, tab.terms, item.ID)
 			}
 		}
 	}
 	if f.includes("连接") && src.keyNames != nil {
 		for _, key := range *src.keyNames {
-			f.add(command{title: key.Name, note: "网关密钥", icon: "网关密钥", run: func() { d.OpenGatewayKey(key.ID) }}, "API Key")
+			f.add(command{title: key.Name, note: i18n.T("网关密钥"), icon: "网关密钥", run: func() { d.OpenGatewayKey(key.ID) }}, "API Key")
 		}
 	}
 	p := src.providers
 	if p == nil {
 		return
 	}
-	if f.includes("连接") && (strings.Contains(f.term, "预设") || strings.HasPrefix(f.term, "添加 ") || strings.HasPrefix(f.term, "接入 ")) {
+	if f.includes("连接") && (f.contains("预设") || f.contains("添加") || f.contains("接入")) {
 		for i := range p.Presets {
 			preset := &p.Presets[i]
 			f.add(command{
-				title: "添加 " + widgets.MagpieCaption(preset.Name), note: "供应商预设", icon: "03-Providers",
+				title: i18n.T("添加") + " " + widgets.MagpieCaption(preset.Name), note: i18n.T("供应商预设"), icon: "03-Providers",
 				brand: preset.ID, mark: preset.Icon,
 				run: func() {
 					d.Visit("03-Providers", "")
 					d.AddProviderPreset(preset.ID)
 				},
-			}, connections.PresetKeywords(preset), "接入")
+			}, connections.PresetKeywords(preset), "接入", i18n.T("接入"), "添加", "预设")
 		}
 	}
 	if f.includes("连接") && !src.disabled.Groups {
 		for _, item := range p.GroupItems {
-			f.add(command{title: item.Name, note: "路由组", icon: "路由组", run: func() { d.OpenRouteGroup(item.ID) }}, item.ID, "group")
+			f.add(command{title: item.Name, note: i18n.T("路由组"), icon: "路由组", run: func() { d.OpenRouteGroup(item.ID) }}, item.ID, "group")
 		}
 	}
-	findProxy := strings.Contains(f.term, "模型代理") || strings.Contains(f.term, "model proxy") ||
-		f.scope == "模型" && (strings.Contains(f.term, "代理") || strings.Contains(f.term, "proxy"))
+	findProxy := f.contains("模型代理") || strings.Contains(f.term, "model proxy") ||
+		f.scope == "模型" && (f.contains("代理") || strings.Contains(f.term, "proxy"))
 	for _, item := range p.Items {
 		provider := p.Sources[item.ID]
 		if f.includes("连接") {
-			base := command{title: item.Name, note: "供应商", icon: "03-Providers", brand: item.ID, mark: provider.Icon, run: func() { d.OpenProvider(item.ID) }}
+			base := command{title: item.Name, note: i18n.T("供应商"), icon: "03-Providers", brand: item.ID, mark: provider.Icon, run: func() { d.OpenProvider(item.ID) }}
 			f.add(base, item.ID, "provider")
 			if src.term != "" {
 				entry := base
-				entry.title, entry.note = "网关密钥授权", "供应商 "+item.Name
+				entry.title, entry.note = "网关密钥授权", i18n.T("供应商")+" "+item.Name
 				entry.run = func() { d.ProviderKeyAccess(provider) }
-				f.addChild(entry, "访问权限 模型范围", item.ID)
+				f.addField(entry, "访问权限 模型范围", item.ID)
 			}
 			for _, key := range provider.Keys {
 				if key.Name == "" {
 					continue
 				}
 				entry := base
-				entry.title, entry.note = key.Name, "密钥 "+item.Name
+				entry.title, entry.note = key.Name, i18n.T("密钥")+" "+item.Name
 				entry.run = func() { d.ManageKey(provider, key) }
 				f.add(entry, "API Key")
 			}
 			for _, a := range d.FindAccounts(provider, "", math.MaxInt) {
 				account := base
-				account.title, account.note, account.icon = a.Name, "账号 "+item.Name, "额度"
+				account.title, account.note, account.icon = a.Name, i18n.T("账号")+" "+item.Name, "额度"
 				if a.Note != "" {
 					account.note += "  " + a.Note
 				}
@@ -168,15 +169,15 @@ func (d *desktop) connectionCommands(f *commandFinder, src commandSource) {
 						continue
 					}
 					entry := base
-					entry.title, entry.note = opt.title, "供应商 "+item.Name
+					entry.title, entry.note = opt.title, i18n.T("供应商")+" "+item.Name
 					entry.run = func() { d.OpenProviderField(item.ID, opt.tab, opt.title) }
-					f.addChild(entry, opt.terms, item.ID)
+					f.addField(entry, opt.terms, item.ID)
 				}
 			}
 			if src.term != "" {
 				keys := base
-				keys.title, keys.note = "密钥与账号", "供应商 "+item.Name
-				f.addChild(keys, "API Key apikey 秘钥 令牌 订阅 登录", item.ID)
+				keys.title, keys.note = "密钥与账号", i18n.T("供应商")+" "+item.Name
+				f.addField(keys, "API Key apikey 秘钥 令牌 订阅 登录", item.ID)
 			}
 		}
 		if !f.includes("模型") {
@@ -187,10 +188,10 @@ func (d *desktop) connectionCommands(f *commandFinder, src commandSource) {
 			if title != model.ID {
 				title += "  " + model.ID
 			}
-			cmd := command{title: title, note: "模型 " + item.Name, icon: "model", brand: item.ID, mark: provider.Icon, run: func() { d.OpenProviderModel(item.ID, model.ID) }}
+			cmd := command{title: title, note: i18n.T("模型") + " " + item.Name, icon: "model", brand: item.ID, mark: provider.Icon, run: func() { d.OpenProviderModel(item.ID, model.ID) }}
 			if findProxy && model.ID != "" && model.ID != "*" {
 				entry := cmd
-				entry.title = "模型代理 " + title
+				entry.title = i18n.T("模型代理") + " " + title
 				entry.run = func() { d.OpenModelProxy(provider, model) }
 				f.add(entry, "model proxy", item.ID)
 			}
@@ -219,31 +220,31 @@ func (d *desktop) visitResourceAction(kind, query string) {
 
 func (d *desktop) resourceCommands(f *commandFinder, src commandSource) {
 	if lib := src.shelf; lib != nil {
-		f.add(command{title: "资源回收站", note: "资源库 → 已删除", icon: "trash", run: func() { d.Visit("Library", "回收站") }}, "恢复 还原 永久删除 垃圾 trash")
+		f.builtin(command{title: "资源回收站", note: "资源库 → 已删除", icon: "trash", run: func() { d.Visit("Library", "回收站") }}, "恢复 还原 永久删除 垃圾 trash")
 		for _, entry := range []struct{ title, kind, terms string }{
 			{"安装技能", "技能", "导入技能 skills 仓库 GitHub 本机目录 SKILL.md"},
 			{"导入子 Agent", "子 Agent", "导入子智能体 subagent Markdown GitHub 本地文件 仓库"},
 		} {
-			f.add(command{title: entry.title, note: "资源库 → " + entry.kind, icon: entry.kind, run: func() {
+			f.builtin(command{title: entry.title, note: "资源库 → " + entry.kind, icon: entry.kind, run: func() {
 				d.visitResourceAction(entry.kind, "")
 				d.OpenResourceImport(lib, entry.kind)
 			}}, entry.terms)
 		}
-		f.add(command{title: "新建子 Agent", note: "资源库 → 子 Agent", icon: "子 Agent", run: func() {
+		f.builtin(command{title: "新建子 Agent", note: "资源库 → 子 Agent", icon: "子 Agent", run: func() {
 			d.visitResourceAction("子 Agent", "")
 			d.NewSubagent()
 		}}, "新建子智能体 创建子Agent subagent 子agent模型 子智能体模型 选择模型 推理强度")
-		f.add(command{title: "共享指令", note: "资源库 → 指令集", icon: "指令集", run: d.OpenSharedInstructions}, "已有指令 导入 预览 写入 Agent 附加内容")
-		f.add(command{title: "Hub 工具与说明", note: "MCP 管理", icon: "MCP 服务", run: d.OpenHubOptions}, "MCP Hub 代码模式 run_code 路由 按需 工具列表 本机标识")
-		f.add(command{title: "接入 MCP Hub", note: "网关 → 接入说明", icon: "Gateway", run: d.OpenHubClients}, "Cursor VS Code vscode 安装 客户端")
+		f.builtin(command{title: "共享指令", note: "资源库 → 指令集", icon: "指令集", run: d.OpenSharedInstructions}, "已有指令 导入 预览 写入 Agent 附加内容")
+		f.builtin(command{title: "Hub 工具与说明", note: "MCP 管理", icon: "MCP 服务", run: d.OpenHubOptions}, "MCP Hub 代码模式 run_code 路由 按需 工具列表 本机标识")
+		f.builtin(command{title: "接入 MCP Hub", note: "网关 → 接入说明", icon: "Gateway", run: d.OpenHubClients}, "Cursor VS Code vscode 安装 客户端")
 		if len(lib.Categories["MCP 服务"]) > 0 {
-			f.add(command{title: "生成项目配置", note: "MCP 服务", icon: "MCP 服务", run: func() { d.OpenServerConfig(lib) }}, "MCP 复制 JSON TOML Agent 项目配置")
+			f.builtin(command{title: "生成项目配置", note: "MCP 服务", icon: "MCP 服务", run: func() { d.OpenServerConfig(lib) }}, "MCP 复制 JSON TOML Agent 项目配置")
 		}
 		for _, action := range []struct{ title, kind, alias, terms string }{
 			{"MCP 管理", "MCP 服务", "MCP Hub", "共享入口 遥测 中心 路由 检查连接 远程 Agent"},
 			{"技能管理", "技能", "skills", "自动更新 更新技能 批量 接管 发现已有技能 扫描范围 技能路由 同名冲突 同步方式 同仓库新增技能 副本差异"},
 		} {
-			f.add(command{title: action.title, note: "资源库 → " + action.kind, icon: action.kind, run: func() {
+			f.builtin(command{title: action.title, note: "资源库 → " + action.kind, icon: action.kind, run: func() {
 				d.Visit("Library", action.kind)
 				d.OpenLibraryManager(lib, action.kind)
 			}}, action.alias, action.terms)
@@ -254,20 +255,20 @@ func (d *desktop) resourceCommands(f *commandFinder, src commandSource) {
 			{"Claude 官方市场", "Claude 插件", "Claude Code marketplace"},
 			{"安装到 Pi", "Pi 包", "npm 市场 Pi 扩展"},
 		} {
-			f.add(command{title: entry.name, note: "资源库 → " + entry.kind, icon: entry.kind, run: func() {
+			f.builtin(command{title: entry.name, note: "资源库 → " + entry.kind, icon: entry.kind, run: func() {
 				d.visitResourceAction(entry.kind, "")
 				d.OpenResourceMarket(lib, entry.kind)
 			}}, entry.terms)
 		}
-		findDeps := strings.Contains(f.term, "依赖") || strings.Contains(f.term, "补全") || strings.Contains(f.term, "depend")
+		findDeps := f.contains("依赖") || strings.Contains(f.term, "补全") || strings.Contains(f.term, "depend")
 		for _, item := range lib.Menu {
 			kind := item.ID
 			if kind == "OMP 插件" {
-				f.add(command{title: kind, note: "资源库 → Oh My Pi", icon: kind, run: func() { d.Visit("Library", kind) }}, "OMP 配置档 Oh My Pi")
+				f.builtin(command{title: kind, note: "资源库 → Oh My Pi", icon: kind, run: func() { d.Visit("Library", kind) }}, "OMP 配置档 Oh My Pi")
 			}
 			register := func(rows []resources.Resource, source string) {
 				for _, r := range rows {
-					note := kind + source
+					note := i18n.T(kind) + i18n.T(source)
 					if kind == "项目" {
 						note += "  " + r.Note
 					}
@@ -275,7 +276,7 @@ func (d *desktop) resourceCommands(f *commandFinder, src commandSource) {
 					switch kind {
 					case "技能":
 						if findDeps && source == "" {
-							f.add(command{title: "技能依赖 " + r.Name, note: "资源库 → 技能", icon: kind, run: func() {
+							f.add(command{title: i18n.T("技能依赖") + " " + r.Name, note: i18n.T("资源库") + " → " + i18n.T("技能"), icon: kind, run: func() {
 								d.visitResourceAction(kind, r.Name)
 								d.OpenSkillDependencies(lib, r.Name)
 							}}, "补全依赖 补全分配 同源依赖 dependencies", strings.Join(r.Agents, " "))
@@ -307,7 +308,7 @@ func (d *desktop) resourceCommands(f *commandFinder, src commandSource) {
 	}
 	if src.works != nil {
 		for _, item := range src.works.Items {
-			f.add(command{title: item.Name, note: "作品 " + item.Note, icon: "Artifacts", run: func() { d.OpenWork(item.ID) }})
+			f.add(command{title: item.Name, note: i18n.T("作品") + " " + item.Note, icon: "Artifacts", run: func() { d.OpenWork(item.ID) }})
 		}
 	}
 	if src.plugins != nil {
@@ -316,7 +317,7 @@ func (d *desktop) resourceCommands(f *commandFinder, src commandSource) {
 			if page.Slot == "provider" {
 				note = "选择供应商以打开面板"
 			}
-			f.add(command{title: page.Label(), note: note, icon: "插件", run: func() { d.OpenPlugin(page, nil, nil) }}, page.Title, page.Key)
+			f.add(command{title: page.Label(), note: i18n.T(note), icon: "插件", run: func() { d.OpenPlugin(page, nil, nil) }}, page.Title, page.Key)
 		}
 	}
 }
@@ -332,7 +333,7 @@ func (d *desktop) conversationCommands(f *commandFinder, src commandSource) {
 		before := len(f.results)
 		f.add(entry, s.ID, item.ID, s.Title, s.Nickname, s.Cwd, s.Agent, s.App, strings.Join(src.book.Tags[item.ID], " "))
 		if _, hit := src.hits.Lookup(item.ID); hit && len(f.results) == before {
-			entry.note = "正文匹配 " + entry.note
+			entry.note = i18n.T("正文匹配") + " " + entry.note
 			entry.run = func() {
 				d.OpenConversation(item.ID)
 				d.Phrase = src.term

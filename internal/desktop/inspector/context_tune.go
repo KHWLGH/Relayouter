@@ -2,7 +2,6 @@ package inspector
 
 import (
 	"context"
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -11,6 +10,7 @@ import (
 	"github.com/yetone/magpie/internal/tune"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 )
 
@@ -159,7 +159,7 @@ func (d *Inspector) adviceRow(c *ui.Context, id string, a TuneAdvice) {
 	if a.Model != "" {
 		caption += "  " + a.Model
 	}
-	note := "当前 " + tuneValue(a.Knob, ch.now)
+	note := i18n.T("当前") + " " + tuneValue(a.Knob, ch.now)
 	switch {
 	case a.Setting.Locked != "":
 		note += "  " + a.Setting.Locked + " 优先"
@@ -172,7 +172,7 @@ func (d *Inspector) adviceRow(c *ui.Context, id string, a TuneAdvice) {
 	case ch.now == ch.best:
 		note += "，已是推荐值"
 	case ch.cost > ch.low && ch.cost > 0:
-		note += "，预计减少 " + widgets.Pct((ch.cost-ch.low)/ch.cost) + " 加权 Token"
+		note += i18n.F("，预计减少 %s 加权 Token", widgets.Pct((ch.cost-ch.low)/ch.cost))
 	}
 	widgets.Rule(c)
 	send := func(path, knob, value string) { d.sendTune(id, path, knob, a.Model, value) }
@@ -264,7 +264,7 @@ func (d *Inspector) adviceRow(c *ui.Context, id string, a TuneAdvice) {
 
 func (d *Inspector) tuneReplay(c *ui.Context, id string, a TuneAdvice, v *tune.Compaction) {
 	widgets.KeyValue(c, "当前 / 建议", widgets.ShortNum(int(v.Cost))+" / "+widgets.ShortNum(int(v.Low))+" 加权 Token")
-	widgets.KeyValue(c, "会话回放", fmt.Sprintf("%s 次调用，%d 次压缩，中位增长 %s", widgets.Number(v.Facts.Calls), v.Facts.Compacts, widgets.ShortNum(v.Facts.Growth)))
+	widgets.KeyValue(c, "会话回放", i18n.F("%s 次调用，%d 次压缩，中位增长 %s", widgets.Number(v.Facts.Calls), v.Facts.Compacts, widgets.ShortNum(v.Facts.Growth)))
 	if v.Facts.Took > 0 {
 		widgets.KeyValue(c, "当前 / 建议等待时间", widgets.FormatDuration(int64(v.Wait))+" / "+widgets.FormatDuration(int64(v.WaitBest)))
 		if v.Cheapest > 0 && v.Cheapest != v.Best {
@@ -285,7 +285,7 @@ func (d *Inspector) tuneReplay(c *ui.Context, id string, a TuneAdvice, v *tune.C
 	ix := max(0, min(n-1, int(mx/max(1, b.Bounds().W)*float32(n))))
 	if hover {
 		p := v.Curve[ix]
-		widgets.Tip(c, b, fmt.Sprintf("阈值 %s，%s 加权 Token\n压缩 %d 次，等待 %s", widgets.Number(p.Value), widgets.ShortNum(int(p.Cost)), p.Compacts, widgets.FormatDuration(int64(p.Wait))))
+		widgets.Tip(c, b, i18n.F("阈值 %s，%s 加权 Token\n压缩 %d 次，等待 %s", widgets.Number(p.Value), widgets.ShortNum(int(p.Cost)), p.Compacts, widgets.FormatDuration(int64(p.Wait))))
 	}
 	b.Draw(func(p *ui.Painter, r ui.Rect) {
 		step := r.W / float32(n)
@@ -311,7 +311,7 @@ func (d *Inspector) tuneReplay(c *ui.Context, id string, a TuneAdvice, v *tune.C
 			if p.Value == v.Current {
 				included = true
 			}
-			choices = append(choices, widgets.NamedValue{Value: strconv.Itoa(p.Value), Name: fmt.Sprintf("%s，%s 加权 Token，压缩 %d 次", widgets.Number(p.Value), widgets.ShortNum(int(p.Cost)), p.Compacts)})
+			choices = append(choices, widgets.NamedValue{Value: strconv.Itoa(p.Value), Name: i18n.F("%s，%s 加权 Token，压缩 %d 次", widgets.Number(p.Value), widgets.ShortNum(int(p.Cost)), p.Compacts)})
 		}
 		if !included {
 			choices = append(choices, widgets.NamedValue{Value: cur, Name: widgets.Number(v.Current)})

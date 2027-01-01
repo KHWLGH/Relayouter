@@ -16,6 +16,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // Read may adopt directories and repair links. Only an explicit scan
@@ -300,7 +301,7 @@ func (d *Library) discoverySelection(scan *discovery, kind string, retry []disco
 				kind = k
 				filter()
 			}).Width(116)
-			search := widgets.Flex(widgets.SearchField(c, "筛选发现", &query, "名称、来源或冲突")).Label("筛选发现").OnChange(filter)
+			search := widgets.Flex(widgets.SearchField(c, "筛选发现", &query, "名称、来源或冲突")).Label(i18n.T("筛选发现")).OnChange(filter)
 			if c.Shortcut(ui.Cmd, ui.KeyF) {
 				search.Focus()
 			}
@@ -340,7 +341,7 @@ func (d *Library) discoverySelection(scan *discovery, kind string, retry []disco
 			item := scan.items[i]
 			widgets.Row(c.Key(i), 64).Gap(8).Children(func() {
 				if item.skip == "" {
-					ui.Checkbox(c, &selected[i], "").Label("选择 " + item.title() + " " + item.source).OnChange(func() {
+					ui.Checkbox(c, &selected[i], "").Label(i18n.T("选择 " + item.title() + " " + item.source)).OnChange(func() {
 						sheet.Issue = ""
 						if selected[i] && item.kind == "command" {
 							for j, other := range scan.items {
@@ -362,7 +363,7 @@ func (d *Library) discoverySelection(scan *discovery, kind string, retry []disco
 				if item.kind != "hook" && !item.away() {
 					widgets.Button(c, "检查", false, func() {
 						d.checkFoundItem(&scan.catalog, item)
-					}).Label("内容检查 " + item.title() + " " + item.source)
+					}).Label(i18n.T("内容检查 " + item.title() + " " + item.source))
 				}
 				if removal, ok := scan.removals[item.kind+":"+item.key]; ok {
 					widgets.Quick(c, "trash", "移除原配置 "+item.title(), func() {
@@ -531,7 +532,7 @@ func (report *discoveryReport) record(kind string, batch []discoveryItem, res *l
 			}
 		}
 		n := len(library.Failed(res.Problems))
-		line := fmt.Sprintf("%s，更新 %d 个 Agent，写入失败 %d 项，不支持 %d 项", discoveryKinds[kind], len(res.Changed), n, len(res.Problems)-n)
+		line := i18n.F("%s，更新 %d 个 Agent，写入失败 %d 项，不支持 %d 项", discoveryKinds[kind], len(res.Changed), n, len(res.Problems)-n)
 		if res.Backup != "" {
 			line += "（已备份）"
 		}

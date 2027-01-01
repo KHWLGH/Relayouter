@@ -16,6 +16,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/history"
 	"github.com/yetone/magpie/relayouter/internal/desktop/inspector"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -385,8 +386,7 @@ func (d *desktop) caption(c *ui.Context, sidebar float32) {
 		}
 		search.Children(func() {
 			ui.Icon(c, widgets.SearchIcon).Size(15, 15).TextColor(widgets.Body)
-			widgets.Label(c, "快速查找", 12, widgets.Body)
-			ui.Spacer(c)
+			widgets.Flex(widgets.Label(c, "快速查找", 12, widgets.Body))
 			widgets.Label(c, "Ctrl K", 11, widgets.Body).Font(widgets.Tokens.Font.Mo)
 		})
 		widgets.Flex(ui.Box(c)).FillHeight().DragWindow()
@@ -660,10 +660,10 @@ func (d *desktop) renderNotice(c *ui.Context) {
 			} else if icon != "" {
 				widgets.Icon(c, icon, 17, widgets.Reverse)
 			}
-			message := ui.Text(c, text).Font(c.Theme().Font).FontSize(14).TextColor(widgets.Reverse).MaxWidth(min(440, width-144))
+			message := ui.Text(c, i18n.T(text)).Font(c.Theme().Font).FontSize(14).TextColor(widgets.Reverse).MaxWidth(min(440, width-144))
 			if failed {
 				message.Selectable()
-				ui.ButtonBase(c.Key("dismiss-error")).Label("关闭错误提示").Size(26, 26).Cursor(ui.CursorPointer).
+				ui.ButtonBase(c.Key("dismiss-error")).Label(i18n.T("关闭错误提示")).Size(26, 26).Cursor(ui.CursorPointer).
 					OnClick(func() { d.Expires = time.Time{} }).Children(func() { widgets.Icon(c, "close", 16, widgets.Reverse) })
 			} else {
 				message.MaxLines(3)

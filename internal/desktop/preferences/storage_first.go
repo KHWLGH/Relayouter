@@ -7,6 +7,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/datadir"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 const profileBuildNote = "开发版只能共用 Magpie 目录。要导入副本或使用独立空白目录，请先用 build.ps1 构建 Relayouter。"
@@ -60,7 +61,7 @@ func storageOption(c *ui.Context, icon, title, detail string, open func()) {
 		widgets.Icon(c, icon, 20, widgets.Ink)
 		widgets.Flex(ui.Column(c)).Gap(5).Children(func() {
 			widgets.Heading(c, title)
-			ui.Text(c, detail).FillWidth().Font(c.Theme().Font).FontSize(14).LineHeight(1.5).TextColor(widgets.Body)
+			ui.Text(c, i18n.T(detail)).FillWidth().Font(c.Theme().Font).FontSize(14).LineHeight(1.5).TextColor(widgets.Body)
 		})
 		widgets.Icon(c, "next", 16, widgets.Body)
 	})

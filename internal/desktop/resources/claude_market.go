@@ -10,6 +10,7 @@ import (
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 const (
@@ -129,7 +130,7 @@ func (d *Library) bundlePicker(lib *ResourceLibrary, title, kind string, options
 	}
 	filter()
 	sheet.Body = func(c *ui.Context) {
-		search := widgets.SearchField(c, "筛选插件包", &query, "搜索名称、说明、作者或标签").Label("筛选插件包").OnChange(filter)
+		search := widgets.SearchField(c, "筛选插件包", &query, "搜索名称、说明、作者或标签").Label(i18n.T("筛选插件包")).OnChange(filter)
 		if c.Shortcut(ui.Cmd, ui.KeyF) {
 			search.Focus()
 		}
@@ -161,7 +162,7 @@ func (d *Library) bundlePicker(lib *ResourceLibrary, title, kind string, options
 			opt := options[i]
 			rc := c.Key(i)
 			widgets.Row(rc, 76).Gap(8).Children(func() {
-				ui.Checkbox(rc, &selected[i], "").Label("选择插件包 " + opt.name).Disabled(opt.disabled).OnChange(func() { sheet.Issue = "" })
+				ui.Checkbox(rc, &selected[i], "").Label(i18n.T("选择插件包 " + opt.name)).Disabled(opt.disabled).OnChange(func() { sheet.Issue = "" })
 				column := widgets.Action(rc, opt.name, func() {
 					selected[i] = !selected[i]
 					sheet.Issue = ""

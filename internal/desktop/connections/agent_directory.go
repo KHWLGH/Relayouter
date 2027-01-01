@@ -1,12 +1,12 @@
 package connections
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func (a AgentInfo) connectionStatus() string {
@@ -65,16 +65,16 @@ func (a AgentInfo) selectedOption(f widgets.Item) *agent.Option {
 func (a AgentInfo) modelLabel() string {
 	f, o := a.configuredModel()
 	if f.ID == "" {
-		return "在 Agent 内设置"
+		return i18n.T("在 Agent 内设置")
 	}
 	value := strings.TrimPrefix(f.Note, "magpie/")
 	if o != nil && o.Label != "" {
 		value = widgets.MagpieCaption(o.Label)
 	}
 	if f.ID != "model" {
-		value = f.Name + "  " + value
+		value = i18n.T(f.Name) + "  " + value
 	}
-	return widgets.Fallback(value, "使用默认模型")
+	return widgets.Fallback(value, i18n.T("使用默认模型"))
 }
 
 var agentSearchPunctuation = strings.NewReplacer(" ", "", "-", "", ".", "", "_", "")
@@ -94,7 +94,7 @@ func (catalog *AgentCatalog) matches(query string) []widgets.Item {
 	var rows []widgets.Item
 	for _, item := range catalog.Items {
 		a := catalog.Agents[item.ID]
-		key := agentSearchKey(strings.Join([]string{item.Name, item.ID, item.Note, a.status(), a.modelLabel(), a.configuredRoute()}, "\n"))
+		key := agentSearchKey(strings.Join([]string{item.Name, item.ID, item.Note, a.status(), i18n.T(a.status()), a.modelLabel(), a.configuredRoute()}, "\n"))
 		match := true
 		for _, word := range words {
 			if !strings.Contains(key, word) {
@@ -139,7 +139,7 @@ func (d *Manager) agentDirectory(c *ui.Context, catalog *AgentCatalog) string {
 			menu.Lists.ScrollTo(0, ui.Start)
 		}
 		widgets.Row(c, 30).Gap(4).Children(func() {
-			field := widgets.Flex(widgets.SearchField(c, "搜索本机 Agent", &menu.Search, "搜索 Agent 或模型")).Label("搜索本机 Agent")
+			field := widgets.Flex(widgets.SearchField(c, "搜索本机 Agent", &menu.Search, "搜索 Agent 或模型")).Label(i18n.T("搜索本机 Agent"))
 			widgets.Tip(c, field, "搜索名称、模型或路由  Ctrl F\n↑ ↓ 切换，Enter 确认，Esc 清除")
 			if menu.FocusSearch {
 				menu.FocusSearch = false
@@ -157,7 +157,7 @@ func (d *Manager) agentDirectory(c *ui.Context, catalog *AgentCatalog) string {
 			row := widgets.Action(c, "选择 "+a.ID, func() { selectAgent(a.ID) })
 			agentDirectoryRow(c, row, a, a.ID == selected, d.CollectionWidth())
 		})
-		widgets.Label(c, fmt.Sprintf("已接入 %d / %d", connected, len(items)), 12, widgets.Body)
+		widgets.Label(c, i18n.F("已接入 %d / %d", connected, len(items)), 12, widgets.Body)
 		widgets.IconButton(c, "model", "全局模型显隐", false, d.EditGlobalAgentModels).FillWidth().Disabled(d.Saving || d.Agents.Busy)
 	})
 	return selected
@@ -179,26 +179,26 @@ func agentDirectoryRow(c *ui.Context, row ui.Element, a AgentInfo, active bool, 
 	}
 	// Give longer installation names the whole first line.
 	nameWidth, _ := c.MeasureText(0, ui.Span{Text: name, Size: 13, Weight: 650, Font: widgets.Tokens.Font.En})
-	statusWidth, _ := c.MeasureText(0, ui.Span{Text: state, Size: 11, Font: c.Theme().Font})
+	statusWidth, _ := c.MeasureText(0, ui.Span{Text: i18n.T(state), Size: 11, Font: c.Theme().Font})
 	statusBelow := nameWidth+statusWidth+19+6+12 > width
-	tip := name + "\n" + a.status() + "\n" + model
+	tip := name + "\n" + i18n.T(a.status()) + "\n" + model
 	if route := a.configuredRoute(); route != model {
 		tip += "\n" + route
 	}
-	widgets.Tip(c, row, tip).FillWidth().Height(height).PaddingLeft(7).PaddingRight(5).Children(func() {
+	widgets.RawTip(c, row, tip).FillWidth().Height(height).PaddingLeft(7).PaddingRight(5).Children(func() {
 		if active {
 			widgets.SelectionMark(c, height)
 		}
 		widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
 			widgets.Row(c, 21).Gap(3).Children(func() {
 				widgets.Brand(c, a.ID, a.Icon, 19)
-				widgets.Flex(widgets.Label(c, name, 13, widgets.Ink)).FontWeight(650).TruncateMiddle()
+				widgets.Flex(widgets.RawLabel(c, name, 13, widgets.Ink)).FontWeight(650).TruncateMiddle()
 				if !statusBelow {
 					widgets.Label(c, state, 11, widgets.Body).Shrink(0)
 				}
 			})
 			widgets.Row(c, 17).Gap(4).Children(func() {
-				widgets.Flex(widgets.Label(c, model, 12, widgets.Body)).TruncateMiddle()
+				widgets.Flex(widgets.RawLabel(c, model, 12, widgets.Body)).TruncateMiddle()
 				if statusBelow {
 					widgets.Label(c, state, 11, widgets.Body).Shrink(0)
 				}

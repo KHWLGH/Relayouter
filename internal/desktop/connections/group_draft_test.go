@@ -13,10 +13,12 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 )
 
 func TestGroupDraftReviewAndEdit(t *testing.T) {
+	defer i18n.Set(i18n.Lang())
 	groupRedactionFixture(t)
 	widgets.LoadDesign()
 	if err := settings.Edit(func(s *settings.Settings) error {
@@ -41,12 +43,16 @@ func TestGroupDraftReviewAndEdit(t *testing.T) {
 		if err != nil || target.model != "first/first-model" {
 			t.Fatal(target, err)
 		}
+		lang := "zh"
+		if id != "" {
+			lang = "ja"
+		}
 		calls := 0
 		client := magpieapi.Client{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			calls++
 			var ask provider.DraftAsk
 			if err := json.NewDecoder(r.Body).Decode(&ask); err != nil || r.URL.Path != "/api/groups/draft" ||
-				ask.Text != "优先快速模型" || ask.Lang != "zh" || (ask.Before != nil) != (id != "") {
+				ask.Text != "优先快速模型" || ask.Lang != lang || (ask.Before != nil) != (id != "") {
 				t.Fatal("unexpected draft request", err, ask)
 			}
 			if id != "" && ask.Before.ID != id {
@@ -72,9 +78,11 @@ func TestGroupDraftReviewAndEdit(t *testing.T) {
 		if !form.Dirty() {
 			t.Fatal("input was not staged")
 		}
+		i18n.Set(lang)
 		if _, err := form.Apply(t.Context()); err != nil || calls != 1 {
 			t.Fatal(err, calls)
 		}
+		i18n.Set("zh")
 		review := form.Next()
 		if !review.Back || !review.CommitsParent || review.Dirty() {
 			t.Fatal("invalid review lifecycle")

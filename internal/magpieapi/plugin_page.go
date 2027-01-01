@@ -22,6 +22,7 @@ import (
 
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/plugin"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // PluginPage is an active Magpie page or panel. URLs are issued by
@@ -41,11 +42,8 @@ type PageAction struct {
 }
 
 func (p PluginPage) Label() string {
-	if title := p.Titles["zh"]; title != "" {
+	if title := i18n.Localized(p.Titles, p.Title); title != "" {
 		return title
-	}
-	if p.Title != "" {
-		return p.Title
 	}
 	return p.Name
 }
@@ -102,6 +100,43 @@ func (c Client) pageAccess() (map[string]bool, error) {
 
 //go:embed plugin_page.html
 var wrapperHTML string
+
+// The host UI travels as escaped JSON. Never substitute translated text
+// into the sandbox document's HTML, JavaScript source or policy.
+type PluginLocale struct {
+	Lang  string            `json:"lang"`
+	Words map[string]string `json:"words"`
+}
+
+func PluginLanguage() PluginLocale {
+	return PluginLocale{Lang: i18n.Lang(), Words: map[string]string{
+		"title":         i18n.T("插件页面"),
+		"opening":       i18n.T("正在打开插件…"),
+		"dismiss":       i18n.T("继续查看"),
+		"timeout":       i18n.T("插件未响应，请检查页面文件和本机服务。"),
+		"report":        i18n.T("无法向宿主报告页面状态，请重新加载。"),
+		"blocked":       i18n.T("插件尝试打开未授权的页面，请检查插件声明的服务地址。"),
+		"openFirst":     i18n.T("请先打开插件页面"),
+		"gesture":       i18n.T("请在当前插件页面点击相应操作"),
+		"optionsLimit":  i18n.T("插件选项不能超过 1 MiB"),
+		"requestFailed": i18n.T("插件请求失败"),
+		"saveFailure":   i18n.T("未能保存插件选项"),
+		"readDenied":    i18n.T("插件页面没有读取权限"),
+		"rateLimit":     i18n.T("插件选项保存过于频繁，请稍后重试"),
+		"folder":        i18n.T("只能读取本插件目录中的文件"),
+		"file":          i18n.T("无法读取插件文件"),
+		"service":       i18n.T("插件本机服务返回 HTTP"),
+		"version":       i18n.T("请检查插件版本"),
+		"runtime":       i18n.T("插件运行出错"),
+		"badURL":        i18n.T("无效的网页地址"),
+		"external":      i18n.T("仅支持打开外部网页"),
+		"wait":          i18n.T("请稍后再打开链接"),
+		"copy":          i18n.T("请复制 1 到 65536 个字符"),
+		"png":           i18n.T("请提供 16 MB 以内的 PNG 图片"),
+		"options":       i18n.T("选项应为对象"),
+		"unsupported":   i18n.T("暂不支持此插件操作"),
+	}}
+}
 
 // Only the wrapper reports load state. A timeout can recover when a slow
 // document answers. A script or policy failure ends this document instead.
@@ -473,6 +508,7 @@ func (f *PluginFrame) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// escaping so a name containing </script> stays inside the data.
 		// Using a fixed script also avoids template execution's method lookup.
 		initial, err := json.Marshal(map[string]any{
+			"locale":       PluginLanguage(),
 			"src":          (&url.URL{Path: f.page.URL}).EscapedPath(),
 			"dark":         dark,
 			"visible":      visible,

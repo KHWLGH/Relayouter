@@ -12,6 +12,7 @@ import (
 	"github.com/yetone/magpie/internal/settingsapi"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func warmupLabel(times []string) string {
@@ -183,7 +184,7 @@ func (d *Editor) editWarmupTimes(f Preference) {
 			widgets.Row(c, 48).Gap(8).Children(func() {
 				label := "请检查时间"
 				if err == nil {
-					label = fmt.Sprintf("每天 %d 次（%s）", len(next), warmupLabel(next))
+					label = i18n.F("每天 %d 次（%s）", len(next), warmupLabel(next))
 				}
 				widgets.Tip(c, widgets.Flex(widgets.Label(c, label, 13, widgets.Body)), label)
 				widgets.Button(c, "清空时间", false, func() { text = "" }).Disabled(text == "")

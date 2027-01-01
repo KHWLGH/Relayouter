@@ -8,6 +8,7 @@ import (
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type pluginPermissions struct {
@@ -92,7 +93,7 @@ func (m *pluginPermissions) body(c *ui.Context) {
 		widgets.Empty(c, "正在读取插件…")
 		return
 	}
-	ui.Text(c, "页面权限仅在本机 Relayouter 生效。宿主联网和运行时钩子无法单独关闭。").
+	ui.Text(c, i18n.T("页面权限仅在本机 Relayouter 生效。宿主联网和运行时钩子无法单独关闭。")).
 		FillWidth().Font(c.Theme().Font).FontSize(13).TextColor(widgets.Body).MarginBottom(10)
 	widgets.Rule(c)
 	query := strings.TrimSpace(m.query)
@@ -129,7 +130,7 @@ func (m *pluginPermissions) body(c *ui.Context) {
 func (m *pluginPermissions) row(c *ui.Context, i *pluginInfo) {
 	d := m.editor
 	p := i.installed
-	title := widgets.Fallback(p.pageTitle, p.name)
+	title := p.title()
 	widgets.Row(c, 54).Gap(10).Children(func() {
 		pluginMark(c, p.icon, "插件")
 		widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
@@ -142,19 +143,19 @@ func (m *pluginPermissions) row(c *ui.Context, i *pluginInfo) {
 		widgets.Label(c, widgets.EnabledText(p.enabled), 12, widgets.Body).Shrink(0)
 		widgets.Button(c, "管理", false, func() {
 			d.openPluginInfo(*p, m.reload)
-		}).Label("管理权限 " + title).Shrink(0).Disabled(d.Saving)
+		}).Label(i18n.T("管理权限 ") + title).Shrink(0).Disabled(d.Saving)
 		verb := "停用"
 		if !p.enabled {
 			verb = "恢复"
 		}
 		widgets.Button(c, verb, false, func() {
 			d.changePluginState(*p, title, m.reload)
-		}).Label(verb + " " + title).Shrink(0).Disabled(d.Saving || p.flagged && !p.enabled)
+		}).Label(i18n.T(verb) + " " + title).Shrink(0).Disabled(d.Saving || p.flagged && !p.enabled)
 	})
 	fact := func(label, value string) {
 		ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(10).PaddingY(3).Children(func() {
 			widgets.Label(c, label, 13, widgets.Body).Width(76).Shrink(0)
-			widgets.Flex(ui.Text(c, value)).Font(c.Theme().Font).FontSize(13).TextColor(widgets.Ink)
+			widgets.Flex(ui.Text(c, i18n.T(value))).Font(c.Theme().Font).FontSize(13).TextColor(widgets.Ink)
 		})
 	}
 	if issue := i.problem(); issue != "" {

@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // A cached provider list only shows the winner. Only the host's load report
@@ -40,7 +41,7 @@ func (detail *pluginDetail) providerConflicts(c *ui.Context, d *Editor) {
 		}
 		widgets.SheetLink(c.Key(j), title, status, func() {
 			d.chooseServingPlugin(info.installed.id, clash)
-		}).Label("选择服务插件 " + title).Disabled(d.Saving || detail.runtime.Busy)
+		}).Label(i18n.T("选择服务插件 ") + title).Disabled(d.Saving || detail.runtime.Busy)
 	}
 }
 
@@ -200,7 +201,7 @@ func (d *Editor) chooseServingPlugin(source string, clash plugin.Clash) {
 				if version := pluginSafeName(v.version); strings.TrimSpace(version) != "" {
 					name += "  " + version
 				}
-				widgets.SheetLink(c.Key(k), name, label, func() { selected = k }).Label("选择插件 " + v.name).Disabled(v.issue != "" || v.spec == clash.By)
+				widgets.SheetLink(c.Key(k), name, label, func() { selected = k }).Label(i18n.T("选择插件 ") + v.name).Disabled(v.issue != "" || v.spec == clash.By)
 				if v.issue != "" {
 					widgets.Paragraph(c, v.issue)
 				}

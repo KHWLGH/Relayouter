@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 const TipDelay = 650 * time.Millisecond
@@ -35,13 +36,17 @@ func ChartPointer(c *ui.Context, chart ui.Element) (float32, float32, bool) {
 // tips behind menus. Its toolbar grace period would otherwise skip the
 // delay on the next row. Keep a separate rest time for each target.
 func Tip(c *ui.Context, target ui.Element, text string) ui.Element {
+	return RawTip(c, target, i18n.T(text))
+}
+
+func RawTip(c *ui.Context, target ui.Element, text string) ui.Element {
 	return showTip(c, target, text, false)
 }
 
 // Keep a multi-line card readable even when the pointer is on its edge
 // and the popup flips above it near the bottom of the window.
 func CardTip(c *ui.Context, target ui.Element, text string) ui.Element {
-	return showTip(c, target, text, true)
+	return showTip(c, target, i18n.T(text), true)
 }
 
 func showTip(c *ui.Context, target ui.Element, text string, outside bool) ui.Element {

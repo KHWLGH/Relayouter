@@ -8,6 +8,7 @@ import (
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 var agentFieldNames = map[string]string{
@@ -43,7 +44,7 @@ func agentOptionNames(kind string, f agent.Field) map[string]string {
 		}
 		names := make(map[string]string)
 		for _, option := range f.Setting.Options {
-			names[option.Value] = option.Labels["zh"]
+			names[option.Value] = pluginText(option.Labels, option.Label)
 		}
 		return names
 	}
@@ -165,7 +166,7 @@ func (d *Manager) agentSelect(c *ui.Context, name, current string, options []wid
 	if current != "" && agentRouteKind(o) != "" {
 		tip += "\n" + agentRoute(current, o)
 	}
-	b := widgets.Tip(c, ui.ButtonBase(c.Key(key)).Label(name).Cursor(ui.CursorPointer).Height(30).PaddingX(7).Gap(5).Radius(widgets.Tokens.Sizes.CornerRadius), tip)
+	b := widgets.Tip(c, ui.ButtonBase(c.Key(key)).Label(i18n.T(name)).Cursor(ui.CursorPointer).Height(30).PaddingX(7).Gap(5).Radius(widgets.Tokens.Sizes.CornerRadius), tip)
 	p := ui.Local(b, "picker", func() widgets.UsagePicker { return widgets.UsagePicker{} })
 	b.OnClick(func() {
 		if p.Open {

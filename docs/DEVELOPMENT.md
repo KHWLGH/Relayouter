@@ -77,6 +77,12 @@ go list -m github.com/egoist/mygo github.com/yetone/magpie
 
 主模块路径位于 `github.com/yetone/magpie` 下，以满足 Go 对上游 `internal` 包的导入限制。升级 Magpie 时，用 `TestUsageHandler` 和 `TestSessionDeltaRecovery` 检查管理接口、标签及增量读取，用 `TestSnapshotMatchesMagpie` 对照统计口径。
 
+### 界面翻译
+
+[界面词库](../internal/i18n/)使用简体中文原文作为键，每行依次填写英语、繁体中文、日语、德语和韩语。Magpie 的系统语言识别和语言列表分别来自 `uilang.Pick` 和 `settings.Langs`。升级依赖后，运行 `./tools/check-i18n.ps1`，核对 `magpie.json` 与上游主界面和插件词库是否一致。桌面端需要缩短或调整含义的译文保存在其他词库，同一原文只保留一份。
+
+界面控件使用 `i18n.T` 翻译文案。带参数的提示使用 `i18n.F` 翻译完整句子后填入数值和名称。用 `widgets.RawLabel` 和 `widgets.RawTip` 原样显示用户内容，保持操作标识和保存值不变。运行 `go test ./internal/i18n` 检查词条、格式参数和并发切换，再用 `go test -tags nogui -run 'Language|Locale|Localized' ./internal/desktop/...` 检查切换、搜索、操作和窄窗排版。
+
 ## 桌面和网关测试
 
 使用临时用户目录和回环服务。设置 `RELAYOUTER_NO_CODEX_RESTART=1` 可禁止内置网关自动重启 Codex，此变量优先于本机偏好。

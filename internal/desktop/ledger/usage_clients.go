@@ -10,6 +10,7 @@ import (
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
@@ -54,7 +55,7 @@ func (d *Explorer) clientMenu(m *ui.Menu, id string) {
 		return
 	}
 	for _, client := range d.Clients.Counted[id] {
-		if m.Item("单独统计 " + client).Chosen() {
+		if m.Item(i18n.T("单独统计 " + client)).Chosen() {
 			d.countAs(client, "")
 		}
 	}
@@ -62,7 +63,7 @@ func (d *Explorer) clientMenu(m *ui.Menu, id string) {
 		return
 	}
 	if id != "other" && len(d.Clients.Choices) > 0 {
-		m.Submenu("计入 Agent", func(menu *ui.Menu) {
+		m.Submenu(i18n.T("计入 Agent"), func(menu *ui.Menu) {
 			for _, it := range d.Clients.Choices {
 				if menu.Item(it.Name).ID(it.Value).Chosen() {
 					d.countAs(id, it.Value)
@@ -70,7 +71,7 @@ func (d *Explorer) clientMenu(m *ui.Menu, id string) {
 			}
 		})
 	}
-	if m.Item("更改显示名称…").Chosen() {
+	if m.Item(i18n.T("更改显示名称…")).Chosen() {
 		d.renameClient(id)
 	}
 }

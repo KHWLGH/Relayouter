@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func validGatewayBase(base string) bool {
@@ -156,7 +157,7 @@ func (d *Manager) gatewayExampleSheet(g *GatewayView, base string, models, decis
 			if len(choices) > 0 {
 				widgets.Flex(widgets.SelectValue(c, "示例模型", *selected, choices, func(value string) { *selected = value }))
 			} else {
-				widgets.Flex(widgets.SearchField(c, "示例模型", selected, "输入模型 ID")).Label("示例模型")
+				widgets.Flex(widgets.SearchField(c, "示例模型", selected, "输入模型 ID")).Label(i18n.T("示例模型"))
 			}
 		})
 		widgets.Rule(c)

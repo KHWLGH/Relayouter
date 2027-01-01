@@ -7,6 +7,7 @@ import (
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/sessionstats"
 )
 
@@ -73,7 +74,7 @@ func (d *Browser) sessionDetails(s sessions.Session, tags []string) {
 }
 
 func sessionMetric(c *ui.Context, name, value string) {
-	ui.Text(c, name).FillWidth().Font(c.Theme().Font).FontSize(14).FontWeight(610).TextColor(widgets.Ink).Selectable().MarginTop(9)
+	ui.Text(c, i18n.T(name)).FillWidth().Font(c.Theme().Font).FontSize(14).FontWeight(610).TextColor(widgets.Ink).Selectable().MarginTop(9)
 	ui.Text(c, value).FillWidth().Font(c.Theme().Font).FontSize(13).TextColor(widgets.Body).Selectable().MarginTop(3).MarginBottom(8)
 	widgets.Rule(c)
 }
@@ -82,7 +83,7 @@ func sessionMetric(c *ui.Context, name, value string) {
 // These values need to stay readable and selectable in narrow sheets too.
 func sessionFact(c *ui.Context, key, value string) {
 	ui.Row(c).FillWidth().AlignItems(ui.Start).PaddingY(7).Gap(12).Children(func() {
-		ui.Text(c, key).Width(98).Shrink(0).Font(c.Theme().Font).FontSize(13).TextColor(widgets.Body).Selectable()
+		ui.Text(c, i18n.T(key)).Width(98).Shrink(0).Font(c.Theme().Font).FontSize(13).TextColor(widgets.Body).Selectable()
 		widgets.Flex(ui.Text(c, widgets.Display(value))).Font(c.Theme().Font).FontSize(14).TextColor(widgets.Ink).Selectable()
 	})
 }

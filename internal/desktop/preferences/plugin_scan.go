@@ -16,6 +16,7 @@ import (
 	"github.com/yetone/magpie/internal/skillscan"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // Findings can contain the entire source line, including credentials.
@@ -111,9 +112,9 @@ func (r pluginScan) render(c *ui.Context) {
 		if len(group.lines) == 0 {
 			continue
 		}
-		widgets.FormSection(c, fmt.Sprintf("%s（%d 项）", group.label, len(group.lines)), "")
+		widgets.FormSection(c, i18n.F("%s（%d 项）", group.label, len(group.lines)), "")
 		for _, line := range group.lines {
-			ui.Text(c, line).FillWidth().Font(c.Theme().Font).FontSize(14).TextColor(widgets.Ink).Selectable().MarginY(8)
+			ui.Text(c, i18n.T(line)).FillWidth().Font(c.Theme().Font).FontSize(14).TextColor(widgets.Ink).Selectable().MarginY(8)
 			widgets.Rule(c)
 		}
 	}

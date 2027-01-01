@@ -206,7 +206,7 @@ func TestDisplayControlsRoundTrip(t *testing.T) {
 	d := &Editor{Host: displayHost{t: t}}
 	d.Settings.Data = &Configuration{Fields: settingsFields(shared, p)}
 	choices := map[string]string{
-		"theme": "dark", "contrast": "more", "reduceMotion": "true", "openInTray": "true",
+		"lang": "ja", "theme": "dark", "contrast": "more", "reduceMotion": "true", "openInTray": "true",
 		"tray": "window", "trayUsageEvery": "10", "trayNoNumber": "true",
 		"trayPace": "true", "trayNoCost": "true", "trayCurrency": "cny",
 	}

@@ -2,9 +2,11 @@
 
 # Relayouter and Magpie
 
-Relayouter 0.1.0 runs independently with the gateway from [Magpie v0.1.8124](https://github.com/yetone/magpie/releases/tag/v0.1.8124). This comparison covers the features and defaults of those two versions on Windows.
+Relayouter 0.2.0 runs independently with the gateway from [Magpie v0.1.8124](https://github.com/yetone/magpie/releases/tag/v0.1.8124). This comparison covers the features and defaults of those two versions on Windows.
 
 ## Settings and data
+
+- **Interface language** uses the same six languages and system detection rules as Magpie. Relayouter saves your choice locally, so changing it leaves Magpie’s language unchanged.
 
 - **Providers, keys, and routing groups** are selected by default. Select **登录与账户状态** to include subscription sign-ins and **会话路由与账号亲和性** to preserve route and account choices for existing conversations.
 - **Clients and scripts** can keep their gateway URL if the original port is free. If you change ports, reconnect clients in **Agents** and [update manually entered URLs](GATEWAY.en.md#app-settings).

@@ -97,6 +97,43 @@ func TestDisplayMigrationKeepsUnpin(t *testing.T) {
 	}
 }
 
+func TestLanguageMigrationAndLocalEdits(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		t.Run(map[bool]string{true: "upgrade", false: "new"}[legacy], func(t *testing.T) {
+			name := profile(t)
+			if legacy {
+				writeFixture(t, name, `{"theme":"dark","tray":"window","trayUsageEvery":3}`)
+			}
+			writeFixture(t, settings.Path(), `{"theme":"light","lang":"ja"}`)
+			p, err := LoadOrMigrate(false)
+			if err != nil || p.Lang != "ja" || legacy && (p.Theme != "dark" || p.Tray != "window") {
+				t.Fatal("language migration lost display preferences", err)
+			}
+			const external = `{"lang":"de"}`
+			writeFixture(t, settings.Path(), external)
+			if p, err = LoadOrMigrate(false); err != nil || p.Lang != "ja" {
+				t.Fatal("the local language must win on subsequent launches", err)
+			}
+			for _, lang := range settings.Langs {
+				if err := Edit(func(p *Display) error { p.Lang = lang; return nil }); err != nil {
+					t.Fatal(lang, err)
+				}
+				if p, err = LoadOrMigrate(false); err != nil || p.Lang != lang {
+					t.Fatal("language lost on restart", lang, err)
+				}
+			}
+			for _, invalid := range []string{"", "not-a-locale"} {
+				if err := Edit(func(p *Display) error { p.Lang = invalid; return nil }); err == nil {
+					t.Fatal("invalid language accepted", invalid)
+				}
+			}
+			if b, err := os.ReadFile(settings.Path()); err != nil || string(b) != external {
+				t.Fatal("editing language changed Magpie", err)
+			}
+		})
+	}
+}
+
 func TestDamagedDisplayMigration(t *testing.T) {
 	name := profile(t)
 	for _, raw := range []string{"", "{", "null", "[]", `{"theme":42}`, `{"tray":"bad"}`, `{"uiFont":{}}`} {

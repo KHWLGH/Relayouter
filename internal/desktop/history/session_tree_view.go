@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 var (
@@ -82,14 +83,14 @@ func (d *Browser) bookProject(c *ui.Context, book *Conversations, e widgets.Item
 		}
 		book.Grouped, book.catalog = nil, nil
 	}).FillWidth().Height(32).Gap(5).PaddingLeft(4+treeIndent(t.depth[e.ID])).PaddingRight(6), hint).PopoverMenu(func(m *ui.Menu) {
-		if len(node.Items) > 0 && m.Item("选择项目中的会话").Chosen() {
+		if len(node.Items) > 0 && m.Item(i18n.T("选择项目中的会话")).Chosen() {
 			d.selectProject(t, node, false)
 		}
 		if len(node.Children) > 0 {
-			if m.Item("选择此项目和子项目的会话").Chosen() {
+			if m.Item(i18n.T("选择此项目和子项目的会话")).Chosen() {
 				d.selectProject(t, node, true)
 			}
-			if m.Item("展开所有子项目").Chosen() {
+			if m.Item(i18n.T("展开所有子项目")).Chosen() {
 				var expand func(*projectNode)
 				expand = func(p *projectNode) {
 					delete(folds, p.Key)
@@ -101,14 +102,14 @@ func (d *Browser) bookProject(c *ui.Context, book *Conversations, e widgets.Item
 				book.Grouped, book.catalog = nil, nil
 			}
 		}
-		if node.Path != "" && m.Item("复制项目路径").Chosen() {
+		if node.Path != "" && m.Item(i18n.T("复制项目路径")).Chosen() {
 			d.CopyText(node.Path)
 		}
 	}).Children(func() {
 		treeGuides(c, t.depth[e.ID], 32)
 		treeIcon(c, !closed)
 		widgets.Icon(c, "folder", 15, widgets.Body)
-		widgets.Flex(widgets.Label(c, e.Name, 14, widgets.Ink)).FontWeight(650)
+		widgets.Flex(widgets.RawLabel(c, e.Name, 14, widgets.Ink)).FontWeight(650)
 		widgets.Label(c, e.Note, 12, widgets.Body)
 	})
 }
@@ -122,7 +123,7 @@ func (d *Browser) threadToggle(c *ui.Context, book *Conversations, e widgets.Ite
 	widgets.Tip(c, widgets.Action(c, label+e.ID, func() {
 		d.setFamilyOpen(book.tree, e.ID, !open)
 		book.Grouped, book.catalog = nil, nil
-	}).Size(21, 36).Shrink(0), fmt.Sprintf("%s（%d 条）", strings.TrimSpace(label), count)).Children(func() { treeIcon(c, open) })
+	}).Size(21, 36).Shrink(0), i18n.F("%s（%d 条）", i18n.T(strings.TrimSpace(label)), count)).Children(func() { treeIcon(c, open) })
 }
 
 func (d *Browser) embeddedRow(c *ui.Context, book *Conversations, e widgets.Item, active bool, open func()) {
@@ -132,13 +133,13 @@ func (d *Browser) embeddedRow(c *ui.Context, book *Conversations, e widgets.Item
 		if active {
 			b.Background(widgets.Shade)
 		}
-		widgets.Tip(c, b, e.Name+"\n"+e.Note).Children(func() {
+		widgets.RawTip(c, b, e.Name+"\n"+i18n.T(e.Note)).Children(func() {
 			if active {
 				widgets.SelectionMark(c, 45)
 			}
 			ui.Icon(c, sessionBranch).Size(14, 14).TextColor(widgets.Body)
 			widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
-				widgets.Label(c, e.Name, 13, widgets.Ink).FontWeight(590).FillWidth()
+				widgets.RawLabel(c, e.Name, 13, widgets.Ink).FontWeight(590).FillWidth()
 				widgets.Label(c, e.Note, 12, widgets.Body).FillWidth()
 			})
 		})

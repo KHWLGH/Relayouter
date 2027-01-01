@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func Values(labels []string) []NamedValue {
@@ -36,7 +37,7 @@ func FitsChoices(c *ui.Context, values []NamedValue, available float32) bool {
 		return false
 	}
 	for _, v := range values {
-		width, _ := c.MeasureText(0, ui.Span{Text: v.Name, Size: 13, Font: c.Theme().Font})
+		width, _ := c.MeasureText(0, ui.Span{Text: i18n.T(v.Name), Size: 13, Font: c.Theme().Font})
 		available -= width + 21
 	}
 	return available >= 6
@@ -66,7 +67,7 @@ func fitsSegments(c *ui.Context, values []NamedValue, width float32) bool {
 	}
 	cell := (width - 2*float32(len(values)-1)) / float32(len(values))
 	for _, item := range values {
-		w, _ := c.MeasureText(0, ui.Span{Text: item.Name, Font: c.Theme().Font, Size: 13, Weight: 650})
+		w, _ := c.MeasureText(0, ui.Span{Text: i18n.T(item.Name), Font: c.Theme().Font, Size: 13, Weight: 650})
 		if w+18 > cell {
 			return false
 		}
@@ -84,7 +85,7 @@ func SettingChoice(c *ui.Context, key, current string, values []NamedValue, busy
 }
 
 func choiceBar(c *ui.Context, key, current string, values []NamedValue, busy bool, choose func(string), equal bool) ui.Element {
-	row := ui.Row(c.Key(key)).Label(key).AlignItems(ui.Center).Gap(2)
+	row := ui.Row(c.Key(key)).Label(i18n.T(key)).AlignItems(ui.Center).Gap(2)
 	if equal {
 		row.Height(30).Background(Soft).Radius(Tokens.Sizes.CornerRadius)
 	} else {
@@ -96,7 +97,7 @@ func choiceBar(c *ui.Context, key, current string, values []NamedValue, busy boo
 				if item.Value != current {
 					choose(item.Value)
 				}
-			}).Disabled(busy)
+			}).Label(i18n.T(key) + " " + i18n.T(item.Name)).Disabled(busy)
 			if equal {
 				Flex(segment).Height(30)
 			}
@@ -122,7 +123,7 @@ func SelectValue(c *ui.Context, key, current string, values []NamedValue, change
 }
 
 func PickValue(c *ui.Context, key, icon, title, current string, values []NamedValue, change func(string)) ui.Element {
-	b := Tip(c, ui.ButtonBase(c.Key(key)).Label(key).Cursor(ui.CursorPointer).Height(30).PaddingX(8).Gap(6).Radius(Tokens.Sizes.CornerRadius), key+"\n"+title)
+	b := Tip(c, ui.ButtonBase(c.Key(key)).Label(i18n.T(key)).Cursor(ui.CursorPointer).Height(30).PaddingX(8).Gap(6).Radius(Tokens.Sizes.CornerRadius), i18n.T(key)+"\n"+i18n.T(title))
 	p := ui.Local(b, "picker", func() UsagePicker { return UsagePicker{} })
 	b.OnClick(func() {
 		if p.Open {

@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type groupEditor struct {
@@ -116,7 +117,7 @@ func (e *groupEditor) validate() string {
 		seen[ref] = true
 		if w := e.weights[ref]; w != nil {
 			if _, err := provider.ParseWeight(*w); err != nil {
-				return fmt.Sprintf("请检查第 %d 个成员的权重（%g 至 %d）", i+1, provider.MinWeight, provider.MaxKeyWeight)
+				return i18n.F("请检查第 %d 个成员的权重（%g 至 %d）", i+1, provider.MinWeight, provider.MaxKeyWeight)
 			}
 		}
 	}
@@ -198,8 +199,8 @@ func (e *groupEditor) members(c *ui.Context, labelWidth float32, editEfforts fun
 		}).Height(28).Children(func() { widgets.Label(c, label, 13, widgets.Body) })
 	})
 	if e.rawMembers {
-		ui.TextArea(c.Key("members"), &e.memberText).Label("按优先级排列成员（每行一个模型或路由组 ID）").
-			Placeholder("每行一个模型或路由组 ID，例如 group/work").FillWidth().Height(76).Padding(9).Border(1, widgets.Line).Background(widgets.Soft).Radius(5).FontSize(14)
+		ui.TextArea(c.Key("members"), &e.memberText).Label(i18n.T("按优先级排列成员（每行一个模型或路由组 ID）")).
+			Placeholder(i18n.T("每行一个模型或路由组 ID，例如 group/work")).FillWidth().Height(76).Padding(9).Border(1, widgets.Line).Background(widgets.Soft).Radius(5).FontSize(14)
 	} else {
 		widgets.Rule(c)
 		groupRows(c, "搜索草稿成员", len(refs), func(i int) string { return refs[i] }, func(i int) {
@@ -223,7 +224,7 @@ func (e *groupEditor) members(c *ui.Context, labelWidth float32, editEfforts fun
 				}
 				if g.Routing != provider.Manual {
 					on := !g.IsOff(ref)
-					widgets.Tip(c, widgets.Switch(c.Key("active"), &on).Label("启用成员 "+ref), widgets.SwitchText(on)+"成员").
+					widgets.Tip(c, widgets.Switch(c.Key("active"), &on).Label(i18n.T("启用成员 "+ref)), widgets.SwitchText(on)+"成员").
 						OnChange(func() { g.Off = toggleRef(g.Off, ref) })
 				}
 				for _, step := range []int{-1, 1} {

@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 var providerAPIs = []widgets.NamedValue{
@@ -72,7 +73,7 @@ func (a *providerAddress) input(c *ui.Context, v *providerEditor, form *core.She
 			}
 			in := widgets.Flex(providerInput(c, a.title, a.hint, &a.text))
 			if !primary || v.preset != nil {
-				in.Label("输入" + a.title)
+				in.Label(i18n.T("输入" + a.title))
 			} else if v.adding {
 				in.OnPaste(func(text string) bool { return v.pasteSetup(form, text) })
 			}
@@ -93,7 +94,7 @@ func (a *providerAddress) input(c *ui.Context, v *providerEditor, form *core.She
 			widgets.Button(c, verb, false, func() {
 				a.replace = !a.replace
 				a.text = ""
-			}).Height(25).Label(verb + a.title)
+			}).Height(25).Label(i18n.T(verb + a.title))
 		}
 	})
 	if a.private && !a.replace {
@@ -106,7 +107,7 @@ func (a *providerAddress) input(c *ui.Context, v *providerEditor, form *core.She
 	if a.private {
 		hint = "新地址，留空移除"
 	}
-	in := providerInput(c, a.title, hint, &a.text).Label("输入" + a.title).FillWidth()
+	in := providerInput(c, a.title, hint, &a.text).Label(i18n.T("输入" + a.title)).FillWidth()
 	a.maskInput(in, v)
 }
 
@@ -177,7 +178,7 @@ func (v *providerEditor) mainAddress(c *ui.Context, form *core.Sheet) {
 				widgets.Button(c, "还原", false, func() {
 					v.server = initial
 					form.Issue = core.ErrorText(v.moveServer())
-				}).Label("还原服务器地址")
+				}).Label(i18n.T("还原服务器地址"))
 			}
 		})
 		providerHint(c, "只需填写主机和端口。各协议沿用原路径，可在更多地址中单独调整。")

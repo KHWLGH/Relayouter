@@ -26,7 +26,7 @@ var alertLimits = map[string]alertLimit{
 
 func (l alertLimit) label(value string) string {
 	if value == "0" {
-		return "关闭"
+		return settingDisplayValue("关闭")
 	}
 	return value + l.unit
 }

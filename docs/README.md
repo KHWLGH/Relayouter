@@ -1,8 +1,10 @@
 [Relayouter 项目首页](../README.md) · [English](README.en.md) · [更新日志](../CHANGELOG.md)
 
-# Relayouter 0.1.0 使用手册
+# Relayouter 0.2.0 使用手册
 
 [快速上手](USAGE.md) · [从 Magpie 迁移](MIGRATION.md) · [统计直连用量](ACTIVITY.md#统计直连用量) · [在其他客户端继续会话](ACTIVITY.md#在其他客户端继续会话)
+
+在「设置 → 通用 → 界面语言」中选择「跟随系统」或指定语言。手册中的控件名称和截图以简体中文为主。
 
 ## 接入与路由
 

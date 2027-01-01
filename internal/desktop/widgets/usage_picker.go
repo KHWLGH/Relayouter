@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/usage"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // A single popup owns the search and keyboard cursor. Build the choices
@@ -34,21 +35,34 @@ func togglePick(current, value string) string {
 	return strings.Join(values, usage.PickSep)
 }
 
+// User-defined names can coincide with UI text. Keep their original
+// spelling in the field, the popup and its hover text.
+func pickerUsesNames(kind string) bool {
+	switch kind {
+	case "项目", "Agent", "供应商", "标签", "账号", "模型":
+		return true
+	}
+	return false
+}
+
 func (p *UsagePicker) Field(c *ui.Context, kind, current, title string, multi bool, choices func() []Item, choose func(string)) {
 	key := "全部" + kind
 	if kind == "Agent" {
 		key = "全部 Agent"
 	}
 	title = Fallback(title, key)
+	if current == "" || !pickerUsesNames(kind) {
+		title = i18n.T(title)
+	}
 	tip := title
 	if multi {
 		if n := strings.Count(current, usage.PickSep) + 1; n > 1 {
-			title = kind + "（" + strconv.Itoa(n) + "）"
+			title = i18n.T(kind + "（" + strconv.Itoa(n) + "）")
 			tip = strings.ReplaceAll(current, usage.PickSep, "、")
 		}
-		tip += "（可多选）"
+		tip += i18n.T("（可多选）")
 	}
-	anchor := Tip(c, Flex(Action(c, key, func() {
+	anchor := RawTip(c, Flex(Action(c, key, func() {
 		if p.Key == key && p.Open {
 			p.Open = false
 			return
@@ -62,7 +76,7 @@ func (p *UsagePicker) Field(c *ui.Context, kind, current, title string, multi bo
 		anchor.MaxWidth(120)
 	}
 	anchor.Children(func() {
-		Flex(Label(c, title, 13, Ink))
+		Flex(RawLabel(c, title, 13, Ink))
 		ui.Icon(c, DownIcon).Size(14, 14).Shrink(0).TextColor(Body)
 	})
 	if p.Key != key || !p.Open {
@@ -108,7 +122,7 @@ func (p *UsagePicker) Popup(c *ui.Context, anchor ui.Element, kind, current stri
 		}
 		if !compact {
 			Row(c, 39).Gap(7).Children(func() {
-				field := Flex(SearchField(c, "查找"+kind, &p.Search, "搜索"+kind)).Label("查找" + kind)
+				field := Flex(SearchField(c, "查找"+kind, &p.Search, "搜索"+kind)).Label(i18n.T("查找" + kind))
 				if p.Focus {
 					p.Focus = false
 					field.Focus()
@@ -132,7 +146,6 @@ func (p *UsagePicker) Popup(c *ui.Context, anchor ui.Element, kind, current stri
 		}
 		if compact && p.Focus {
 			p.Cursor = max(0, slices.IndexFunc(visible, func(opt Item) bool { return opt.ID == current }))
-			p.List.ScrollIntoView(p.Cursor)
 		}
 		was := p.Cursor
 		if panel.OverlayShortcut(0, ui.KeyDown) {
@@ -148,16 +161,33 @@ func (p *UsagePicker) Popup(c *ui.Context, anchor ui.Element, kind, current stri
 			p.Cursor = len(visible) - 1
 		}
 		p.Cursor = min(max(p.Cursor, 0), len(visible)-1)
-		if p.Cursor != was {
+		if !compact && p.Cursor != was {
 			p.List.ScrollIntoView(p.Cursor)
 		}
 		if compact && panel.OverlayShortcut(0, ui.KeyEnter) {
 			pick(visible[p.Cursor].ID)
 		}
-		ui.List(c.Key("选项"+kind), &p.List, len(visible), func(i int) {
+		rowHeight := float32(37)
+		if compact {
+			// MyGo flips the popup to the larger side of its anchor and
+			// limits the panel there. Account for its padding and margins
+			// when sizing the rows too, including at the minimum window size.
+			_, height := c.Size()
+			r := anchor.Bounds()
+			available := max(r.Y, height-r.Y-r.H) - 26
+			rowHeight = min(33, max(20, float32(int(available)/len(visible))))
+		}
+		row := func(i int) {
 			opt := visible[i]
 			on := slices.Contains(picked, opt.ID)
-			b := Tip(c, Action(c, "选择"+kind+" "+opt.ID, func() { pick(opt.ID) }).KeepFocus().FillWidth().Height(37).Gap(8).PaddingX(7), opt.Name)
+			name := opt.Name
+			if !pickerUsesNames(kind) {
+				name = i18n.T(name)
+			}
+			b := RawTip(c, Action(c, "选择"+kind+" "+opt.ID, func() { pick(opt.ID) }).KeepFocus().FillWidth().Height(rowHeight).Gap(8).PaddingX(7), name)
+			if i18n.Lang() != "zh" {
+				b.Label(i18n.F("选择%s", i18n.T(kind)) + " " + name)
+			}
 			// With no search field, put keyboard focus on the choice so
 			// Enter selects it instead of clicking the anchor again.
 			if compact && i == p.Cursor && (p.Focus || p.Cursor != was) {
@@ -173,11 +203,27 @@ func (p *UsagePicker) Popup(c *ui.Context, anchor ui.Element, kind, current stri
 				} else {
 					ui.Box(c).Size(16, 16)
 				}
-				Flex(Label(c, opt.Name, 14, Ink))
+				Flex(RawLabel(c, name, 14, Ink))
 				if opt.Note != "" {
-					Label(c, opt.Note, 13, Body)
+					if pickerUsesNames(kind) {
+						RawLabel(c, opt.Note, 13, Body)
+					} else {
+						Label(c, opt.Note, 13, Body)
+					}
 				}
 			})
-		}).PaddingRight(ScrollGutter).FillWidth().Height(float32(min(len(visible), 6)) * 37).MarginTop(6)
+		}
+		if compact {
+			// Keep every choice mounted so Home/End can move focus directly
+			// to the first or last item without waiting for a scroll frame.
+			panel.Padding(5)
+			ui.Column(c.Key("选项" + kind)).FillWidth().Children(func() {
+				for i := range visible {
+					row(i)
+				}
+			})
+		} else {
+			ui.List(c.Key("选项"+kind), &p.List, len(visible), row).PaddingRight(ScrollGutter).FillWidth().Height(float32(min(len(visible), 6)) * 37).MarginTop(6)
+		}
 	})
 }

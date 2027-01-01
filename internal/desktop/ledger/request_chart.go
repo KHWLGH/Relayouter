@@ -10,6 +10,7 @@ import (
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -197,7 +198,7 @@ func (d *Explorer) requestCanvas(c *ui.Context, plot *stats.RequestPlot, metric 
 		}
 		values[i] = binValue(b, metric)
 	}
-	canvas := ui.Box(c.Key("请求分析图")).Label("请求分析图").FillWidth().Height(height).Shrink(0)
+	canvas := ui.Box(c.Key("请求分析图")).Label(i18n.T("请求分析图")).FillWidth().Height(height).Shrink(0)
 	mx, my, over := widgets.ChartPointer(c, canvas)
 	idx := -1
 	w := canvas.Bounds().W
@@ -244,12 +245,12 @@ func (d *Explorer) requestCanvas(c *ui.Context, plot *stats.RequestPlot, metric 
 }
 
 func BinTip(b stats.Bin, vendor string) string {
-	tip := fmt.Sprintf("%s Token，%s 次请求，%s", widgets.Number(b.Tokens), widgets.Number(b.Calls), widgets.EstimatedCost(b.Cost, b.Unpriced > 0, vendor))
+	tip := i18n.F("%s Token，%s 次请求，%s", widgets.Number(b.Tokens), widgets.Number(b.Calls), widgets.EstimatedCost(b.Cost, b.Unpriced > 0, vendor))
 	if b.Unpriced > 0 {
 		tip += fmt.Sprintf("，%d 次未计价", b.Unpriced)
 	}
 	if b.Timed > 0 {
-		tip += fmt.Sprintf("\n平均首字 %s，%d 次", widgets.Seconds(b.TTFT), b.Timed)
+		tip += i18n.F("\n平均首字 %s，%d 次", widgets.Seconds(b.TTFT), b.Timed)
 	}
 	return tip + performanceTip(stats.Metrics{TPS: b.TPS, Measured: b.Measured, UpBytes: b.UpBytes, DownBytes: b.DownBytes})
 }

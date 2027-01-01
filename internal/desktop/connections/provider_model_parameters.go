@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func (d *Manager) modelText(p ProviderInfo, m widgets.Item, note bool) {
@@ -35,7 +36,7 @@ func (d *Manager) modelText(p ProviderInfo, m widgets.Item, note bool) {
 		return &core.Sheet{Back: true, Title: title, Body: func(c *ui.Context) {
 			widgets.KeyValue(c, "模型", p.ID+"/"+m.ID)
 			if note {
-				widgets.Input(c, "模型备注", "留空移除备注", &value).Label("编辑模型备注")
+				widgets.Input(c, "模型备注", "留空移除备注", &value).Label(i18n.T("编辑模型备注"))
 				widgets.Paragraph(c, "仅在 Claude Desktop 模型菜单中显示，最多 160 字。")
 				return
 			}

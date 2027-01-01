@@ -3,7 +3,6 @@ package ledger
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"slices"
 	"strconv"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -75,7 +75,7 @@ func mcpLabel(r stats.Request) string {
 }
 
 func (d *Explorer) mcpSummary(c *ui.Context, p *stats.Page) {
-	info := fmt.Sprintf("%s 次调用  %s 次失败", widgets.Number(p.Total), widgets.Number(p.ToolFailures))
+	info := i18n.F("%s 次调用  %s 次失败", widgets.Number(p.Total), widgets.Number(p.ToolFailures))
 	open := func() { d.Host.PromptSheet(d.mcpSheet(p)) }
 	widgets.Tip(c, widgets.Action(c, mcpTitle, open), "按服务器与工具查看\n"+info).Height(28).PaddingX(7).Gap(6).Background(widgets.Soft).Children(func() {
 		widgets.Label(c, "工具统计", 13, widgets.Ink).FontWeight(650)
@@ -230,7 +230,7 @@ func (d *Explorer) mcpSheet(p *stats.Page) *core.Sheet {
 				update()
 			})).Disabled(p.Query.MCPTool != "")
 		})
-		info := fmt.Sprintf("%s 个工具  %s 次调用  %s 次失败", widgets.Number(len(visible)), widgets.Number(calls), widgets.Number(failures))
+		info := i18n.F("%s 个工具  %s 次调用  %s 次失败", widgets.Number(len(visible)), widgets.Number(calls), widgets.Number(failures))
 		widgets.Label(c, info, 13, widgets.Ink).MarginBottom(10)
 		widgets.Row(c, 29).PaddingX(6).Gap(8).Background(widgets.Soft).Children(func() {
 			widgets.Flex(widgets.Label(c, "工具 / 服务器", 12, widgets.Body))

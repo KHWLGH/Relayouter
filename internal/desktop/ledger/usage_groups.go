@@ -18,6 +18,7 @@ import (
 	"github.com/yetone/magpie/internal/usageapi"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
@@ -104,7 +105,7 @@ func (d *Explorer) usageShare(c *ui.Context, p *stats.Page, height float32) {
 	widgets.Row(c, trendHeaderHeight).Children(func() {
 		overviewButton(c, "占比维度", 34).Gap(4).PopoverMenuButton(func(m *ui.Menu) {
 			for _, list := range lists {
-				if len(list.items) > 0 && m.Item(list.name+"占比").Radio(list.name == kind).Chosen() {
+				if len(list.items) > 0 && m.Item(i18n.T(list.name+"占比")).Radio(list.name == kind).Chosen() {
 					d.Options.ShareKind = list.name
 					d.Host.SavePreferences()
 				}
@@ -116,7 +117,7 @@ func (d *Explorer) usageShare(c *ui.Context, p *stats.Page, height float32) {
 		ui.Spacer(c)
 		overviewButton(c, "占比指标", 34).Gap(3).PopoverMenuButton(func(m *ui.Menu) {
 			for _, name := range []string{"Token", "费用", "请求"} {
-				if m.Item("按 " + name).Radio(name == metric).Chosen() {
+				if m.Item(i18n.T("按 " + name)).Radio(name == metric).Chosen() {
 					d.Options.ShareMetric = name
 					d.Host.SavePreferences()
 				}
@@ -138,7 +139,7 @@ func (d *Explorer) usageShare(c *ui.Context, p *stats.Page, height float32) {
 	}
 	total := value(p.Sum)
 	if total <= 0 {
-		widgets.Label(c, "当前时段暂无"+metric+"占比", 14, widgets.Body).MarginTop(16)
+		widgets.Label(c, i18n.F("当前时段暂无%s占比", i18n.T(metric)), 14, widgets.Body).MarginTop(16)
 		return
 	}
 	// Only the leading four entries are visible. Keep a small ordered
@@ -466,7 +467,7 @@ func (d *Explorer) groupRow(c *ui.Context, kind string, g stats.Group, portion f
 	}
 	open := func() { d.GroupRequests(kind, g) }
 	menu := func(m *ui.Menu) {
-		if m.Item("查看请求").Chosen() {
+		if m.Item(i18n.T("查看请求")).Chosen() {
 			open()
 		}
 		switch kind {
@@ -475,10 +476,10 @@ func (d *Explorer) groupRow(c *ui.Context, kind string, g stats.Group, portion f
 			if g.Answer != "" {
 				price, clear = "设置 "+g.ID+" 的价格…", "清空 "+g.ID+" 的全部用量…"
 			}
-			if m.Item(price).Chosen() {
+			if m.Item(i18n.T(price)).Chosen() {
 				d.ModelPrice(g.ID)
 			}
-			if m.Item(clear).Chosen() {
+			if m.Item(i18n.T(clear)).Chosen() {
 				d.clearUsage(g.Provider, g.ID)
 			}
 		case "Agent":
@@ -488,7 +489,7 @@ func (d *Explorer) groupRow(c *ui.Context, kind string, g stats.Group, portion f
 			if hidden >= 0 {
 				label = "取消隐藏"
 			}
-			if m.Item(label).Chosen() {
+			if m.Item(i18n.T(label)).Chosen() {
 				if hidden >= 0 {
 					d.Options.HiddenAgents = slices.Delete(d.Options.HiddenAgents, hidden, hidden+1)
 				} else {
@@ -499,7 +500,7 @@ func (d *Explorer) groupRow(c *ui.Context, kind string, g stats.Group, portion f
 		}
 		if g.Own.Calls > 0 {
 			m.Separator()
-			if m.Item("查看 网关自身调用").Chosen() {
+			if m.Item(i18n.T("查看 网关自身调用")).Chosen() {
 				q := d.groupQuery(kind, g)
 				var agents []string
 				for _, agent := range d.Page.Agents {
@@ -560,10 +561,10 @@ func (d *Explorer) groupRow(c *ui.Context, kind string, g stats.Group, portion f
 				sub := strings.Join(details, "，")
 				tip := sub
 				if g.Own.Calls > 0 {
-					tip += fmt.Sprintf("\n网关自身调用 %s，%s Token，%s", widgets.Pct(float64(g.Own.Calls)/float64(max(1, g.Calls))), widgets.Number(g.Own.Tokens), widgets.Money(g.Own.Cost, vendor, 4))
+					tip += i18n.F("\n网关自身调用 %s，%s Token，%s", widgets.Pct(float64(g.Own.Calls)/float64(max(1, g.Calls))), widgets.Number(g.Own.Tokens), widgets.Money(g.Own.Cost, vendor, 4))
 				}
 				if g.Credited > 0 {
-					tip += fmt.Sprintf("\n%g 积分，%d 次有读数", g.Credits, g.Credited)
+					tip += i18n.F("\n%g 积分，%d 次有读数", g.Credits, g.Credited)
 				}
 				if g.TTFT > 0 {
 					tip += "\n平均首字 " + widgets.Seconds(g.TTFT)
@@ -581,7 +582,7 @@ func (d *Explorer) groupRow(c *ui.Context, kind string, g stats.Group, portion f
 				widgets.Tip(c, ui.Text(c, name).Font(c.Theme().Font).FontSize(15).TextColor(widgets.Ink).FontWeight(650).FixedLineHeight(groupValueHeight), name)
 				widgets.Tip(c, ui.Row(c).FillWidth().Wrap().GapX(9), tip).Children(func() {
 					for _, detail := range details {
-						ui.Text(c, detail).Font(c.Theme().Font).FontSize(13).TextColor(widgets.Body).FixedLineHeight(groupDetailHeight)
+						ui.Text(c, i18n.T(detail)).Font(c.Theme().Font).FontSize(13).TextColor(widgets.Body).FixedLineHeight(groupDetailHeight)
 					}
 				})
 			})
@@ -619,7 +620,7 @@ func (d *Explorer) groupRow(c *ui.Context, kind string, g stats.Group, portion f
 				if d.ContentWidth < 660 {
 					note = widgets.ShortNum(g.Input) + " / " + widgets.ShortNum(g.Output)
 				}
-				widgets.Tip(c, widgets.Label(c, note, 13, widgets.Body).FixedLineHeight(groupDetailHeight), fmt.Sprintf("输入 %s  输出 %s  缓存读取 %s  写入 %s", widgets.Number(g.Input), widgets.Number(g.Output), widgets.Number(g.Read), widgets.Number(g.Write)))
+				widgets.Tip(c, widgets.Label(c, note, 13, widgets.Body).FixedLineHeight(groupDetailHeight), i18n.F("输入 %s  输出 %s  缓存读取 %s  写入 %s", widgets.Number(g.Input), widgets.Number(g.Output), widgets.Number(g.Read), widgets.Number(g.Write)))
 			})
 			ui.Column(c).Width(costWidth).Gap(groupLineGap).AlignItems(ui.End).Children(func() {
 				amount := widgets.Money(g.Cost, vendor, -1)
@@ -641,7 +642,7 @@ func (d *Explorer) groupRow(c *ui.Context, kind string, g stats.Group, portion f
 				}
 				tip := "平均首字 " + widgets.Seconds(g.TTFT)
 				if g.TPS > 0 {
-					tip += fmt.Sprintf("，速度 %.1f Tokens/s", g.TPS)
+					tip += i18n.F("，速度 %.1f Tokens/s", g.TPS)
 				}
 				value := widgets.Label(c, note, 13, widgets.Body).FixedLineHeight(groupDetailHeight)
 				if g.LowHit {

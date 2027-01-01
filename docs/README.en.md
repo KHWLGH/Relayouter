@@ -1,10 +1,10 @@
 [Relayouter on GitHub](../README.en.md) · [简体中文](README.md) · [Changelog](../CHANGELOG.md)
 
-# Relayouter 0.1.0 user guide
+# Relayouter 0.2.0 user guide
 
 [Quick start](USAGE.en.md) · [Migrate from Magpie](MIGRATION.en.md) · [Track direct requests](ACTIVITY.en.md#track-direct-requests) · [Continue in another client](ACTIVITY.en.md#continue-in-another-client)
 
-The app uses Simplified Chinese. The guide keeps the labels you’ll see on screen.
+Choose **System default** or a language under **Settings → General → Language** (设置 → 通用 → 界面语言). The guide keeps Simplified Chinese labels to match the screenshots.
 
 ## Connections and routing
 

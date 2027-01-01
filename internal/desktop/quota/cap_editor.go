@@ -12,6 +12,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/allowance"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 const capTitle = "分流上限"
@@ -51,7 +52,7 @@ func capEffect(windows []provider.QuotaWindow, saved capSettings, now time.Time)
 	case all > 0 && unknown:
 		return fmt.Sprintf("%d 个窗口限制所有模型，恢复时间待供应商更新。", all)
 	case all > 0:
-		return fmt.Sprintf("%d 个窗口限制所有模型，预计 %s 解除全模型限制。", all, back.In(widgets.DisplayZone()).Format("01/02 15:04"))
+		return i18n.F("%d 个窗口限制所有模型，预计 %s 解除全模型限制。", all, back.In(widgets.DisplayZone()).Format("01/02 15:04"))
 	case some > 0:
 		return fmt.Sprintf("%d 个窗口限制部分模型，其他模型不受这些窗口影响。", some)
 	}
@@ -121,7 +122,7 @@ func (d *Dashboard) capSheet(p *capPanel) *core.Sheet {
 
 func capReading(c *ui.Context, w provider.QuotaWindow, rule capRule, saved capSettings, now time.Time) {
 	share := rule.effective(w, saved.All)
-	used := fmt.Sprintf("已用 %.1f%%", w.Used)
+	used := i18n.F("已用 %.1f%%", w.Used)
 	if w.Limit > 0 {
 		used += "（" + w.Count(false) + "）"
 	}

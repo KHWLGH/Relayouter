@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -132,7 +133,7 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 		if g.Disabled {
 			note = "已停用"
 		}
-		out.GroupItems = append(out.GroupItems, widgets.Item{ID: g.ID, Name: widgets.Fallback(g.Name, g.ID), Note: fmt.Sprintf("%d 个成员，%s", len(g.Members), note)})
+		out.GroupItems = append(out.GroupItems, widgets.Item{ID: g.ID, Name: widgets.Fallback(g.Name, g.ID), Note: i18n.F("%d 个成员，%s", len(g.Members), i18n.T(note))})
 	}
 	return out, nil
 }
@@ -339,7 +340,7 @@ func (d *Manager) providerRule(c *ui.Context, icon, title, summary, tip string, 
 		FillWidth().MinHeight(39).Padding(6, 8).Gap(8).Disabled(d.Saving || d.Providers.Busy), tip).Children(func() {
 		widgets.Icon(c, icon, 15, widgets.Body)
 		widgets.Label(c, title, 14, widgets.Ink).Shrink(0)
-		widgets.Flex(ui.Text(c, summary)).FontSize(13).TextColor(widgets.Body).LineHeight(1.3).TextAlign(ui.End)
+		widgets.Flex(ui.Text(c, i18n.T(summary))).FontSize(13).TextColor(widgets.Body).LineHeight(1.3).TextAlign(ui.End)
 		widgets.Icon(c, "next", 15, widgets.Body)
 	})
 }
@@ -390,7 +391,7 @@ func (d *Manager) providerUsageActions(c *ui.Context, id string) {
 func (d *Manager) accountToolbar(c *ui.Context, p ProviderInfo) {
 	widgets.Row(c, 46).Gap(6).Children(func() {
 		if len(p.accounts) > 4 {
-			field := widgets.Flex(widgets.SearchField(c, "查找订阅账号", &d.accountQuery, "查找账号")).Label("查找订阅账号")
+			field := widgets.Flex(widgets.SearchField(c, "查找订阅账号", &d.accountQuery, "查找账号")).Label(i18n.T("查找订阅账号"))
 			widgets.Tip(c, field, "查找账号、别名或套餐")
 			if d.accountQuery != "" {
 				widgets.Quick(c, "close", "清除账号搜索", func() { d.accountQuery = "" })

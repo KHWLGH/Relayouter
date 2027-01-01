@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type Dataset[T any] struct {
@@ -77,7 +78,7 @@ func ShowData[T any](reload func(), c *ui.Context, target *Dataset[T], render fu
 	if target.Issue != "" {
 		widgets.Row(c, 56).Gap(10).PaddingX(12).Background(widgets.Soft).Children(func() {
 			widgets.Icon(c, "alert", 17, widgets.Ink)
-			widgets.Tip(c, widgets.Flex(ui.Text(c, target.Issue)).Font(c.Theme().Font).TextColor(widgets.Ink).FontSize(14).MaxLines(2), target.Issue)
+			widgets.Tip(c, widgets.Flex(ui.Text(c, i18n.T(target.Issue))).Font(c.Theme().Font).TextColor(widgets.Ink).FontSize(14).MaxLines(2), target.Issue)
 			widgets.IconButton(c, "refresh", "重试", false, reload).Shrink(0)
 		})
 	}
@@ -175,7 +176,7 @@ func (m *Collection) SearchKeys(field ui.Element, items []widgets.Item, index in
 }
 
 func (m *Collection) searchInput(c *ui.Context, title, hint string) ui.Element {
-	field := widgets.SearchField(c, "搜索"+title, &m.Search, hint).Label("搜索" + title)
+	field := widgets.SearchField(c, "搜索"+title, &m.Search, hint).Label(i18n.T("搜索" + title))
 	if m.FocusSearch {
 		m.FocusSearch = false
 		field.Focus()
@@ -254,9 +255,9 @@ func (d *Runtime) splitPane(c *ui.Context, menu *Collection, title string, width
 					widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 						if menu.Mark != nil {
 							name := ui.Text(c, e.Name).FillWidth().FontSize(14).TextColor(widgets.Ink).FontWeight(650).LineHeight(1.25).MaxLines(2)
-							widgets.Tip(c, name, e.Name)
+							widgets.RawTip(c, name, e.Name)
 						} else {
-							widgets.Tip(c, widgets.Label(c, e.Name, 14, widgets.Ink).FontWeight(650), e.Name)
+							widgets.RawTip(c, widgets.RawLabel(c, e.Name, 14, widgets.Ink).FontWeight(650), e.Name)
 						}
 						if menu.Mark != nil || e.Note != "" {
 							widgets.Tip(c, widgets.Label(c, e.Note, 12, widgets.Body), e.Note)

@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 const (
@@ -232,7 +233,7 @@ func (lib *ResourceLibrary) applySkillUpdates(ctx context.Context, action string
 		for _, n := range selected {
 			ignored = append(ignored, n.Name)
 		}
-		return fmt.Sprintf("已忽略 %d 个新增技能　%s", len(ids), strings.Join(ignored, "、")), nil
+		return i18n.F("已忽略 %d 个新增技能　%s", len(ids), strings.Join(ignored, "、")), nil
 	}
 	if len(names) == 0 {
 		res, err := library.AddNewSkills(ids)

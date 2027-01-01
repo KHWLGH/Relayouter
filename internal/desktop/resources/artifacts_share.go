@@ -12,6 +12,7 @@ import (
 	"github.com/yetone/magpie/internal/artifact"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // For display and pre-Site links only. New uploads follow artifact.ShareSite.
@@ -128,7 +129,7 @@ func (d *Library) confirmShare(a *artifact.Artifact, title, body, verb string, c
 func (d *Library) publishArtifact(a *artifact.Artifact, s publicShare) {
 	v := a.Latest()
 	destination, canPublish := shareSiteLabel(s.site)
-	body := fmt.Sprintf("将「%s」v%d 的标题、简介、页面文件和附件上传到%s。", a.Title, v.N, destination)
+	body := i18n.F("将「%s」v%d 的标题、简介、页面文件和附件上传到%s。", a.Title, v.N, destination)
 	if v.Capabilities.Has("db") {
 		body += "此版本还会上传作品的数据库内容。"
 	}
@@ -260,7 +261,7 @@ func (d *Library) shareAccess(a *artifact.Artifact, s publicShare) {
 			if len(state.Links) > 0 {
 				widgets.SectionLabel(c, "有效邀请链接")
 				for _, link := range state.Links {
-					label := fmt.Sprintf("%s  已用 %d/%d", widgets.NameOf(shareRoles, link.Role), link.Uses, link.MaxUses)
+					label := i18n.F("%s  已用 %d/%d", widgets.NameOf(shareRoles, link.Role), link.Uses, link.MaxUses)
 					widgets.LinkRow(c.Key(link.ID), label, "撤销邀请链接", func() {
 						form := core.Confirmation("撤销邀请链接", label+"\n"+link.ID, "撤销", nil)
 						form.Apply = func(ctx context.Context) (string, error) {
@@ -340,7 +341,7 @@ func (d *Library) reviewAccess(a *artifact.Artifact, s publicShare, r artifact.S
 	role, decision := "view", "approve"
 	d.accessForm(a, s, &core.Sheet{Title: "处理访问申请", Submit: "确认", Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "申请人", widgets.Fallback(r.Name, r.Visitor))
-		widgets.Paragraph(c, r.Note)
+		widgets.RawParagraph(c, r.Note)
 		widgets.NamedChoice(c, "决定", &decision, []widgets.NamedValue{{Value: "approve", Name: "同意"}, {Value: "deny", Name: "拒绝"}})
 		if decision == "approve" {
 			widgets.NamedChoice(c, "授予权限", &role, shareRoles)

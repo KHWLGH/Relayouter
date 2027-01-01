@@ -10,6 +10,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type routeTemplate struct{ title, description string }
@@ -73,7 +74,7 @@ func (d *Manager) OpenGroupTemplates() {
 				}).FillWidth().MinHeight(64).Padding(9, 6).Shrink(0).Gap(10).AlignItems(ui.Center).Disabled(missing != "").Children(func() {
 					widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 						widgets.Label(c, item.title, 14, widgets.Ink).FontWeight(600)
-						ui.Text(c, widgets.Fallback(missing, item.description)).FillWidth().FontSize(13).TextColor(widgets.Body).LineHeight(1.45)
+						ui.Text(c, i18n.T(widgets.Fallback(missing, item.description))).FillWidth().FontSize(13).TextColor(widgets.Body).LineHeight(1.45)
 					})
 					if missing == "" {
 						widgets.Icon(c, "next", 15, widgets.Body)

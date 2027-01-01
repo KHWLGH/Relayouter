@@ -15,6 +15,8 @@ Check **Settings → System → About → System type** in Windows. Choose a pac
 
 On first launch, the installed app prompts you to [choose a data directory](MIGRATION.en.md#choose-a-data-directory) if it detects Magpie data. If you import your models, continue to [Connect a client](#connect-a-client).
 
+Open **Settings → General → Language** (设置 → 通用 → 界面语言) to switch immediately to Simplified Chinese, Traditional Chinese, English, Japanese, German, or Korean. **System default** (跟随系统) reads the system language at startup and falls back to English for unsupported languages. Upgrades keep an existing language preference.
+
 ## Add a model
 
 Choose a connection method under **供应商** (Providers). On first launch, **用量 → 概览** (Usage → Overview) also has shortcuts for adding a provider or signing in.

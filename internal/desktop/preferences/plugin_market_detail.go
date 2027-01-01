@@ -12,6 +12,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type marketDetail struct {
@@ -177,9 +178,9 @@ func (p marketItem) withMetadata(npm plugin.NPM) marketItem {
 }
 
 func (p marketItem) facts(c *ui.Context) {
-	source := p.source
-	if plugin.NPMName(p.spec) && source != "npm" {
-		source += "，npm"
+	source := i18n.T(p.source)
+	if plugin.NPMName(p.spec) && p.source != "npm" {
+		source += " / npm"
 	}
 	pluginFact(c, "来源", source)
 	if p.owner != "" {
@@ -223,7 +224,7 @@ func (m *pluginMarket) detailBody(c *ui.Context) {
 		}
 		pluginIdentity(c, icon, marketIcons[p.kind], p.title, p.spec)
 		if detail.notice != "" {
-			ui.Text(c, detail.notice).FillWidth().Padding(10).Background(widgets.Soft).Radius(6).MarginBottom(8).FontSize(14).TextColor(widgets.Ink)
+			ui.Text(c, i18n.T(detail.notice)).FillWidth().Padding(10).Background(widgets.Soft).Radius(6).MarginBottom(8).FontSize(14).TextColor(widgets.Ink)
 		}
 		if info != nil && info.installed != nil && reason == "" {
 			m.nextStep(c, info)
@@ -234,8 +235,8 @@ func (m *pluginMarket) detailBody(c *ui.Context) {
 		if p.source != "Magpie 社区" {
 			widgets.Paragraph(c, "作者自行发布，未经社区审核。")
 		}
-		if summary := widgets.Fallback(p.summary, p.npm.Description); summary != "" {
-			widgets.Paragraph(c, summary)
+		if summary := p.localSummary(); summary != "" {
+			widgets.RawParagraph(c, summary)
 		}
 		widgets.Rule(c)
 		pluginFact(c, "类别", widgets.NameOf(marketKinds, p.kind))

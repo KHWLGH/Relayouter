@@ -9,6 +9,7 @@ import (
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // Both probes can run external commands. Load them only on the context tab,
@@ -79,7 +80,7 @@ func (d *Manager) agentToolRow(c *ui.Context, name, status, hint string, actions
 	narrow := d.DetailWidth() < 550
 	buttons := func() {
 		for _, action := range actions {
-			widgets.Button(c, action.label, false, action.open).Label(name + " " + action.label).
+			widgets.Button(c, action.label, false, action.open).Label(i18n.T(name + " " + action.label)).
 				Shrink(0).Disabled(d.Saving || d.Agents.Busy)
 		}
 	}
@@ -92,7 +93,7 @@ func (d *Manager) agentToolRow(c *ui.Context, name, status, hint string, actions
 			}
 		})
 		if hint != "" {
-			ui.Text(c, hint).FillWidth().Font(c.Theme().Font).FontSize(13).LineHeight(1.45).TextColor(widgets.Body)
+			ui.Text(c, i18n.T(hint)).FillWidth().Font(c.Theme().Font).FontSize(13).LineHeight(1.45).TextColor(widgets.Body)
 		}
 		if narrow && len(actions) != 0 {
 			ui.Row(c).FillWidth().Wrap().Gap(6).Children(buttons)

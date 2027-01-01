@@ -1,6 +1,9 @@
 package widgets
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
+)
 
 func Pending(c *ui.Context, message string) {
 	Row(c, 54).Gap(9).Center().Children(func() {
@@ -41,6 +44,6 @@ func DetailHeader(c *ui.Context, icon, title, subtitle, status string) {
 func FormSection(c *ui.Context, title, hint string) {
 	Heading(c, title).MarginTop(19).MarginBottom(5)
 	if hint != "" {
-		ui.Text(c, hint).FillWidth().Font(c.Theme().Font).FontSize(13).LineHeight(1.5).TextColor(Body).MarginBottom(5)
+		ui.Text(c, i18n.T(hint)).FillWidth().Font(c.Theme().Font).FontSize(13).LineHeight(1.5).TextColor(Body).MarginBottom(5)
 	}
 }

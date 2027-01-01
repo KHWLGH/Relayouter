@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type aliasRow struct {
@@ -115,7 +116,7 @@ func (e *keyAliases) view(c *ui.Context) {
 	widgets.Label(c, "应用可用别名请求模型，网关按目标模型检查权限。", 14, widgets.Body)
 	e.key.sharedNote(c)
 	widgets.Row(c, 55).Gap(8).Children(func() {
-		search := widgets.Flex(widgets.SearchField(c, "搜索模型别名", &e.query, "搜索别名、模型或路由组")).Label("搜索模型别名").OnChange(e.filter)
+		search := widgets.Flex(widgets.SearchField(c, "搜索模型别名", &e.query, "搜索别名、模型或路由组")).Label(i18n.T("搜索模型别名")).OnChange(e.filter)
 		if c.Shortcut(ui.Cmd, ui.KeyF) {
 			search.Focus()
 		}
@@ -146,7 +147,7 @@ func (e *keyAliases) view(c *ui.Context) {
 	ui.List(c.Key("密钥别名"), &e.list, len(e.visible), func(i int) {
 		row := e.visible[i]
 		widgets.Row(c.Key(row.key), 48).Gap(8).Children(func() {
-			field := ui.TextInput(c.Key("名称"), &row.name).Label("模型别名 "+row.key).Placeholder("输入别名").
+			field := ui.TextInput(c.Key("名称"), &row.name).Label(i18n.T("模型别名 "+row.key)).Placeholder(i18n.T("输入别名")).
 				Width(164).Height(30).PaddingX(8).Background(widgets.Soft).Border(1, widgets.Line).Radius(6).FontSize(13)
 			if row == e.focus {
 				field.Focus()

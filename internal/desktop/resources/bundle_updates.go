@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // This is just a display hint. PluginTags resolves the pin and decides
@@ -199,7 +200,7 @@ func (d *Library) bundleCheckSheet(lib *ResourceLibrary, kind string, checks []l
 			rc := c.Key(row.name)
 			widgets.Row(rc, 54).Gap(8).Children(func() {
 				if row.available && row.held == nil && !info.pending {
-					ui.Checkbox(rc, &row.selected, "").Label("选择更新 " + row.name).OnChange(func() { sheet.Issue = "" })
+					ui.Checkbox(rc, &row.selected, "").Label(i18n.T("选择更新 " + row.name)).OnChange(func() { sheet.Issue = "" })
 				}
 				open := func() {
 					change := bundleChange{name: row.name}
@@ -230,7 +231,7 @@ func (d *Library) bundleCheckSheet(lib *ResourceLibrary, kind string, checks []l
 func (d *Library) confirmBundleUpdates(lib *ResourceLibrary, kind string, names []string) {
 	var report *core.Sheet
 	d.Host.PromptSheet(&core.Sheet{Back: true, Title: "确认批量更新", Submit: "确认更新", Body: func(c *ui.Context) {
-		widgets.Paragraph(c, fmt.Sprintf("将从各自来源更新以下 %d 个%s，保留分配、启停状态和当前版本标签。出现新增警告的插件包会暂停更新。", len(names), kind))
+		widgets.Paragraph(c, i18n.F("将从各自来源更新以下 %d 个%s，保留分配、启停状态和当前版本标签。出现新增警告的插件包会暂停更新。", len(names), i18n.T(kind)))
 		widgets.SectionLabel(c, "所选插件包")
 		widgets.Paragraph(c, strings.Join(names, "\n"))
 	}, Apply: func(ctx context.Context) (string, error) {

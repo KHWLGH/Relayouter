@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 )
 
@@ -77,7 +78,7 @@ func (snapshot pluginRuntimeSnapshot) installedExtension(entry plugin.Entry) ext
 		}
 		if page := win.Page; page != nil {
 			p.indexTitles(page.Title, page.Titles, builtinViews[page.Replaces].title)
-			p.pageTitle = widgets.Fallback(page.Titles["zh"], widgets.Fallback(page.Title, p.name))
+			p.pageTitle, p.pageTitles = widgets.Fallback(page.Title, p.name), page.Titles
 			return p
 		}
 	}
@@ -105,6 +106,10 @@ func (p *extension) indexTitles(title string, localized map[string]string, desti
 	for _, value := range localized {
 		p.searchTitles = append(p.searchTitles, value)
 	}
+}
+
+func (p extension) title() string {
+	return i18n.Localized(p.pageTitles, widgets.Fallback(p.pageTitle, p.name))
 }
 
 func (d *Editor) uninstallPlugin(p extension, title string) {
@@ -153,7 +158,7 @@ func (d *Editor) confirmPluginStop(p extension, verb, explanation string, stop f
 		if warning != "" {
 			d.Tell(warning)
 		} else {
-			d.SavedNotice("已" + verb + "「" + widgets.Fallback(p.pageTitle, p.name) + "」")
+			d.SavedNotice("已" + verb + "「" + p.title() + "」")
 		}
 	}
 	d.Host.PromptSheet(s)
@@ -266,7 +271,7 @@ func (d *Editor) plugins(c *ui.Context, v *Configuration) {
 func pluginSearch(c *ui.Context, label string, query *string, hint string, changed func()) ui.Element {
 	var field ui.Element
 	widgets.Flex(ui.Row(c)).Height(32).Children(func() {
-		field = widgets.SearchField(c, label, query, hint).Label(label).Height(32).PaddingLeft(32)
+		field = widgets.SearchField(c, label, query, hint).Label(i18n.T(label)).Height(32).PaddingLeft(32)
 		if c.Shortcut(ui.Cmd, ui.KeyF) {
 			field.Focus()
 		}
@@ -391,10 +396,10 @@ func (d *Editor) arrangePluginPages(pages []*pluginListing) {
 				})
 				widgets.Button(row, "上移", false, func() {
 					order[i-1], order[i] = order[i], order[i-1]
-				}).Label("上移 " + page.Label()).Disabled(i == 0)
+				}).Label(i18n.T("上移 ") + page.Label()).Disabled(i == 0)
 				widgets.Button(row, "下移", false, func() {
 					order[i+1], order[i] = order[i], order[i+1]
-				}).Label("下移 " + page.Label()).Disabled(i+1 == len(order))
+				}).Label(i18n.T("下移 ") + page.Label()).Disabled(i+1 == len(order))
 			})
 		}
 	}
@@ -530,7 +535,7 @@ func (p pluginListing) presentation() (title, subtitle, icon string) {
 		}
 		return widgets.Fallback(meta.title, p.name), description, meta.icon
 	}
-	title, subtitle, icon = widgets.Fallback(p.pageTitle, p.name), p.name, "插件"
+	title, subtitle, icon = p.title(), p.name, "插件"
 	if p.page.Key != "" {
 		title = p.page.Label()
 		icon = widgets.Fallback(builtinPlugins[p.page.Replaces].icon, "Artifacts")
@@ -568,6 +573,9 @@ func (p pluginListing) presentation() (title, subtitle, icon string) {
 
 func (d *Editor) pluginRow(c *ui.Context, p pluginListing, compact bool) {
 	title, subtitle, icon := p.presentation()
+	if p.builtin {
+		title = i18n.T(title)
+	}
 	key := "插件 " + p.id
 	if p.builtin {
 		key = "内置 " + p.id
@@ -576,7 +584,7 @@ func (d *Editor) pluginRow(c *ui.Context, p pluginListing, compact bool) {
 		ui.Row(c).FillWidth().MinHeight(56).Shrink(0).AlignItems(ui.Center).Padding(6, 8).Gap(10).Children(func() {
 			pluginMark(c, p.icon, icon)
 			widgets.Flex(ui.Column(c)).Gap(2).Children(func() {
-				widgets.Tip(c, ui.Text(c, title).FillWidth().FontSize(14).FontWeight(650).LineHeight(1.25).MaxLines(2).TextColor(widgets.Ink), title)
+				widgets.RawTip(c, ui.Text(c, title).FillWidth().FontSize(14).FontWeight(650).LineHeight(1.25).MaxLines(2).TextColor(widgets.Ink), title)
 				widgets.Row(c, 20).Gap(6).Children(func() {
 					if target, ok := builtinViews[p.page.Replaces]; ok && p.page.Key != "" {
 						widgets.TextAction(c, "打开原生"+target.title, func() {
@@ -655,7 +663,7 @@ func (d *Editor) pluginToggle(c *ui.Context, p pluginListing, title string, comp
 			widgets.Label(c, status, 12, widgets.Body).Width(38).TextAlign(ui.End)
 		}
 		locked := d.Saving || d.Plugins.Busy || p.inUse || p.flagged && !p.enabled
-		toggle := widgets.Switch(c.Key("开关"), &on).Label("启用 " + title).Disabled(locked)
+		toggle := widgets.Switch(c.Key("开关"), &on).Label(i18n.T("启用 ") + title).Disabled(locked)
 		widgets.Tip(c, toggle, title+"  "+status).OnChange(func() {
 			d.changePluginState(p.extension, title, nil)
 		})
@@ -688,7 +696,7 @@ func (d *Editor) pluginPanelRow(c *ui.Context, panel magpieapi.PluginPage, subti
 	if panel.Slot == "provider" {
 		label, action = "选择供应商 "+panel.Label(), "选择供应商"
 	}
-	widgets.Action(c, "面板 "+panel.Key, open).Label(label).FillWidth().Height(32).MarginBottom(5).
+	widgets.Action(c, "面板 "+panel.Key, open).Label(i18n.T(label)).FillWidth().Height(32).MarginBottom(5).
 		PaddingLeft(22).PaddingRight(13).Gap(10).Children(func() {
 		ui.Icon(c, panelBranch).Size(20, 20).TextColor(widgets.Dim).Shrink(0)
 		widgets.Tip(c, widgets.Flex(widgets.Label(c, panel.Label(), 13, widgets.Ink)), panel.Label())

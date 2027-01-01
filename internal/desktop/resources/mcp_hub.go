@@ -154,7 +154,7 @@ func (d *Library) serverConfigPreview(lib *ResourceLibrary, format string, names
 			widgets.Paragraph(c, fmt.Sprintf("已生成 %d 个服务的配置，可能包含请求头、环境变量或网关密钥。", len(names)-len(cfg.Skipped)))
 			widgets.Checked(c, "显示完整配置", &reveal)
 			if reveal {
-				widgets.Paragraph(c, cfg.Text)
+				widgets.RawParagraph(c, cfg.Text)
 			}
 		}
 		if cfg.Text != "" {

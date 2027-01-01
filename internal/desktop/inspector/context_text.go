@@ -16,6 +16,7 @@ import (
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 )
 
@@ -145,7 +146,7 @@ func (d *Inspector) showBlocks(c *ui.Context, blocks []pieceBlock, limit *int) {
 		if part.picture != nil {
 			w, h := ui.ImageSize(part.picture)
 			key := "正文图片 " + strconv.Itoa(i)
-			view := ui.Image(c.Key(key), part.picture).Label(key).FillWidth().MaxWidth(w).AspectRatio(w / max(1, h)).Fit(ui.Contain).MarginBottom(12)
+			view := ui.Image(c.Key(key), part.picture).Label(i18n.T(key)).FillWidth().MaxWidth(w).AspectRatio(w / max(1, h)).Fit(ui.Contain).MarginBottom(12)
 			if !part.expanded {
 				view.MaxHeight(210)
 			}
@@ -402,7 +403,7 @@ func (r *PromptReader) render(c *ui.Context, d *Inspector) {
 func (r *PromptReader) entries(c *ui.Context, d *Inspector) {
 	ui.Column(c).Width(196).FillHeight().PaddingY(12).Gap(10).Children(func() {
 		if len(r.Items) > 8 {
-			widgets.SearchField(c, "查找片段", &r.term, "查找片段").FillWidth().Label("查找片段").OnChange(func() { r.list.ScrollTo(0, ui.Start) })
+			widgets.SearchField(c, "查找片段", &r.term, "查找片段").FillWidth().Label(i18n.T("查找片段")).OnChange(func() { r.list.ScrollTo(0, ui.Start) })
 		}
 		var indices []int
 		for i, it := range r.Items {

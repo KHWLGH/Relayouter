@@ -10,6 +10,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 var pauseHours = [...]int{1, 4, 12, 24}
@@ -66,7 +67,7 @@ func (p ProviderInfo) setKeyEnabled(k provider.KeyInfo, on bool, pause time.Dura
 
 func (d *Manager) pauseFor(name string, hours int, apply func(time.Duration) error) {
 	d.Host.PromptSheet(nil)
-	d.Host.Change(fmt.Sprintf("%s 已停用 %d 小时", name, hours), func() error {
+	d.Host.Change(i18n.F("%s 已停用 %d 小时", name, hours), func() error {
 		return apply(time.Duration(hours) * time.Hour)
 	})
 }
@@ -74,7 +75,7 @@ func (d *Manager) pauseFor(name string, hours int, apply func(time.Duration) err
 func (d *Manager) pauseMenu(name string, apply func(time.Duration) error) func(*ui.Menu) {
 	return func(m *ui.Menu) {
 		for _, hours := range pauseHours {
-			if m.Item(fmt.Sprintf("停用 %d 小时", hours)).Chosen() {
+			if m.Item(i18n.F("停用 %d 小时", hours)).Chosen() {
 				d.pauseFor(name, hours, apply)
 			}
 		}

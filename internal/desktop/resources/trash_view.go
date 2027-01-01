@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 var trashSortOptions = []widgets.NamedValue{{Name: "按类型"}, {Name: "最近删除", Value: "new"}, {Name: "最早删除", Value: "old"}, {Name: "按名称", Value: "name"}}
@@ -113,7 +114,7 @@ func (d *Library) resourceTrashView(c *ui.Context, lib *ResourceLibrary) {
 		})
 		widgets.Flex(ui.Column(c)).FillHeight().Children(func() {
 			widgets.Row(c, 54).Gap(8).Children(func() {
-				search := widgets.Flex(widgets.SearchField(c, "搜索资源回收站", &d.ResourceQuery, "搜索名称、类型、Agent 或项目")).Label("搜索资源回收站")
+				search := widgets.Flex(widgets.SearchField(c, "搜索资源回收站", &d.ResourceQuery, "搜索名称、类型、Agent 或项目")).Label(i18n.T("搜索资源回收站"))
 				if d.FocusResource {
 					d.FocusResource = false
 					search.Focus()
@@ -177,7 +178,7 @@ func (d *Library) confirmEmptyTrash(lib *ResourceLibrary, rows []Resource) {
 				return "", err
 			}
 			if err := lib.purge(r); err != nil {
-				return fmt.Sprintf("已清理 %d / %d 项，%s", i, len(rows), core.ErrorText(err)), nil
+				return i18n.F("已清理 %d / %d 项，%s", i, len(rows), core.ErrorText(err)), nil
 			}
 		}
 		return fmt.Sprintf("已永久删除 %d 项", len(rows)), nil

@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // A transcript chunk can contain thousands of short tool calls. Retain
@@ -267,7 +268,7 @@ func (d *Browser) turnPicker(c *ui.Context, r *transcriptList) {
 		p.List.ScrollIntoView(current)
 	}).Height(30).Gap(5).PaddingX(5), "跳转到这一轮对话")
 	anchor.Children(func() {
-		widgets.Label(c, fmt.Sprintf("%d / %d 轮", start+current+1, total), 13, widgets.Ink)
+		widgets.Label(c, i18n.F("%d / %d 轮", start+current+1, total), 13, widgets.Ink)
 		ui.Icon(c, widgets.DownIcon).Size(12, 12).TextColor(widgets.Body)
 	})
 	if p := &d.Picker; p.Key == key && p.Open {
@@ -387,13 +388,13 @@ func (d *Browser) message(c *ui.Context, r *transcriptList, s sessions.Session, 
 	who := widgets.Fallback(p.Name, widgets.Fallback(p.Role, p.Kind))
 	if spokenPart(p) {
 		if p.Role == "user" {
-			who = widgets.Fallback(p.By, "我")
+			who = widgets.Fallback(p.By, i18n.T("我"))
 		} else {
 			who = clientOf(&s).name()
 		}
 	} else {
 		kind := map[string]string{"tool_use": "工具调用", "tool_result": "工具结果", "thinking": "思考", "context": "上下文"}
-		who = strings.TrimSpace(widgets.Fallback(kind[p.Kind], p.Kind) + "  " + p.Name)
+		who = strings.TrimSpace(widgets.Fallback(i18n.T(kind[p.Kind]), p.Kind) + "  " + p.Name)
 	}
 	open := spokenPart(p) || r.expanded[idx]
 	widgets.Row(c, 43).Gap(10).Children(func() {
@@ -401,9 +402,9 @@ func (d *Browser) message(c *ui.Context, r *transcriptList, s sessions.Session, 
 			if g := r.stepsAt(idx); g != nil && g.answer != idx {
 				widgets.Label(c, "进度", 14, widgets.Body).FontWeight(600)
 			} else {
-				widgets.Label(c, who, 15, widgets.Ink).FontWeight(670)
+				widgets.RawLabel(c, who, 15, widgets.Ink).FontWeight(670)
 			}
-			widgets.Tip(c, widgets.Flex(widgets.Label(c, p.Model, 13, widgets.Body)), p.Model)
+			widgets.RawTip(c, widgets.Flex(widgets.RawLabel(c, p.Model, 13, widgets.Body)), p.Model)
 		} else {
 			widgets.Flex(widgets.TextAction(c, "展开消息 "+n, func() {
 				if r.expanded == nil {
@@ -412,7 +413,7 @@ func (d *Browser) message(c *ui.Context, r *transcriptList, s sessions.Session, 
 				r.expanded[idx] = !r.expanded[idx]
 			})).Gap(8).Height(36).Children(func() {
 				treeIcon(c, open)
-				widgets.Tip(c, widgets.Flex(widgets.Label(c, who, 14, widgets.Body)), who)
+				widgets.RawTip(c, widgets.Flex(widgets.RawLabel(c, who, 14, widgets.Body)), who)
 			})
 		}
 		if idx == r.Match {
@@ -427,7 +428,7 @@ func (d *Browser) message(c *ui.Context, r *transcriptList, s sessions.Session, 
 		if p.Role == "assistant" && spokenPart(p) && p.Text != "" {
 			markdown.View(c.Key(idx), p.Text, &markdown.Options{Theme: &markdown.Theme{CodeFont: widgets.Tokens.Font.Mo}})
 		} else {
-			widgets.Paragraph(c, widgets.Fallback(p.Text, p.Kind))
+			widgets.RawParagraph(c, widgets.Fallback(p.Text, p.Kind))
 		}
 		if p.Cut != 0 {
 			widgets.Label(c, fmt.Sprintf("还有 %d 个字符未显示", p.Cut), 13, widgets.Body)

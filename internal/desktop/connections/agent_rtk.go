@@ -2,7 +2,6 @@ package connections
 
 import (
 	"context"
-	"fmt"
 	"runtime"
 	"slices"
 	"strings"
@@ -11,6 +10,7 @@ import (
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // Keep the selected installation and the commands shown for confirmation
@@ -127,7 +127,7 @@ func (d *Manager) rtkUpdate(a AgentInfo, t rtkTarget, v *library.RTKView) *core.
 	case !library.RTKNewer(v.Latest, t.version):
 		return toolMessage(title, "当前 RTK "+t.version+" 已是最新版本。")
 	case v.Waiting != "":
-		return toolMessage(title, fmt.Sprintf("RTK %s 已发布，%s 目前提供 %s，请稍后再检查。", v.Latest, v.Waiting, widgets.Fallback(v.WaitingHas, t.version)))
+		return toolMessage(title, i18n.F("RTK %s 已发布，%s 目前提供 %s，请稍后再检查。", v.Latest, v.Waiting, widgets.Fallback(v.WaitingHas, t.version)))
 	case v.NoUpgrade == "cargo":
 		return toolMessage(title, "更新到 RTK "+v.Latest+" 需要 cargo。请先安装 Rust，再运行\n\n"+v.Manual)
 	case t.upgrade == "":

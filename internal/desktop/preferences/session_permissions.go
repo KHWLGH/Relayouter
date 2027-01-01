@@ -10,6 +10,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // A missing directory does not revoke the saved choice. Keep its switch
@@ -191,7 +192,7 @@ func (d *Editor) permissions(c *ui.Context, v *Configuration) {
 	})
 	hint := func(text string) {
 		ui.Column(c).FillWidth().PaddingX(widgets.SettingInset).PaddingBottom(8).Children(func() {
-			ui.Text(c, text).FillWidth().Font(c.Theme().Font).FontSize(13).LineHeight(1.5).TextColor(widgets.Body)
+			ui.Text(c, i18n.T(text)).FillWidth().Font(c.Theme().Font).FontSize(13).LineHeight(1.5).TextColor(widgets.Body)
 		})
 	}
 	if off {
@@ -260,7 +261,7 @@ func (d *Editor) permissionRow(c *ui.Context, id, name, note string, current, bu
 		row.Background(widgets.Shade)
 	}
 	row.Children(func() {
-		label := ui.ButtonBase(c.Key("label")).Label("切换会话读取 " + key).OnClick(toggle).Cursor(ui.CursorPointer).Disabled(busy)
+		label := ui.ButtonBase(c.Key("label")).Label(i18n.T("切换会话读取 ") + key).OnClick(toggle).Cursor(ui.CursorPointer).Disabled(busy)
 		widgets.Flex(label).FillHeight().PaddingLeft(widgets.SettingInset).Gap(10).Justify(ui.Start).Children(func() {
 			if id != "" {
 				widgets.Brand(c, id, d.Clients.Icons[id], 24)
@@ -274,7 +275,7 @@ func (d *Editor) permissionRow(c *ui.Context, id, name, note string, current, bu
 			widgets.Tip(c, widgets.Button(c, "保持关闭", false, keepOff).Disabled(busy), "记住此选择，不再标为待确认")
 		}
 		on := current
-		widgets.Switch(c.Key("switch"), &on).Label("允许读取 " + key).Disabled(busy).OnChange(toggle)
+		widgets.Switch(c.Key("switch"), &on).Label(i18n.T("允许读取 ") + key).Disabled(busy).OnChange(toggle)
 	})
 	widgets.Rule(c)
 }

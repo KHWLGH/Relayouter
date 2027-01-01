@@ -9,6 +9,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func (d *Manager) editBalanceAuth(p ProviderInfo, key provider.KeyInfo) {
@@ -42,7 +43,7 @@ func (d *Manager) balanceAuthSheet(p ProviderInfo, key provider.KeyInfo, before 
 		widgets.KeyValue(c, "余额查询站点", dest)
 		widgets.Rule(c)
 		v.tokenInput(c, was.Token != "", "填写所属账号的访问令牌")
-		widgets.Input(c, "New API 用户 ID", "选填，填写个人设置中的数字编号", &user).Label("输入用户编号").Disabled(v.clear).MarginBottom(10)
+		widgets.Input(c, "New API 用户 ID", "选填，填写个人设置中的数字编号", &user).Label(i18n.T("输入用户编号")).Disabled(v.clear).MarginBottom(10)
 		widgets.Paragraph(c, "此令牌仅用于查询这把密钥所属账号的余额。同一账号下的多把密钥共用一张余额卡。")
 	}
 	s.Apply = func(ctx context.Context) (string, error) {

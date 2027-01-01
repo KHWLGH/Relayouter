@@ -18,6 +18,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/datadir"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type GatewayView struct {
@@ -263,7 +264,7 @@ func (d *Manager) GatewayPage(c *ui.Context, g *GatewayView) {
 			widgets.Row(c.Key(e.ID), 49).Gap(8).PaddingX(5).Children(func() {
 				widgets.Flex(widgets.Action(c, "密钥 "+e.ID, func() { d.OpenGatewayKey(e.ID) })).Height(47).PaddingX(9).Gap(6).Children(func() {
 					widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
-						widgets.Tip(c, widgets.Label(c, e.Name, 15, widgets.Ink).FontWeight(600), e.Name)
+						widgets.RawTip(c, widgets.RawLabel(c, e.Name, 15, widgets.Ink).FontWeight(600), e.Name)
 						widgets.Label(c, k.Masked, 13, widgets.Body).Font(widgets.Tokens.Font.Mo)
 					})
 					widgets.Icon(c, "next", 16, widgets.Body)
@@ -316,14 +317,14 @@ func (d *Manager) gatewaySummary(c *ui.Context, g *GatewayView) {
 		})
 		widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 			widgets.Label(c, state, 16, widgets.Ink).FontWeight(650)
-			details := "配置地址   " + g.Address
+			details := i18n.T("配置地址") + "   " + g.Address
 			if g.Listening != "" {
-				details = "监听地址   " + g.Listening
+				details = i18n.T("监听地址") + "   " + g.Listening
 			} else if g.Served.Running {
-				details = "接入地址   " + g.Address
+				details = i18n.T("接入地址") + "   " + g.Address
 			}
 			if g.Served.Version != "" {
-				details += "    内核 " + g.Served.Version
+				details += "    " + i18n.T("内核") + " " + g.Served.Version
 			}
 			if g.Served.Pid > 0 {
 				details += "    PID " + strconv.Itoa(g.Served.Pid)
@@ -331,7 +332,7 @@ func (d *Manager) gatewaySummary(c *ui.Context, g *GatewayView) {
 			widgets.Tip(c, widgets.Label(c, details, 12, widgets.Body), details)
 		})
 		if g.Counted && g.Served.Running && d.ContentWidth >= 600 {
-			widgets.Label(c, fmt.Sprintf("进行中  %d", g.busy), 13, widgets.Body)
+			widgets.Label(c, i18n.F("进行中  %d", g.busy), 13, widgets.Body)
 		}
 		widgets.IconButton(c, "clock", "最近调用", false, d.Host.OpenRecentCalls)
 		switch {
@@ -371,7 +372,7 @@ func (d *Manager) gatewayNetwork(c *ui.Context, g *GatewayView) {
 			reason = "启动内置网关后可更改"
 		}
 		widgets.Label(c, "局域网共享", 14, widgets.Ink).FontWeight(600)
-		toggle := widgets.Switch(c.Key("局域网共享"), &shared).Label("局域网共享")
+		toggle := widgets.Switch(c.Key("局域网共享"), &shared).Label(i18n.T("局域网共享"))
 		widgets.Tip(c, toggle, widgets.Fallback(reason, "更改网关监听范围")).Disabled(reason != "" || d.GatewayBusy || d.Saving || d.Gate.Busy).OnChange(d.EditGatewayLAN)
 		if g.LAN && len(g.LANURLs) > 0 {
 			base := g.LANURLs[0]
@@ -387,7 +388,7 @@ func (d *Manager) gatewayNetwork(c *ui.Context, g *GatewayView) {
 			widgets.Flex(widgets.Label(c, reason, 13, widgets.Body))
 		}
 		if g.Counted && g.Served.Running && d.ContentWidth < 600 {
-			widgets.Label(c, fmt.Sprintf("进行中  %d", g.busy), 13, widgets.Body)
+			widgets.Label(c, i18n.F("进行中  %d", g.busy), 13, widgets.Body)
 		}
 		widgets.IconButton(c, "details", "接入示例", false, func() { d.gatewayExamples(g, g.Url) })
 	})

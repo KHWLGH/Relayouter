@@ -21,6 +21,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/preferences"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -29,6 +30,7 @@ func Run() {
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
+	loadStartupLanguage()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	d := newDesktop()
@@ -65,7 +67,7 @@ func (d *desktop) start(chooser *mygo.Window, cancel context.CancelFunc) {
 	}
 	if err != nil {
 		mygo.App.WhenReady(func() {
-			mygo.Dialog.Error("无法打开 Relayouter 数据目录", err.Error())
+			mygo.Dialog.Error(i18n.T("无法打开 Relayouter 数据目录"), i18n.T(err.Error()))
 			mygo.App.Quit()
 		})
 		return
@@ -107,20 +109,25 @@ func (d *desktop) start(chooser *mygo.Window, cancel context.CancelFunc) {
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { d.quitting = true })
 	mygo.App.OnQuitCanceled(func() { d.quitting = false })
 	mygo.App.WhenReady(func() {
+		prefs := d.readDisplay()
+		d.loadAppearance(prefs)
 		if notice != "" {
 			d.Tell(notice)
 		}
 		if skipped != "" {
 			d.Updates.Options.Skipped = skipped
 			d.SavePreferences()
-			d.Tell("新版启动失败，已恢复到 " + version)
+			d.Tell(i18n.F("新版启动失败，已恢复到 %s", version))
 		}
 		if recoveryErr != nil {
 			d.Tell(recoveryErr.Error())
 		}
-		prefs := d.readDisplay()
-		d.loadAppearance(prefs)
 		stopAppearance := mygo.Theme.OnUpdated(d.applyAppearance)
+		stopLanguage := mygo.App.OnLocaleChanged(func(string) {
+			if d.Display != nil && d.Display.Lang == "system" && i18n.Lang() != i18n.Pick("system") {
+				d.loadAppearance(d.Display)
+			}
+		})
 		d.preferredPeriod = periodAt(d.Options.LastRange, time.Now().In(usage.Zone("")))
 		d.Query.Period = d.preferredPeriod
 		switch tab := d.Options.LastTab; tab {
@@ -174,6 +181,7 @@ func (d *desktop) start(chooser *mygo.Window, cancel context.CancelFunc) {
 		})
 		d.Win.OnClosed(func() {
 			stopAppearance()
+			stopLanguage()
 			cancel()
 			d.Updates.Stop()
 			d.ClosePluginPages()

@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type accessAgent struct {
@@ -254,7 +255,7 @@ func (e *providerAccess) view(c *ui.Context) {
 		widgets.ChoiceBar(c, "使用范围", mode, modes, false, func(value string) { e.limited = value == "only" })
 	})
 	widgets.Row(c, 48).Gap(7).Children(func() {
-		search := widgets.Flex(widgets.SearchField(c, "查找可用 Agent", &e.query, "搜索 Agent、密钥名称或账号")).Label("查找可用 Agent")
+		search := widgets.Flex(widgets.SearchField(c, "查找可用 Agent", &e.query, "搜索 Agent、密钥名称或账号")).Label(i18n.T("查找可用 Agent"))
 		search.OnChange(e.filter)
 		if c.Shortcut(ui.Cmd, ui.KeyF) {
 			search.Focus()
@@ -288,7 +289,7 @@ func (e *providerAccess) view(c *ui.Context) {
 		row := &e.clients[e.filtered[i]]
 		widgets.Row(c.Key(row.id), 49).PaddingX(4).Gap(8).Children(func() {
 			if e.limited {
-				ui.Checkbox(c.Key(row.id), &row.allowed, "").Label("允许 " + row.id)
+				ui.Checkbox(c.Key(row.id), &row.allowed, "").Label(i18n.T("允许 " + row.id))
 				widgets.Tip(c, widgets.Flex(widgets.TextAction(c, "切换允许 "+row.id, func() { row.allowed = !row.allowed })).
 					Height(42).Justify(ui.Start), row.id).Children(func() {
 					widgets.Flex(widgets.Label(c, row.name, 14, widgets.Ink)).FontWeight(600)

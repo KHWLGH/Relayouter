@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // GroupSkills adds to a group. Separate additions from removals so each
@@ -62,7 +63,7 @@ func (d *Library) skillGroupSheet(lib *ResourceLibrary) *core.Sheet {
 			row := c.Key(name)
 			members := groups[name]
 			action := func(verb string) ui.Element {
-				return widgets.Button(row, verb, false, func() { d.editSkillGroup(lib, name, verb) }).Label(verb + " " + name)
+				return widgets.Button(row, verb, false, func() { d.editSkillGroup(lib, name, verb) }).Label(i18n.T(verb + " " + name))
 			}
 			widgets.Rule(row)
 			widgets.Row(row, 44).Gap(6).Children(func() {
@@ -139,7 +140,7 @@ func (d *Library) editSkillGroup(lib *ResourceLibrary, group, action string) {
 			widgets.KeyValue(c, "当前分组", group)
 		}
 		if action == groupCreate || action == groupRename {
-			widgets.Input(c, "分组名称", "填写分组名称", &draft.name).Label("输入分组名称")
+			widgets.Input(c, "分组名称", "填写分组名称", &draft.name).Label(i18n.T("输入分组名称"))
 		}
 		if action == groupRename || action == groupDissolve {
 			names := make([]string, len(candidates))
@@ -225,7 +226,7 @@ func resourcePicker(c *ui.Context, kind string, rows []Resource, selected []bool
 		}
 	}
 	widgets.Row(c, 46).Gap(6).Children(func() {
-		widgets.Flex(widgets.SearchField(c, "筛选"+kind, query, "搜索"+kind+"名称或说明")).Label("筛选" + kind)
+		widgets.Flex(widgets.SearchField(c, "筛选"+kind, query, "搜索"+kind+"名称或说明")).Label(i18n.T("筛选" + kind))
 		widgets.Label(c, fmt.Sprintf("已选 %d", count), 13, widgets.Body)
 		widgets.Button(c, "全选匹配", false, func() {
 			for _, i := range visible {
@@ -241,7 +242,7 @@ func resourcePicker(c *ui.Context, kind string, rows []Resource, selected []bool
 		s := rows[i]
 		row := c.Key(fmt.Sprintf("%s:%d", kind, i))
 		widgets.Row(row, 36).Gap(6).Children(func() {
-			widgets.Flex(ui.Checkbox(row, &selected[i], s.Name).Label("选择" + kind + " " + s.Name))
+			widgets.Flex(ui.Checkbox(row, &selected[i], s.Name).Label(i18n.T("选择" + kind + " " + s.Name)))
 			if s.disabled {
 				widgets.Label(row, "已禁用", 13, widgets.Body)
 			}
@@ -325,9 +326,9 @@ func (lib *ResourceLibrary) skillGroupPreview(ctx context.Context, change skillG
 			return "", core.ErrChanged
 		}
 		if change.action == groupRename {
-			return fmt.Sprintf("将「%s」重命名为「%s」。\n组内技能　%s", change.group, change.name, members), nil
+			return i18n.F("将「%s」重命名为「%s」。\n组内技能　%s", change.group, change.name, members), nil
 		}
-		return fmt.Sprintf("解散「%s」，保留全部技能文件和分配。\n组内技能　%s", change.group, members), nil
+		return i18n.F("解散「%s」，保留全部技能文件和分配。\n组内技能　%s", change.group, members), nil
 	}
 	if len(change.skills) == 0 {
 		return "", errors.New("请至少选择一个技能")
@@ -359,7 +360,7 @@ func (lib *ResourceLibrary) skillGroupPreview(ctx context.Context, change skillG
 		if target == "" || len(moved[target]) > 0 {
 			return "", core.ErrChanged
 		}
-		lines := []string{fmt.Sprintf("%s「%s」\n加入 %d 个技能　%s", change.action, target, len(change.skills), strings.Join(change.skills, "、"))}
+		lines := []string{i18n.F("%s「%s」\n加入 %d 个技能　%s", i18n.T(change.action), target, len(change.skills), strings.Join(change.skills, "、"))}
 		for _, from := range slices.Sorted(maps.Keys(moved)) {
 			line := "从「" + from + "」移入　" + strings.Join(moved[from], "、")
 			if len(groups[from]) == len(moved[from]) {
@@ -375,7 +376,7 @@ func (lib *ResourceLibrary) skillGroupPreview(ctx context.Context, change skillG
 		if len(change.skills) == len(groups[change.group]) {
 			return "", errors.New("移出全部成员会解散分组，请使用「解散分组」")
 		}
-		return fmt.Sprintf("从「%s」移出 %d 个技能，保留技能文件和分配。\n%s", change.group, len(change.skills), strings.Join(change.skills, "、")), nil
+		return i18n.F("从「%s」移出 %d 个技能，保留技能文件和分配。\n%s", change.group, len(change.skills), strings.Join(change.skills, "、")), nil
 	case groupAssign, groupWithdraw:
 		return lib.skillAssignmentPreview(change, skills)
 	}
@@ -410,7 +411,7 @@ func (lib *ResourceLibrary) skillAssignmentPreview(change skillGroupChange, skil
 			changed = append(changed, name)
 		}
 		if len(changed) > 0 {
-			lines = append(lines, fmt.Sprintf("%s  %d 个技能　%s", id, len(changed), strings.Join(changed, "、")))
+			lines = append(lines, i18n.F("%s  %d 个技能　%s", id, len(changed), strings.Join(changed, "、")))
 		}
 	}
 	if len(lines) == 0 {

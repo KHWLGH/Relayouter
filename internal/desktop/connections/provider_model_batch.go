@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func modelIDSet(ids []string) map[string]bool {
@@ -104,7 +105,7 @@ func (p ProviderInfo) modelBatch(shown []widgets.Item) modelBatch {
 
 func (d *Manager) modelBatchMenu(menu *ui.Menu, p ProviderInfo, shown []widgets.Item, filter string) {
 	batch := p.modelBatch(shown)
-	if menu.Item("批量编辑模型").Chosen() {
+	if menu.Item(i18n.T("批量编辑模型")).Chosen() {
 		d.editModelSelection(p, shown)
 	}
 	menu.Separator()
@@ -112,13 +113,13 @@ func (d *Manager) modelBatchMenu(menu *ui.Menu, p ProviderInfo, shown []widgets.
 	if filter != "" || d.modelQuery != "" {
 		scope = "筛选结果"
 	}
-	if menu.Item(fmt.Sprintf("启用%s (%d)", scope, len(batch.enable))).Disabled(len(batch.enable) == 0).Chosen() {
+	if menu.Item(i18n.F("启用%s (%d)", i18n.T(scope), len(batch.enable))).Disabled(len(batch.enable) == 0).Chosen() {
 		d.confirmModelBatch(p, batch.enable, true, batch.missing)
 	}
-	if menu.Item(fmt.Sprintf("停用%s (%d)", scope, len(batch.disable))).Disabled(len(batch.disable) == 0).Chosen() {
+	if menu.Item(i18n.F("停用%s (%d)", i18n.T(scope), len(batch.disable))).Disabled(len(batch.disable) == 0).Chosen() {
 		d.confirmModelBatch(p, batch.disable, false, batch.fixed)
 	}
-	if menu.Item(fmt.Sprintf("测试已选模型 (%d)", len(batch.test))).Disabled(!p.Ready || len(batch.test) == 0).Chosen() {
+	if menu.Item(i18n.F("测试已选模型 (%d)", len(batch.test))).Disabled(!p.Ready || len(batch.test) == 0).Chosen() {
 		d.testProviderModels(p, batch.test)
 	}
 }
@@ -138,7 +139,7 @@ func (d *Manager) confirmModelBatch(p ProviderInfo, targets []string, enable boo
 		verb, reason = "启用", "缺少对应 API 地址"
 	}
 	d.Host.PromptSheet(&core.Sheet{
-		Title: fmt.Sprintf("%s %d 个模型", verb, len(targets)), Submit: verb,
+		Title: i18n.F("%s %d 个模型", i18n.T(verb), len(targets)), Submit: verb,
 		Body: func(c *ui.Context) {
 			widgets.KeyValue(c, "供应商", p.Name)
 			if len(p.patterns) > 0 && len(patterns) == 0 {
@@ -155,7 +156,7 @@ func (d *Manager) confirmModelBatch(p ProviderInfo, targets []string, enable boo
 				widgets.Paragraph(c, "退出「仅统计」后，账号或密钥单独添加的模型也会恢复提供。")
 			}
 			if skipped > 0 {
-				widgets.Paragraph(c, fmt.Sprintf("跳过 %d 个%s的模型。", skipped, reason))
+				widgets.Paragraph(c, i18n.F("跳过 %d 个%s的模型。", skipped, i18n.T(reason)))
 			}
 			modelReviewList(c, targets)
 		},

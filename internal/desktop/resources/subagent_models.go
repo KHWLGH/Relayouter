@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type subagentModel struct {
@@ -214,7 +215,7 @@ func (models subagentModels) picker(current string, agents []string, pick func(s
 	}
 	focus := true
 	return &core.Sheet{Back: true, Title: "选择子 Agent 模型", Body: func(c *ui.Context) {
-		search := widgets.SearchField(c, "子 Agent 模型搜索", &query, "搜索模型、供应商或路由组").Label("搜索子 Agent 模型")
+		search := widgets.SearchField(c, "子 Agent 模型搜索", &query, "搜索模型、供应商或路由组").Label(i18n.T("搜索子 Agent 模型"))
 		if focus {
 			focus = false
 			search.Focus()

@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type searchReport struct {
@@ -127,7 +128,7 @@ func searchQuotaText(a searchService, rows []gateway.SearchKeyQuota) string {
 				note += fmt.Sprintf("，按量付费剩余 %d", q.PaygoLeft)
 			}
 		}
-		lines = append(lines, fmt.Sprintf("第 %d 把密钥  %s", i+1, note))
+		lines = append(lines, i18n.F("第 %d 把密钥  %s", i+1, note))
 	}
 	return strings.Join(lines, "\n")
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // The provider ID differs from a plugin's own ID when it shares a name
@@ -153,7 +154,7 @@ func (d *Manager) startSignIn(t signInTarget) {
 }
 
 func pluginText(labels map[string]string, fallback string) string {
-	return widgets.Fallback(labels["zh"], widgets.Fallback(labels["zh-CN"], fallback))
+	return i18n.Localized(labels, fallback)
 }
 
 // Recheck the chosen method before forwarding any entered fields to a

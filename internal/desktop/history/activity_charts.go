@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 	"github.com/yetone/magpie/relayouter/internal/sessionstats"
 	"github.com/yetone/magpie/relayouter/internal/stats"
@@ -42,9 +43,17 @@ func (d *Browser) sessionChart(c *ui.Context, x *sessionstats.SessionActivity) {
 		title = "每周活动"
 	}
 	widgets.Row(c, 60).Gap(8).Children(func() {
-		widgets.Heading(c, title)
-		widgets.Label(c, x.Span.From+" – "+x.Span.To, 13, widgets.Body).MarginLeft(8)
-		ui.Spacer(c)
+		span := x.Span.From + " – " + x.Span.To
+		if d.ContentWidth < 680 {
+			widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
+				widgets.Heading(c, title)
+				widgets.RawTip(c, widgets.RawLabel(c, span, 13, widgets.Body), span)
+			})
+		} else {
+			widgets.Heading(c, title)
+			widgets.RawLabel(c, span, 13, widgets.Body).MarginLeft(8)
+			ui.Spacer(c)
+		}
 		choose := func(id string) { d.Options.SessionMetric = id; d.Host.SavePreferences() }
 		if widgets.FitsChoices(c, metrics, d.ContentWidth-430) {
 			widgets.ChoiceBar(c, "活动指标", metric, metrics, false, choose)
@@ -121,7 +130,7 @@ func (d *Browser) sessionChart(c *ui.Context, x *sessionstats.SessionActivity) {
 	}
 	_, clientH := c.Size()
 	height := max(124, min(190, clientH*.22))
-	b := ui.Box(c.Key("每日活动图")).Label("每日活动图").FillWidth().Height(height)
+	b := ui.Box(c.Key("每日活动图")).Label(i18n.T("每日活动图")).FillWidth().Height(height)
 	mx, _, hover := widgets.ChartPointer(c, b)
 	idx := -1
 	if hover && b.Bounds().W > 0 {
@@ -190,7 +199,7 @@ func (d *Browser) activityCalendar(c *ui.Context, days []sessionstats.DayTotal, 
 		}
 		cols := ((int(first.Weekday())+6)%7 + n + 6) / 7
 		draw := func(b ui.Element) {
-			b.Label("每日活动图").Height(height)
+			b.Label(i18n.T("每日活动图")).Height(height)
 			mx, my, over := widgets.ChartPointer(c, b)
 			hot := -1
 			if over && b.Bounds().W > 0 {
@@ -330,7 +339,7 @@ func (d *Browser) sessionHours(c *ui.Context, x *sessionstats.SessionActivity) {
 	d.activityAnchor(widgets.Row(c, 59), "活跃时段").Children(func() {
 		widgets.Heading(c, "活跃时段")
 		ui.Spacer(c)
-		widgets.Label(c, fmt.Sprintf("最活跃  %s %02d:00，%s", week[busiest/24], busiest%24, widgets.FormatDuration(peak)), 13, widgets.Body)
+		widgets.Label(c, i18n.F("最活跃  %s %02d:00，%s", week[busiest/24], busiest%24, widgets.FormatDuration(peak)), 13, widgets.Body)
 	})
 	b := ui.Box(c.Key("活跃热图")).FillWidth().Height(176).MarginBottom(15)
 	mx, my, hover := widgets.ChartPointer(c, b)
@@ -418,14 +427,14 @@ func (d *Browser) topSessions(c *ui.Context, x *sessionstats.SessionActivity) {
 		id := stats.SessionID(s.Agent, s.ID)
 		title := widgets.Fallback(s.Nickname, s.Title)
 		if title == "" && s.Gateway {
-			title = "未记录提示词的网关会话"
+			title = i18n.T("未记录提示词的网关会话")
 		}
-		title = widgets.Fallback(title, "未命名会话")
+		title = widgets.Fallback(title, i18n.T("未命名会话"))
 		meta := []string{widgets.Fallback(x.Span.Agents[s.Agent], s.Agent)}
 		if s.Cwd != "" {
 			meta = append(meta, sessionstats.PlaceName(s.Cwd))
 		} else if s.Gateway {
-			meta = append(meta, "网关会话")
+			meta = append(meta, i18n.T("网关会话"))
 		}
 		if len(s.Models) > 0 {
 			meta = append(meta, s.Models[0])
@@ -449,8 +458,8 @@ func (d *Browser) topSessions(c *ui.Context, x *sessionstats.SessionActivity) {
 				widgets.Icon(c, "next", 15, widgets.Body)
 			}
 			widgets.Flex(ui.Column(c)).Gap(5).Children(func() {
-				widgets.Tip(c, widgets.Label(c, title, 15, widgets.Ink).FontWeight(620), title)
-				widgets.Tip(c, widgets.Label(c, strings.Join(meta, "，"), 13, widgets.Body), widgets.Fallback(s.Cwd, title))
+				widgets.RawTip(c, widgets.RawLabel(c, title, 15, widgets.Ink).FontWeight(620), title)
+				widgets.RawTip(c, widgets.RawLabel(c, strings.Join(meta, i18n.T("，")), 13, widgets.Body), widgets.Fallback(s.Cwd, title))
 			})
 			widgets.Label(c, value, 15, widgets.Ink).FontWeight(600).Width(135).TextAlign(ui.End)
 		})
@@ -563,12 +572,12 @@ func (d *Browser) sessionUsageDetails(c *ui.Context, s *sessionstats.LocalConver
 	}
 	for _, via := range s.Via {
 		calls += via.Calls
-		note := fmt.Sprintf("%d 次，%s Token", via.Calls, widgets.Number(via.Tokens))
+		note := i18n.F("%d 次，%s Token", via.Calls, widgets.Number(via.Tokens))
 		if via.Effort != "" {
 			note += "  " + via.Effort
 		}
 		if via.Credited > 0 {
-			note += fmt.Sprintf("，%.2f 积分", via.Credits)
+			note += i18n.F("，%.2f 积分", via.Credits)
 		}
 		sessionMetric(c, via.Provider+" / "+via.Model, note)
 	}
@@ -646,7 +655,7 @@ func (d *Browser) sessionShape(c *ui.Context, x *sessionstats.SessionActivity) {
 func (d *Browser) sessionTools(c *ui.Context, x *sessionstats.SessionActivity) {
 	t := x.Overview.Tools
 	if t.Calls > 0 && d.sessionSection(c, "工具使用", func() {
-		widgets.Label(c, fmt.Sprintf("%d 次，%d 个会话", t.Calls, t.Sessions), 13, widgets.Body)
+		widgets.Label(c, i18n.F("%d 次，%d 个会话", t.Calls, t.Sessions), 13, widgets.Body)
 		for i, k := range []string{"工具", "类别"} {
 			widgets.Segment(c, "按"+k, k, d.toolGroups == (i == 1), func() { d.toolGroups = i == 1 })
 		}
@@ -770,7 +779,7 @@ func toolWeeks(c *ui.Context, t sessions.ToolUse) {
 	at := -1
 	if over {
 		at = max(0, min(len(weeks)-1, int(mx/max(1, b.Bounds().W)*float32(len(weeks)))))
-		lines := []string{fmt.Sprintf("%s 当周，%s 次工具调用", weeks[at].Start, widgets.Number(sum[at]))}
+		lines := []string{i18n.F("%s 当周，%s 次工具调用", weeks[at].Start, widgets.Number(sum[at]))}
 		for _, v := range t.Categories {
 			if n := weeks[at].Calls[v.Name]; n > 0 {
 				lines = append(lines, v.Name+"   "+widgets.Number(n)+" 次")

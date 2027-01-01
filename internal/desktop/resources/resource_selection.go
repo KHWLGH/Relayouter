@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type resourceSelection struct {
@@ -23,21 +24,21 @@ func batchSupported(kind string) bool {
 
 func (d *Library) resourceActions(c *ui.Context, lib *ResourceLibrary, kind string, r Resource) {
 	widgets.MoreMenu(c, "资源操作 "+r.Name, func(m *ui.Menu) {
-		if managedScanner(kind).one != nil && m.Item("内容检查").Chosen() {
+		if managedScanner(kind).one != nil && m.Item(i18n.T("内容检查")).Chosen() {
 			d.scanResource(lib, kind, r.Name)
 		}
 		if kind == "技能" || kind == "MCP 服务" || kind == "指令集" {
-			if m.Item(widgets.SwitchText(!r.disabled)).Subtitle("整个资源库").Chosen() {
+			if m.Item(i18n.T(widgets.SwitchText(!r.disabled))).Subtitle(i18n.T("整个资源库")).Chosen() {
 				d.confirmEnabled(lib, kind, r)
 			}
 		}
-		if kind == "技能" && r.returnable && m.Item("解除托管").Chosen() {
+		if kind == "技能" && r.returnable && m.Item(i18n.T("解除托管")).Chosen() {
 			d.returnSkill(lib, r)
 		}
 		if kind == "指令集" && r.Note == "default" {
 			return
 		}
-		if m.Item("移入回收站").Subtitle("整个资源库").Danger().Chosen() {
+		if m.Item(i18n.T("移入回收站")).Subtitle(i18n.T("整个资源库")).Danger().Chosen() {
 			d.confirmRemove(lib, kind, r)
 		}
 	}).Disabled(d.Saving || d.Shelf.Busy)
@@ -46,7 +47,7 @@ func (d *Library) resourceActions(c *ui.Context, lib *ResourceLibrary, kind stri
 func (d *Library) selectionRow(c *ui.Context, kind string, r Resource) {
 	sel := d.selection
 	checked := sel.checked[r.Name]
-	button := widgets.Flex(ui.Checkbox(c, &checked, r.Name).Label("选择" + kind + " " + r.Name))
+	button := widgets.Flex(ui.Checkbox(c, &checked, r.Name).Label(i18n.T("选择" + kind + " " + r.Name)))
 	widgets.Tip(c, button, r.Name+"\n"+impact(r))
 	sel.checked[r.Name] = checked
 	note := d.rowNote(kind, r, nil)
@@ -67,7 +68,7 @@ func (d *Library) selectionBar(c *ui.Context, lib *ResourceLibrary, kind string,
 	busy := d.Saving || d.Shelf.Busy || len(rows) == 0
 	widgets.Row(c, 36).Gap(6).Children(func() {
 		all := len(rows) == len(shown)
-		ui.Checkbox(c, &all, fmt.Sprintf("已选 %d", len(rows))).Label("全选匹配")
+		ui.Checkbox(c, &all, fmt.Sprintf("已选 %d", len(rows))).Label(i18n.T("全选匹配"))
 		if all != (len(rows) == len(shown)) {
 			for _, r := range shown {
 				sel.checked[r.Name] = all
@@ -79,14 +80,14 @@ func (d *Library) selectionBar(c *ui.Context, lib *ResourceLibrary, kind string,
 		if d.projectFilter == "" {
 			widgets.MoreMenu(c, "批量操作", func(m *ui.Menu) {
 				if kind == "技能" || kind == "MCP 服务" || isBundleKind(kind) {
-					if m.Item("启用").Chosen() {
+					if m.Item(i18n.T("启用")).Chosen() {
 						d.previewBatch(lib, kind, rows, batchEnable, nil)
 					}
-					if m.Item("禁用").Chosen() {
+					if m.Item(i18n.T("禁用")).Chosen() {
 						d.previewBatch(lib, kind, rows, batchDisable, nil)
 					}
 				}
-				if m.Item("移入回收站").Danger().Chosen() {
+				if m.Item(i18n.T("移入回收站")).Danger().Chosen() {
 					d.previewBatch(lib, kind, rows, batchRecycle, nil)
 				}
 			}).Disabled(busy)
@@ -170,7 +171,7 @@ func (d *Library) previewBatch(lib *ResourceLibrary, kind string, rows []Resourc
 				widgets.Paragraph(c, "保留原分配。技能的启停仅对本机生效。")
 			}
 			if len(plan.changes) > 0 {
-				widgets.SectionLabel(c, fmt.Sprintf("%s  %d 项", kind, len(plan.changes)))
+				widgets.SectionLabel(c, i18n.F("%s  %d 项", i18n.T(kind), len(plan.changes)))
 				for _, item := range plan.changes {
 					if len(ids) > 0 {
 						before := directAgents(item.row, dir)

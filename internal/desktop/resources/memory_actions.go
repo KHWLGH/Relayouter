@@ -89,7 +89,7 @@ func (d *Library) memorySkill(b *memoryBook, m *memory.Memory) {
 			widgets.Paragraph(c, "优先分配给接收指令的 Agent。没有匹配项时，会分配给所有支持技能的 Agent。")
 			widgets.Paragraph(c, "全局分配　"+widgets.Fallback(strings.Join(ids, "、"), "仅入库"))
 			widgets.KeyValue(c, "原适用范围", b.names[m.Scope])
-			widgets.Paragraph(c, m.Text)
+			widgets.RawParagraph(c, m.Text)
 			if m.Why != "" {
 				widgets.Paragraph(c, "原因　"+m.Why)
 			}

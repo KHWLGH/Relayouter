@@ -51,12 +51,14 @@ func displayFields(p *clientprefs.Display) []Preference {
 	}
 	fields := []Preference{{Key: "openInTray", Category: "托盘", Title: "启动时仅显示托盘图标", Inline: p.OpenInTray}}
 	for _, key := range []string{
-		"theme", "contrast", "reduceMotion", "uiFont", "codeFont",
+		"lang", "theme", "contrast", "reduceMotion", "uiFont", "codeFont",
 		"tray", "trayUsageEvery", "trayNoNumber", "trayPace", "trayNoCost", "trayCurrency",
 	} {
 		meta := SettingLabels[key]
 		f := Preference{Key: key, Category: meta.Category, Title: meta.Title, Inline: displayValue(p, key)}
 		switch key {
+		case "lang":
+			f.aliases = "跟随系统 语言 語言 语言设置 界面語言 language locale system 简体中文 繁體中文 English 日本語 Deutsch 한국어 言語 Sprache 언어"
 		case "trayUsageEvery":
 			f.aliases = "缓存间隔（分） 分钟"
 		case "theme":

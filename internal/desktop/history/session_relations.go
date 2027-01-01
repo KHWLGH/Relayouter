@@ -10,6 +10,7 @@ import (
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // A subagent ID is local to its containing transcript. The same ID may
@@ -240,7 +241,7 @@ func (r *sessionRelations) body(c *ui.Context) {
 	if r.issue != "" {
 		widgets.Row(c, 44).Gap(8).Children(func() {
 			widgets.Icon(c, "alert", 16, widgets.Body)
-			widgets.Flex(ui.Text(c, r.issue)).MaxLines(2).Font(c.Theme().Font).FontSize(13).TextColor(widgets.Body)
+			widgets.Flex(ui.Text(c, i18n.T(r.issue))).MaxLines(2).Font(c.Theme().Font).FontSize(13).TextColor(widgets.Body)
 		})
 	}
 	if len(r.rows) == 1 && r.current == 0 {
@@ -252,7 +253,7 @@ func (r *sessionRelations) body(c *ui.Context) {
 	}
 	widgets.Row(c, 50).Gap(6).Children(func() {
 		search := widgets.Flex(widgets.SearchField(c, "查找会话关系", &r.query, "搜索标题、类型或 ID")).
-			Label("查找会话关系").OnChange(r.searchChanged).OnSubmit(r.openMatch)
+			Label(i18n.T("查找会话关系")).OnChange(r.searchChanged).OnSubmit(r.openMatch)
 		if c.Shortcut(ui.Cmd, ui.KeyF) {
 			search.Focus()
 		}
@@ -339,7 +340,7 @@ func (r *sessionRelations) row(c *ui.Context, n int, searching bool) {
 		btn := widgets.Flex(widgets.Action(c, "打开 "+node.title, func() { r.open(node.target) })).Height(h - 4).Gap(4).PaddingX(4)
 		btn.Children(func() {
 			widgets.Flex(ui.Column(c)).Gap(5).Children(func() {
-				title := widgets.Tip(c, widgets.Label(c, node.title, 14, widgets.Ink), node.title)
+				title := widgets.RawTip(c, widgets.RawLabel(c, node.title, 14, widgets.Ink), node.title)
 				if n == r.current || searching && node.matched {
 					title.FontWeight(700)
 				}

@@ -10,6 +10,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 const ompKind = "OMP 插件"
@@ -162,7 +163,7 @@ func (d *Library) ompView(c *ui.Context, lib *ResourceLibrary) {
 		browser.load(lib.omp, settings.Ref().AgentsHidden)
 	}
 	bar.Children(func() {
-		search := widgets.Flex(widgets.SearchField(c, "本机资源查询", &d.ResourceQuery, "搜索插件、版本或说明")).Label("搜索 OMP 插件")
+		search := widgets.Flex(widgets.SearchField(c, "本机资源查询", &d.ResourceQuery, "搜索插件、版本或说明")).Label(i18n.T("搜索 OMP 插件"))
 		if d.FocusResource {
 			d.FocusResource = false
 			search.Focus()
@@ -202,7 +203,7 @@ func (d *Library) ompView(c *ui.Context, lib *ResourceLibrary) {
 				if p.CLI && p.Err == "" {
 					widgets.IconButton(c, "plus", "安装插件", false, func() {
 						d.installOmp(lib, p)
-					}).Label("安装插件到 " + p.ID).Disabled(busy)
+					}).Label(i18n.T("安装插件到 " + p.ID)).Disabled(busy)
 				}
 				return
 			}
@@ -212,7 +213,7 @@ func (d *Library) ompView(c *ui.Context, lib *ResourceLibrary) {
 			x := *row.plugin
 			key := p.ID + " " + x.ID
 			on := x.On
-			widgets.Switch(c.Key(key), &on).Label(widgets.SwitchText(on) + " " + key).Disabled(busy).OnChange(func() {
+			widgets.Switch(c.Key(key), &on).Label(i18n.T(widgets.SwitchText(on) + " " + key)).Disabled(busy).OnChange(func() {
 				d.Host.PromptSheet(d.ompPreview(lib, ompChange{profile: p, plugin: x}))
 			})
 			if p.CLI {

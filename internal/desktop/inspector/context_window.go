@@ -12,6 +12,7 @@ import (
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -51,7 +52,7 @@ func promptShares(c *ui.Context, shares map[string]float64) {
 	if len(shares) == 0 {
 		return
 	}
-	bar := ui.Box(c.Key("提示词占比")).Label("提示词占比").FillWidth().Height(12).MarginTop(9)
+	bar := ui.Box(c.Key("提示词占比")).Label(i18n.T("提示词占比")).FillWidth().Height(12).MarginTop(9)
 	mx, _, over := bar.PointerPosition()
 	width := bar.Bounds().W
 	var focus promptHighlight
@@ -232,13 +233,13 @@ func (d *Inspector) contextSpark(c *ui.Context, s *ContextSession, key string, w
 		return
 	}
 	name := "窗口趋势 " + key
-	b := ui.Box(c.Key(name)).Label(name).Size(width, 36)
+	b := ui.Box(c.Key(name)).Label(i18n.T(name)).Size(width, 36)
 	mx, _, hover := widgets.ChartPointer(c, b)
 	relative := (mx - 3) / max(1, b.Bounds().W-6)
 	i := max(0, min(len(s.Points)-1, int(math.Round(float64(relative)*float64(len(s.Points)-1)))))
 	pt := s.Points[i]
 	if hover {
-		note := fmt.Sprintf("第 %d 次请求，%s Token", max(0, s.Requests-len(s.Points))+i+1, widgets.Number(pt.Tokens))
+		note := i18n.F("第 %d 次请求，%s Token", max(0, s.Requests-len(s.Points))+i+1, widgets.Number(pt.Tokens))
 		if pt.Window > 0 {
 			note += "  " + widgets.Pct(float64(pt.Tokens)/float64(pt.Window))
 		}
@@ -281,7 +282,7 @@ func (d *Inspector) contextTimeline(c *ui.Context, s *ContextSession, id int64) 
 		return
 	}
 	pts := s.Points
-	b := ui.Box(c.Key("请求时间线")).Label("请求时间线").FillWidth().Height(60)
+	b := ui.Box(c.Key("请求时间线")).Label(i18n.T("请求时间线")).FillWidth().Height(60)
 	mx, _, hover := widgets.ChartPointer(c, b)
 	at := min(n-1, max(0, int(mx/max(1, b.Bounds().W)*float32(n))))
 	point := pts[at]
@@ -398,13 +399,13 @@ func (d *Inspector) contextPointMenu(b ui.Element, name string, s *ContextSessio
 			d.menuPoint, d.MenuPointKey = pt, name
 		}
 		pt := d.menuPoint
-		if m.Item("请求路由 #" + RouteKey(pt.ID)).Chosen() {
+		if m.Item(i18n.T("请求路由 #" + RouteKey(pt.ID))).Chosen() {
 			d.OpenRoute(stats.Request{Route: pt.ID, At: pt.Time})
 		}
-		if m.Item("查看这一轮的上下文").Chosen() {
+		if m.Item(i18n.T("查看这一轮的上下文")).Chosen() {
 			d.selectContextPoint(s, pt)
 		}
-		if m.Item("查看模型回复").Chosen() {
+		if m.Item(i18n.T("查看模型回复")).Chosen() {
 			d.OpenPromptReply(pt)
 		}
 	})
@@ -596,7 +597,7 @@ func (d *Inspector) windowParts(c *ui.Context, r RequestPrompt, focus *promptHig
 }
 
 func (d *Inspector) promptChart(c *ui.Context, r RequestPrompt, edge float32, focus *promptHighlight) {
-	grid := ui.Box(c.Key("上下文分布")).Label("上下文分布").Size(edge, edge).Shrink(0)
+	grid := ui.Box(c.Key("上下文分布")).Label(i18n.T("上下文分布")).Size(edge, edge).Shrink(0)
 	cells, tiles, useMap := d.PromptLayout.Cells, d.PromptLayout.Tiles, d.Options.ContextMap
 	grid.Draw(func(p *ui.Painter, b ui.Rect) {
 		if useMap {
@@ -635,7 +636,7 @@ func (d *Inspector) promptChart(c *ui.Context, r RequestPrompt, edge float32, fo
 func (d *Inspector) promptLegendRow(c *ui.Context, r RequestPrompt, part gateway.PromptPart, height float32, focus *promptHighlight) {
 	cell := promptCategory(part.Kind)
 	name := widgets.Fallback(partNames[part.Kind], part.Kind)
-	row := ui.Row(c.Key("组成 " + part.Kind)).Label(name).FillWidth().Height(height).Gap(8).PaddingX(8).AlignItems(ui.Center)
+	row := ui.Row(c.Key("组成 " + part.Kind)).Label(i18n.T(name)).FillWidth().Height(height).Gap(8).PaddingX(8).AlignItems(ui.Center)
 	if cell.opens() {
 		row.Cursor(ui.CursorPointer).OnClick(func() { d.openPromptPart(r.Point, part) })
 	}

@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/magpie/internal/memory"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 const memoryKind = "记忆"
@@ -251,7 +252,7 @@ func (b *memoryBook) change(ctx context.Context, before *memory.Memory, write fu
 		return message + "，摘要发布失败，请刷新后重试发布", nil
 	}
 	if res != nil && len(res.Problems) > 0 {
-		return fmt.Sprintf("%s，%d 项指令同步受阻，请检查「同步分配」", message, len(res.Problems)), nil
+		return i18n.F("%s，%d 项指令同步受阻，请检查「同步分配」", i18n.T(message), len(res.Problems)), nil
 	}
 	return message, nil
 }

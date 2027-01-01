@@ -77,6 +77,12 @@ The [window adapter](../internal/mygoview/go.mod) and [update tool](../tools/upd
 
 The main module lives under `github.com/yetone/magpie` to satisfy Go’s rules for importing upstream `internal` packages. When updating Magpie, use `TestUsageHandler` and `TestSessionDeltaRecovery` for management calls, tags, and incremental reads. Compare usage calculations with `TestSnapshotMatchesMagpie`.
 
+### Interface translations
+
+Each entry in the [interface catalogs](../internal/i18n/) uses the Simplified Chinese text as its key. The five translations are English, Traditional Chinese, Japanese, German, and Korean, in that order. Relayouter uses Magpie’s `uilang.Pick` for system language detection and `settings.Langs` for the supported languages. After a dependency update, run `./tools/check-i18n.ps1` to compare `magpie.json` with the upstream interface and plugin catalogs. Keep desktop-specific wording in a separate catalog and define each key only once.
+
+Use `i18n.T` for interface text and `i18n.F` to translate a complete sentence before inserting numbers and names. Display user content with `widgets.RawLabel` and `widgets.RawTip`. Keep action IDs and stored values stable. Run `go test ./internal/i18n` to check entries, format arguments, and concurrent language changes. Run `go test -tags nogui -run 'Language|Locale|Localized' ./internal/desktop/...` to check switching, search, actions, and narrow layouts.
+
 ## Desktop and gateway tests
 
 Desktop tests use temporary home directories and loopback services. Setting `RELAYOUTER_NO_CODEX_RESTART=1` prevents the gateway from restarting Codex and takes precedence over local preferences.

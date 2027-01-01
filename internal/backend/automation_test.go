@@ -53,6 +53,9 @@ func TestBackgroundUI(t *testing.T) {
 	}
 	root := desktopProfile(t)
 	s := settings.Defaults()
+	// The automation script below locates controls by their Chinese labels.
+	// Keep the fixture deterministic on non-Chinese Windows installations.
+	s.Lang = "zh"
 	// Automation must stay invisible even with the normal window preference.
 	s.OpenInTray = false
 	s.AgentOrder = []string{"codex"}
@@ -90,6 +93,7 @@ func TestBackgroundUI(t *testing.T) {
 	ui.window = main
 	waitUntil(t, "missing isolated gateway", func() bool { return gatewayAlive(addr, cmd.Process.Pid, "") })
 	ui.checkSnapTarget(cmd.Process.Pid, previews)
+	ui.checkLanguage(previews)
 	ui.checkPluginPage(previews)
 	ui.checkWorkspaceNavigation(previews)
 	ui.search("localtest/demo", "demo")
@@ -920,6 +924,20 @@ func (ui *automation) press(id string) {
 func (ui *automation) input(kind, value string) {
 	ui.t.Helper()
 	ui.call("input", map[string]any{"events": []map[string]string{{"type": kind, kind: value}}}, nil)
+}
+
+func (ui *automation) checkLanguage(previews string) {
+	ui.t.Helper()
+	ui.search("主题与字体", "主题与字体")
+	ui.press(ui.find("界面语言"))
+	ui.press(ui.find("选择界面语言 en"))
+	ui.find("Quick find")
+	ui.find("Language")
+	ui.snapshot(previews, "background-language-en.png")
+	ui.press(ui.find("Language"))
+	ui.press(ui.find("Select Language 简体中文"))
+	ui.find("界面语言")
+	ui.find("快速查找")
 }
 
 func (ui *automation) search(query, title string) {

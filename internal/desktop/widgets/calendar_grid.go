@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // Use quartiles of the non-empty days so a single large import doesn't
@@ -77,10 +78,22 @@ func (g weekGrid) Index(x, y float32) int {
 	return i
 }
 
+func shortMonth(month time.Month) string {
+	switch i18n.Lang() {
+	case "en":
+		return month.String()[:3]
+	case "de":
+		return [...]string{"Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"}[month-1]
+	case "ko":
+		return fmt.Sprintf("%d월", month)
+	}
+	return fmt.Sprintf("%d月", month)
+}
+
 func (g weekGrid) Draw(p *ui.Painter, r ui.Rect, values []float64, hot, chosen int) {
 	levels := calendarLevels(values)
 	for i, day := range []string{"周一", "周三", "周五", "周日"} {
-		p.Text(r.X, r.Y+monthHeight+(2*float32(i)+.5)*g.height-8, day, 12, Body)
+		p.Text(r.X, r.Y+monthHeight+(2*float32(i)+.5)*g.height-8, i18n.T(day), 12, Body)
 	}
 	lastX := r.X - 42
 	start := g.first.AddDate(0, 0, -g.lead)
@@ -89,7 +102,7 @@ func (g weekGrid) Draw(p *ui.Painter, r ui.Rect, values []float64, hot, chosen i
 		at := start.AddDate(0, 0, col*7)
 		x := r.X + WeekdayWidth + float32(col)*g.step
 		if (at.Day() <= 7 || col == 0 && at.Day() <= 14) && x >= lastX+35 && x < r.X+r.W-27 {
-			p.Text(x, r.Y+1, fmt.Sprintf("%d月", at.Month()), 12, Body)
+			p.Text(x, r.Y+1, shortMonth(at.Month()), 12, Body)
 			lastX = x
 		}
 		for wd := 0; wd < 7; wd++ {

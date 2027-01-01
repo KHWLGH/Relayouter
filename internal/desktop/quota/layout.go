@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/allowance"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -229,7 +230,7 @@ func (d *Dashboard) cardWindows(m *ui.Menu, q provider.SubscriptionQuota) {
 	for _, g := range groups {
 		id := q.Provider + "|" + g
 		at := slices.Index(d.Options.HiddenWindows, id)
-		if m.Item("显示 " + g).Checked(at < 0).Disabled(at < 0 && visible == 1).Chosen() {
+		if m.Item(i18n.T("显示 " + g)).Checked(at < 0).Disabled(at < 0 && visible == 1).Chosen() {
 			if at < 0 {
 				d.Options.HiddenWindows = append(d.Options.HiddenWindows, id)
 			} else {

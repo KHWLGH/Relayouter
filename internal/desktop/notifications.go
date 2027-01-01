@@ -10,6 +10,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -64,6 +65,7 @@ func (d *desktop) notify(title, body string, open func()) {
 			return
 		}
 		d.noticeSlot = (d.noticeSlot + 1) % 32
+		title = i18n.T(title)
 		n := mygo.NewNotification(mygo.NotificationOptions{
 			ID: fmt.Sprintf("relayouter-%d", d.noticeSlot), Title: title, Body: body,
 		})
@@ -76,25 +78,25 @@ func (d *desktop) notify(title, body string, open func()) {
 
 func quotaNotice(a provider.QuotaAlert) (title, body string) {
 	name := widgets.Fallback(a.Name, a.Provider)
-	window := strings.TrimSpace(name + " " + a.Window)
+	window := strings.TrimSpace(name + " " + i18n.T(a.Window))
 	when := ""
 	if a.ResetsAt != nil {
-		when = "（" + a.ResetsAt.Local().Format("01/02 15:04") + "）"
+		when = i18n.F("（%s）", a.ResetsAt.Local().Format("01/02 15:04"))
 	}
 	switch a.Kind {
 	case "renews":
-		return "额度即将重置", fmt.Sprintf("%s 剩余 %.1f%%%s", window, max(0, 100-a.Used), when)
+		return "额度即将重置", i18n.F("%s 剩余 %.1f%%%s", window, max(0, 100-a.Used), when)
 	case "expires":
-		return "重置次数即将到期", fmt.Sprintf("%s 还有 %d 次未使用%s", name, a.Credits, when)
+		return "重置次数即将到期", i18n.F("%s 还有 %d 次未使用%s", name, a.Credits, when)
 	case "lapses":
-		return "额度即将到期", fmt.Sprintf("%s 剩余 %g %s%s", window, a.Amount, a.Unit, when)
+		return "额度即将到期", i18n.F("%s 剩余 %g %s%s", window, a.Amount, a.Unit, when)
 	}
 	if a.Balance != "" {
-		return "余额偏低", name + " 当前余额 " + a.Balance
+		return "余额偏低", i18n.F("%s 当前余额 %s", name, a.Balance)
 	}
-	body = fmt.Sprintf("%s 已用 %.1f%%", window, a.Used)
+	body = i18n.F("%s 已用 %.1f%%", window, a.Used)
 	if when != "" {
-		body += "，重置时间" + when
+		body += i18n.F("，重置时间%s", when)
 	}
 	return "用量达到提醒阈值", body
 }
@@ -118,7 +120,7 @@ func (d *desktop) SignInAlert(a provider.SignInAlert) {
 	title, body := "需要重新登录", widgets.Fallback(a.Name, a.Provider)
 	if a.Kind == "ending" && a.EndsAt != nil {
 		title = "授权即将到期"
-		body += " 将于 " + a.EndsAt.Local().Format("01/02 15:04") + " 到期"
+		body = i18n.F("%s 将于 %s 到期", body, a.EndsAt.Local().Format("01/02 15:04"))
 	}
 	d.notify(title, body, func() {
 		d.Providers.Stale = true
@@ -135,12 +137,12 @@ func (d *desktop) CheckinAlert(accounts []provider.CheckinAlert) {
 		d.notify("签到需要处理", widgets.Fallback(a.Name, a.Provider), func() { d.OpenQuotaAccount(a.Provider, a.User) })
 		return
 	}
-	d.notify("签到需要处理", fmt.Sprintf("%d 个账号尚未完成签到", len(accounts)), func() { d.OpenProviderQuota("") })
+	d.notify("签到需要处理", i18n.F("%d 个账号尚未完成签到", len(accounts)), func() { d.OpenProviderQuota("") })
 }
 
 func (d *desktop) TurnFinished(t gateway.TurnEnd) {
 	id := stats.SessionID(t.Agent, t.Session)
-	body := fmt.Sprintf("%s 用时 %s", widgets.Fallback(t.Agent, "Agent"), t.Took.Round(time.Second))
+	body := i18n.F("%s 用时 %s", widgets.Fallback(t.Agent, "Agent"), t.Took.Round(time.Second))
 	d.notify("回复已完成", body, func() {
 		if id == "" {
 			d.OpenAgentHistory(t.Agent)
@@ -152,7 +154,7 @@ func (d *desktop) TurnFinished(t gateway.TurnEnd) {
 }
 
 func (d *desktop) MaskedValues(key int64, count int) {
-	d.notify("已处理敏感信息", fmt.Sprintf("首次检测到 %d 个敏感值，点击查看脱敏记录", count), func() {
+	d.notify("已处理敏感信息", i18n.F("首次检测到 %d 个敏感值，点击查看脱敏记录", count), func() {
 		d.OpenMaskedRecord(key)
 	})
 }

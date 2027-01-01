@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type providerDetectPanel struct {
@@ -143,7 +144,7 @@ func (s *providerDetectPanel) results(c *ui.Context, v *providerEditor) {
 			}
 		}
 		widgets.Row(c.Key(r.api), 30).Gap(6).Children(func() {
-			ui.Checkbox(c, &r.selected, "").Disabled(!r.ok).Label("采用 " + name)
+			ui.Checkbox(c, &r.selected, "").Disabled(!r.ok).Label(i18n.T("采用 " + name))
 			widgets.Label(c, name, 13, widgets.Ink).Width(82)
 			widgets.Label(c, r.status, 13, widgets.Body).Width(64)
 			if len(s.report.models) == 0 {

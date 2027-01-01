@@ -23,6 +23,7 @@ import (
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 	"github.com/yetone/magpie/relayouter/internal/testenv"
 )
@@ -156,7 +157,7 @@ func TestPluginWebView(t *testing.T) {
 			let away = false
 			magpie.onVisibility(visible => { if (!visible) away = true })
 			magpie.onAction(async action => {
-				if (!away || !magpie.visible || !magpie.theme.dark) return
+				if (!away || !magpie.visible || !magpie.theme.dark || document.documentElement.lang !== "de") return
 				if (action.id !== "inspect" || action.agent?.id !== "sample" || action.agent.private) return
 				const saved = magpie.options.set({resumed:true})
 				const snapshot = magpie.options.get()
@@ -328,6 +329,10 @@ func checkPluginProbe(d *Editor, h *pluginProbeHost, view *pluginView, pages []m
 				}
 				h.PromptSheet(nil)
 				d.Night = true
+				// A hidden page must receive the new host language without
+				// losing its state or the queued action when it resumes.
+				i18n.Set("de")
+				d.UpdatePluginLanguage()
 				menu := ui.NewTester(func(c *ui.Context) {
 					d.PluginActions(c, "agent", "sample", "本地")
 				}, 120, 44)
@@ -342,6 +347,8 @@ func checkPluginProbe(d *Editor, h *pluginProbeHost, view *pluginView, pages []m
 				if view.busy || opts["resumed"] != true {
 					return
 				}
+				i18n.Set("zh")
+				d.UpdatePluginLanguage()
 				d.OpenPlugin(pages[2], row, nil)
 				stage = "panel"
 			case "panel":

@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/datadir"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // Use the same single-instance lock as Run. A running desktop will reveal
@@ -21,6 +22,7 @@ func RunUninstallReview() {
 		return
 	}
 	profile, err := datadir.StartUninstallReview()
+	loadStartupLanguage()
 	d := newDesktop()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -28,7 +30,7 @@ func RunUninstallReview() {
 	mygo.App.OnSecondInstance(func([]string, string) { d.revealWindow() })
 	mygo.App.WhenReady(func() {
 		if err != nil {
-			mygo.Dialog.Error("无法检查 Agent 接入", err.Error())
+			mygo.Dialog.Error(i18n.T("无法检查 Agent 接入"), i18n.T(err.Error()))
 			mygo.App.Quit()
 			return
 		}
@@ -36,7 +38,7 @@ func RunUninstallReview() {
 		d.applyAppearance()
 		work := mygo.Screen.PrimaryDisplay().WorkArea
 		d.Win = mygo.NewWindow(mygo.WindowOptions{
-			Title: "Relayouter 卸载前检查", BackgroundColor: d.paperColor(),
+			Title: i18n.T("Relayouter 卸载前检查"), BackgroundColor: d.paperColor(),
 			Width: min(defaultWidth, work.Width), Height: min(defaultHeight, work.Height),
 			MinWidth: min(minWidth, work.Width), MinHeight: min(minHeight, work.Height),
 			Content: ui.View(func(c *ui.Context) { d.uninstallView(c, profile) }),

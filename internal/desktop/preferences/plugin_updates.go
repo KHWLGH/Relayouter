@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func (m *pluginMarket) checkUpdates(refresh bool) {
@@ -147,7 +148,7 @@ func (m *pluginMarket) updatesBody(c *ui.Context) {
 					if updates {
 						widgets.Button(c, "更新…", false, func() {
 							m.confirmPluginUpgrade(check)
-						}).Label("更新插件 " + name).Disabled(m.editor.Saving)
+						}).Label(i18n.T("更新插件 ") + name).Disabled(m.editor.Saving)
 					}
 				})
 				widgets.Rule(c)
@@ -291,7 +292,7 @@ func (m *pluginMarket) chooseUpgrades(checks []plugin.VersionCheck, upgrade func
 			name := plugin.WithoutUser(check.Package)
 			key := c.Key(check.Spec)
 			widgets.Row(key, 38).Gap(8).Children(func() {
-				ui.Checkbox(key, &selected[i], "").Label("选择更新 " + name).Shrink(0)
+				ui.Checkbox(key, &selected[i], "").Label(i18n.T("选择更新 ") + name).Shrink(0)
 				widgets.Tip(c, widgets.Flex(widgets.Label(c, name, 14, widgets.Ink)).FontWeight(650), name)
 				if check.Off {
 					widgets.Label(c, "已停用", 12, widgets.Body)
@@ -301,7 +302,7 @@ func (m *pluginMarket) chooseUpgrades(checks []plugin.VersionCheck, upgrade func
 			if plugin.Pinned(check.Spec) {
 				status += "，更新将解除版本固定"
 			}
-			ui.Text(key, status).FillWidth().PaddingLeft(26).MarginBottom(10).FontSize(13).TextColor(widgets.Body)
+			ui.Text(key, i18n.T(status)).FillWidth().PaddingLeft(26).MarginBottom(10).FontSize(13).TextColor(widgets.Body)
 			widgets.Rule(c)
 		}
 	}

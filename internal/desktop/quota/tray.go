@@ -1,7 +1,6 @@
 package quota
 
 import (
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/clientprefs"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // The dashboard holds the display choices used to draw and refresh cards.
@@ -86,9 +86,9 @@ func (d *Dashboard) trayWindowPicker(c *ui.Context, q provider.SubscriptionQuota
 		d.Host.SaveTray("trayWindows", d.TrayPrefs.Windows, windows)
 	}
 	key := "托盘时间窗口 " + allowance.CardID(q)
-	widgets.Tip(c, ui.ButtonBase(c.Key(key)).Label(key).Cursor(ui.CursorPointer).Height(28).Width(148).Radius(6).Background(widgets.Soft).Gap(6).PaddingX(8).
+	widgets.Tip(c, ui.ButtonBase(c.Key(key)).Label(i18n.T(key)).Cursor(ui.CursorPointer).Height(28).Width(148).Radius(6).Background(widgets.Soft).Gap(6).PaddingX(8).
 		Disabled(d.Saving), "同一供应商的账号共用时间窗口  "+title).PopoverMenuButton(func(m *ui.Menu) {
-		if m.Item("自动选择").Checked(len(names) == 0).Chosen() {
+		if m.Item(i18n.T("自动选择")).Checked(len(names) == 0).Chosen() {
 			set(nil)
 		}
 		m.Separator()
@@ -161,7 +161,7 @@ func (d *Dashboard) trayProviders() *core.Sheet {
 			id, _, _ := strings.Cut(ref, "|")
 			// A missing pin can include the raw login after the separator.
 			widgets.Row(c.Key(ref), 44).Gap(8).Children(func() {
-				widgets.Flex(widgets.Label(c, fmt.Sprintf("%s  第 %d 项暂不可用", id, i+1), 13, widgets.Body))
+				widgets.Flex(widgets.Label(c, i18n.F("%s  第 %d 项暂不可用", id, i+1), 13, widgets.Body))
 				widgets.Button(c, "取消固定", false, func() {
 					d.Host.SaveTray("trayUsages", picks, traySelection(picks, ref, false))
 				}).Disabled(d.Saving)

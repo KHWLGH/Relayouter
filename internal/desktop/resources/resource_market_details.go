@@ -129,10 +129,10 @@ func (item marketEntry) translatedRow(c *ui.Context, kind string, icon ui.ImageS
 				widgets.Icon(c, kind, 26, widgets.Body)
 			}
 			widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
-				widgets.Tip(c, widgets.Label(c, item.title, 15, widgets.Ink).FontWeight(600), item.title)
+				widgets.RawTip(c, widgets.RawLabel(c, item.title, 15, widgets.Ink).FontWeight(600), item.title)
 				widgets.Tip(c, widgets.Label(c, note, 13, widgets.Body), note)
 				if showDescription {
-					widgets.Tip(c, widgets.Label(c, description, 13, widgets.Body).Height(17), description)
+					widgets.RawTip(c, widgets.RawLabel(c, description, 13, widgets.Body).Height(17), description)
 				}
 			})
 			widgets.Icon(c, "next", 16, widgets.Body)

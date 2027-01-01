@@ -12,6 +12,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/allowance"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type quotaGroup struct {
@@ -447,10 +448,10 @@ func (d *Dashboard) quotaTableWindow(c *ui.Context, q provider.SubscriptionQuota
 	caption := windowCaption(name)
 	tip := caption + "  " + value
 	if elapsed >= 0 && share >= 0 {
-		tip += fmt.Sprintf("\n周期已过 %.0f%%，已用 %.1f%%", elapsed, w.Used)
+		tip += i18n.F("\n周期已过 %.0f%%，已用 %.1f%%", elapsed, w.Used)
 	}
 	if w.Limit > 0 {
-		tip += fmt.Sprintf("\n已用 %g / %g %s", w.Amount, w.Limit, w.Unit)
+		tip += i18n.F("\n已用 %g / %g %s", w.Amount, w.Limit, w.Unit)
 	}
 	if w.HeldBy != "" {
 		tip += "\n受限于 " + w.HeldBy
@@ -458,7 +459,7 @@ func (d *Dashboard) quotaTableWindow(c *ui.Context, q provider.SubscriptionQuota
 	if reset := resetText(w, now); reset != "" {
 		tip += "\n" + reset
 	}
-	btn := ui.Column(c.Key("额度窗口 " + key + " " + name)).Label("额度窗口 " + key + " " + name).FillWidth().Gap(5).Cursor(ui.CursorPointer)
+	btn := ui.Column(c.Key("额度窗口 " + key + " " + name)).Label(i18n.T("额度窗口 " + key + " " + name)).FillWidth().Gap(5).Cursor(ui.CursorPointer)
 	open := d.TableExpanded[key] != d.TableAll
 	active := open && d.CardCycle[key] == 0 && d.Options.QuotaRange != "off"
 	if active && d.CardLine[key] == name {

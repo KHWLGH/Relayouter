@@ -8,6 +8,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func (d *Manager) editBalanceQuery(p ProviderInfo) {
@@ -147,7 +148,7 @@ func (d *Manager) balanceQuerySheet(ctx context.Context, before *provider.Provid
 		}
 		widgets.Row(c, 49).Gap(8).Children(func() {
 			widgets.Label(c, "最短间隔", 14, widgets.Body)
-			ui.TextInput(c.Key("余额间隔"), &v.minutes).Label("查询间隔").Width(62).Height(30).PaddingX(8).Border(1, widgets.Line).Background(widgets.Soft).Radius(5)
+			ui.TextInput(c.Key("余额间隔"), &v.minutes).Label(i18n.T("查询间隔")).Width(62).Height(30).PaddingX(8).Border(1, widgets.Line).Background(widgets.Soft).Radius(5)
 			widgets.Label(c, "分钟", 13, widgets.Body)
 			ui.Spacer(c)
 			widgets.Button(c, "跟随全局", false, func() { v.minutes = "0" })
@@ -177,7 +178,7 @@ func (v *balanceDraft) endpointInputs(c *ui.Context) {
 			widgets.SheetChoices(c, "请求方式", v.method, widgets.Values([]string{"GET", "POST"}), func(method string) { v.method = method })
 		}
 	})
-	widgets.SearchField(c, "地址", &v.address, "留空使用默认查询").Label("输入余额接口").Height(36).PaddingX(9)
+	widgets.SearchField(c, "地址", &v.address, "留空使用默认查询").Label(i18n.T("输入余额接口")).Height(36).PaddingX(9)
 	if !named {
 		return
 	}
@@ -187,7 +188,7 @@ func (v *balanceDraft) endpointInputs(c *ui.Context) {
 		widgets.Tip(c, widgets.Button(c, "人民币余额", false, func() { v.field = "¥data.balance" }), "¥data.balance")
 		widgets.Tip(c, widgets.Button(c, "New API 账号", false, func() { v.field = "$data.quota / 500000" }), "$data.quota / 500000")
 	})
-	widgets.SearchField(c, "字段", &v.field, "$data.balance").Label("输入余额字段").Height(36).PaddingX(9)
+	widgets.SearchField(c, "字段", &v.field, "$data.balance").Label(i18n.T("输入余额字段")).Height(36).PaddingX(9)
 }
 
 func (v *balanceDraft) tokenInput(c *ui.Context, saved bool, hint string) {
@@ -195,8 +196,8 @@ func (v *balanceDraft) tokenInput(c *ui.Context, saved bool, hint string) {
 		widgets.Flex(widgets.Label(c, "余额令牌", 14, widgets.Body))
 		if saved {
 			hint = "已保存，留空保留"
-			ui.Checkbox(c.Key("清除令牌"), &v.clear, "清除已保存的余额令牌").OnChange(func() { v.token = "" })
+			ui.Checkbox(c.Key("清除令牌"), &v.clear, i18n.T("清除已保存的余额令牌")).OnChange(func() { v.token = "" })
 		}
 	})
-	widgets.SearchField(c, "令牌", &v.token, hint).Label("输入余额令牌").Height(36).PaddingX(9).Password().Disabled(v.clear)
+	widgets.SearchField(c, "令牌", &v.token, hint).Label(i18n.T("输入余额令牌")).Height(36).PaddingX(9).Password().Disabled(v.clear)
 }

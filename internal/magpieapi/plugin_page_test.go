@@ -9,12 +9,46 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/plugin"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/testenv"
 )
+
+func TestPluginPageLanguage(t *testing.T) {
+	t.Cleanup(func() { i18n.Set("zh") })
+	frame := &PluginFrame{
+		client: Client{Handler: http.NotFoundHandler()}, nonce: "test-nonce",
+		page: PluginPage{
+			Name: "example", URL: "/example/index.html",
+			Titles: map[string]string{"zh": "样本", "en": "Example", "de-DE": "Beispiel"},
+		},
+		context: map[string]any{"label": "</script><script>untrusted()</script>"},
+	}
+	for _, test := range []struct{ lang, title, opening string }{
+		{"de", "Beispiel", "Plugin wird geöffnet…"},
+		{"en", "Example", "Opening plugin…"},
+		{"ja", "Example", "プラグインを開いています…"},
+		{"zh", "样本", "正在打开插件…"},
+	} {
+		i18n.Set(test.lang)
+		out := httptest.NewRecorder()
+		frame.ServeHTTP(out, httptest.NewRequest(http.MethodGet, "/", nil))
+		page := out.Body.String()
+		if out.Code != http.StatusOK || frame.page.Label() != test.title ||
+			!strings.Contains(page, `"lang":"`+test.lang+`"`) || !strings.Contains(page, test.opening) {
+			t.Fatalf("plugin host used the wrong locale for %s", test.lang)
+		}
+		if !strings.Contains(out.Header().Get("Content-Security-Policy"), "script-src 'nonce-test-nonce'") ||
+			!strings.Contains(page, `<script nonce="test-nonce">`) || !strings.Contains(page, `sandbox="allow-scripts"`) ||
+			strings.Contains(page, "</script><script>") || strings.Contains(page, "{{.Initial}}") {
+			t.Fatalf("plugin host did not preserve script isolation in %s", test.lang)
+		}
+	}
+}
 
 func TestPluginImageExport(t *testing.T) {
 	root := testenv.IsolateAccounts(t)

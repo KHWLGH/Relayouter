@@ -48,7 +48,7 @@ Press `Ctrl+K` and search for **关于与更新**. The current version appears u
 
 ![About and updates with automatic checks on and automatic installation off](screenshots/about-release.png)
 
-Installed and portable builds configured with the official feed check GitHub Releases for the matching architecture. Version 0.1.0 defaults to the stable channel. It checks about 10 seconds after launch and, while running, 24 hours after a successful check. Automatic installation is off by default.
+Installed and portable builds configured with the official feed check GitHub Releases for the matching architecture. The stable channel is the default. Relayouter checks about 10 seconds after launch and, while running, 24 hours after a successful check. Automatic installation is off by default.
 
 1. If an update appears, read **更新日志** and choose **立即更新**. You can also skip a version under **更新选项**. With automatic checks on, **24 小时后提醒** defers the reminder for a day. A manual check still shows skipped versions.
 2. The updater waits for usage indexing to finish, takes a snapshot, and keeps the old program. After verifying the package, it replaces `Relayouter.exe` and `Relayouter-Guide`. Portable copies keep `data` and `portable.txt`.
@@ -65,7 +65,7 @@ Installed and portable builds configured with the official feed check GitHub Rel
 
 ### Release history and licenses
 
-Switch between 简体中文 and English at the top of **版本历史**. The app displays the same [release notes](../CHANGELOG.md) as the repository.
+Both Chinese interfaces open release notes in Simplified Chinese. Other languages open them in English. Switch between 简体中文 and English at the top of **版本历史** without changing the interface language. The app displays the same [release notes](../CHANGELOG.md) as the repository.
 
 ![Release history with a language selector](screenshots/history-en-660.png)
 

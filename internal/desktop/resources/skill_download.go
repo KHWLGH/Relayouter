@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"sync/atomic"
 	"time"
 
@@ -12,6 +11,7 @@ import (
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type skillDownload struct {
@@ -50,9 +50,9 @@ func (job *skillDownload) view(c *ui.Context) {
 	if state.Phase == "download" {
 		label = "正在下载…"
 		if state.Total > 0 {
-			label = fmt.Sprintf("正在下载   %.0f%%  %.1f / %.1f MB", 100*float64(state.Got)/float64(state.Total), float64(state.Got)/1e6, float64(state.Total)/1e6)
+			label = i18n.F("正在下载   %.0f%%  %.1f / %.1f MB", 100*float64(state.Got)/float64(state.Total), float64(state.Got)/1e6, float64(state.Total)/1e6)
 		} else if state.Got > 0 {
-			label = fmt.Sprintf("已下载 %.1f MB", float64(state.Got)/1e6)
+			label = i18n.F("已下载 %.1f MB", float64(state.Got)/1e6)
 		}
 	}
 	widgets.Paragraph(c, label)

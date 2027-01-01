@@ -1,7 +1,6 @@
 package resources
 
 import (
-	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -9,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func (d *Library) ResourceFilters() (project, assignment string) {
@@ -60,15 +60,15 @@ func (u projectUse) note() string {
 		parts = append(parts, strings.Join(u.Agents, "、"))
 	}
 	if len(u.ViaPlugin) > 0 {
-		parts = append(parts, "随插件 "+strings.Join(u.ViaPlugin, "、"))
+		parts = append(parts, i18n.F("随插件 %s", strings.Join(u.ViaPlugin, "、")))
 	}
 	if len(u.Off) > 0 {
-		parts = append(parts, "项目内禁用 "+strings.Join(u.Off, "、"))
+		parts = append(parts, i18n.F("项目内禁用 %s", strings.Join(u.Off, "、")))
 	}
 	if u.configured() && u.Worktrees > 0 {
-		parts = append(parts, fmt.Sprintf("另有 %d 个工作树", u.Worktrees))
+		parts = append(parts, i18n.F("另有 %d 个工作树", u.Worktrees))
 	}
-	return widgets.Fallback(strings.Join(parts, "  "), "未分配")
+	return widgets.Fallback(strings.Join(parts, "  "), i18n.T("未分配"))
 }
 
 var projectKinds = []string{"技能", "MCP 服务", "子 Agent", "Hooks", "插件"}
@@ -271,7 +271,7 @@ func (d *Library) filtered(kind string, lib *ResourceLibrary, items []Resource) 
 		case "off":
 			inScope = r.exceptionIn(d.AgentFilter, d.projectFilter)
 		}
-		if inScope && (lib.matches(r, d.ResourceQuery) || kind == "技能" && !lib.skillTexts.original && widgets.Matches(d.ResourceQuery, lib.skillTexts.byText[r.Note])) {
+		if inScope && (lib.matches(r, d.ResourceQuery) || kind == "技能" && !lib.skillTexts.original && lib.skillTexts.available() && widgets.Matches(d.ResourceQuery, lib.skillTexts.byText[r.Note])) {
 			shown = append(shown, r)
 		}
 	}
@@ -404,21 +404,21 @@ func (d *Library) rowNote(kind string, r Resource, quick []widgets.Item) string 
 	}
 	var parts []string
 	if r.disabled {
-		parts = append(parts, "已禁用")
+		parts = append(parts, i18n.T("已禁用"))
 	} else if kind == "MCP 服务" && len(r.Agents)+len(r.projects) == 0 && d.projectFilter == "" {
-		parts = append(parts, "已启用，未分配")
+		parts = append(parts, i18n.T("已启用，未分配"))
 		if r.Note != "" {
 			parts = append(parts, r.Note)
 		}
 		return strings.Join(parts, "  ")
 	}
 	if r.external {
-		parts = append(parts, "外部链接")
+		parts = append(parts, i18n.T("外部链接"))
 	}
 	if d.projectFilter != "" {
 		use := r.useIn(d.projectFilter)
 		if d.AgentFilter != "" && !r.inScope(kind, d.AgentFilter, d.projectFilter) {
-			parts = append(parts, "未分配给 "+d.AgentFilter)
+			parts = append(parts, i18n.F("未分配给 %s", d.AgentFilter))
 		} else {
 			parts = append(parts, use.note())
 		}
@@ -428,13 +428,13 @@ func (d *Library) rowNote(kind string, r Resource, quick []widgets.Item) string 
 		return strings.Join(parts, "  ")
 	}
 	if len(r.projects) > 0 {
-		parts = append(parts, fmt.Sprintf("%d 个项目", len(r.projects)))
+		parts = append(parts, i18n.F("%d 个项目", len(r.projects)))
 		if r.exceptionIn(d.AgentFilter, "") {
-			parts = append(parts, "有项目内禁用")
+			parts = append(parts, i18n.T("有项目内禁用"))
 		}
 	}
 	if r.subRules > 0 {
-		parts = append(parts, fmt.Sprintf("%d 条子规则", r.subRules))
+		parts = append(parts, i18n.F("%d 条子规则", r.subRules))
 	}
 	if kind == "技能" && r.Note != "" {
 		parts = append(parts, r.Note)
@@ -453,7 +453,7 @@ func (r Resource) rowHint(kind, note string) string {
 		lines = append(lines, impact(r))
 	}
 	if !r.disabled && len(r.Agents) > 0 && kind != "指令集" && kind != "插件" {
-		lines = append(lines, fmt.Sprintf("Magpie 直接写入记录 %d/%d", r.written, len(r.Agents)))
+		lines = append(lines, i18n.F("Magpie 直接写入记录 %d/%d", r.written, len(r.Agents)))
 	}
 	return strings.Join(lines, "\n")
 }

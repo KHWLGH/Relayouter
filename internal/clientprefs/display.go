@@ -20,6 +20,7 @@ import (
 // Keep the file limited to the choices the desktop actually uses. In
 // particular, never serialize a complete Magpie settings snapshot here.
 type Display struct {
+	Lang             string              `json:"lang"`
 	Theme            string              `json:"theme"`
 	Contrast         string              `json:"contrast,omitempty"`
 	ReduceMotion     bool                `json:"reduceMotion,omitempty"`
@@ -41,11 +42,14 @@ type Display struct {
 // FromSettings projects a legacy snapshot onto just the local choices.
 func FromSettings(s *settings.Settings) *Display {
 	p := &Display{
-		Theme: s.Theme, Contrast: s.Contrast, ReduceMotion: s.ReduceMotion,
+		Lang: s.Lang, Theme: s.Theme, Contrast: s.Contrast, ReduceMotion: s.ReduceMotion,
 		UIFont: s.UIFont, CodeFont: s.CodeFont, OnTop: s.OnTop, OpenInTray: s.OpenInTray,
 		Tray: s.Tray, TrayUsageEvery: s.TrayUsageEvery, TrayNoNumber: s.TrayNoNumber,
 		TrayPace: s.TrayPace, TrayNoCost: s.TrayNoCost, TrayCurrency: s.TrayCurrency,
 		TrayUsages: s.TrayUsages, TrayWindows: s.TrayWindows, PanelUsageHidden: s.PanelUsageHidden,
+	}
+	if !slices.Contains(settings.Langs, p.Lang) {
+		p.Lang = "system"
 	}
 	// An explicit empty list was an unpin, even in a file with the alias.
 	if p.TrayUsages == nil && s.TrayUsage != "" {
@@ -55,7 +59,7 @@ func FromSettings(s *settings.Settings) *Display {
 }
 
 func (p *Display) validate() error {
-	if !slices.Contains(settings.Themes, p.Theme) ||
+	if p.Lang != "" && !slices.Contains(settings.Langs, p.Lang) || !slices.Contains(settings.Themes, p.Theme) ||
 		p.Contrast != "" && p.Contrast != settings.ContrastNormal && p.Contrast != settings.ContrastMore ||
 		!slices.Contains(settings.Trays, p.Tray) || !slices.Contains(settings.TrayEvery, p.TrayUsageEvery) ||
 		p.TrayCurrency != "" && !slices.Contains(settings.TotalCurrencies, p.TrayCurrency) {
@@ -79,7 +83,11 @@ func Load() (*Display, error) {
 	if err != nil {
 		return nil, err
 	}
-	return read(name)
+	p, err := read(name)
+	if p != nil && p.Lang == "" {
+		p.Lang = "system"
+	}
+	return p, err
 }
 
 func read(name string) (*Display, error) {
@@ -98,6 +106,9 @@ func read(name string) (*Display, error) {
 }
 
 func save(name string, p *Display) error {
+	if p.Lang == "" {
+		return errors.New("请选择界面语言")
+	}
 	if err := p.validate(); err != nil {
 		return err
 	}
@@ -115,7 +126,7 @@ func LoadOrMigrate(legacyNight bool) (*Display, error) {
 	if err != nil {
 		return nil, err
 	}
-	if p, err := read(name); !errors.Is(err, os.ErrNotExist) {
+	if p, err := read(name); p != nil && p.Lang != "" || err != nil && !errors.Is(err, os.ErrNotExist) {
 		return p, err
 	}
 	unlock, held := filelock.Lock(name+".lock", filelock.Wait)
@@ -123,7 +134,18 @@ func LoadOrMigrate(legacyNight bool) (*Display, error) {
 		return nil, errors.New("无法锁定本机外观和托盘偏好")
 	}
 	defer unlock()
-	if p, err := read(name); !errors.Is(err, os.ErrNotExist) {
+	if p, err := read(name); err == nil {
+		if p.Lang != "" {
+			return p, nil
+		}
+		// Pre-0.2.0 profiles need only the language. A damaged Magpie
+		// file must not disable an existing local profile.
+		p.Lang = "system"
+		if legacy, err := legacyDisplay(false); err == nil {
+			p.Lang = legacy.Lang
+		}
+		return p, save(name, p)
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return p, err
 	}
 	p, err := legacyDisplay(legacyNight)
@@ -181,6 +203,9 @@ func Edit(change func(*Display) error) error {
 	p, err := read(name)
 	if err != nil {
 		return err
+	}
+	if p.Lang == "" {
+		p.Lang = "system"
 	}
 	if err := change(p); err != nil {
 		return err

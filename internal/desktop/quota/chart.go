@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/allowance"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func (d *Dashboard) quotaRangeMenu(c *ui.Context) {
@@ -126,7 +127,7 @@ func (d *Dashboard) cardCurve(c *ui.Context, q provider.SubscriptionQuota, v quo
 						ui.Box(c).Size(12, 3).Background(curveColor(i)).Shrink(0)
 						label := windowCaption(l.Name)
 						if len(v.Lines) == 1 && len(l.Points) > 0 {
-							label = fmt.Sprintf("剩余 %.1f%%", l.Points[len(l.Points)-1].Left)
+							label = i18n.F("剩余 %.1f%%", l.Points[len(l.Points)-1].Left)
 						}
 						caption := widgets.Flex(widgets.Label(c, label, 13, widgets.Ink))
 						if chosen == i {
@@ -157,15 +158,15 @@ func (d *Dashboard) cardCurve(c *ui.Context, q provider.SubscriptionQuota, v quo
 				if v.Historical() {
 					caption = fmt.Sprintf("前 %d 期", v.Picked)
 				}
-				widgets.Tip(c, ui.ButtonBase(c.Key("选择额度周期 "+key)).Label("选择额度周期 "+key).Cursor(ui.CursorPointer).Gap(4).Height(30), "选择历史周期").PopoverMenuButton(func(m *ui.Menu) {
-					if m.Item("本周期").Radio(v.Picked == 0).Chosen() {
+				widgets.Tip(c, ui.ButtonBase(c.Key("选择额度周期 "+key)).Label(i18n.T("选择额度周期 "+key)).Cursor(ui.CursorPointer).Gap(4).Height(30), "选择历史周期").PopoverMenuButton(func(m *ui.Menu) {
+					if m.Item(i18n.T("本周期")).Radio(v.Picked == 0).Chosen() {
 						d.PickCycle(key, v, 0)
 					}
 					for i := len(v.past) - 1; i >= 0; i-- {
 						r := v.past[i]
 						name := r.From.Local().Format("01/02 15:04") + " – " + r.To.Local().Format("01/02 15:04")
 						n := len(v.past) - i
-						if m.Item(name).ID(strconv.Itoa(n)).Radio(v.Picked == n).Chosen() {
+						if m.Item(i18n.T(name)).ID(strconv.Itoa(n)).Radio(v.Picked == n).Chosen() {
 							d.PickCycle(key, v, n)
 						}
 					}
@@ -231,7 +232,7 @@ func (d *Dashboard) cardCurve(c *ui.Context, q provider.SubscriptionQuota, v quo
 		points[i] = nearestReading(pts, when)
 		if over {
 			pt := points[i]
-			tips = append(tips, fmt.Sprintf("%s，%s    剩余 %.2f%%", pt.At.Local().Format("01/02 15:04"), windowCaption(l.Name), pt.Left))
+			tips = append(tips, i18n.F("%s，%s    剩余 %.2f%%", pt.At.Local().Format("01/02 15:04"), windowCaption(l.Name), pt.Left))
 			if !v.Historical() {
 				if eta := h.pace.text(now); eta != "" {
 					tips = append(tips, eta)
@@ -343,7 +344,7 @@ func (d *Dashboard) cardCurve(c *ui.Context, q provider.SubscriptionQuota, v quo
 		layout := "01/02 15:04"
 		p.Text(r.X, bottom+7, span.From.Local().Format(layout), 12, widgets.Body)
 		if len(v.Lines) > 1 && r.W >= 220 {
-			p.Text(r.X+r.W/2-24, bottom+7, "剩余趋势", 12, widgets.Body)
+			p.Text(r.X+r.W/2-24, bottom+7, i18n.T("剩余趋势"), 12, widgets.Body)
 		}
 		p.Text(r.X+r.W-76, bottom+7, span.To.Local().Format(layout), 12, widgets.Body)
 	})
@@ -428,6 +429,6 @@ func (d *Dashboard) balanceCurve(c *ui.Context, key string, t *provider.BalanceT
 		p.StrokePath(&path, 1.8, widgets.Ink)
 	})
 	if t.PerDay > 0 {
-		widgets.Label(c, fmt.Sprintf("日均消耗 %s%.2f", t.Currency, t.PerDay), 13, widgets.Body)
+		widgets.Label(c, i18n.F("日均消耗 %s%.2f", t.Currency, t.PerDay), 13, widgets.Body)
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/datadir"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type portChange struct {
@@ -217,7 +218,7 @@ func (d *Manager) gatewayPortSheet(run *core.LocalGateway, start bool, current s
 	}
 	return &core.Sheet{Title: "更改网关端口", Submit: title, Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "当前地址", current)
-		widgets.Input(c, "网关端口", "1024 – 65535", &value).Label("网关端口")
+		widgets.Input(c, "网关端口", "1024 – 65535", &value).Label(i18n.T("网关端口"))
 		widgets.Row(c, 50).Gap(8).Children(func() {
 			if suggested > 0 {
 				widgets.Button(c, "使用空闲端口 "+strconv.Itoa(suggested), false, func() { value = strconv.Itoa(suggested) })

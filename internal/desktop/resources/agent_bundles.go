@@ -16,6 +16,7 @@ import (
 	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // Keep only display metadata in the catalog. Never cache the
@@ -61,15 +62,15 @@ func (d *Library) bundleRow(row *ui.Context, lib *ResourceLibrary, kind string, 
 	if info.pending {
 		status = "等待下载"
 	}
-	note := status
+	note := i18n.T(status)
 	if len(r.Agents) > 0 {
-		note += fmt.Sprintf("  %d 个 Agent", len(r.Agents))
+		note += "  " + i18n.T(fmt.Sprintf("%d 个 Agent", len(r.Agents)))
 	}
 	if len(r.projects) > 0 {
-		note += fmt.Sprintf("  %d 个项目", len(r.projects))
+		note += "  " + i18n.T(fmt.Sprintf("%d 个项目", len(r.projects)))
 	}
 	if len(r.Agents)+len(r.projects) == 0 {
-		note += "（未分配）"
+		note += i18n.T("（未分配）")
 	}
 	if r.Note != "" {
 		note = bundleText(r.Note) + "  " + note
@@ -86,19 +87,19 @@ func (d *Library) bundleRow(row *ui.Context, lib *ResourceLibrary, kind string, 
 				widgets.Icon(row, kind, 18, widgets.Body)
 			}
 			widgets.Flex(ui.Column(row)).Gap(5).Children(func() {
-				widgets.Tip(row, widgets.Label(row, r.Name, 15, widgets.Ink).FontWeight(600), r.Name)
-				widgets.Tip(row, widgets.Label(row, note, 13, widgets.Body), note)
+				widgets.RawTip(row, widgets.RawLabel(row, r.Name, 15, widgets.Ink).FontWeight(600), r.Name)
+				widgets.RawTip(row, widgets.RawLabel(row, note, 13, widgets.Body), note)
 			})
 		})
 		assign := func() { d.manageResource(lib, "插件", r) }
 		label := "分配" + kind + " " + r.Name
-		if d.DetailWidth() < 360 {
+		if d.DetailWidth() < 412 {
 			widgets.Quick(row, "路由组", label, assign).Disabled(busy)
 		} else {
-			widgets.Button(row, "分配", false, assign).Label(label).Disabled(busy)
+			widgets.Button(row, "分配", false, assign).Label(i18n.T(label)).Disabled(busy)
 		}
 		verb := widgets.SwitchText(!r.disabled)
-		widgets.Button(row, verb, false, func() { d.confirmEnabled(lib, "插件", r) }).Label(verb + kind + " " + r.Name).Disabled(busy)
+		widgets.Button(row, verb, false, func() { d.confirmEnabled(lib, "插件", r) }).Label(i18n.T(verb + kind + " " + r.Name)).Disabled(busy)
 		widgets.Quick(row, "trash", "移入回收站 "+r.Name, func() { d.confirmRemove(lib, "插件", r) }).Disabled(busy)
 	})
 	widgets.Rule(row)
@@ -139,7 +140,7 @@ func (d *Library) addBundle(lib *ResourceLibrary, kind string) {
 	var change bundleChange
 	var options []bundleOption
 	d.Host.PromptSheet(&core.Sheet{Title: "安装 " + kind, Submit: "读取插件包", Body: func(c *ui.Context) {
-		widgets.Input(c, kind+"来源（安装到资源库）", "本机目录、清单文件或 Git 仓库", &input).Label("输入插件包来源")
+		widgets.Input(c, kind+"来源（安装到资源库）", "本机目录、清单文件或 Git 仓库", &input).Label(i18n.T("输入插件包来源"))
 	}, Apply: func(ctx context.Context) (string, error) {
 		if err := bundleCurrent(ctx, lib); err != nil {
 			return "", err

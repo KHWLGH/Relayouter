@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type readerSearch struct {
@@ -70,7 +71,7 @@ func (d *Browser) CloseReaderSearch() bool {
 func (d *Browser) readerSearchBar(c *ui.Context, r *transcriptList) {
 	f := &d.findMessage
 	widgets.Row(c, 38).Gap(3).Children(func() {
-		field := widgets.Flex(widgets.SearchField(c, "当前会话查找", &f.text, "查找当前会话")).Label("当前会话查找")
+		field := widgets.Flex(widgets.SearchField(c, "当前会话查找", &f.text, "查找当前会话")).Label(i18n.T("当前会话查找"))
 		field.OnChange(func() {
 			core.DiscardData(&f.seek)
 			r.index(r.Entry, d.Options.SaidOnly, strings.TrimSpace(f.text))

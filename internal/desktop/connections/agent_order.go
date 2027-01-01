@@ -8,6 +8,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // MyGo's drop target is the gap before a row. With no selection set, a
@@ -55,7 +56,7 @@ func mergeOrder(saved, current []string, reset bool) []string {
 }
 
 func dragHandle(c *ui.Context, id string) {
-	widgets.Tip(c, ui.Box(c).Label("拖动排序 "+id).Size(24, 38).Center().Cursor(ui.CursorGrab), "拖动排序").Children(func() {
+	widgets.Tip(c, ui.Box(c).Label(i18n.T("拖动排序 "+id)).Size(24, 38).Center().Cursor(ui.CursorGrab), "拖动排序").Children(func() {
 		widgets.Icon(c, "grip", 17, widgets.Body)
 	})
 }
@@ -163,7 +164,7 @@ func (e *agentOrder) view(c *ui.Context) {
 			widgets.Brand(c, id, a.Icon, 24)
 			widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
 				name := widgets.MagpieCaption(a.Name)
-				widgets.Tip(c, widgets.Label(c, name, 14, widgets.Ink).FontWeight(600).TruncateMiddle(), name)
+				widgets.RawTip(c, widgets.RawLabel(c, name, 14, widgets.Ink).FontWeight(600).TruncateMiddle(), name)
 				widgets.Row(c, 17).Gap(8).Children(func() {
 					status, model := a.connectionStatus(), a.modelLabel()
 					widgets.Tip(c, widgets.Label(c, status, 12, widgets.Body).MaxWidthPercent(48), status)

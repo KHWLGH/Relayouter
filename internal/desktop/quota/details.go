@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/allowance"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -54,7 +55,7 @@ func (d *Dashboard) quotaEstimate(q provider.SubscriptionQuota, h *provider.Quot
 					account := stats.AccountID(q.Provider, q.User)
 					for _, g := range p.Accounts {
 						if g.ID == account && g.Own.Calls > 0 {
-							widgets.KeyValue(c, widgets.PeriodName(p.Query.Period)+" 网关自身调用", fmt.Sprintf("%s 次，%s Token，$%.4f", widgets.Number(g.Own.Calls), widgets.Number(g.Own.Tokens), g.Own.Cost))
+							widgets.KeyValue(c, widgets.PeriodName(p.Query.Period)+" 网关自身调用", i18n.F("%s 次，%s Token，$%.4f", widgets.Number(g.Own.Calls), widgets.Number(g.Own.Tokens), g.Own.Cost))
 						}
 					}
 				}
@@ -185,9 +186,9 @@ func (d *Dashboard) windowDetails(c *ui.Context, w provider.QuotaWindow, readAt 
 			included += cache
 			whole += int64(math.Round(float64(cache) * 100 / h.Used))
 		}
-		widgets.KeyValue(c, "经网关", fmt.Sprintf("%s 次，%s Token", widgets.Number(r.Calls), widgets.Number(int(included))))
+		widgets.KeyValue(c, "经网关", i18n.F("%s 次，%s Token", widgets.Number(r.Calls), widgets.Number(int(included))))
 		widgets.KeyValue(c, "缓存读写", widgets.Number(int(r.CacheRead+r.CacheWrite)))
-		widgets.KeyValue(c, fmt.Sprintf("按已用 %.1f%% 估算整期", h.Used), widgets.Number(int(whole))+" Token")
+		widgets.KeyValue(c, i18n.F("按已用 %.1f%% 估算整期", h.Used), widgets.Number(int(whole))+" Token")
 		if h.Priced {
 			widgets.KeyValue(c, "网关费用", fmt.Sprintf("$%.4f", r.Cost))
 			widgets.KeyValue(c, "整期折合 API 价格", fmt.Sprintf("$%.2f", h.Cost))
@@ -201,7 +202,7 @@ func (d *Dashboard) windowDetails(c *ui.Context, w provider.QuotaWindow, readAt 
 			widgets.KeyValue(c, "每百万 Token", fmt.Sprintf("$%.2f", s.PerM))
 		}
 		widgets.KeyValue(c, "估算样本", fmt.Sprintf("%d 次读数，%d 次请求", s.Readings, s.Calls))
-		widgets.KeyValue(c, "网关消耗", fmt.Sprintf("%.1f%%，其他来源 %.1f%%", s.Used, s.Outside))
+		widgets.KeyValue(c, "网关消耗", i18n.F("%.1f%%，其他来源 %.1f%%", s.Used, s.Outside))
 		confidence := map[string]string{"measured": "实测", "high": "高", "medium": "中"}[s.Sure]
 		widgets.KeyValue(c, "可信度", fmt.Sprintf("%s，R² %.3f", confidence, s.R2))
 	} else if why := estimateReason(w); why != "" {
@@ -212,7 +213,7 @@ func (d *Dashboard) windowDetails(c *ui.Context, w provider.QuotaWindow, readAt 
 func estimateReason(w provider.QuotaWindow) string {
 	switch w.HoldsWhy {
 	case provider.HoldsLow:
-		return fmt.Sprintf("已用不足 %.0f%%", provider.HoldsFloor)
+		return i18n.F("已用不足 %.0f%%", provider.HoldsFloor)
 	case provider.HoldsNoClock:
 		return "没有重置时间"
 	case provider.HoldsNoSpan:

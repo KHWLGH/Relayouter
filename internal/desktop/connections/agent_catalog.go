@@ -141,7 +141,7 @@ func ReadAgents(ctx context.Context) (*AgentCatalog, error) {
 				continue
 			}
 			if f.Own && f.Set != nil && f.Setting != nil && f.Setting.Type == "text" {
-				name := widgets.Fallback(f.Setting.Labels["zh"], widgets.Fallback(f.Label, f.Key))
+				name := pluginText(f.Setting.Labels, widgets.Fallback(f.Label, f.Key))
 				info.extraFields = append(info.extraFields, widgets.Item{ID: f.Key, Name: widgets.MagpieCaption(name)})
 			}
 			if (f.Options == nil && f.Key != "model") || (f.Setting != nil && f.Setting.Type == "text") {
@@ -158,7 +158,7 @@ func ReadAgents(ctx context.Context) (*AgentCatalog, error) {
 			}
 			name := widgets.Fallback(agentFieldNames[strings.ToLower(f.Key)], widgets.Fallback(f.Label, f.Key))
 			if f.Setting != nil {
-				name = widgets.Fallback(f.Setting.Labels["zh"], name)
+				name = pluginText(f.Setting.Labels, name)
 			}
 			field := widgets.Item{ID: f.Key, Name: widgets.MagpieCaption(name), Note: v}
 			info.Fields = append(info.Fields, field)

@@ -1,12 +1,12 @@
 package widgets
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/yetone/magpie/internal/sessions"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func ContextWindow(n int) string {
@@ -41,7 +41,7 @@ func ContextAgentName(id string) string {
 }
 
 func SessionName(s sessions.Session) string {
-	title := Fallback(s.Nickname, Fallback(s.Title, "未命名会话"))
+	title := Fallback(s.Nickname, Fallback(s.Title, i18n.T("未命名会话")))
 	return strings.Join(strings.Fields(title), " ")
 }
 
@@ -56,7 +56,7 @@ func SessionLast(t time.Time) string {
 	case !t.Before(day) && t.Before(day.AddDate(0, 0, 1)):
 		return t.Format("15:04")
 	case !t.Before(day.AddDate(0, 0, -1)) && t.Before(day):
-		return "昨天 " + t.Format("15:04")
+		return i18n.T("昨天") + " " + t.Format("15:04")
 	case t.Year() == now.Year():
 		return t.Format("01/02 15:04")
 	default:
@@ -72,10 +72,10 @@ func FormatDuration(sec int64) string {
 	h, m := sec/3600, sec%3600/60
 	switch {
 	case h > 0:
-		return fmt.Sprintf("%d 小时 %d 分", h, m)
+		return i18n.F("%d 小时 %d 分", h, m)
 	case m > 0:
-		return fmt.Sprintf("%d 分钟", m)
+		return i18n.F("%d 分钟", m)
 	default:
-		return fmt.Sprintf("%d 秒", sec)
+		return i18n.F("%d 秒", sec)
 	}
 }

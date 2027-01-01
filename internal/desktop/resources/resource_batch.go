@@ -5,12 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 const (
@@ -213,7 +213,7 @@ func (lib *ResourceLibrary) runBatch(ctx context.Context, b resourceBatch) (stri
 	for i, item := range b.changes {
 		names[i] = item.row.Name
 	}
-	summary := fmt.Sprintf("%s完成，共 %d 项", b.action, len(names))
+	summary := i18n.F("%s完成，共 %d 项", i18n.T(b.action), len(names))
 	if b.dir != "" {
 		changes := map[string][]string{}
 		for _, item := range b.changes {
@@ -290,7 +290,7 @@ func (b resourceBatch) verifyTargets(summary string) string {
 		}
 	}
 	if len(skipped) > 0 {
-		return fmt.Sprintf("已处理 %d 项，下列分配未生效，请检查 Agent 支持情况或共用配置。\n%s", len(b.changes), strings.Join(skipped, "\n"))
+		return i18n.F("已处理 %d 项，下列分配未生效，请检查 Agent 支持情况或共用配置。\n%s", len(b.changes), strings.Join(skipped, "\n"))
 	}
 	return summary
 }
@@ -324,10 +324,10 @@ func (lib *ResourceLibrary) batchInOrder(ctx context.Context, b resourceBatch) (
 			if len(done) == 0 {
 				return "", err
 			}
-			return fmt.Sprintf("已保存 %d / %d 项　%s\n「%s」处理时中止　%s", len(done), len(b.changes), strings.Join(done, "、"), item.row.Name, core.ErrorText(err)), nil
+			return i18n.F("已保存 %d / %d 项　%s\n「%s」处理时中止　%s", len(done), len(b.changes), strings.Join(done, "、"), item.row.Name, core.ErrorText(err)), nil
 		}
 	}
-	return fmt.Sprintf("%s完成，共 %d 项　%s", b.action, len(done), strings.Join(done, "、")), nil
+	return i18n.F("%s完成，共 %d 项　%s", i18n.T(b.action), len(done), strings.Join(done, "、")), nil
 }
 
 func (lib *ResourceLibrary) batchStep(ctx context.Context, b resourceBatch, item batchChange) error {

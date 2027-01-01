@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func (v *Configuration) maskEnabled() bool {
@@ -63,7 +64,7 @@ func (d *Editor) MaskingSwitch(c *ui.Context) {
 		widgets.Label(c, "启用脱敏", 13, widgets.Ink)
 	})
 	on := current
-	sw := widgets.Switch(c.Key("开关 启用脱敏"), &on).Label("开关 启用脱敏").Disabled(busy)
+	sw := widgets.Switch(c.Key("开关 启用脱敏"), &on).Label(i18n.T("开关 启用脱敏")).Disabled(busy)
 	widgets.Tip(c, sw, "网关默认策略，Agent、网关密钥和路由可单独指定").OnChange(toggle)
 }
 
@@ -278,7 +279,7 @@ func (d *Editor) maskTester(c *ui.Context, v *Configuration) {
 			widgets.Tip(c, widgets.Flex(widgets.Label(c, note, 13, widgets.Body)).MarginLeft(6), note)
 		})
 		height := min(float32(175), max(82, (d.ContentHeight-264)/2))
-		ui.TextArea(c.Key("待检查文本"), &test.sample).Label("待检查文本").Placeholder("输入待检查文本").
+		ui.TextArea(c.Key("待检查文本"), &test.sample).Label(i18n.T("待检查文本")).Placeholder(i18n.T("输入待检查文本")).
 			FillWidth().Height(height).Padding(12).Border(1, widgets.Line).Background(widgets.Soft).Radius(6).FontSize(14).OnChange(discard)
 		widgets.Row(c, 48).Gap(8).Children(func() {
 			if v := test.result.Data; v != nil {

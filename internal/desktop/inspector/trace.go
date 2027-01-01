@@ -2,7 +2,6 @@ package inspector
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -13,6 +12,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/datadir"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -368,7 +368,7 @@ func (d *Inspector) traceToolbar(c *ui.Context, v *TraceView) {
 	}
 	widgets.Row(c, 43).Gap(4).Children(func() {
 		t := v.totals
-		total := fmt.Sprintf("累计 %s 次请求    转交 %s 次    错误 %s 次", widgets.Number(t.Requests), widgets.Number(t.Rerouted), widgets.Number(t.Errors))
+		total := i18n.F("累计 %s 次请求    转交 %s 次    错误 %s 次", widgets.Number(t.Requests), widgets.Number(t.Rerouted), widgets.Number(t.Errors))
 		counts := []int{len(v.items), v.active, v.failed, v.rerouted}
 		more := traceFilters[len(counts):]
 		// Share the space with the secondary filter picker on narrow windows.
@@ -379,6 +379,31 @@ func (d *Inspector) traceToolbar(c *ui.Context, v *TraceView) {
 			counts = append(counts, v.maskRoutes)
 			more = more[1:]
 		}
+		// Preserve the live controls when the translated tabs or counters
+		// would push the pause action beyond the viewport.
+		if d.ContentWidth < 780 {
+			available := d.ContentWidth - 76
+			if picking {
+				available -= 80
+			}
+			width := func(text string) float32 {
+				w, _ := c.MeasureText(0, ui.Span{Text: text, Size: 14, Font: c.Theme().Font, Weight: 650})
+				return w + 20
+			}
+			if d.Live {
+				available -= max(width(i18n.T("继续更新")), width(i18n.T("暂停更新")))
+			}
+			for i, n := range counts {
+				label := traceFilters[i].Name
+				if i == 0 {
+					label = "全部"
+				}
+				available -= width(i18n.T(label) + " " + widgets.Number(n))
+			}
+			if available < 0 {
+				counts, picking = nil, true
+			}
+		}
 		for i, n := range counts {
 			item := traceFilters[i]
 			if i == 0 {
@@ -387,13 +412,13 @@ func (d *Inspector) traceToolbar(c *ui.Context, v *TraceView) {
 					item.Name = "最近"
 				}
 			}
-			label := item.Name + " " + widgets.Number(n)
+			label := i18n.T(item.Name) + " " + widgets.Number(n)
 			tab := widgets.TabControl(c, "筛选路由 "+item.Name, label, d.RouteFilter == item.Value, func() { choose(item.Value) })
 			if i == 0 && d.Live {
 				widgets.Tip(c, tab, "网关启动后"+total)
 			}
 			if item.Value == "masked" {
-				tip := fmt.Sprintf("已载入 %s 条路由，其中 %s 条有脱敏记录", widgets.Number(len(v.items)), widgets.Number(n))
+				tip := i18n.F("已载入 %s 条路由，其中 %s 条有脱敏记录", widgets.Number(len(v.items)), widgets.Number(n))
 				widgets.Tip(c, tab, strings.TrimSpace(tip+"\n"+strings.Join(v.maskTotals.labels(), "，")))
 			}
 		}
@@ -402,7 +427,7 @@ func (d *Inspector) traceToolbar(c *ui.Context, v *TraceView) {
 		} else {
 			widgets.MoreMenu(c, "其他路由状态", func(m *ui.Menu) {
 				for _, item := range more {
-					if m.Item(item.Name).Chosen() {
+					if m.Item(i18n.T(item.Name)).Chosen() {
 						choose(item.Value)
 					}
 				}

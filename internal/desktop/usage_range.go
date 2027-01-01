@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/ledger"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
@@ -64,6 +65,11 @@ func (d *desktop) ChoosePeriod(period usage.Period, id string) {
 
 func (d *desktop) WrapPeriodBar(width float32) bool {
 	pins := len(d.Options.PinnedRanges)
+	if wideLabels() {
+		// Allow for the full date labels and the optional section heading.
+		// Resizing through their breakpoints should not toggle the row twice.
+		return width < float32(975+pins*105)
+	}
 	if pins == 0 {
 		return false
 	}
@@ -81,7 +87,7 @@ func (d *desktop) rangePins(m *ui.Menu) {
 	for _, item := range calendarChoices {
 		pins := d.Options.PinnedRanges
 		at := slices.Index(pins, item.Value)
-		if m.Item("固定" + item.Name).Checked(at >= 0).Chosen() {
+		if m.Item(i18n.F("固定%s", i18n.T(item.Name))).Checked(at >= 0).Chosen() {
 			if at >= 0 {
 				pins = slices.Delete(pins, at, at+1)
 			} else {
@@ -107,8 +113,25 @@ func (d *desktop) ledgerRange(c *ui.Context, width float32) {
 	for _, p := range widgets.UsagePeriods {
 		if p == usage.All && len(d.Options.PinnedRanges) > 0 {
 			now := time.Now().In(usage.Zone(""))
+			var pins []widgets.NamedValue
 			for _, opt := range calendarChoices {
 				if slices.Contains(d.Options.PinnedRanges, opt.Value) {
+					pins = append(pins, opt)
+				}
+			}
+			if wideLabels() && width < 305+105*float32(len(pins)) {
+				// Avoid clipping the last presets or the custom date picker.
+				title, current := "常用范围", ""
+				for _, opt := range pins {
+					if active && !hit && d.Query.Period == periodAt(opt.Value, now) {
+						current, title, hit = opt.Value, opt.Name, true
+					}
+				}
+				widgets.PickValue(c, "常用范围", "pin", title, current, pins, func(id string) {
+					d.ChoosePeriod(periodAt(id, now), id)
+				}).Width(150).PopoverMenu(d.rangePins)
+			} else {
+				for _, opt := range pins {
 					pick(opt.Value, opt.Name, opt.Name, periodAt(opt.Value, now))
 				}
 			}
@@ -153,12 +176,12 @@ func (d *desktop) openRange() {
 		widgets.Row(c, 44).Children(func() {
 			widgets.Heading(c, "常用范围")
 			ui.Spacer(c)
-			ui.ButtonBase(c.Key("固定到顶部")).Label("固定到顶部").Padding(8).Gap(6).Cursor(ui.CursorPointer).PopoverMenuButton(d.rangePins).Children(func() {
+			ui.ButtonBase(c.Key("固定到顶部")).Label(i18n.T("固定到顶部")).Padding(8).Gap(6).Cursor(ui.CursorPointer).PopoverMenuButton(d.rangePins).Children(func() {
 				widgets.Label(c, "固定到顶部", 14, widgets.Ink)
 				ui.Icon(c, widgets.DownIcon).Size(14, 14).TextColor(widgets.Body)
 			})
 		})
-		widgets.Row(c, 48).Gap(7).Children(func() {
+		ui.Row(c).FillWidth().Wrap().Gap(7).PaddingY(8).Children(func() {
 			for _, v := range calendarChoices {
 				period := periodAt(v.Value, now)
 				widgets.Tip(c, widgets.Button(c, v.Name, false, func() { d.ChoosePeriod(period, v.Value) }), widgets.PeriodDisplay(period, now))

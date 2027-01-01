@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // Arguments have an order and may contain whitespace, newlines or even
@@ -54,7 +55,7 @@ func (e *serverEditor) editArguments(c *ui.Context) {
 		}
 		widgets.Row(k, 48).Gap(6).Children(func() {
 			widgets.Label(c, widgets.Number(i+1), 13, widgets.Body).Width(22)
-			input := widgets.Flex(ui.TextInput(k.Key("arg"), &a.value).Placeholder("空参数").Label(label)).
+			input := widgets.Flex(ui.TextInput(k.Key("arg"), &a.value).Placeholder(i18n.T("空参数")).Label(i18n.T(label))).
 				Height(36).PaddingX(8).Border(1, widgets.Line).Background(widgets.Soft).Radius(widgets.Tokens.Sizes.CornerRadius)
 			if !e.showArgs {
 				input.Password()

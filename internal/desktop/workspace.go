@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/preferences"
 	"github.com/yetone/magpie/relayouter/internal/desktop/resources"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // A provider, route or permission change can affect lists on other pages.
@@ -136,7 +137,11 @@ func (d *desktop) FetchSection(force bool) {
 }
 
 func (d *desktop) workspaceActions(c *ui.Context) {
-	ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
+	gap := float32(10)
+	if wideLabels() && d.ContentWidth < 700 {
+		gap = 5
+	}
+	ui.Row(c).AlignItems(ui.Center).Gap(gap).Children(func() {
 		switch d.Section {
 		case "02-Requests":
 			if d.Sub == "请求路由" {
@@ -156,7 +161,7 @@ func (d *desktop) workspaceActions(c *ui.Context) {
 					widgets.TabButton(c, name, d.Live == live, func() { d.SetTraceMode(live) })
 				}
 				if !d.Live {
-					ui.DateInput(c.Key("路由日期"), &d.TraceDate).Label("路由日期").Width(148).Height(33).OnChange(func() { d.SetTraceMode(false) })
+					ui.DateInput(c.Key("路由日期"), &d.TraceDate).Label(i18n.T("路由日期")).Width(148).Height(33).OnChange(func() { d.SetTraceMode(false) })
 				}
 				if !d.DisabledPages.Groups {
 					widgets.Button(c, "路由组", false, func() { d.Visit("03-Providers", "路由组") })

@@ -12,6 +12,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 )
 
@@ -157,7 +158,7 @@ func (d *Manager) keyAccessButtons(c *ui.Context, v *credentialList, p ProviderI
 			d.accessKeys(window, v, p, []provider.KeyInfo{k}, false)
 		}
 	})
-	widgets.Tip(c, eye.Label(label), label).Disabled(busy)
+	widgets.Tip(c, eye.Label(i18n.T(label)), label).Disabled(busy)
 	copyKey := widgets.Quick(c, "copy", "复制密钥", func() {
 		d.accessKeys(window, v, p, []provider.KeyInfo{k}, true)
 	}).Disabled(busy)

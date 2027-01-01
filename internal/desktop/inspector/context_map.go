@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // A tile belongs to a single item, or to its whole category when the
@@ -237,7 +238,7 @@ func (d *Inspector) promptContents(c *ui.Context, r RequestPrompt, focus *prompt
 		if it.N > 1 && it.Tag != "turns" && it.Tag != "more" {
 			name += fmt.Sprintf(" × %d", it.N)
 		}
-		key := fmt.Sprintf("查看内容 %s %d", v.Part.Kind, v.index)
+		key := i18n.F("查看内容 %s %d", v.Part.Kind, v.index)
 		b := widgets.Action(c, key, func() { d.openPromptItem(r.Point, *v.Part, v.index) }).FillWidth().Height(40).Gap(8).PaddingLeft(8)
 		cell := promptCell{v.Part.Kind, v.index}
 		linkPromptRow(b, cell, focus)

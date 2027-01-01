@@ -51,7 +51,7 @@ func (n modelLimit) label(v string) string {
 	case v == "" || v == "0" && n.minimum == 1:
 		return "默认 " + n.fallback
 	case v == "-1":
-		return "关闭"
+		return settingDisplayValue("关闭")
 	}
 	return v + " " + n.unit
 }

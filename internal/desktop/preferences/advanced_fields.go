@@ -12,6 +12,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // Summaries are also visible to settings search. Keep addresses, credentials
@@ -144,7 +145,7 @@ func timeZoneSheet(old string, start int) *core.Sheet {
 		if loc := catalog[value()]; loc != nil && validate() == "" {
 			now := time.Now().In(loc)
 			modelHint(c, widgets.Fallback(value(), "系统时区")+"（UTC"+now.Format("-07:00")+"）")
-			modelHint(c, fmt.Sprintf("当前 %s，每天 %02d:00 开始统计。", now.Format("01-02 15:04"), start))
+			modelHint(c, i18n.F("当前 %s，每天 %02d:00 开始统计。", now.Format("01-02 15:04"), start))
 		} else {
 			modelHint(c, "保存时将核对时区名称。")
 		}

@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 )
 
@@ -42,28 +43,58 @@ func (d *Browser) BookActions(c *ui.Context) {
 		}
 		return
 	}
-	if d.FromUsage() {
-		widgets.Tip(c, widgets.Button(c, "返回用量", false, func() { d.Host.Back(false) }), "返回刚才的位置   Esc")
+	move := d.codexSelected()
+	title := "网关记录"
+	if move {
+		title = "迁移 Codex 会话"
+	} else if len(d.MoveUndo) > 0 {
+		title = "撤销迁移"
+	}
+	fromUsage := d.FromUsage()
+	usage := !fromUsage || d.Previous[len(d.Previous)-1].Tab != "会话"
+	// Leave space for the page title, plugin actions and the refresh control.
+	budget := d.ContentWidth - 142
+	for _, name := range []string{title, "回收站", "读取权限", "返回用量", "会话用量"} {
+		if name == "返回用量" && !fromUsage || name == "会话用量" && !usage {
+			continue
+		}
+		w, _ := c.MeasureText(0, ui.Span{Text: i18n.T(name), Font: c.Theme().Font, Size: 13})
+		budget -= w + 30
+	}
+	if fromUsage {
+		back := func() { d.Host.Back(false) }
+		if budget < 0 {
+			widgets.Quick(c, "prev", "返回用量", back)
+		} else {
+			widgets.Tip(c, widgets.Button(c, "返回用量", false, back), "返回刚才的位置   Esc")
+		}
 	}
 	switch {
-	case d.codexSelected():
-		widgets.Button(c, "迁移 Codex 会话", false, func() {
+	case move:
+		widgets.Button(c, title, false, func() {
 			book := d.Books.Data
 			d.planCodexMove(d.checkedSessions(book, d.BookRows(book)))
 		}).Disabled(d.Saving)
 	case len(d.MoveUndo) > 0:
-		widgets.Button(c, "撤销迁移", false, d.UndoCodexMove).Disabled(d.Saving)
+		widgets.Button(c, title, false, d.UndoCodexMove).Disabled(d.Saving)
 	default:
-		widgets.Tip(c, widgets.Action(c, "网关记录", d.GatewayRecording).Height(32).PaddingX(7), "设置网关会话正文的本机记录").Children(func() {
-			widgets.Label(c, "网关记录", 14, widgets.Body)
+		widgets.Tip(c, widgets.Action(c, title, d.GatewayRecording).Height(32).PaddingX(7), "设置网关会话正文的本机记录").Children(func() {
+			widgets.Label(c, title, 14, widgets.Body)
 		})
 	}
-	widgets.Button(c, "回收站", false, func() {
+	trash := func() {
 		d.BookSelection = nil
 		d.Host.Visit("Sessions", "回收站")
-	})
-	widgets.Button(c, "读取权限", false, func() { d.Host.Visit("Advanced", "会话权限") })
-	if !d.FromUsage() || d.Previous[len(d.Previous)-1].Tab != "会话" {
+	}
+	permissions := func() { d.Host.Visit("Advanced", "会话权限") }
+	if budget < 0 {
+		widgets.Quick(c, "trash", "回收站", trash)
+		widgets.Quick(c, "内容检查", "读取权限", permissions)
+	} else {
+		widgets.Button(c, "回收站", false, trash)
+		widgets.Button(c, "读取权限", false, permissions)
+	}
+	if usage {
 		widgets.Button(c, "会话用量", true, func() { d.Host.SelectTab("会话") })
 	}
 }
@@ -472,12 +503,12 @@ func (f retentionField) value() (int, error) {
 }
 
 func (f *retentionField) view(c *ui.Context) {
-	options := []widgets.NamedValue{{Value: "0", Name: fmt.Sprintf("默认 %d %s", f.defaultValue, f.unit)}, {Value: "-1", Name: "不限"}, {Value: "custom", Name: "自定义"}}
+	options := []widgets.NamedValue{{Value: "0", Name: i18n.F("默认 %d %s", f.defaultValue, i18n.T(f.unit))}, {Value: "-1", Name: "不限"}, {Value: "custom", Name: "自定义"}}
 	widgets.FormSection(c, f.title, "")
 	widgets.ChoiceTabs(c, f.title, f.mode, options, func(mode string) { f.mode = mode })
 	if f.mode == "custom" {
 		widgets.Row(c, 40).MarginTop(8).Gap(8).Children(func() {
-			widgets.Flex(ui.TextInput(c.Key(f.title), &f.custom).Label("网关会话"+f.title).Placeholder(fmt.Sprintf("1 至 %d", f.limit))).
+			widgets.Flex(ui.TextInput(c.Key(f.title), &f.custom).Label(i18n.T("网关会话"+f.title)).Placeholder(i18n.F("1 至 %d", f.limit))).
 				Height(36).PaddingX(10).Border(1, widgets.Line).Background(widgets.Soft).Radius(5)
 			widgets.Label(c, f.unit, 14, widgets.Body)
 		})

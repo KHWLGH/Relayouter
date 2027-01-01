@@ -16,6 +16,7 @@ import (
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // Mirror Magpie's serversSynced. An unreadable sync configuration is
@@ -55,7 +56,7 @@ func (lib *ResourceLibrary) idleRows(ctx context.Context) ([]Resource, string, e
 		if s, found := byName[row.Name]; found {
 			row.Note = fmt.Sprintf("已观察 %d 天，未发现调用", s.Days)
 			if !s.LastUsed.IsZero() {
-				row.Note = fmt.Sprintf("最近调用于 %s，已闲置 %d 天", s.LastUsed.Local().Format("2006-01-02"), s.Days)
+				row.Note = i18n.F("最近调用于 %s，已闲置 %d 天", s.LastUsed.Local().Format("2006-01-02"), s.Days)
 			}
 			rows = append(rows, row)
 		}

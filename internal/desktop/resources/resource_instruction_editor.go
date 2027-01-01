@@ -296,7 +296,7 @@ func (d *Library) instructionSet(lib *ResourceLibrary, v *library.InstructionsVi
 			ui.Column(c.Key("sub " + sub.Name)).FillWidth().Children(func() {
 				if set.Subs[i].Locked {
 					widgets.SectionLabel(c, sub.Name+"（已锁定）")
-					widgets.Paragraph(c, sub.Text)
+					widgets.RawParagraph(c, sub.Text)
 				} else {
 					widgets.Area(c, sub.Name, &sub.Text, 150)
 				}
@@ -382,7 +382,7 @@ func (d *Library) previewExternalSet(lib *ResourceLibrary, id string) {
 				widgets.Paragraph(c, widgets.Fallback(set.Text, "文件为空或无法读取"))
 				for _, sub := range set.Subs {
 					widgets.SectionLabel(c, sub.Name)
-					widgets.Paragraph(c, sub.Text)
+					widgets.RawParagraph(c, sub.Text)
 				}
 			})
 		}}, ctx.Err()

@@ -12,6 +12,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func (d *Manager) groupHistory(before groupSnapshot) (*core.Sheet, error) {
@@ -80,7 +81,7 @@ func groupVersionSummary(g provider.Group) string {
 	if len(g.Match) > 0 {
 		members += fmt.Sprintf(" + %d 个模式", len(g.Match))
 	}
-	return fmt.Sprintf("%s，%s，%d 条规则，%s", route, members, len(g.Rules), redact)
+	return i18n.F("%s，%s，%d 条规则，%s", route, members, len(g.Rules), redact)
 }
 
 func (d *Manager) restoreGroup(before groupSnapshot, versions []provider.GroupVersion, index int) *core.Sheet {

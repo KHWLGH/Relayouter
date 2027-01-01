@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type agentModel struct {
@@ -205,7 +206,7 @@ func (l *agentModelList) view(c *ui.Context) {
 	widgets.SheetSwitch(c, "自动显示新增的网关模型", !l.only, false, func(on bool) { l.only = !on })
 	widgets.Rule(c)
 	widgets.Row(c, 54).Gap(7).Children(func() {
-		search := widgets.Flex(widgets.SearchField(c, "搜索模型列表", &l.query, "搜索名称、ID、供应商或路由组")).Label("搜索模型列表")
+		search := widgets.Flex(widgets.SearchField(c, "搜索模型列表", &l.query, "搜索名称、ID、供应商或路由组")).Label(i18n.T("搜索模型列表"))
 		search.OnChange(l.filter)
 		if l.focusSearch || c.Shortcut(ui.Cmd, ui.KeyF) {
 			l.focusSearch = false
@@ -255,7 +256,7 @@ func (l *agentModelList) view(c *ui.Context) {
 				dragHandle(c, m.ID)
 			}
 			on := m.selected && !m.locked
-			ui.Checkbox(c.Key("选中"), &on, "").Label("列出 " + m.ID).Disabled(m.locked).OnChange(func() { l.selectModel(m, on) })
+			ui.Checkbox(c.Key("选中"), &on, "").Label(i18n.T("列出 " + m.ID)).Disabled(m.locked).OnChange(func() { l.selectModel(m, on) })
 			name := widgets.MagpieCaption(m.Name)
 			tip := name
 			if name != m.ID {
@@ -270,9 +271,9 @@ func (l *agentModelList) view(c *ui.Context) {
 					widgets.Icon(c, "路由组", 19, widgets.Body)
 				}
 				widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
-					widgets.Label(c, name, 14, widgets.Ink).FontWeight(600).TruncateMiddle()
+					widgets.RawLabel(c, name, 14, widgets.Ink).FontWeight(600).TruncateMiddle()
 					if name != m.ID {
-						widgets.Label(c, m.ID, 12, widgets.Body).TruncateMiddle()
+						widgets.RawLabel(c, m.ID, 12, widgets.Body).TruncateMiddle()
 					}
 				})
 				source := widgets.MagpieCaption(m.Note)

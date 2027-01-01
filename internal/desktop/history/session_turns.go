@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // A run after the prompt may contain progress, tool calls and their results.
@@ -66,7 +67,7 @@ func (g *turnSteps) detail() string {
 		n    int
 	}{{"进度", g.progress}, {"思考", g.thinking}, {"工具消息", g.tools}, {"其他", g.context}} {
 		if item.n > 0 {
-			parts = append(parts, fmt.Sprintf("%d 条%s", item.n, item.name))
+			parts = append(parts, i18n.F("%d 条%s", item.n, item.name))
 		}
 	}
 	return strings.Join(parts, "、")
@@ -143,7 +144,7 @@ func (r *transcriptList) stepBar(c *ui.Context, g *turnSteps) {
 	if g.open {
 		verb = "收起"
 	}
-	name := fmt.Sprintf("%s步骤 %d", verb, r.Entry.From+g.first+1)
+	name := i18n.F("%s步骤 %d", verb, r.Entry.From+g.first+1)
 	title := fmt.Sprintf("%d 个步骤", g.count())
 	detail := g.detail()
 	tip := verb + "本轮步骤\n" + detail

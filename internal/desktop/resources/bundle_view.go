@@ -8,6 +8,7 @@ import (
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // NativeCatalog belongs to a single library snapshot. Its rows share the
@@ -162,7 +163,14 @@ func (d *Library) bundleView(c *ui.Context, lib *ResourceLibrary, kind string) {
 				widgets.Button(c, "检查托管更新", false, check).Disabled(busy)
 			}
 		}
-		widgets.IconButton(c, "plus", "导入托管", kind != claudeKind && kind != piKind, func() { d.addBundle(lib, kind) }).Label("安装 " + kind).Disabled(busy)
+		add := func() { d.addBundle(lib, kind) }
+		label := i18n.F("安装 %s", i18n.T(kind))
+		heading, _ := c.MeasureText(0, ui.Span{Text: i18n.T(kind), Font: c.Theme().Font, Size: 18, Weight: 700})
+		if (kind == claudeKind || kind == piKind) && d.DetailWidth() < heading+256 {
+			widgets.Quick(c, "plus", "导入托管", add).Label(label).Disabled(busy)
+		} else {
+			widgets.IconButton(c, "plus", "导入托管", kind != claudeKind && kind != piKind, add).Label(label).Disabled(busy)
+		}
 		switch kind {
 		case claudeKind:
 			widgets.Button(c, "官方市场", true, func() { d.claudeMarket(lib) }).Disabled(busy)
@@ -180,10 +188,10 @@ func (d *Library) bundleView(c *ui.Context, lib *ResourceLibrary, kind string) {
 			return
 		}
 		if d.filteredView() {
-			widgets.Empty(c, "暂无匹配的"+kind)
+			widgets.Empty(c, i18n.F("暂无匹配的%s", i18n.T(kind)))
 			widgets.IconButton(c, "close", "清除筛选", false, func() { d.SetAgentFilter("") })
 		} else {
-			widgets.Empty(c, "暂无"+kind)
+			widgets.Empty(c, i18n.F("暂无%s", i18n.T(kind)))
 		}
 		return
 	}

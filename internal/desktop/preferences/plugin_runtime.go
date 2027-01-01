@@ -3,7 +3,6 @@ package preferences
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"reflect"
@@ -13,6 +12,7 @@ import (
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type pluginRuntimeSnapshot struct {
@@ -171,7 +171,7 @@ func pluginHookStatus(states map[string]plugin.GatewayState, spec string) string
 		"unauthorized": "未授权", "unavailable": "不可用", "invalid": "无效结果",
 		"timeout": "超时", "cancelled": "已取消", "error": "出错",
 	}[state.LastOutcome]
-	return fmt.Sprintf("调用 %d 次，失败 %d 次，最近结果为%s", state.Calls, state.Failures, widgets.Fallback(outcome, "未知"))
+	return i18n.F("调用 %d 次，失败 %d 次，最近结果为%s", state.Calls, state.Failures, i18n.T(widgets.Fallback(outcome, "未知")))
 }
 
 // Plugins returns the running host's original load results. Recheck the

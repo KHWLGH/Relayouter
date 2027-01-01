@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type assignment struct {
@@ -159,10 +160,10 @@ func quickTargets(agents []widgets.Item, room float32) []widgets.Item {
 
 func assignmentNote(kind string, r Resource, quick []widgets.Item) string {
 	if r.Note == "" && len(quick) > 0 && len(r.Agents) > 0 {
-		return fmt.Sprintf("已分配给 %d 个 Agent", len(r.Agents))
+		return i18n.F("已分配给 %d 个 Agent", len(r.Agents))
 	}
 	if kind == "指令集" || r.Note == "" {
-		return widgets.Fallback(strings.Join(r.Agents, "、"), "未分配")
+		return widgets.Fallback(strings.Join(r.Agents, "、"), i18n.T("未分配"))
 	}
 	var others []string
 	for _, id := range r.Agents {
@@ -173,14 +174,14 @@ func assignmentNote(kind string, r Resource, quick []widgets.Item) string {
 	if len(others) == 0 && len(quick) > 0 {
 		return r.Note
 	}
-	return widgets.Fallback(strings.Join(others, "、"), "未分配") + "   /   " + r.Note
+	return widgets.Fallback(strings.Join(others, "、"), i18n.T("未分配")) + "   /   " + r.Note
 }
 
 func (d *Library) quickAssignment(c *ui.Context, kind string, r Resource, agent widgets.Item, icon string, peers []string) {
 	on := slices.Contains(r.Agents, agent.ID) || slices.ContainsFunc(peers, func(id string) bool { return slices.Contains(r.Agents, id) })
-	label := "将 " + r.Name + " 分配给 " + agent.Name
+	label := i18n.F("将 %s 分配给 %s", r.Name, agent.Name)
 	if on {
-		label = "从 " + agent.Name + " 取消分配 " + r.Name
+		label = i18n.F("从 %s 取消分配 %s", agent.Name, r.Name)
 	}
 	button := widgets.Action(c, label, func() {
 		d.Host.Change("已更新 "+agent.Name+" 的"+kind, func() error {
@@ -270,7 +271,7 @@ func (d *Library) assignmentSheet(lib *ResourceLibrary, kind string, r Resource)
 		selected := chosenAgents(options)
 		changed := !sameAgents(selected, r.Agents)
 		if r.Note != "" && kind != "指令集" {
-			widgets.Paragraph(c, r.Note)
+			widgets.RawParagraph(c, r.Note)
 		}
 		if !changed && (kind == "技能" || kind == "MCP 服务" || kind == "插件" || kind == "指令集") {
 			label, note := "禁用", "暂停使用并保留分配"
@@ -431,8 +432,8 @@ func (d *Library) projectSheet(lib *ResourceLibrary, p *library.Project, search 
 		})
 		widgets.SectionLabel(c, "资源分配")
 		widgets.Row(c, 46).Gap(8).Children(func() {
-			widgets.Flex(widgets.SearchField(c, "筛选项目资源", &search.query, "搜索名称、说明或 Agent")).Label("筛选项目资源")
-			ui.Checkbox(c, &search.assigned, "已配置")
+			widgets.Flex(widgets.SearchField(c, "筛选项目资源", &search.query, "搜索名称、说明或 Agent")).Label(i18n.T("筛选项目资源"))
+			ui.Checkbox(c, &search.assigned, i18n.T("已配置"))
 			widgets.Button(c, "批量分配", false, func() { d.projectBatch(lib, p, done) }).Disabled(len(lib.projectBatchKinds()) == 0)
 		})
 		found := false

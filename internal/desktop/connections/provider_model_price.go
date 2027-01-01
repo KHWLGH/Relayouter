@@ -17,6 +17,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // A blank field uses the vendor's list. Removing the whole override can
@@ -172,7 +173,7 @@ func (v *modelRates) draw(c *ui.Context, prefix string, hints modelRates, hour b
 			for j := i; j < min(i+2, len(labels)); j++ {
 				title := prefix + labels[j] + "单价"
 				widgets.Label(c, labels[j], 13, widgets.Body).Width(72)
-				widgets.Flex(widgets.SearchField(c, title, &v[j], hints[j])).Label(title)
+				widgets.Flex(widgets.SearchField(c, title, &v[j], hints[j])).Label(i18n.T(title))
 			}
 		})
 	}
@@ -208,17 +209,17 @@ func (d *Manager) modelPrice(p ProviderInfo, m widgets.Item) {
 			widgets.Row(c, 34).Gap(8).Children(func() {
 				widgets.Tip(c, widgets.Flex(widgets.Heading(c, m.ID)), ref)
 				if info.custom {
-					ui.Checkbox(c, &restore, "恢复默认价格").Label("恢复默认价格")
+					ui.Checkbox(c, &restore, i18n.T("恢复默认价格")).Label(i18n.T("恢复默认价格"))
 				}
 			})
 			widgets.KeyValue(c, "美元 / 百万 Token", p.Name)
 			if !restore {
 				fields.base.draw(c, "", hints.base, hour)
-				widgets.Checked(c, "自定义长上下文阶梯价", &tiered).MarginTop(10).Label("长上下文阶梯价")
+				widgets.Checked(c, "自定义长上下文阶梯价", &tiered).MarginTop(10).Label(i18n.T("长上下文阶梯价"))
 				if tiered {
 					widgets.Row(c, 42).Gap(10).Children(func() {
 						widgets.Label(c, "总输入超过", 13, widgets.Body)
-						widgets.Flex(widgets.SearchField(c, "阶梯阈值", &fields.above, widgets.Fallback(hints.above, "例如 128k"))).Label("阶梯阈值")
+						widgets.Flex(widgets.SearchField(c, "阶梯阈值", &fields.above, widgets.Fallback(hints.above, "例如 128k"))).Label(i18n.T("阶梯阈值"))
 						widgets.Label(c, "Token", 13, widgets.Body)
 					})
 					fields.long.draw(c, "长上下文", hints.long, hour)

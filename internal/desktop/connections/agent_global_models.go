@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type globalAgentModel struct {
@@ -210,7 +211,7 @@ func (l *globalAgentModels) sheet(detect detectAgents) *core.Sheet {
 			providerHint(c, "从所有 Agent 的模型列表中隐藏，保留按 ID 调用和路由组转发。正在使用的模型会保留。")
 		}
 		widgets.Row(c, 48).Gap(6).Children(func() {
-			search := widgets.Flex(widgets.SearchField(c, "搜索全局模型", &l.query, "搜索模型、供应商或 Agent")).Label("搜索全局模型")
+			search := widgets.Flex(widgets.SearchField(c, "搜索全局模型", &l.query, "搜索模型、供应商或 Agent")).Label(i18n.T("搜索全局模型"))
 			search.OnChange(l.filter)
 			if l.focus || c.Shortcut(ui.Cmd, ui.KeyF) {
 				l.focus = false
@@ -252,7 +253,7 @@ func (l *globalAgentModels) row(c *ui.Context, m globalAgentModel) {
 	locked := m.usedBy != ""
 	widgets.Row(c.Key(m.ID), 53).Gap(7).PaddingX(2).Children(func() {
 		on := l.selected[m.ID]
-		ui.Checkbox(c.Key("选择"), &on, "").Disabled(locked).Label("选择全局模型 " + m.ID).OnChange(func() { l.choose(m, on) })
+		ui.Checkbox(c.Key("选择"), &on, "").Disabled(locked).Label(i18n.T("选择全局模型 " + m.ID)).OnChange(func() { l.choose(m, on) })
 		hint := m.Name + "\n" + m.ID + "\n" + m.Note
 		if locked {
 			hint += "\n" + m.usedBy + " 正在使用"
@@ -260,8 +261,8 @@ func (l *globalAgentModels) row(c *ui.Context, m globalAgentModel) {
 		widgets.Tip(c, widgets.Flex(widgets.TextAction(c, "切换全局模型 "+m.ID, func() { l.choose(m, !on) })).Height(48).Gap(7).Disabled(locked), hint).Children(func() {
 			widgets.Brand(c, m.provider, m.icon, 21)
 			widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
-				widgets.Label(c, m.Name, 14, widgets.Ink).FontWeight(600).TruncateMiddle()
-				widgets.Label(c, m.ID, 12, widgets.Body).TruncateMiddle()
+				widgets.RawLabel(c, m.Name, 14, widgets.Ink).FontWeight(600).TruncateMiddle()
+				widgets.RawLabel(c, m.ID, 12, widgets.Body).TruncateMiddle()
 			})
 			label := m.Note
 			if locked {

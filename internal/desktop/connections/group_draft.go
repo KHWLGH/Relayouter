@@ -18,6 +18,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/modelchoices"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 )
 
@@ -112,7 +113,7 @@ func (d *Manager) groupDraftSheet(cat *ProviderCatalog, id, title string, target
 			c.After(100 * time.Millisecond)
 		}
 	}, Apply: func(ctx context.Context) (string, error) {
-		ask := provider.DraftAsk{Text: strings.TrimSpace(text), Lang: "zh", Zone: provider.LocalZone()}
+		ask := provider.DraftAsk{Text: strings.TrimSpace(text), Lang: i18n.Lang(), Zone: provider.LocalZone()}
 		if ask.Text == "" {
 			return "", errors.New("请描述使用场景、成员偏好或需要修改的规则")
 		}

@@ -15,6 +15,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"golang.org/x/net/http/httpguts"
 )
 
@@ -81,7 +82,7 @@ func (rows *serverFields) edit(c *ui.Context, kind string) {
 			widgets.Quick(c, "trash", "移除"+label, func() { field.remove = true }).MarginBottom(5)
 		})
 		if field.original != "" && field.replacement == "" {
-			ui.Checkbox(c.Key(label+"clear"), &field.clear, "设为空值").Label(label + "设为空值").MarginTop(6)
+			ui.Checkbox(c.Key(label+"clear"), &field.clear, i18n.T("设为空值")).Label(i18n.T(label + "设为空值")).MarginTop(6)
 		}
 	}
 	widgets.IconButton(c, "plus", "添加"+kind, false, func() {

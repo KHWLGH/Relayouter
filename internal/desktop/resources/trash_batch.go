@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func (d *Library) trashBar(c *ui.Context, lib *ResourceLibrary, shown []Resource) {
@@ -150,7 +151,7 @@ func (d *Library) confirmTrashSelection(lib *ResourceLibrary, rows []Resource, r
 	}, Progress: review.Progress("正在"+verb+"资源", len(rows)), Apply: func(ctx context.Context) (string, error) {
 		var err error
 		out, err = lib.processTrash(ctx, rows, restore, withProjects, &review)
-		return fmt.Sprintf("已%s %d / %d 项", verb, out.done, len(rows)), err
+		return i18n.F("已%s %d / %d 项", i18n.T(verb), out.done, len(rows)), err
 	}, Success: func(message string) {
 		if len(out.issues) == 0 {
 			d.Tell(message)

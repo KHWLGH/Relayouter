@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/allowance"
 	"github.com/yetone/magpie/relayouter/internal/clientprefs"
 	"github.com/yetone/magpie/relayouter/internal/desktop/quota"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func (d *desktop) loadTrayPreferences(s *clientprefs.Display) {
@@ -60,6 +61,7 @@ func (d *desktop) scheduleTrayRefresh() {
 func (d *desktop) trayReading(q provider.SubscriptionQuota) (string, float64, string) {
 	q.Windows = allowance.SelectTrayWindows(q, allowance.TrayChoices(q), d.TrayPrefs.Windows[q.Provider])
 	value, share, tip := d.QuotaReading(q)
+	value = i18n.T(value)
 	if d.TrayPrefs.Pace && share >= 0 && len(q.Windows) > 0 {
 		now := time.Now()
 		read := now
@@ -68,7 +70,7 @@ func (d *desktop) trayReading(q provider.SubscriptionQuota) (string, float64, st
 		}
 		if pace, ok := q.Windows[0].Pace(read, now); ok {
 			value += fmt.Sprintf("  %+.0f%%", pace)
-			tip += fmt.Sprintf("\n相对匀速消耗  %+.1f 个百分点", pace)
+			tip += "\n" + i18n.F("相对匀速消耗  %+.1f 个百分点", pace)
 		}
 	}
 	return value, share, tip
@@ -81,7 +83,7 @@ func (d *desktop) QuotaChanged() {
 	if d.trayPanel != nil {
 		d.trayPanel.Invalidate()
 	}
-	tip, number := "Relayouter  "+d.GatewayStatus(), ""
+	tip, number := "Relayouter  "+i18n.T(d.GatewayStatus()), ""
 	if len(d.TrayPrefs.Picks) > 0 {
 		cards := allowance.PickTrayCards(d.TrayCards(d.TrayPrefs.Hidden), d.TrayPrefs.Picks)
 		scope := "剩余"
@@ -93,7 +95,7 @@ func (d *desktop) QuotaChanged() {
 			if i == 0 && share >= 0 && !d.TrayPrefs.HideNumber {
 				number = fmt.Sprint(int(math.Round(share)))
 			}
-			tip += "\n" + d.CardName(q) + "  " + scope + " " + value
+			tip += "\n" + d.CardName(q) + "  " + i18n.T(scope) + " " + value
 		}
 	}
 	if tip != d.trayTip {

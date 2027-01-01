@@ -12,6 +12,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 )
 
@@ -69,7 +70,7 @@ func readerSize(n int64) string {
 
 func readerProgress(s pii.Status) string {
 	if s.Total > 0 {
-		return fmt.Sprintf("正在下载 %.0f%%", float64(s.Done)*100/float64(s.Total))
+		return i18n.F("正在下载 %.0f%%", float64(s.Done)*100/float64(s.Total))
 	}
 	return "正在下载"
 }

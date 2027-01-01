@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 )
 
@@ -244,7 +245,7 @@ func (d *Manager) providerIconSourceField(c *ui.Context, sheet *core.Sheet, edit
 			start()
 		}).Disabled(v.pending != nil), "从当前 API 地址查找网站图标，仅使用公网主机名和端口")
 		input := widgets.Flex(widgets.SearchField(c, "图标网址", &v.address, "网站或图片地址，如 example.com"))
-		input.Label("网站或图片地址").OnSubmit(preview).OnChange(func() {
+		input.Label(i18n.T("网站或图片地址")).OnSubmit(preview).OnChange(func() {
 			v.stopLookup()
 			sheet.Issue = ""
 		})
@@ -271,7 +272,7 @@ func (d *Manager) providerIconSourceField(c *ui.Context, sheet *core.Sheet, edit
 }
 
 func (v *providerIconDraft) catalog(c *ui.Context, sheet *core.Sheet) {
-	widgets.SearchField(c, "搜索内置图标", &v.query, "按品牌名称搜索图标").Label("搜索内置图标")
+	widgets.SearchField(c, "搜索内置图标", &v.query, "按品牌名称搜索图标").Label(i18n.T("搜索内置图标"))
 	var matches []string
 	for _, icon := range v.choices {
 		if widgets.Matches(v.query, icon) {

@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 	"github.com/yetone/magpie/relayouter/internal/magpieapi"
 	"github.com/yetone/magpie/relayouter/internal/sessionstats"
 )
@@ -54,10 +55,10 @@ func (d *Browser) TrashKeys(c *ui.Context) bool {
 
 func trashSource(s sessions.Trashed) string {
 	if s.Gateway {
-		return "网关记录"
+		return i18n.T("网关记录")
 	}
 	if s.Forgot {
-		return "已从列表移除"
+		return i18n.T("已从列表移除")
 	}
 	if s.Cwd != "" {
 		return sessionstats.PlaceName(s.Cwd)
@@ -137,7 +138,7 @@ func (d *Browser) TrashView(c *ui.Context, rows *[]sessions.Trashed) {
 	}
 	compact := d.ContentWidth > 0 && d.ContentWidth < 530
 	search := func() {
-		field := widgets.Flex(widgets.SearchField(c, "搜索已删除会话", &t.query, "搜索标题、项目或会话 ID")).Label("搜索已删除会话")
+		field := widgets.Flex(widgets.SearchField(c, "搜索已删除会话", &t.query, "搜索标题、项目或会话 ID")).Label(i18n.T("搜索已删除会话"))
 		if t.focus {
 			t.focus = false
 			field.Focus()
@@ -190,7 +191,7 @@ func (d *Browser) TrashView(c *ui.Context, rows *[]sessions.Trashed) {
 				t.sel.Pick(s.Key, !t.sel.Has(s.Key), item.ClickModifiers()&ui.Shift != 0)
 			}).Height(58).PaddingX(4).Children(func() {
 				widgets.Flex(ui.Column(c)).Gap(6).Children(func() {
-					widgets.Tip(c, widgets.Label(c, name, 15, widgets.Ink).FontWeight(640), name)
+					widgets.RawTip(c, widgets.RawLabel(c, name, 15, widgets.Ink).FontWeight(640), name)
 					widgets.Row(c, 18).Gap(8).Children(func() {
 						widgets.Tip(c, widgets.Flex(widgets.Label(c, info, 13, widgets.Body)), strings.TrimSpace(info+"\n"+deleted+"\n"+s.Cwd))
 						if deleted != "" {

@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // The market belongs to its sheet. Only an explicit visit reads the
@@ -33,6 +34,7 @@ type pluginMarket struct {
 }
 
 type marketSnapshot struct {
+	lang                      string
 	source, hits              *marketResults
 	installed                 *marketInstalls
 	query, kind, scope, order string
@@ -40,6 +42,7 @@ type marketSnapshot struct {
 
 type marketItem struct {
 	spec, title, source, kind string
+	summaries                 map[string]string
 	summary, keywords, owner  string
 	icon, replaces            string
 	providers                 []string
@@ -106,8 +109,8 @@ func marketKind(kind string) string {
 	return widgets.Fallback(kind, "provider")
 }
 
-func marketSummary(summary map[string]string) string {
-	return widgets.Fallback(summary["zh"], widgets.Fallback(summary["zh-CN"], summary["en"]))
+func (p *marketItem) localSummary() string {
+	return i18n.Localized(p.summaries, widgets.Fallback(p.summary, p.npm.Description))
 }
 
 func readMarket(ctx context.Context, refresh bool) (*marketResults, error) {
@@ -135,7 +138,7 @@ func readMarket(ctx context.Context, refresh bool) (*marketResults, error) {
 		npm := known[l.Package]
 		results.items = append(results.items, marketItem{
 			spec: l.Package, title: l.Name, source: source, kind: marketKind(l.Kind),
-			summary: marketSummary(l.Summary), keywords: strings.Join(l.Providers, " ") + " " + l.Replaces,
+			summaries: l.Summary, keywords: strings.Join(l.Providers, " ") + " " + l.Replaces,
 			icon: pluginIcon(l.Icon, npm.Icon), npm: npm, replaces: l.Replaces, providers: l.Providers,
 		})
 	}
@@ -159,7 +162,7 @@ func readGitHubMarket(ctx context.Context, refresh bool) (*marketResults, error)
 		}
 		results.items = append(results.items, marketItem{
 			spec: r.Spec, title: widgets.Fallback(r.Name, r.Repo), source: "GitHub", kind: marketKind(r.Kind),
-			summary: marketSummary(r.Summary), keywords: r.Package, owner: r.Owner,
+			summaries: r.Summary, keywords: r.Package, owner: r.Owner,
 			icon: pluginIcon(r.Icon), stars: r.Stars, pushed: r.Pushed,
 			npm: plugin.NPM{Version: r.Version, Description: r.Description, Repository: r.Repo,
 				License: widgets.Fallback(r.License, r.PkgLicense), BanRisk: r.BanRisk},
@@ -410,19 +413,20 @@ func (m *pluginMarket) body(c *ui.Context) {
 }
 
 func (m *pluginMarket) picker(c *ui.Context, label string, value *string, choices []widgets.NamedValue) {
-	b := ui.ButtonBase(c.Key(label)).Label(label).Cursor(ui.CursorPointer).Height(28).Gap(4).PaddingX(5).Radius(5).Shrink(0)
+	b := ui.ButtonBase(c.Key(label)).Label(i18n.T(label)).Cursor(ui.CursorPointer).Height(28).Gap(4).PaddingX(5).Radius(5).MinWidth(0).Shrink(1)
 	if b.Hovered() || *value != "" {
 		b.Background(widgets.Shade)
 	}
 	b.PopoverMenuButton(func(menu *ui.Menu) {
 		for _, option := range choices {
-			if menu.Item(option.Name).ID(option.Name).Checked(option.Value == *value).Chosen() {
+			if menu.Item(i18n.T(option.Name)).ID(option.Name).Checked(option.Value == *value).Chosen() {
 				*value = option.Value
 				m.list.ScrollTo(0, ui.Start)
 			}
 		}
 	}).Children(func() {
-		widgets.Label(c, widgets.NameOf(choices, *value), 13, widgets.Ink)
+		name := widgets.NameOf(choices, *value)
+		widgets.Tip(c, widgets.Label(c, name, 13, widgets.Ink).MinWidth(0).Shrink(1), name)
 		ui.Icon(c, widgets.DownIcon).Size(14, 14).TextColor(widgets.Body)
 	})
 }
@@ -436,6 +440,7 @@ func (m *pluginMarket) queryChanged() {
 // scroll/hover frames until a load, local install or filter changes it.
 func (m *pluginMarket) visibleItems() []*marketItem {
 	key := marketSnapshot{
+		lang:   i18n.Lang(),
 		source: m.source().Data, hits: m.hits.Data, installed: m.installed.Data,
 		query: m.query, kind: m.kind, scope: m.scope, order: m.order,
 	}
@@ -458,7 +463,7 @@ func (m *pluginMarket) filtered() []*marketItem {
 			if m.kind != "" && p.kind != m.kind || query == "" && p.source == "作者发布" {
 				continue
 			}
-			if !widgets.Matches(query, p.title, p.spec, p.summary, p.keywords, p.owner, p.npm.Description, p.npm.Publisher, p.npm.Repository, widgets.NameOf(marketKinds, p.kind)) {
+			if query != "" && !widgets.Matches(query, p.title, p.spec, p.localSummary(), p.keywords, p.owner, p.npm.Description, p.npm.Publisher, p.npm.Repository, i18n.T(widgets.NameOf(marketKinds, p.kind))) {
 				continue
 			}
 			if _, ok := seen[p.spec]; !ok {
@@ -539,7 +544,7 @@ func (m *pluginMarket) row(c *ui.Context, p marketItem) {
 		pluginMark(c, widgets.Fallback(local.icon, p.icon), marketIcons[p.kind])
 		widgets.Flex(ui.Column(c)).Gap(4).Children(func() {
 			widgets.Row(c, 22).Gap(8).Children(func() {
-				widgets.Tip(c, widgets.Flex(widgets.Label(c, title, 15, widgets.Ink)).FontWeight(650), title)
+				widgets.RawTip(c, widgets.Flex(widgets.RawLabel(c, title, 15, widgets.Ink)).FontWeight(650), title)
 				if status != "" {
 					if badge {
 						ui.Box(c).Height(21).PaddingX(7).Radius(5).Background(widgets.Soft).Center().Children(func() {
@@ -550,23 +555,30 @@ func (m *pluginMarket) row(c *ui.Context, p marketItem) {
 					}
 				}
 			})
-			if summary := widgets.Fallback(p.summary, p.npm.Description); summary != "" {
-				widgets.Tip(c, widgets.Label(c, summary, 13, widgets.Body).FillWidth(), summary)
+			if summary := p.localSummary(); summary != "" {
+				widgets.RawTip(c, widgets.RawLabel(c, summary, 13, widgets.Body).FillWidth(), summary)
 			}
-			source := p.source
-			if p.owner != "" {
-				source += "（" + p.owner + "）"
-			} else if title != p.spec {
-				source += "（" + p.spec + "）"
+			source := i18n.T(p.source)
+			name := p.owner
+			if name == "" && title != p.spec {
+				name = p.spec
+			}
+			if name != "" {
+				switch i18n.Lang() {
+				case "zh", "zh-TW", "ja":
+					source += "（" + name + "）"
+				default:
+					source += " (" + name + ")"
+				}
 			}
 			widgets.Row(c, 18).Gap(8).Children(func() {
 				widgets.Label(c, widgets.NameOf(marketKinds, p.kind), 12, widgets.Body).Shrink(0)
-				widgets.Tip(c, widgets.Flex(widgets.Label(c, source, 12, widgets.Body)), source)
+				widgets.RawTip(c, widgets.Flex(widgets.RawLabel(c, source, 12, widgets.Body)), source)
 				stat := ""
 				if p.source == "GitHub" {
 					stat = widgets.Number(p.stars) + " Stars"
 				} else if p.npm.Weekly > 0 {
-					stat = "周下载 " + widgets.Number(p.npm.Weekly)
+					stat = i18n.T("周下载") + " " + widgets.Number(p.npm.Weekly)
 				}
 				if stat != "" {
 					widgets.Tip(c, widgets.Label(c, stat, 12, widgets.Body).MaxWidthPercent(45).Shrink(0), stat)

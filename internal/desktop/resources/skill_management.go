@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func (lib *ResourceLibrary) skillCatalog(ctx context.Context) (*library.Library, error) {
@@ -72,7 +73,7 @@ func (d *Library) skillManagement(lib *ResourceLibrary) {
 		skip := assignments(lib.agentsFor("技能"), saved.FoundSkip)
 		skipped := len(saved.FoundSkip)
 		return &core.Sheet{Title: "技能管理", Body: func(c *ui.Context) {
-			widgets.LinkRow(c, "自动更新", fmt.Sprintf("%s  %d 个 GitHub / Git 技能", widgets.EnabledText(auto), len(remote)), func() {
+			widgets.LinkRow(c, "自动更新", i18n.F("%s  %d 个 GitHub / Git 技能", widgets.EnabledText(auto), len(remote)), func() {
 				d.autoUpdateSkills(lib, auto, remote)
 			})
 			widgets.LinkRow(c, "同步与路由", "分配方式、同名冲突与技能入口", func() { d.skillRouting(lib, saved) })
@@ -270,7 +271,7 @@ func skillOperationResult(action string, names []string, res *library.Result, er
 	handled := make(map[string]bool)
 	add := func(label string, items []string) {
 		if len(items) > 0 {
-			lines = append(lines, fmt.Sprintf("%s %d 项　%s", label, len(items), strings.Join(items, "、")))
+			lines = append(lines, i18n.F("%s %d 项　%s", i18n.T(label), len(items), strings.Join(items, "、")))
 			for _, name := range items {
 				handled[name] = true
 			}

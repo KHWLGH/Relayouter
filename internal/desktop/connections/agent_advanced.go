@@ -176,9 +176,10 @@ func (a AgentInfo) readAdvanced(ctx context.Context) (*[]agentSetting, error) {
 		if !f.Own || f.CLI || f.Wire || f.Setting == nil || f.Setting.Type != "text" || f.Get == nil || f.Set == nil {
 			continue
 		}
-		name := widgets.MagpieCaption(widgets.Fallback(f.Setting.Labels["zh"], widgets.Fallback(f.Label, f.Key)))
+		name := widgets.MagpieCaption(pluginText(f.Setting.Labels, widgets.Fallback(f.Label, f.Key)))
+		hint := pluginText(f.Setting.Hints, widgets.Fallback(f.Setting.Hint, f.Setting.DefaultText()))
 		value := f.Get()
-		rows = append(rows, agentSetting{name: name, value: value, hint: widgets.Fallback(f.Setting.DefaultText(), "默认"), write: func(v string) error {
+		rows = append(rows, agentSetting{name: name, value: value, hint: widgets.Fallback(hint, "默认"), write: func(v string) error {
 			current, err := a.liveAgent()
 			if err != nil {
 				return err

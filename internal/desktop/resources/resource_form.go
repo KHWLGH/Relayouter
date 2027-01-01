@@ -8,6 +8,7 @@ import (
 
 	"github.com/yetone/magpie/internal/capre"
 	"github.com/yetone/magpie/internal/library"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 // Mirror library.checkName while editing. The library validates again at
@@ -58,7 +59,7 @@ func serverConnectionNote(s *library.Server) string {
 	if s.Transport == "stdio" {
 		return fmt.Sprintf("本机命令，%d 个参数，%d 个环境变量", len(s.Args), len(s.Env))
 	}
-	return fmt.Sprintf("%s 连接，%d 个请求头，%d 个附加账号", strings.ToUpper(s.Transport), len(s.Headers), len(s.Accounts))
+	return i18n.F("%s 连接，%d 个请求头，%d 个附加账号", strings.ToUpper(s.Transport), len(s.Headers), len(s.Accounts))
 }
 
 func serverState(s *library.Server) string {

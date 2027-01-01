@@ -19,6 +19,7 @@ import (
 	"github.com/yetone/magpie/internal/skillscan"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func (d *Library) OpenResourceImport(lib *ResourceLibrary, kind string) {
@@ -59,7 +60,7 @@ func (d *Library) importSource(lib *ResourceLibrary, kind, project string, done 
 		if kind == "技能" {
 			widgets.LinkRow(c, "技能市场", "推荐技能、skills.sh 和 GitHub 仓库", func() { d.openMarket(lib, kind, project, done) })
 		}
-		widgets.Input(c, kind+"来源", "GitHub、Git 仓库地址或本机路径", &input).Label("输入资源来源")
+		widgets.Input(c, kind+"来源", "GitHub、Git 仓库地址或本机路径", &input).Label(i18n.T("输入资源来源"))
 		widgets.Row(c, 54).Gap(8).Children(func() {
 			widgets.IconButton(c, "folder", "选择目录", false, func() { browse(true) })
 			if kind == "子 Agent" {

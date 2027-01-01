@@ -23,6 +23,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/clientprefs"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type Configuration struct {
@@ -49,6 +50,7 @@ type extension struct {
 	parts                       []pluginrt.Part
 	settings, opens             string
 	pageTitle, issue            string
+	pageTitles                  map[string]string
 	searchTitles, moved         []string
 	advisory, lastError         string
 	flagged                     bool
@@ -136,7 +138,7 @@ func (d *Editor) settingRow(c *ui.Context, field Preference, width float32) {
 		return
 	}
 	if face, ok := field.Inline.(*fonts.Face); ok {
-		d.fontRow(c.Key(field.Key), field, face)
+		d.fontRow(c.Key(field.Key), field, face, width)
 		return
 	}
 	if limit, ok := alertLimits[field.Key]; ok {
@@ -208,6 +210,26 @@ func saveSetting(key string, old any, value json.RawMessage) error {
 	return err
 }
 
+// The same Chinese label means "Off" for a value and "Close" for a
+// command. Keep the stored options independent of the current language.
+func settingDisplayValue(value string) string {
+	if value == "关闭" && i18n.Lang() != "zh" {
+		return i18n.T("关")
+	}
+	return value
+}
+
+// Leave a common label column for font and option pickers in narrow
+// translated settings panes. Account for the scroll gutter and the gap.
+func settingPickerWidth(width, labelWidth float32) float32 {
+	space := width - 2*widgets.SettingInset
+	available := space - labelWidth - 10
+	if i18n.Lang() != "zh" && i18n.Lang() != "zh-TW" {
+		available = min(available-14, space*.56)
+	}
+	return max(112, min(widgets.SettingControlWidth, available))
+}
+
 func (d *Editor) inlineSetting(c *ui.Context, f Preference, width float32) {
 	if enabled, ok := f.Inline.(bool); ok {
 		widgets.SwitchRow(c, f.Title, enabled, d.Saving || d.Settings.Busy, func(next bool) {
@@ -219,6 +241,10 @@ func (d *Editor) inlineSetting(c *ui.Context, f Preference, width float32) {
 		tip := f.Key
 		if f.Key == "quotaEvery" {
 			tip = "按间隔向供应商查询额度，托盘与提醒共用读数"
+		} else if f.Key == "lang" {
+			tip = "界面语言仅在 Relayouter 中生效。"
+		} else if i18n.Lang() != "zh" {
+			tip = i18n.T(f.Title)
 		}
 		widgets.Tip(c, widgets.Flex(widgets.Label(c, f.Title, 14, widgets.Ink)), tip)
 		if (f.Key == "quotaEvery" || f.Key == "claudeReads") && d.settingString("quotaReads") == "asked" {
@@ -229,6 +255,15 @@ func (d *Editor) inlineSetting(c *ui.Context, f Preference, width float32) {
 		if len(options) == 0 {
 			options = settingOptions(f.Key)
 		}
+		if i18n.Lang() != "zh" {
+			for i, option := range options {
+				if option.Name == "关闭" {
+					options = slices.Clone(options)
+					options[i].Name = settingDisplayValue(option.Name)
+					break
+				}
+			}
+		}
 		choose := func(value string) { d.chooseSetting(f, value) }
 		current := fmt.Sprint(f.Inline)
 		if f.Key == "totalCurrency" {
@@ -237,15 +272,15 @@ func (d *Editor) inlineSetting(c *ui.Context, f Preference, width float32) {
 			cost := settings.Settings{Currency: d.settingString("currency"), TotalCurrency: current}
 			current = cost.TotalCostIn()
 			if cost.Currency != settings.CurrencyByProvider {
-				text := "跟随费用货币（" + widgets.NameOf(options, current) + "）"
-				widgets.Tip(c, widgets.Label(c, text, 13, widgets.Body), "将「费用货币」设为「跟随供应商」后可单独选择")
+				text := i18n.F("跟随费用货币（%s）", i18n.T(widgets.NameOf(options, current)))
+				hint := i18n.T("将「费用货币」设为「跟随供应商」后可单独选择")
+				widgets.Tip(c, widgets.Label(c, text, 13, widgets.Body).MaxWidthPercent(55), text+"\n"+hint)
 				return
 			}
 		}
 		busy := d.Saving || d.Settings.Busy
-		labelWidth, _ := c.MeasureText(0, ui.Span{Text: f.Title, Size: 14, Font: c.Theme().Font})
-		available := width - 2*widgets.SettingInset - labelWidth - 10
-		widgets.SettingChoice(c, f.Title, current, options, busy, available, choose)
+		labelWidth, _ := c.MeasureText(0, ui.Span{Text: i18n.T(f.Title), Size: 14, Font: c.Theme().Font})
+		widgets.SettingChoice(c, f.Title, current, options, busy, settingPickerWidth(width, labelWidth), choose)
 	})
 	widgets.Rule(c)
 }
