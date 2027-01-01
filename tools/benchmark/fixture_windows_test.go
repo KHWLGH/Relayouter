@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	_ "time/tzdata" // Windows test runners may not have an IANA time zone database.
 )
 
 func TestStartupTodayRows(t *testing.T) {
