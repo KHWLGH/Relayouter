@@ -25,20 +25,29 @@ Relayouter 0.1.0 includes the [Magpie](https://github.com/yetone/magpie) v0.1.81
   <img src="docs/screenshots/overview-light.png" width="100%" alt="Hourly token usage today and yesterday, usage by model, and remaining account quotas" />
 </picture>
 
+## Native windows and local history
+
+[MyGo](https://github.com/egoist/mygo) renders the main window and tray panel on the GPU. Web plugins load WebView2 on demand. Preview usage during an import. Once the local SQLite index is ready, press `Ctrl+G` in Requests to jump to a page with your filters intact.
+
+We compared the 0.1.0 release candidate with Magpie v0.1.8124 on one Windows x64 PC using 10,000 synthetic requests. Across three rounds, Relayouter reduced the median wait for the usage preview by about **54%** and the average private working set by about **42%** against default Magpie.
+
+| Measurement | Relayouter | Magpie default |
+| --- | ---: | ---: |
+| Launch to first Usage count match | **0.63 s** | 1.37 s |
+| Click to Requests screen match | **33 ms** | 228 ms |
+| Mean private working set across tray, open, hide, and restore | **51.9 MiB** | 88.9 MiB |
+
+[Full results and methodology](docs/PERFORMANCE.en.md) include initial indexing and Magpie lightweight. The screen observer compares pixels. Indexing can continue after the preview appears.
+
 ## Everyday tasks
 
 - **[Switch from the tray](docs/ROUTING.en.md#switch-models-from-the-tray)**. Pick a client, change its model or reasoning effort, and check quotas. Routing groups can fall back to another model when you hit a rate limit.
 - **[Find slow requests](docs/ACTIVITY.en.md#find-slow-requests)**. Filter by time to first token or measured output speed. Check which model answered and what happened on each attempt.
 - **[Review usage and costs](docs/ACTIVITY.en.md)**. Break down usage by client, model, or provider. With your permission, Relayouter can include direct requests from local sessions.
 - **[Continue a conversation](docs/ACTIVITY.en.md#continue-in-another-client)**. Search local messages, export Markdown, or pick up the conversation in another supported client.
+- **[Organize local resources](docs/WORKSPACE.en.md)**. Assign skills, instructions, and MCP servers by project or client.
 
-## Native windows and local history
-
-[MyGo](https://github.com/egoist/mygo) renders the main window and tray panel on the GPU. Web plugins load WebView2 on demand. Preview usage during large imports, then press `Ctrl+G` in the request list to jump to a page with your filters intact once the local SQLite index is ready.
-
-The build removes upstream product analytics and promotional requests.
-
-[Compare with Magpie](docs/COMPARISON.en.md) · [Benchmarks](docs/PERFORMANCE.en.md) · [Network activity and privacy](docs/REFERENCE.en.md#network-activity-and-privacy)
+Relayouter removes upstream product analytics and promotional requests at build time. [Compare with Magpie](docs/COMPARISON.en.md) · [Network activity and privacy](docs/REFERENCE.en.md#network-activity-and-privacy)
 
 ## Get started
 

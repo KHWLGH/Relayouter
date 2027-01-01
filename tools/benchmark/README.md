@@ -85,7 +85,7 @@ MyGo Tester 在 660 × 600 画布上以软件方式离屏绘制。计时包括�
 $archive = './benchmarks/0.1.0'
 $preview = './dist/benchmark/0.1.0-preview'
 ./tools/benchmark/report.ps1 -InputFile "$archive/results.json"
-foreach ($name in 'startup-10000', 'startup-100000', 'early-tray') {
+foreach ($name in 'startup-10000', 'startup-100000', 'early-tray', 'startup-100000-repeat') {
     [void][IO.Directory]::CreateDirectory("$preview/$name")
     Copy-Item -LiteralPath "$archive/$name/results.json" -Destination "$preview/$name/results.json"
     ./tools/benchmark/startup.ps1 -InputFile "$preview/$name/results.json"
