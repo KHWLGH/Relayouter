@@ -138,11 +138,12 @@ func readGroupImpact(ctx context.Context, v *groupRoster, change groupChange) (g
 		return ""
 	}
 	affected := func(ref string) bool { return target(ref) != "" }
-	check := func(title, ref string) {
-		if id := target(ref); id != "" {
+	block := func(title, id string) {
+		if id != "" {
 			out.blocked = append(out.blocked, planLine{title, "使用 " + v.refs[id]})
 		}
 	}
+	check := func(title, ref string) { block(title, target(ref)) }
 	for _, g := range live {
 		if gone[g.ID] || g.Auto {
 			continue
@@ -158,6 +159,24 @@ func readGroupImpact(ctx context.Context, v *groupRoster, change groupChange) (g
 	s, err := settings.LoadChecked()
 	if err != nil {
 		return out, errors.New("无法检查模型设置中的路由组引用")
+	}
+	// Match FallbackGroup's syntax, including public auto/ names. Check the
+	// two stored lists independently, not the inherited Fallbacks(p) list.
+	checkFallbacks := func(title string, refs []string) {
+		seen := make(map[string]bool)
+		for _, ref := range refs {
+			name, ok := provider.GroupIDOf(ref)
+			if id := names[name]; ok && gone[id] && !seen[id] {
+				seen[id] = true
+				block(title, id)
+			}
+		}
+	}
+	checkFallbacks("全局备用模型", s.Fallback)
+	for _, p := range provider.All() {
+		if !p.Forgot && !p.Hidden && len(p.Fallback) > 0 {
+			checkFallbacks(widgets.Fallback(p.Shown(), p.ID)+" · 备用模型", p.Fallback)
+		}
 	}
 	check("图像识别", s.Vision)
 	check("翻译", s.Translate)
@@ -313,7 +332,7 @@ func (d *Manager) groupChangeSheet(ctx context.Context, v *groupRoster, change g
 			widgets.FormSection(c, "将同时关闭自动发现", "已选中全部自动组。移除后，新增模型也不会自动分组，除非重新开启。")
 		}
 		if len(impact.blocked) > 0 {
-			widgets.FormSection(c, fmt.Sprintf("仍有 %d 处引用", len(impact.blocked)), "请先调整以下设置，或将引用它的组一起移除。")
+			widgets.FormSection(c, fmt.Sprintf("仍有 %d 处引用", len(impact.blocked)), "请在下列位置更换模型或移除引用，再重新预览。")
 			showPlanRows(c, "引用", impact.blocked)
 		}
 		if len(impact.gone) > 0 {

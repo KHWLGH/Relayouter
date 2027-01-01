@@ -127,6 +127,12 @@ func importTotal(p *datadir.Preview) string {
 	return fmt.Sprintf("共 %d 个文件，%s", n, backupSize(size))
 }
 
+func importHTTPSNotice(c *ui.Context, p *datadir.Preview) {
+	if p.HTTPSExcluded {
+		widgets.Paragraph(c, "来源目录中的 https 文件夹不会复制。若局域网使用自备 HTTPS 证书，导入后请核对网关证书和其他设备的信任设置。")
+	}
+}
+
 func importSelection(s datadir.State, p *datadir.Preview, done func(string)) *core.Sheet {
 	return &core.Sheet{Title: "选择导入内容", Submit: "下一步", Back: true, Transient: true,
 		Body: func(c *ui.Context) {
@@ -146,8 +152,9 @@ func importSelection(s datadir.State, p *datadir.Preview, done func(string)) *co
 				widgets.Rule(c)
 			}
 			widgets.KeyValue(c, "已选", importTotal(p))
+			importHTTPSNotice(c, p)
 			if p.Skipped > 0 {
-				widgets.Paragraph(c, fmt.Sprintf("已排除 %d 个运行文件、缓存或未识别项目。", p.Skipped))
+				widgets.Paragraph(c, fmt.Sprintf("共跳过 %d 项，包括运行文件、缓存或不在导入范围内的内容。", p.Skipped))
 			}
 		},
 		Apply: func(context.Context) (string, error) {
@@ -182,6 +189,7 @@ func importConfirmation(s datadir.State, p *datadir.Preview, done func(string)) 
 			widgets.Paragraph(c, s.ProfilesDir()+" 下的新目录")
 			widgets.Heading(c, importTotal(p))
 			widgets.Paragraph(c, strings.Join(labels, "\n"))
+			importHTTPSNotice(c, p)
 			widgets.Paragraph(c, note+"第三方插件需手动启用，自动备份使用新目录。")
 		},
 		Progress: func(c *ui.Context) {

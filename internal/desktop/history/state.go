@@ -38,6 +38,7 @@ type Browser struct {
 	SessionSub      string
 	FocusBookSearch bool
 	ReaderList      transcriptList
+	readerPositions readerPositions
 	findMessage     readerSearch
 	bookNavigation
 	sessionManagement

@@ -20,6 +20,10 @@ import (
 // offsets into the source so hiding tools keeps the same message in view.
 type transcriptList struct {
 	Entry                      *Transcript
+	sub                        string
+	groups                     []turnSteps
+	toggled                    map[turnKey]bool
+	matchFolded                bool
 	search                     string
 	saidOnly, details, partial bool
 	Rows, Turns                []int
@@ -118,6 +122,12 @@ func (r *transcriptList) index(t *Transcript, saidOnly bool, search string) {
 	sameChunk := r.Entry != nil && r.Entry.ID == t.ID && r.Entry.From == t.From
 	if !sameChunk {
 		r.expanded = nil
+		if r.Entry != nil && r.Entry.ID != t.ID {
+			r.toggled = nil
+		}
+	}
+	if !sameChunk || r.search != search || r.saidOnly != saidOnly {
+		r.matchFolded = false
 	}
 	retainScroll := sameChunk && r.saidOnly == saidOnly
 	if sameChunk && (search == r.search || search == "") {
@@ -140,6 +150,9 @@ func (r *transcriptList) index(t *Transcript, saidOnly bool, search string) {
 			anchor = r.Match
 		}
 	}
+	if r.Entry != t {
+		r.groups = groupSteps(t.Parts)
+	}
 	r.Entry, r.saidOnly, r.search = t, saidOnly, search
 	r.partial = t.From > 0 || t.Next() > 0 || t.Source != "gateway" && slices.ContainsFunc(t.Parts, func(p sessions.Part) bool { return p.Cut > 0 })
 	if !retainScroll {
@@ -147,23 +160,33 @@ func (r *transcriptList) index(t *Transcript, saidOnly bool, search string) {
 	}
 	r.rebuildRows()
 	r.updateExcerpt()
-	if !retainScroll && anchor > 0 && len(r.Rows) > 0 {
-		r.List.ScrollTo(min(len(r.Rows)-1, sort.SearchInts(r.Rows, anchor)), ui.Start)
+	if anchor > 0 && len(r.Rows) > 0 {
+		row := r.rowOf(anchor)
+		if !retainScroll || r.Rows[row] != anchor {
+			r.List.ScrollTo(row, ui.Start)
+		}
 	}
 }
 
 func (r *transcriptList) rebuildRows() {
 	r.Rows, r.Turns = r.Rows[:0], r.Turns[:0]
-	r.details = false
-	for i, p := range r.Entry.Parts {
-		if !spokenPart(p) {
-			r.details = true
-			if i == r.Match {
-				r.expandMatch()
-			} else if r.saidOnly {
+	r.details = len(r.groups) != 0
+	if r.Match >= 0 && !spokenPart(r.Entry.Parts[r.Match]) {
+		r.expandMatch()
+	}
+	group := 0
+	for i := 0; i < len(r.Entry.Parts); i++ {
+		if group < len(r.groups) && i == r.groups[group].first {
+			g := &r.groups[group]
+			group++
+			g.open = r.groupOpen(g)
+			if !g.open {
+				r.Rows = append(r.Rows, g.header())
+				i = g.end - 1
 				continue
 			}
 		}
+		p := r.Entry.Parts[i]
 		if p.Role == "user" && (p.Kind == "text" || p.Kind == "") {
 			r.Turns = append(r.Turns, len(r.Rows))
 		}
@@ -188,16 +211,17 @@ func (r *transcriptList) StepMatch(delta int) {
 }
 
 func (r *transcriptList) selectMatch(match int) {
-	previous := r.Match
+	old := r.stepsAt(r.Match)
 	r.Match = match
+	r.matchFolded = false
 	r.updateExcerpt()
-	detail := !spokenPart(r.Entry.Parts[r.Match])
-	if r.saidOnly && r.Match != previous && (detail || previous >= 0 && !spokenPart(r.Entry.Parts[previous])) {
+	current := r.stepsAt(match)
+	if old != nil && old.open != r.groupOpen(old) || current != nil && current.open != r.groupOpen(current) {
 		r.rebuildRows()
-	} else if detail {
+	} else if !spokenPart(r.Entry.Parts[match]) {
 		r.expandMatch()
 	}
-	r.List.ScrollTo(sort.SearchInts(r.Rows, r.Match), ui.Start)
+	r.List.ScrollTo(r.rowOf(r.Match), ui.Start)
 }
 
 func (r *transcriptList) updateExcerpt() {
@@ -304,9 +328,30 @@ func (d *Browser) parts(c *ui.Context, s sessions.Session, t *Transcript) {
 		})
 	} else {
 		key := fmt.Sprintf("parts/%s/%s/%d/%t", t.ID, d.SessionSub, t.From, r.saidOnly)
+		r.List.Key = func(i int) any {
+			idx := r.Rows[i]
+			if g := r.stepsAt(idx); g != nil && !g.open {
+				return g.first
+			}
+			return idx
+		}
 		widgets.List(c.Key(key), &r.List, len(r.Rows), func(i int) {
 			idx := r.Rows[i]
+			g := r.stepsAt(idx)
+			if g != nil && g.header() == idx {
+				r.stepBar(c, g)
+				if !g.open && g.answer < 0 {
+					return
+				}
+			}
 			part := t.Parts[idx]
+			if g != nil && idx != g.answer {
+				ui.Column(c).FillWidth().PaddingLeft(18).Children(func() {
+					ui.Box(c).Absolute().Left(7).Top(0).Bottom(0).Width(1).Background(widgets.Line).IgnoreInput(true)
+					d.message(c, r, s, part, idx)
+				})
+				return
+			}
 			d.message(c, r, s, part, idx)
 		})
 	}
@@ -319,7 +364,10 @@ func (d *Browser) parts(c *ui.Context, s sessions.Session, t *Transcript) {
 			}
 			widgets.Tip(c, widgets.Flex(widgets.Label(c, text, 13, widgets.Body)), text)
 			if t.From > 0 {
-				widgets.Button(c, "从头阅读", false, func() { d.startReader(t.ID, s, "", sessions.Hit{}) })
+				widgets.Button(c, "从头阅读", false, func() {
+					d.startReader(t.ID, s, "", sessions.Hit{})
+					d.forgetPosition(sessionLocation{id: t.ID, sub: d.SessionSub})
+				})
 			}
 			if next > t.From {
 				title := "加载更多消息"
@@ -350,7 +398,11 @@ func (d *Browser) message(c *ui.Context, r *transcriptList, s sessions.Session, 
 	open := spokenPart(p) || r.expanded[idx]
 	widgets.Row(c, 43).Gap(10).Children(func() {
 		if spokenPart(p) {
-			widgets.Label(c, who, 15, widgets.Ink).FontWeight(670)
+			if g := r.stepsAt(idx); g != nil && g.answer != idx {
+				widgets.Label(c, "进度", 14, widgets.Body).FontWeight(600)
+			} else {
+				widgets.Label(c, who, 15, widgets.Ink).FontWeight(670)
+			}
 			widgets.Tip(c, widgets.Flex(widgets.Label(c, p.Model, 13, widgets.Body)), p.Model)
 		} else {
 			widgets.Flex(widgets.TextAction(c, "展开消息 "+n, func() {
@@ -359,11 +411,7 @@ func (d *Browser) message(c *ui.Context, r *transcriptList, s sessions.Session, 
 				}
 				r.expanded[idx] = !r.expanded[idx]
 			})).Gap(8).Height(36).Children(func() {
-				if open {
-					ui.Icon(c, widgets.DownIcon).Size(14, 14).TextColor(widgets.Body)
-				} else {
-					widgets.Icon(c, "next", 14, widgets.Body)
-				}
+				treeIcon(c, open)
 				widgets.Tip(c, widgets.Flex(widgets.Label(c, who, 14, widgets.Body)), who)
 			})
 		}

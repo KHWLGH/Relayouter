@@ -308,7 +308,14 @@ func (d *Browser) bookEntry(c *ui.Context, book *Conversations, e widgets.Item, 
 				if other {
 					widgets.Tip(c, widgets.Label(c, widgets.ContextAgentName(client)+"  "+widgets.SessionLast(s.Last), 12, widgets.Body), s.Cwd)
 				}
-				widgets.Tip(c, widgets.Label(c, e.Name, 14, widgets.Ink).FontWeight(640), e.Name)
+				if book.older[e.ID] && !other && d.Phrase != "" && !s.Last.IsZero() {
+					widgets.Row(c, 19).Gap(5).Children(func() {
+						widgets.Tip(c, widgets.Flex(widgets.Label(c, e.Name, 14, widgets.Ink).FontWeight(640)), e.Name)
+						widgets.Tip(c, widgets.Label(c, widgets.SessionLast(s.Last), 12, widgets.Body), "搜索补入的较早会话 · "+s.Last.In(widgets.DisplayZone()).Format("2006/01/02 15:04"))
+					})
+				} else {
+					widgets.Tip(c, widgets.Label(c, e.Name, 14, widgets.Ink).FontWeight(640), e.Name)
+				}
 				if h, hit := d.bookHit(e.ID); hit && h.Match != "" {
 					before := []rune(h.Before)
 					if len(before) > 5 {

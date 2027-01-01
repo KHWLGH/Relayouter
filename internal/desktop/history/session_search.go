@@ -121,6 +121,9 @@ type SessionHits struct {
 	indexing bool
 	partial  bool
 	retry    time.Time
+	refs     map[string]sessionRef
+	pending  *olderMatches
+	missing  int
 }
 
 func (d *Browser) bookHit(id string) (sessions.Hit, bool) {
@@ -156,9 +159,14 @@ func FindSessions(ctx context.Context, phrase, agent string, typed bool) (*Sessi
 	if err := magpieapi.Local.Call(ctx, "sessions/search", q, nil, &result); err != nil {
 		return nil, err
 	}
-	h := &SessionHits{Phrase: phrase, Matches: make(map[string]sessions.Hit, len(result.Hits))}
+	h := &SessionHits{Phrase: phrase, Matches: make(map[string]sessions.Hit, len(result.Hits)), refs: make(map[string]sessionRef, len(result.Hits))}
 	for _, m := range result.Hits {
-		h.Matches[stats.SessionID(widgets.Fallback(m.Agent, agent), m.ID)] = m.Hit
+		ref := sessionRef{widgets.Fallback(m.Agent, agent), m.ID}
+		if ref.id == "" || ref.agent == "" || ref.agent == sessions.EveryAgent {
+			continue
+		}
+		id := stats.SessionID(ref.agent, ref.id)
+		h.Matches[id], h.refs[id] = m.Hit, ref
 	}
 	h.indexing = result.Listing || result.Indexed < result.Listed
 	h.partial = result.Cut || result.Unread
@@ -187,6 +195,9 @@ type sessionSearchScope struct {
 	agents  []string
 	own     map[string]bool
 	outside map[string]int
+	app     string
+	book    *Conversations
+	known   map[string]bool
 }
 
 func (scope sessionSearchScope) shared() bool {
@@ -194,10 +205,24 @@ func (scope sessionSearchScope) shared() bool {
 }
 
 func (book *Conversations) searchScope(app string) sessionSearchScope {
-	if app == "" || book == nil {
-		return sessionSearchScope{agents: []string{app}}
+	scope := sessionSearchScope{app: app, agents: []string{app}}
+	if book == nil {
+		return scope
 	}
-	scope := sessionSearchScope{own: make(map[string]bool), outside: make(map[string]int)}
+	if book.more {
+		// The worker only compares this pointer. Read the ID set here,
+		// before the UI can insert a linked conversation or another result.
+		scope.book = book
+		scope.known = make(map[string]bool, len(book.ByID))
+		for id := range book.ByID {
+			scope.known[strings.TrimPrefix(id, "gateway-")] = true
+		}
+	}
+	if app == "" {
+		return scope
+	}
+	scope.agents = nil
+	scope.own, scope.outside = make(map[string]bool), make(map[string]int)
 	for id, s := range book.ByID {
 		if widgets.Fallback(s.App, s.Agent) != app {
 			scope.outside[s.Agent]++
@@ -216,25 +241,43 @@ func (book *Conversations) searchScope(app string) sessionSearchScope {
 }
 
 func (scope sessionSearchScope) find(ctx context.Context, phrase string, typed, other bool) (*SessionHits, error) {
+	h, err := scope.search(ctx, phrase, typed, other)
+	if err != nil {
+		return nil, err
+	}
+	if scope.book != nil {
+		if err := scope.collectOlder(ctx, h, other); err != nil {
+			return nil, err
+		}
+	}
+	h.refs = nil
+	return h, ctx.Err()
+}
+
+func (scope sessionSearchScope) search(ctx context.Context, phrase string, typed, other bool) (*SessionHits, error) {
 	if other {
-		if scope.shared() {
-			return findOtherSessions(ctx, phrase, "", typed, scope.own)
+		if scope.shared() || scope.book != nil {
+			return findOtherSessions(ctx, phrase, "", typed, scope.own, scope.app)
 		}
 		return FindOtherSessions(ctx, phrase, scope.agents[0], typed)
 	}
 	if !scope.shared() {
 		return FindSessions(ctx, phrase, scope.agents[0], typed)
 	}
-	out := &SessionHits{Phrase: phrase, Matches: make(map[string]sessions.Hit)}
+	out := &SessionHits{Phrase: phrase, Matches: make(map[string]sessions.Hit), refs: make(map[string]sessionRef)}
 	for _, agent := range scope.agents {
 		hits, err := FindSessions(ctx, phrase, agent, typed)
 		if err != nil {
 			return nil, err
 		}
 		for id, hit := range hits.Matches {
-			if scope.own[id] {
+			if scope.own[id] || scope.book != nil && !scope.known[id] {
 				out.Matches[id] = hit
+				out.refs[id] = hits.refs[id]
 			}
+		}
+		if hits.indexing {
+			out.indexing, out.retry = true, hits.retry
 		}
 		out.partial = out.partial || hits.partial
 		// Search stops at a per-file-agent limit. Newer CLI matches can
@@ -246,8 +289,9 @@ func (scope sessionSearchScope) find(ctx context.Context, phrase string, typed, 
 			}
 			for _, row := range found.Hits {
 				id := stats.SessionID(row.Session.Agent, row.Session.ID)
-				if scope.own[id] {
+				if scope.own[id] || scope.book != nil && !scope.known[id] && widgets.Fallback(row.Session.App, row.Session.Agent) == scope.app {
 					out.Matches[id] = row.Hit
+					out.refs[id] = sessionRef{row.Session.Agent, row.Session.ID}
 				}
 			}
 			if found.Listing || found.Indexed < found.Total {
@@ -257,7 +301,9 @@ func (scope sessionSearchScope) find(ctx context.Context, phrase string, typed, 
 		}
 	}
 	out.Status = fmt.Sprintf("正文匹配 %d 个会话", len(out.Matches))
-	if out.partial {
+	if out.indexing {
+		out.Status = "正在整理会话索引…"
+	} else if out.partial {
 		out.Status += "（部分查找）"
 	}
 	return out, ctx.Err()
@@ -265,7 +311,7 @@ func (scope sessionSearchScope) find(ctx context.Context, phrase string, typed, 
 
 // A second query reserves its own result limit for the other agents.
 func FindOtherSessions(ctx context.Context, phrase, agent string, typed bool) (*SessionHits, error) {
-	return findOtherSessions(ctx, phrase, agent, typed, nil)
+	return findOtherSessions(ctx, phrase, agent, typed, nil, "")
 }
 
 // The HTTP index endpoint caps results at 100 before app filtering.
@@ -285,19 +331,23 @@ func indexedSessions(ctx context.Context, phrase, agent, except string, typed bo
 	return result, err
 }
 
-func findOtherSessions(ctx context.Context, phrase, agent string, typed bool, exclude map[string]bool) (*SessionHits, error) {
+func findOtherSessions(ctx context.Context, phrase, agent string, typed bool, exclude map[string]bool, app string) (*SessionHits, error) {
 	const limit = 20
 	result, err := indexedSessions(ctx, phrase, "", agent, typed, limit+len(exclude))
 	if err != nil {
 		return nil, err
 	}
-	h := &SessionHits{Phrase: phrase, Matches: make(map[string]sessions.Hit, limit)}
+	h := &SessionHits{Phrase: phrase, Matches: make(map[string]sessions.Hit, limit), refs: make(map[string]sessionRef, limit)}
 	for _, row := range result.Hits {
 		id := stats.SessionID(row.Session.Agent, row.Session.ID)
 		if _, ok := h.Matches[id]; ok || id == "" || exclude[id] || row.Session.Agent == agent {
 			continue
 		}
+		if app != "" && widgets.Fallback(row.Session.App, row.Session.Agent) == app {
+			continue
+		}
 		h.Matches[id] = row.Hit
+		h.refs[id] = sessionRef{row.Session.Agent, row.Session.ID}
 		h.Ordered = append(h.Ordered, id)
 		if len(h.Ordered) == limit {
 			break
@@ -335,7 +385,7 @@ func (d *Browser) searchBook() {
 		core.DiscardData(&d.OtherHits)
 		return
 	}
-	if d.Books.Busy && d.SessionAgent != "" {
+	if d.Books.Busy {
 		d.SearchDue = time.Now().Add(150 * time.Millisecond)
 		return
 	}
@@ -477,12 +527,14 @@ func (d *Browser) bookFilters(c *ui.Context, book *Conversations) {
 		widgets.Label(c, d.OtherHits.Data.Status, 13, widgets.Body)
 	case d.BookHits.Data != nil:
 		h := d.BookHits.Data
-		count := len(h.Matches)
-		if other := d.OtherHits.Data; other != nil && d.BookSelection == nil {
-			count += len(other.Ordered)
+		visible := d.catalogRows(book, d.BookRows(book))
+		label, hint := book.searchSummary(h)
+		count := book.bodyHits
+		if n := len(visible) - len(book.Grouped) - 1; n > 0 {
+			count += n
 		}
 		widgets.Row(c, 27).Gap(2).Children(func() {
-			widgets.Tip(c, widgets.Flex(widgets.Label(c, h.Status, 13, widgets.Body)), h.Status)
+			widgets.Tip(c, widgets.Flex(widgets.Label(c, label, 13, widgets.Body)), hint)
 			if count > 1 {
 				for _, step := range []struct {
 					icon, label, shortcut string

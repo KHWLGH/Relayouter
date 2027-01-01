@@ -77,6 +77,7 @@ type Preview struct {
 	Groups        []Group
 	Skipped       int
 	GatewayPaused bool
+	HTTPSExcluded bool
 	hasProviders  bool
 }
 
@@ -196,6 +197,11 @@ func Scan(ctx context.Context, source string) (*Preview, error) {
 		}
 		idx, dir := category(name)
 		if idx < 0 {
+			// The HTTPS setting can migrate, but a custom server key cannot.
+			// Identify the excluded folder without walking or reading it.
+			if strings.EqualFold(name, "https") && entry.IsDir() {
+				p.HTTPSExcluded = true
+			}
 			p.Skipped++
 			continue
 		}

@@ -107,6 +107,9 @@ func (d *desktop) discardUsage() {
 	d.LastRequests = core.Location{}
 	d.Previous, d.Next = nil, nil
 	d.clearAnalysis()
+	core.DiscardData(&d.hits)
+	d.hitTerm, d.hitBook = "", nil
+	d.source, d.matches = commandSource{}, nil
 	core.DiscardData(&d.Books)
 	d.ResetBookNavigation()
 	d.RequestedSession = ""

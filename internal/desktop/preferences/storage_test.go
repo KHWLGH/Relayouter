@@ -1,6 +1,7 @@
 package preferences
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -199,5 +200,69 @@ func TestPortableStorageWizard(t *testing.T) {
 	tt.Frame()
 	if h.sheet.Title != "选择导入内容" {
 		t.Fatal(h.sheet.Title)
+	}
+}
+
+func TestStorageHTTPSNotice(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
+	base, source := t.TempDir(), t.TempDir()
+	write := func(path, contents string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(base, "portable.txt"), "")
+	datadir.UseExecutable(filepath.Join(base, "Relayouter.exe"))
+	t.Cleanup(func() { datadir.UseExecutable(filepath.Join(base, "other", "Relayouter.exe")) })
+	write(filepath.Join(source, "settings.json"), `{"https":true}`)
+	before, err := datadir.Scan(t.Context(), source)
+	if err != nil || before.HTTPSExcluded {
+		t.Fatal("a gateway using its own CA needs no exclusion notice", err)
+	}
+	dir := filepath.Join(source, "https")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join(dir, "cert.pem"), "fixture certificate")
+	write(filepath.Join(dir, "key.pem"), "fixture private key")
+	p, err := datadir.Scan(t.Context(), source)
+	if err != nil || !p.HTTPSExcluded || p.Skipped != 1 {
+		t.Fatal("custom HTTPS directory was not identified", err)
+	}
+	if !datadir.CanUseProfiles() {
+		return
+	}
+	if _, err := datadir.Start(true); err != nil {
+		t.Fatal(err)
+	}
+	state, err := datadir.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := importSelection(state, p, func(string) {})
+	confirm := form.Next()
+	for _, s := range []*core.Sheet{form, confirm} {
+		tt := ui.NewTester(s.Body, 510, 640)
+		if !tt.HasText("自备 HTTPS 证书") {
+			t.Fatal("missing warning", tt.Texts())
+		}
+	}
+	if _, err := confirm.Apply(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := datadir.Read()
+	if err != nil || saved.Pending == "" {
+		t.Fatal("no imported profile", err)
+	}
+	target := saved.Dir(saved.Pending)
+	if _, err := os.Stat(filepath.Join(target, "https")); !os.IsNotExist(err) {
+		t.Fatal("custom key material copied", err)
+	}
+	var config struct{ HTTPS bool }
+	data, err := os.ReadFile(filepath.Join(target, "settings.json"))
+	if err != nil || json.Unmarshal(data, &config) != nil || !config.HTTPS {
+		t.Fatal("HTTPS preference was not preserved", err)
 	}
 }

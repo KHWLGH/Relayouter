@@ -24,6 +24,7 @@ type commandState struct {
 	keyNames              core.Dataset[[]widgets.Item]
 	scope, hitTerm        string
 	hits                  core.Dataset[history.SessionHits]
+	hitBook               *history.Conversations
 	commands, focusSearch bool
 	find                  string
 	cursor                int
@@ -130,6 +131,7 @@ func (d *desktop) matchingCommands() []command {
 		}
 	}
 	if book := d.Books.Data; book != nil && !d.Books.Stale && !key.disabled.Sessions {
+		book.IncludeSearchHits(key.hits)
 		key.book, key.bookSize = book, len(book.Items)
 	}
 	if d.matches != nil && d.source == key {

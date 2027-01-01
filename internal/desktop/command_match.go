@@ -177,13 +177,15 @@ func closeTitle(term, title string) bool {
 // The session tab opts into local full-text search. Cancel both the timer
 // and the in-flight reader when the query changes or the palette closes.
 func (d *desktop) commandHits(term string) *history.SessionHits {
-	if d.scope != "会话" || d.DisabledPages.Sessions || utf8.RuneCountInString(term) < 2 {
+	if d.scope != "会话" || d.DisabledPages.Sessions || d.Books.Busy || d.Books.Stale || utf8.RuneCountInString(term) < 2 {
 		term = ""
 	}
-	if term != d.hitTerm {
+	if term != d.hitTerm || term != "" && d.hitBook != d.Books.Data {
 		core.DiscardData(&d.hits)
-		d.hitTerm = term
+		d.hitTerm, d.hitBook = term, nil
 		if term != "" {
+			d.hitBook = d.Books.Data
+			search := d.hitBook.CatalogSearch()
 			typed := d.Options.TypedOnly
 			core.LoadData(d.Runtime, &d.hits, false, func(ctx context.Context) (*history.SessionHits, error) {
 				timer := time.NewTimer(300 * time.Millisecond)
@@ -192,7 +194,7 @@ func (d *desktop) commandHits(term string) *history.SessionHits {
 				case <-ctx.Done():
 					return nil, ctx.Err()
 				case <-timer.C:
-					return history.FindSessions(ctx, term, "", typed)
+					return search(ctx, term, typed)
 				}
 			})
 		}

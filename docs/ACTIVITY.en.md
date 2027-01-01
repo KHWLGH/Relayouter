@@ -14,6 +14,10 @@ With your permission, Relayouter can read usage data that a client saves in loca
 
 In the request list, **经网关** includes both gateway traffic and reports from apps. Choose **网关** (Gateway) to [verify a client connection](USAGE.en.md#verify-a-request).
 
+Under **会话 → 读取权限**, **以后发现的 Agent** sets the default for clients discovered later. It leaves all listed clients’ permissions unchanged. Click **保持关闭** (Keep off) to remember your decision for a newly discovered client.
+
+Moving a session folder does not revoke access. Revoke the grant under **暂未发现** (Currently unavailable) to prevent reads when the folder returns. Click **全部关闭** (Turn all off) and confirm to revoke existing grants and turn off access by default for future clients. Local files and gateway records stay intact.
+
 ## Investigate a cost spike
 
 1. In **用量 → 概览**, choose today and a source. Open the arrow beside **Token 趋势** and select **预估费用** (Estimated cost).
@@ -92,7 +96,7 @@ Expand a conversation to see its branches and subagents. Open **会话关系** (
 
 Codex threads can be separate records. You can switch to an embedded Claude Code subagent within its conversation, but cannot select it separately for bulk deletion or export. Right-click a project to select conversations in that folder or include subprojects too. Both actions include related threads within the current filter. Review the selected records before proceeding.
 
-The initial view loads up to 5,000 recent local sessions and up to 5,000 recent gateway-only sessions. The list shows matches among loaded records. If an older conversation or parent is missing, click **加载更早会话** (Load older conversations). The catalog updates its links and keeps your filters.
+The initial view loads up to 5,000 recent local sessions and up to 5,000 recent gateway-only sessions. Message searches automatically add older conversations that match. Title, folder, model, and label searches cover loaded records only. To browse earlier projects or find a missing parent, click **加载更早会话** (Load older conversations). The catalog updates its links and keeps your filters.
 
 ## Search and export conversations
 
@@ -100,7 +104,9 @@ Under **会话**, press `Ctrl+F` to search titles, folders, models, or labels. E
 
 ![Matching conversations on the left and the selected message on the right](screenshots/session-search.png)
 
-Inside a conversation, press `Ctrl+Shift+F` and use `F3` or `Shift+F3` to navigate matches. Switch to **完整** to include tool output. The totals at the bottom cover the entire conversation. Click **会话请求** for individual calls.
+In a long conversation, **仅对话** (Conversation only) keeps each prompt, its images, and the last text reply visible. Click the step count to reveal progress updates, reasoning, and tool messages for that turn. **完整** (Full) expands each turn’s steps by default. Press `Ctrl+Shift+F` and use `F3` or `Shift+F3` to navigate matches. Steps containing the current match expand automatically.
+
+The reader remembers positions and fold choices in memory for the 24 most recent conversations and subagents. When you return, it restores positions within the first batch of messages. Search matches take priority. Token and cost totals at the bottom cover the entire owning conversation. Click **会话请求** for individual calls.
 
 In conversation details, open **会话标签** to edit labels or **导出 Markdown** to choose what to export and where to save it. Exports include only messages by default. Clearing **仅导出对话消息** also includes tool calls, results, reasoning, and context. Review the file for sensitive information before sharing it.
 

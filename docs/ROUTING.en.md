@@ -66,7 +66,7 @@ Open **路由组管理** under **供应商 → 路由组**, or press `Ctrl+K` an
 - **自动创建路由组** can include models from a single source or exclude specific providers. Custom groups and groups you edited manually are preserved.
 - **等待与限流** sets the timeout for the first token, how long to wait when all members are busy, and whether to move a rate-limited member to the end. Individual group settings take precedence.
 
-**批量移除** (Bulk removal) deletes the selected custom groups and their rules. Removing all auto-discovered groups also turns off discovery. Hold Shift to select a range. Changing the filter clears the selection. Click **预览影响** to check which settings reference these groups and resolve dependencies before confirming. Magpie tries to switch affected Agents to another model. Check other clients and gateway key aliases manually.
+**批量移除** (Bulk removal) deletes the selected custom groups and their rules. Removing all auto-discovered groups also turns off discovery. Hold Shift to select a range. Changing the filter clears the selection. Click **预览影响** to check which settings reference these groups. If a group is still a [fallback](#set-fallback-models) globally or for a provider, replace or remove it in the relevant list and preview the change again. Magpie tries to switch affected Agents to another model. Check other clients and gateway key aliases manually.
 
 Use **已移除的自动组** to allow discovery again for selected groups. They reappear when discovery is on and the sources qualify. This action cannot recover deleted custom rules.
 

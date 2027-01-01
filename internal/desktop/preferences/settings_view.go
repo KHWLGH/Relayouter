@@ -43,6 +43,10 @@ func (d *Editor) RestoreSettings(group, query string) {
 		group = AboutGroup
 	}
 	d.settingsGroup, d.settingsFilter = group, query
+	if d.Sub == "会话权限" {
+		// A directory may have appeared or moved since Settings was opened.
+		d.InvalidateSettings()
+	}
 	if group == "托盘" {
 		d.Host.FetchTrayCards()
 	}
@@ -81,11 +85,18 @@ func (d *Editor) settingsView(c *ui.Context, v *Configuration) {
 				switch {
 				case query != "":
 					d.searchSettings(c, v, query, width)
-				case d.Sub == "会话权限" && !v.localOnly:
+				case d.Sub == "会话权限":
 					widgets.SettingRow(c).Children(func() {
 						widgets.IconButton(c, "prev", "隐私与安全", false, func() { d.OpenSettings("隐私与安全") })
 					})
-					d.permissions(c, v)
+					if v.localOnly {
+						settingHeading(c, "会话读取权限")
+						if d.Settings.Issue != "" {
+							widgets.Paragraph(c, "暂时无法读取会话权限。请在上方重试，原有设置会保留。")
+						}
+					} else {
+						d.permissions(c, v)
+					}
 				case group == "备份与恢复":
 					d.backups(c, width)
 				case group == "运行诊断":
@@ -210,7 +221,7 @@ func (d *Editor) groupSettings(c *ui.Context, v *Configuration, group, query str
 	case group == "模型与路由" && !v.localOnly && query != "":
 		link(searchAPITitle, searchAPINote, "联网搜索 搜索服务 搜索密钥 搜索引擎 并行搜索 Search API Tavily Brave Exa SearXNG", d.ManageSearchAPIs)
 	case group == "隐私与安全" && !v.localOnly:
-		link("会话读取权限", "按 Agent 设置", "Agent 会话权限", func() { d.Host.Visit("Advanced", "会话权限") })
+		link("会话读取权限", v.reads.summary(), "Agent 会话权限 暂未发现 以后发现的 Agent", func() { d.Host.Visit("Advanced", "会话权限") })
 		link("网关会话记录", "保留时间与空间上限", "网关会话保留天数 网关会话空间上限 gatewayKeepDays gatewayKeepMB 清除记录", func() { d.Host.GatewayRecording() })
 		link("MCP 服务遥测", "在 MCP 管理中调整", "关闭遥测 隐私 telemetry", func() { d.Host.OpenMCPPrivacy() })
 		link("请求归档", "保存位置与容量", "archive 请求响应", d.archiveSettings)

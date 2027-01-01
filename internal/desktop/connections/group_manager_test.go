@@ -218,6 +218,76 @@ func TestGroupManagerDependenciesAndConflicts(t *testing.T) {
 	}
 }
 
+func TestGroupManagerFallbackReferences(t *testing.T) {
+	d, h := setupRoster(t)
+	p, err := provider.Find("first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Models = append(p.Models, "alpha", "group/alpha")
+	p.Fallback = []string{"second/shared", "group/beta"}
+	if err := provider.Save(*p); err != nil {
+		t.Fatal(err)
+	}
+	g := storedRouteGroup(t, "alpha")
+	g.ListedAs = "public-alpha"
+	if err := provider.SaveGroup(g); err != nil {
+		t.Fatal(err)
+	}
+	cfg := settings.Load()
+	cfg.Fallback = []string{"first/alpha", "first/group/alpha"}
+	if err := settings.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	v := mustRoster(t)
+	change := groupChange{op: removeGroups, ids: []string{"alpha"}}
+	d.reviewGroupChange(v, change)
+	if issue := h.sheet.Problem(); issue != "" {
+		t.Fatal("a provider's own model was treated as a group", issue)
+	}
+	cfg.Fallback = append(cfg.Fallback, "group/alpha", "group/public-alpha")
+	if err := settings.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.sheet.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("missing reference added after preview", err)
+	}
+	change.ids = append(change.ids, "beta")
+	d.reviewGroupChange(v, change)
+	tt := groupSheetFrame(t, h.sheet, 410, "group-fallback-blocked")
+	for _, want := range []string{"仍有 2 处引用", "全局备用模型", "first · 备用模型"} {
+		if !tt.HasText(want) {
+			t.Fatal("missing or duplicated fallback reference", want, tt.Texts())
+		}
+	}
+	if _, err := h.sheet.Apply(t.Context()); err == nil || h.sheet.Problem() == "" {
+		t.Fatal("accepted a batch with a live fallback dependency")
+	}
+	if err := v.verify(t.Context()); err != nil {
+		t.Fatal("blocked removal changed the catalog", err)
+	}
+}
+
+func TestGroupManagerAutoFallback(t *testing.T) {
+	_, _ = setupRoster(t)
+	cfg := settings.Load()
+	cfg.Fallback = []string{"auto/shared", "group/auto-shared"}
+	if err := settings.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	v := mustRoster(t)
+	for _, change := range []groupChange{
+		{op: discoveryChange, on: false},
+		{op: sourceChange, ids: []string{"first"}},
+		{op: removeGroups, ids: []string{provider.AutoGroupID("shared")}},
+	} {
+		impact, err := readGroupImpact(t.Context(), v, change)
+		if err != nil || len(impact.blocked) != 1 || impact.blocked[0].title != "全局备用模型" {
+			t.Fatalf("unprotected or duplicated automatic fallback for %+v: %+v, %v", change, impact.blocked, err)
+		}
+	}
+}
+
 func TestGroupManagerDiscoveryAndDefaults(t *testing.T) {
 	d, h := setupRoster(t)
 	v := mustRoster(t)

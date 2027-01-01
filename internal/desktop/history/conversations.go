@@ -29,6 +29,9 @@ type Conversations struct {
 	folders          []string
 	Marked           labels.View
 	Tags             map[string][]string
+	older            map[string]bool
+	bodyHits         int
+	olderHits        int
 	filter           ConversationFilter
 	filtered         []widgets.Item
 	Grouped          []widgets.Item
@@ -85,6 +88,7 @@ func (book *Conversations) Rows(filter ConversationFilter) []widgets.Item {
 		return book.filtered
 	}
 	book.filter = filter
+	book.bodyHits, book.olderHits = 0, 0
 	book.maintenance = nil
 	book.clearTree()
 	book.selectionChecked = false
@@ -101,6 +105,10 @@ func (book *Conversations) Rows(filter ConversationFilter) []widgets.Item {
 			continue
 		}
 		if hit, ok := filter.Hits.Lookup(e.ID); ok {
+			book.bodyHits++
+			if book.older[e.ID] {
+				book.olderHits++
+			}
 			e.Note = hit.Before + hit.Match + hit.After
 		} else if !book.matches(e, s, filter.Search) {
 			continue
@@ -155,10 +163,21 @@ func catalogPage(ctx context.Context, list []sessions.Session, limit int) (*Conv
 		list = sessions.MergeExternal(list, extra.All()[:min(extra.Len(), limit)])
 	}
 	book.Marked, _ = labels.Read()
-	folders := map[string]bool{}
+	if err := book.addRows(ctx, list); err != nil {
+		return nil, err
+	}
+	book.family()
+	return book, nil
+}
+
+func (book *Conversations) addRows(ctx context.Context, list []sessions.Session) error {
+	folders := make(map[string]bool, len(book.folders))
+	for _, path := range book.folders {
+		folders[path] = true
+	}
 	for _, s := range list {
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return ctx.Err()
 		}
 		id := stats.SessionID(s.Agent, s.ID)
 		if id == "" {
@@ -189,8 +208,7 @@ func catalogPage(ctx context.Context, list []sessions.Session, limit int) (*Conv
 	}
 	slices.Sort(book.agents)
 	slices.Sort(book.folders)
-	book.family()
-	return book, nil
+	return nil
 }
 
 func (book *Conversations) indexLabels(id string, s *sessions.Session) {
@@ -282,6 +300,7 @@ func (d *Browser) loadConversations(force, earlier bool) {
 }
 
 func (d *Browser) ClearReader() {
+	d.readerPositions = nil
 	d.CloseReaderSearch()
 	if d.Reader.Stop != nil {
 		d.Reader.Stop()
@@ -330,6 +349,7 @@ func (d *Browser) locateBookHit(id string, s sessions.Session) {
 }
 
 func (d *Browser) startReader(id string, s sessions.Session, phrase string, hit sessions.Hit) {
+	d.rememberReader()
 	d.CloseReaderSearch()
 	core.DiscardData(&d.Reader)
 	d.ReadingID = id
@@ -393,6 +413,8 @@ func (book *Conversations) IncludeLinked(extra *sessions.Session, id string) {
 
 func (d *Browser) SessionView(c *ui.Context, book *Conversations) {
 	d.updateSessionSpeeds(c)
+	book.IncludeSearchHits(d.BookHits.Data)
+	book.IncludeSearchHits(d.OtherHits.Data)
 	if d.LinkedSession != nil {
 		book.IncludeLinked(d.LinkedSession, widgets.Fallback(d.RequestedSession, d.SessionMenu.Selected))
 		if !d.Books.Busy {
@@ -503,7 +525,9 @@ func (d *Browser) SessionView(c *ui.Context, book *Conversations) {
 		d.threadBar(c, book, id)
 		if id != d.ReadingID {
 			widgets.ScrollPage(c, "session-info", func() {
-				widgets.KeyValue(c, "最后活动", s.Last.Local().Format("2006-01-02 15:04:05"))
+				if !s.Last.IsZero() {
+					widgets.KeyValue(c, "最后活动", s.Last.In(widgets.DisplayZone()).Format("2006-01-02 15:04:05"))
+				}
 				widgets.KeyValue(c, "工作目录", s.Cwd)
 				widgets.KeyValue(c, "模型数", widgets.Number(len(s.Models)))
 				widgets.Button(c, "打开会话正文", true, func() { open(id) }).MarginTop(20)

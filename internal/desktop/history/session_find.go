@@ -279,7 +279,16 @@ func (d *Browser) prepareReader(t *Transcript) *Transcript {
 		current.TypedOnly = d.Options.TypedOnly
 		d.Reader.Data, t = &current, &current
 	}
+	first := r.Entry == nil
+	r.sub = d.SessionSub
+	var anchor int
+	if first {
+		anchor = d.restoreReader(t)
+	}
 	r.index(t, d.Options.SaidOnly, search)
+	if anchor > 0 && search == "" {
+		r.List.ScrollTo(r.rowOf(anchor), ui.Start)
+	}
 	if hit != nil && slices.Contains(r.Matches, hit.part) {
 		r.selectMatch(hit.part)
 	}

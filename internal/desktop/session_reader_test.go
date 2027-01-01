@@ -99,7 +99,8 @@ func TestSessionReaderNavigation(t *testing.T) {
 	}
 	clickOn(t, tt, "阅读仅对话")
 	tt.Frame()
-	if first, _ := d.ReaderList.List.Visible(); first != 799*2 || len(d.ReaderList.Rows) != 2001 || !tt.HasText("问题 0800") {
+	// The previous last answer is now an intermediate step of turn 1000.
+	if first, _ := d.ReaderList.List.Visible(); first != 799*2 || len(d.ReaderList.Rows) != 2000 || d.ReaderList.Rows[1999] != 4000 || !tt.HasText("问题 0800") {
 		t.Fatalf("filter lost the current prompt: row %d, total %d", first, len(d.ReaderList.Rows))
 	}
 	clickOn(t, tt, "上一轮")
@@ -115,6 +116,47 @@ func TestSessionReaderNavigation(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	if d.Phrase != "" {
 		t.Fatal("search did not clear")
+	}
+}
+
+func TestSessionReaderStepsAndBranches(t *testing.T) {
+	widgets.LoadDesign()
+	d := sessionTreeDesktop()
+	d.Options.SaidOnly = true
+	tr := d.Reader.Data
+	tr.Parts = []sessions.Part{
+		{Role: "user", Text: "分析用量页首次打开时的等待。"},
+		{Role: "assistant", Text: "我先检查读取和绘制的顺序。"},
+		{Role: "assistant", Kind: "thinking", Text: "比较两个阶段"},
+		{Role: "assistant", Kind: "tool_use", Name: "Read", Text: "读取记录"},
+		{Role: "tool", Kind: "tool_result", Text: "第一次使用时创建索引"},
+		{Role: "assistant", Model: "Sonnet", Text: "首轮等待主要发生在索引创建阶段。"},
+		{Role: "user", Text: "已有索引后如何验证？"},
+		{Role: "assistant", Text: "我会先查看两次打开时的日志。"},
+		{Role: "assistant", Model: "Sonnet", Text: "在相同目录重新打开两次，对比首屏出现的时间。"},
+	}
+	tt := ui.NewTester(d.view, 1100, 820)
+	clickOn(t, tt, "展开关联会话 0")
+	saveUIPreview(t, tt, "reader-desktop")
+	clickOn(t, tt, "展开步骤 2")
+	if !tt.HasText("我先检查读取和绘制的顺序。") {
+		t.Fatal("parent progress missing", tt.Texts())
+	}
+	clickOn(t, tt, "打开子 Agent embedded/0/author")
+	// Supply a fresh read for the child at the very same part offsets.
+	child := *tr
+	child.Parts = append([]sessions.Part(nil), tr.Parts...)
+	child.Parts[1].Text = "我先核对依赖。"
+	d.Reader.Data = &child
+	tt.Frame()
+	if tt.HasText("我先核对依赖。") || d.SessionSub != "author" {
+		t.Fatal("child inherited parent steps", tt.Texts())
+	}
+	clickOn(t, tt, "返回上级会话")
+	d.Reader.Data = tr
+	tt.Frame()
+	if !tt.HasText("我先检查读取和绘制的顺序。") || d.SessionSub != "" {
+		t.Fatal("parent fold lost", tt.Texts())
 	}
 }
 

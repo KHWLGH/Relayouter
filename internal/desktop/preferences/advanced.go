@@ -29,8 +29,7 @@ type Configuration struct {
 	Fields        []Preference
 	displayIssue  string
 	localOnly     bool
-	permissions   []permission
-	future        bool
+	reads         sessionPermissions
 	plugins       []extension
 	pluginIssue   string
 	address       string
@@ -42,11 +41,6 @@ type Configuration struct {
 	actionCount   int
 	providerIssue string
 	updateProxy   string
-}
-
-type permission struct {
-	name string
-	on   bool
 }
 
 type extension struct {
@@ -86,12 +80,7 @@ func ReadSettings(ctx context.Context) (*Configuration, error) {
 	v.Fields = settingsFields(s, display)
 	v.updateProxy = appupdate.ProxyLabel()
 	fontOptions()
-	if s.SessionReads != nil {
-		v.future = s.SessionReads.All
-	}
-	for _, id := range sessions.Found() {
-		v.permissions = append(v.permissions, permission{id, s.SessionReads.Reads(id)})
-	}
+	v.reads = sessionPermissionList(s.SessionReads, sessions.Found())
 	v.providerIssue = core.ErrorText(provider.FileError())
 	_, _, builtinErr := pluginrt.Load()
 	_, installedErr := plugin.LoadChecked()
@@ -341,44 +330,6 @@ func (d *Editor) editAllowed(old []string) {
 		}
 		return nil
 	})})
-}
-
-func (d *Editor) permissions(c *ui.Context, v *Configuration) {
-	settingHeading(c, "会话读取权限")
-	toggle := func(p permission, all bool) {
-		name := p.name
-		if all {
-			name = "以后发现的 Agent"
-		}
-		widgets.SettingRow(c).Gap(12).Children(func() {
-			widgets.Flex(widgets.Label(c, name, 15, widgets.Ink))
-			on := p.on
-			widgets.Switch(c.Key(name), &on).Label("允许读取 " + name).Disabled(d.Saving || d.Settings.Busy).OnChange(func() {
-				d.Host.ChangeAfter("已更新会话权限", func() error {
-					next := !p.on
-					s, err := settings.LoadChecked()
-					if err != nil {
-						return err
-					}
-					if all {
-						if (s.SessionReads != nil && s.SessionReads.All) != p.on {
-							return core.ErrChanged
-						}
-						return sessions.SetReads(&next, nil)
-					}
-					if s.SessionReads.Reads(p.name) != p.on {
-						return core.ErrChanged
-					}
-					return sessions.SetReads(nil, map[string]bool{p.name: next})
-				}, d.Host.InvalidateUsage)
-			})
-		})
-		widgets.Rule(c)
-	}
-	toggle(permission{on: v.future}, true)
-	for _, p := range v.permissions {
-		toggle(p, false)
-	}
 }
 
 func (d *Editor) InvalidateSettings() { d.Settings.Stale = true }

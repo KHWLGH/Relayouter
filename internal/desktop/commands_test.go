@@ -182,6 +182,26 @@ func TestCommandScopedNavigation(t *testing.T) {
 	}
 }
 
+func TestCommandSessionPermissionChange(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
+	d := fixture()
+	d.openCommands()
+	d.scope, d.find = "会话", "旧记录"
+	d.matchingCommands()
+	hits := &history.SessionHits{Phrase: d.find, Matches: map[string]sessions.Hit{"0": {Match: d.find}}}
+	d.hits.Data, d.BookHits.Data = hits, hits
+	d.matchingCommands()
+	stopped := false
+	d.hits.Stop = func() { stopped = true }
+	d.discardUsage()
+	if !stopped || d.hitBook != nil || d.hits.Data != nil || d.hitTerm != "" ||
+		d.source.book != nil || d.source.hits != nil || d.matches != nil ||
+		d.BookHits.Data != nil || d.Reader.Data != nil || d.Books.Data != nil {
+		t.Fatal("read permissions changed but a search snapshot survived")
+	}
+}
+
 func TestCommandSessionSearch(t *testing.T) {
 	widgets.LoadDesign()
 	d := fixture()
