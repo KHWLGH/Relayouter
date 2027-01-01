@@ -46,6 +46,7 @@ type trial struct {
 	Round   int
 	ReadyMS float64
 	Samples []sample
+	Window  *windowRun `json:",omitempty"`
 	Gateway []gatewayResult
 }
 
@@ -175,30 +176,23 @@ func (r *report) measure(ctx context.Context, t *trial, requests int) (err error
 	ready := time.Now()
 	t.ReadyMS = float64(ready.Sub(start).Microseconds()) / 1000
 	fmt.Printf("gateway %.1f ms, sampling for %ds\n", t.ReadyMS, r.Seconds)
-	for i := 0; i <= r.Seconds; i++ {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(time.Until(ready.Add(time.Duration(i) * time.Second))):
-		}
-		if i == 1 {
-			if err = scheme.restore(); err != nil {
-				return err
-			}
-		}
-		s, err := d.snapshot(ready)
-		// A renderer may exit between listing the job and querying its memory.
-		for retry := 0; err != nil && retry < 3; retry++ {
-			time.Sleep(20 * time.Millisecond)
-			s, err = d.snapshot(ready)
-		}
-		if err != nil {
+	class := "WailsWebviewWindow"
+	if t.App == "relayouter" {
+		class = "MyGoWindow"
+	}
+	if err = scheme.restore(); err != nil {
+		return err
+	}
+	t.Samples, err = d.samplePhase(ctx, class, false, ready, r.Seconds)
+	if err != nil {
+		return err
+	}
+	if r.Mode != "Soak" {
+		t.Window = new(windowRun)
+		if err := d.windowCycle(ctx, class, r.Mode, t.Window); err != nil {
 			return err
 		}
-		t.Samples = append(t.Samples, s)
 	}
-	last := t.Samples[len(t.Samples)-1]
-	fmt.Printf("  %.1f MiB private working set, %d processes\n", float64(last.PrivateWS)/(1<<20), last.Processes)
 	if err = d.ready(ctx, base, t.App, r); err != nil {
 		return err
 	}
@@ -209,17 +203,59 @@ func (r *report) measure(ctx context.Context, t *trial, requests int) (err error
 	return d.alive()
 }
 
+func (d *desktop) samplePhase(ctx context.Context, class string, visible bool, start time.Time, seconds int) ([]sample, error) {
+	samples := make([]sample, 0, seconds+1)
+	for i := 0; i <= seconds; i++ {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(time.Until(start.Add(time.Duration(i) * time.Second))):
+		}
+		if (d.find(0, class, true) != 0) != visible {
+			return nil, fmt.Errorf("unexpected %s visibility at second %d, expected visible=%t", class, i, visible)
+		}
+		s, err := d.snapshot(start)
+		// A renderer may exit between listing the job and querying its memory.
+		for retry := 0; err != nil && retry < 3; retry++ {
+			time.Sleep(20 * time.Millisecond)
+			s, err = d.snapshot(start)
+		}
+		if err != nil {
+			return nil, err
+		}
+		samples = append(samples, s)
+	}
+	last := samples[len(samples)-1]
+	fmt.Printf("  after %ds: %.1f MiB private working set, %d processes\n", seconds, float64(last.PrivateWS)/(1<<20), last.Processes)
+	return samples, nil
+}
+
 func (r *report) writeSamples(path string) error {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
 	if err != nil {
 		return err
 	}
 	writer := csv.NewWriter(file)
-	writer.Write([]string{"round", "app", "seconds", "private_ws_bytes", "private_bytes", "working_set_bytes", "processes", "cpu_100ns", "read_bytes", "write_bytes"})
+	writer.Write([]string{"round", "app", "phase", "seconds", "private_ws_bytes", "private_bytes", "working_set_bytes", "processes", "cpu_100ns", "read_bytes", "write_bytes", "gpu_dedicated_bytes", "gpu_shared_bytes"})
+	optional := func(value *uint64) string {
+		if value == nil {
+			return ""
+		}
+		return fmt.Sprint(*value)
+	}
 	for _, trial := range r.Runs {
-		for _, s := range trial.Samples {
-			writer.Write([]string{fmt.Sprint(trial.Round), trial.App, fmt.Sprint(s.Seconds), fmt.Sprint(s.PrivateWS), fmt.Sprint(s.PrivateBytes),
-				fmt.Sprint(s.WorkingSet), fmt.Sprint(s.Processes), fmt.Sprint(s.CPU100ns), fmt.Sprint(s.ReadBytes), fmt.Sprint(s.WriteBytes)})
+		write := func(phase string, samples []sample) {
+			for _, s := range samples {
+				writer.Write([]string{fmt.Sprint(trial.Round), trial.App, phase, fmt.Sprint(s.Seconds), fmt.Sprint(s.PrivateWS), fmt.Sprint(s.PrivateBytes),
+					fmt.Sprint(s.WorkingSet), fmt.Sprint(s.Processes), fmt.Sprint(s.CPU100ns), fmt.Sprint(s.ReadBytes), fmt.Sprint(s.WriteBytes),
+					optional(s.GPUDedicatedBytes), optional(s.GPUSharedBytes)})
+			}
+		}
+		write("tray", trial.Samples)
+		if w := trial.Window; w != nil {
+			write("open", w.Open)
+			write("hidden", w.Hidden)
+			write("restored", w.Restored)
 		}
 	}
 	writer.Flush()

@@ -18,6 +18,7 @@ import (
 type desktop struct {
 	job, process windows.Handle
 	pid          uint32
+	gpu          gpuSampler
 }
 
 func launch(exe string, env []string) (*desktop, error) {
@@ -36,7 +37,8 @@ func launch(exe string, env []string) (*desktop, error) {
 	slices.Sort(env)
 	block := utf16.Encode([]rune(strings.Join(env, "\x00") + "\x00\x00"))
 	var pi windows.ProcessInformation
-	si := windows.StartupInfo{Flags: windows.STARTF_USESHOWWINDOW, ShowWindow: windows.SW_HIDE}
+	// openInTray controls startup. SW_HIDE can swallow the first tray click.
+	var si windows.StartupInfo
 	si.Cb = uint32(unsafe.Sizeof(si))
 	flags := uint32(windows.CREATE_SUSPENDED | windows.CREATE_UNICODE_ENVIRONMENT)
 	err = windows.CreateProcess(windows.StringToUTF16Ptr(exe), windows.StringToUTF16Ptr(windows.ComposeCommandLine([]string{exe})),
@@ -55,13 +57,16 @@ func launch(exe string, env []string) (*desktop, error) {
 		windows.CloseHandle(job)
 		return nil, err
 	}
-	return &desktop{job, pi.Process, pi.ProcessId}, nil
+	d := &desktop{job: job, process: pi.Process, pid: pi.ProcessId}
+	d.gpu.start()
+	return d, nil
 }
 
 func (d *desktop) close() {
 	windows.CloseHandle(d.job)
 	windows.WaitForSingleObject(d.process, 5000)
 	windows.CloseHandle(d.process)
+	close(d.gpu.requests)
 }
 
 func (d *desktop) alive() error {
@@ -92,6 +97,8 @@ type sample struct {
 	PrivateWS, PrivateBytes, WorkingSet uint64
 	Processes                           uint32
 	CPU100ns, ReadBytes, WriteBytes     uint64
+	GPUDedicatedBytes                   *uint64 `json:",omitempty"`
+	GPUSharedBytes                      *uint64 `json:",omitempty"`
 }
 
 // PROCESS_MEMORY_COUNTERS_EX2 on amd64 and arm64.
@@ -119,7 +126,8 @@ func (d *desktop) snapshot(start time.Time) (sample, error) {
 	if ids.assigned != ids.listed || ids.listed == 0 {
 		return s, fmt.Errorf("incomplete job process list")
 	}
-	for _, pid := range ids.pids[:ids.listed] {
+	pids := ids.pids[:ids.listed]
+	for _, pid := range pids {
 		h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
 		if err != nil {
 			return s, err
@@ -152,5 +160,6 @@ func (d *desktop) snapshot(start time.Time) (sample, error) {
 	s.ReadBytes = accounting.io.ReadTransferCount
 	s.WriteBytes = accounting.io.WriteTransferCount
 	s.Seconds = time.Since(start).Seconds()
+	s.GPUDedicatedBytes, s.GPUSharedBytes = d.gpu.sample(pids)
 	return s, nil
 }

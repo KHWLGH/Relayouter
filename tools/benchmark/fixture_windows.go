@@ -66,7 +66,7 @@ func prepare(root, app string, binary executable, providerURL string, results *r
 			return "", err
 		}
 	}
-	settings := fmt.Sprintf(`{"openInTray":true,"lightweight":%t,"noAutoUpdate":true,"noWSLAgents":true,"noAccountDiscovery":true,"noStats":true,"noUsageStats":true,"agentOrder":["codex"]}`, app == "light")
+	settings := fmt.Sprintf(`{"openInTray":true,"tray":"window","lightweight":%t,"noAutoUpdate":true,"noWSLAgents":true,"noAccountDiscovery":true,"noStats":true,"noUsageStats":true,"agentOrder":["codex"]}`, app == "light")
 	providers := fmt.Sprintf(`{"providers":[{"id":"localtest","name":"Local","chat":"%s/v1","key":"sample-key","models":["demo"],"noBalanceProbe":true}]}`, providerURL)
 	if err := os.WriteFile(filepath.Join(data, "settings.json"), []byte(settings), 0600); err != nil {
 		return "", err

@@ -24,33 +24,67 @@ function Get-Median([double[]]$Values) {
     ($Values[$middle] + $Values[$Values.Length - 1 - $middle]) / 2
 }
 
-function Read-Trial($Trial, $LogicalCPUs) {
-    $samples = $Trial.GetProperty('Samples')
-    $count = $samples.GetArrayLength()
-    if ($count -lt 5) { throw 'Each trial needs at least five idle samples' }
-    $first = $samples[0].GetRawText() | ConvertFrom-Json
+function Read-Phase($Samples, $LogicalCPUs) {
+    $count = $Samples.GetArrayLength()
+    if ($count -lt 5) { throw 'Each phase needs at least five samples' }
+    $first = $Samples[0].GetRawText() | ConvertFrom-Json
     $tail = for ($i = $count - 5; $i -lt $count; $i++) {
-        $samples[$i].GetRawText() | ConvertFrom-Json
+        $Samples[$i].GetRawText() | ConvertFrom-Json -AsHashtable
     }
     $last = $tail[-1]
     $elapsed = $last.Seconds - $first.Seconds
     $cpuTime = ($last.CPU100ns - $first.CPU100ns) / [TimeSpan]::TicksPerSecond
-    if ($elapsed -le 0 -or $cpuTime -lt 0 -or ($tail | Where-Object PrivateWS -le 0)) {
-        throw 'Invalid idle sample timestamps, CPU counters or private working sets'
+    if ($elapsed -le 0 -or $cpuTime -lt 0 -or ($tail | Where-Object { $_.PrivateWS -le 0 })) {
+        throw 'Invalid timestamps, CPU counters or private working sets'
     }
-    [pscustomobject]@{
-        App          = $Trial.GetProperty('App').GetString()
-        Round        = $Trial.GetProperty('Round').GetInt32()
-        ReadyMS      = $Trial.GetProperty('ReadyMS').GetDouble()
-        Samples      = $count
-        Seconds      = $last.Seconds
-        PrivateWS    = Get-Median $tail.PrivateWS
-        PrivateBytes = Get-Median $tail.PrivateBytes
-        WorkingSet   = Get-Median $tail.WorkingSet
-        Processes    = Get-Median $tail.Processes
-        CPU          = 100 * $cpuTime / $elapsed / $LogicalCPUs
-        Gateway      = $Trial.GetProperty('Gateway').GetRawText() | ConvertFrom-Json -NoEnumerate
+    $phase = @{
+        Duration  = $count - 1
+        PrivateWS = (Get-Median $tail.PrivateWS) / 1MB
+        CPU       = 100 * $cpuTime / $elapsed / $LogicalCPUs
     }
+    # For long tray runs, compare against a baseline after both renderers
+    # have had time to release their resources.
+    if ($phase.Duration -ge 3600) {
+        $baseline = foreach ($i in 71..75) { $Samples[$i].GetProperty('PrivateWS').GetInt64() }
+        $phase.Baseline = (Get-Median $baseline) / 1MB
+    }
+    foreach ($counter in 'GPUDedicatedBytes', 'GPUSharedBytes') {
+        $values = @(foreach ($point in $tail) {
+            if ($null -ne $point[$counter]) { $point[$counter] }
+        })
+        if ($values.Count -eq $tail.Count) { $phase[$counter] = (Get-Median $values) / 1MB }
+    }
+    if ($Publish) {
+        # Ensure a truncated run or a stalled sampler cannot pass as a complete phase.
+        for ($i = 0; $i -lt $count; $i++) {
+            $point = $Samples[$i]
+            if ([Math]::Abs($point.GetProperty('Seconds').GetDouble() - $i) -gt 0.9 -or
+                $point.GetProperty('PrivateWS').GetInt64() -le 0 -or $point.GetProperty('Processes').GetInt32() -lt 1) {
+                throw "Invalid desktop sample at second $i"
+            }
+        }
+    }
+    return $phase
+}
+
+function Read-Trial($Trial, $LogicalCPUs) {
+    $run = [ordered]@{
+        App     = $Trial.GetProperty('App').GetString()
+        Round   = $Trial.GetProperty('Round').GetInt32()
+        ReadyMS = $Trial.GetProperty('ReadyMS').GetDouble()
+        Tray    = Read-Phase $Trial.GetProperty('Samples') $LogicalCPUs
+        Gateway = $Trial.GetProperty('Gateway').GetRawText() | ConvertFrom-Json -NoEnumerate
+    }
+    $window = [Text.Json.JsonElement]::new()
+    if ($Trial.TryGetProperty('Window', [ref]$window)) {
+        foreach ($phase in 'Open', 'Hidden', 'Restored') {
+            $run[$phase] = Read-Phase $window.GetProperty($phase) $LogicalCPUs
+        }
+        $run.OpenMS = $window.GetProperty('OpenMS').GetDouble()
+        $run.RestoreMS = $window.GetProperty('RestoreMS').GetDouble()
+        if ($run.OpenMS -le 0 -or $run.RestoreMS -le 0) { throw 'Invalid window timings' }
+    }
+    [pscustomobject]$run
 }
 
 function Read-Benchmark([byte[]]$Bytes) {
@@ -69,6 +103,21 @@ function Read-Benchmark([byte[]]$Bytes) {
         $result.Runs = @(foreach ($trial in $document.RootElement.GetProperty('Runs').EnumerateArray()) {
             Read-Trial $trial $result.LogicalCPUs
         })
+        if ($result.Runs.Count -ne $apps.Count * $result.Rounds) { throw 'Unexpected trial count' }
+        $result.HasWindow = $null -ne $result.Runs[0].PSObject.Properties['Open']
+        foreach ($run in $result.Runs) {
+            if ($run.Tray.Duration -ne $result.Seconds -or $run.ReadyMS -le 0 -or
+                $result.HasWindow -ne ($null -ne $run.PSObject.Properties['Open'])) {
+                throw "Inconsistent desktop data for $($run.App) round $($run.Round)"
+            }
+            if ($result.HasWindow) {
+                foreach ($phase in 'Open', 'Hidden', 'Restored') {
+                    if ($run.$phase.Duration -ne $result.Runs[0].$phase.Duration) {
+                        throw "Unequal $phase durations"
+                    }
+                }
+            }
+        }
         return $result
     } finally {
         $document.Dispose()
@@ -79,10 +128,11 @@ function Assert-Publishable($Data) {
     if ($Data.Mode -ne 'Standard' -or $Data.Rounds -lt 3 -or $Data.Seconds -lt 75) {
         throw 'Publishing requires Standard mode with at least three rounds of 75 seconds per app'
     }
+    if (!$Data.HasWindow -or $Data.Runs[0].Open.Duration -lt 10 -or $Data.Runs[0].Hidden.Duration -lt 70 -or
+        $Data.Runs[0].Restored.Duration -lt 5) {
+        throw 'Publishing requires the full window cycle, including 70 seconds back in the tray'
+    }
     foreach ($run in $Data.Runs) {
-        if ($run.Samples -ne $Data.Seconds + 1 -or $run.Seconds -lt $Data.Seconds - 0.1 -or $run.ReadyMS -le 0) {
-            throw "Incomplete resource sampling for $($run.App) round $($run.Round)"
-        }
         foreach ($stream in $false, $true) {
             $batches = @($run.Gateway | Where-Object Stream -eq $stream | Sort-Object Concurrency)
             if (($batches.Concurrency -join ',') -ne '1,8,32') {
@@ -181,145 +231,266 @@ function Format-Milliseconds($Nanoseconds) {
     Format-Number ($Nanoseconds / 1e6) 'N2'
 }
 
-function Get-HistoryReport([bool]$English) {
-    $config = $historyReport.options
-    $count = Format-Number $config.rows 'N0'
-    $size = $historyReport.page_size
-    $relay = $historyReport.engines.relayouter
-    $upstream = $historyReport.engines.magpie
-    $coldRelay = Format-Milliseconds $relay.fresh_to_first_page.p50
-    $coldMagpie = Format-Milliseconds $upstream.fresh_to_first_page.p50
-    $firstRead = Format-Milliseconds $relay.pages.first.first_visit.p50
-    if ($English) {
-        $labels = @('First page', 'Unfiltered', 'Provider', 'Provider and model', 'Failed attempt', 'Provider and model')
-        '## Request history'
-        ''
-        "$count synthetic requests · $size per page · $($config.rounds) rounds · $($historyReport.runtime.go)"
-        ''
-        "Starting with an empty cache, Relayouter took **$coldRelay ms** to open SQLite, build the index and read the first page. The page read itself took $firstRead ms. Magpie took **$coldMagpie ms** to initialize on demand and return the same page."
-        ''
-        'Each round starts with the first page, then visits the remaining pages in table order. Only the first visit to page one includes initialization. Times are in milliseconds.'
-        ''
-        '| Query | Page | Relayouter first p50 | Magpie first p50 | Relayouter repeat p50 / p95 | Magpie repeat p50 / p95 |'
-    } else {
-        $labels = @('首页', '全部请求', '供应商', '供应商与模型', '含失败尝试', '供应商与模型')
-        '## 请求历史'
-        ''
-        "$count 条合成网关记录 · 每页 $size 条 · $($config.rounds) 轮 · $($historyReport.runtime.go)"
-        ''
-        "从空缓存开始，Relayouter 打开 SQLite、建立索引并返回首页共耗时 **$coldRelay ms**，其中读取首页耗时 $firstRead ms。Magpie 按需初始化并返回首页耗时 **$coldMagpie ms**。"
-        ''
-        '每轮先读取首页，再按表中顺序翻页和筛选。仅首页的首次访问计入初始化时间。表内耗时单位为毫秒。'
-        ''
-        '| 查询条件 | 页码 | Relayouter 首次 p50 | Magpie 首次 p50 | Relayouter 重复 p50 / p95 | Magpie 重复 p50 / p95 |'
+function Read-UI([byte[]]$Bytes, $Desktop) {
+    $ui = $utf8.GetString($Bytes) | ConvertFrom-Json -AsHashtable
+    if ($ui.schema -ne 1 -or $ui.os -cne 'windows' -or $ui.arch -cne $Desktop.Arch -or
+        $ui.relayouter_version -cne $Desktop.AppVersion -or $ui.magpie_version -cne $Desktop.Kernel -or
+        $ui.rows -ne 100000 -or $ui.failed_rows -ne 10000 -or $ui.warmup -lt 1 -or $ui.iterations -lt 10 -or
+        $ui.page_size -lt 1 -or $ui.deep_page -ne (1 + [Math]::Floor(80000 / $ui.page_size)) -or
+        $ui.scroll_steps_per_iteration -ne 20 -or $ui.width -lt 1 -or $ui.height -lt 1) {
+        throw 'Mismatched request list UI benchmark. Check the builds, fixture and number of passes.'
     }
-    '|---|---:|---:|---:|---:|---:|'
+    foreach ($action in 'open_requests', 'next_page', 'jump_deep', 'filter_failed', 'scroll_step') {
+        $times = $ui.samples_ms[$action]
+        $count = if ($action -eq 'scroll_step') { $ui.iterations * $ui.scroll_steps_per_iteration } else { $ui.iterations }
+        if ($times.Count -ne $count -or @($times | Where-Object { ![double]::IsFinite($_) -or $_ -le 0 }).Count) {
+            throw "Invalid UI samples for $action"
+        }
+    }
+    return $ui
+}
+
+function Get-UIReport([bool]$English) {
+    $count = Format-Number $ui.rows 'N0'
+    $page = $ui.deep_page
+    $dimensions = "$($ui.width) × $($ui.height)"
+    if ($English) {
+        $actions = 'Open Requests from Overview', 'Go to the second page', "Jump to page $page", 'Show failed requests'
+        '## Request list performance'
+        ''
+        "The Relayouter test used $count indexed synthetic requests and a $dimensions offscreen canvas. MyGo rendered the list in software. The test repeated each action in the table $($ui.iterations) times."
+        ''
+        '| Action | Median | Range |'
+    } else {
+        $actions = '从概览切换到「请求」', '翻到第 2 页', "跳到第 $page 页", '只看失败的请求'
+        '## 请求列表性能'
+        ''
+        "Relayouter 使用 $count 条已建立索引的模拟请求。MyGo 在 $dimensions 画布上以软件方式离屏绘制列表，表中每项操作测试 $($ui.iterations) 次。"
+        ''
+        '| 操作 | 耗时中位数 | 耗时范围 |'
+    }
+    '|---|---:|---:|'
     $i = 0
-    foreach ($query in $historyReport.validated_pages) {
-        $number = 1 + $query.offset / $size
-        $first = foreach ($engine in $relay, $upstream) {
-            $samples = if ($query.name -eq 'first') { $engine.fresh_to_first_page } else { $engine.pages[$query.name].first_visit }
-            Format-Milliseconds $samples.p50
-        }
-        $warm = foreach ($engine in $relay, $upstream) {
-            $samples = $engine.pages[$query.name].warm
-            "$(Format-Milliseconds $samples.p50) / $(Format-Milliseconds $samples.p95)"
-        }
-        "| $($labels[$i]) | $number | $($first[0]) | $($first[1]) | $($warm[0]) | $($warm[1]) |"
+    foreach ($key in 'open_requests', 'next_page', 'jump_deep', 'filter_failed') {
+        $times = $ui.samples_ms[$key]
+        $median = Format-Number (Get-Median $times)
+        $range = $times | Measure-Object -Minimum -Maximum
+        "| $($actions[$i]) | $median ms | $(Format-Number $range.Minimum)–$(Format-Number $range.Maximum) ms |"
         $i++
     }
+    $scroll = $ui.samples_ms.scroll_step
+    $scrollMs = Format-Number (Get-Median $scroll)
+    $ordered = @($scroll | Sort-Object)
+    $p95 = Format-Number $ordered[[Math]::Ceiling(0.95 * $ordered.Count) - 1]
     ''
     if ($English) {
-        "Each round uses fresh processes and identical UTC ledgers. The test checks row order, field values, matching counts, and token totals. After the first visit, each round includes $($config.warmup) warmup and $($config.repeat) measured passes. Repeat percentiles pool all rounds."
+        "Scrolling the filtered list by one row took **$scrollMs ms** at the median and **$p95 ms** at the 95th percentile ($($scroll.Count) samples)."
         ''
-        'The benchmark calls both Go APIs from the same checkout. Magpie also prepares display names, series, and rankings. Relayouter loads charts separately. The timings exclude the UI, HTTP, model inference, and local conversation search.'
+        'Timing runs from the click or scroll event to the completed offscreen frame. The first page reuses data from Overview. Paging and filtering include SQLite queries. The measurement excludes Windows desktop composition and monitor refresh.'
     } else {
-        "每轮使用独立进程和相同的 UTC 账本，逐次校验排序、记录字段、匹配数量和 Token 合计。首遍访问后额外预热 $($config.warmup) 遍，每轮再重复 $($config.repeat) 遍。重复访问的分位数按各轮合并后的样本计算。"
+        "在筛选后的列表中逐行滚动，共采集 $($scroll.Count) 个样本。单行滚动耗时中位数为 **$scrollMs ms**，第 95 百分位为 **$p95 ms**。"
         ''
-        '测试程序使用相同版本的 Magpie 依赖，直接调用双方的 Go 分页接口。Magpie 同时生成显示名称、时间序列和排行，Relayouter 的图表由界面另行加载。计时范围不含界面绘制、HTTP、模型推理和本机会话正文搜索。'
+        '计时从点击或滚动开始，到目标记录绘制完成为止。首页复用概览数据，翻页和筛选计入 SQLite 查询耗时。Windows 桌面合成和显示器刷新在计时范围之外。'
     }
 }
 
 function Get-Report([bool]$English) {
     $labels = if ($English) { $names } else { $chineseNames }
-    $machine = "Windows NT $($data.Windows) ($architecture) · $($data.CPU.Trim())"
-    $revision = if ($data.Relayouter.Commit -match '^[a-f0-9]{40}$') { ", $($data.Relayouter.Commit.Substring(0, 7))" }
-    $builds = "Relayouter $($data.AppVersion) (EXE $relaySize MiB, $($data.Relayouter.GoVersion)$revision) · Magpie $($data.Kernel) (EXE $magpieSize MiB, $($data.Magpie.GoVersion))"
+    $first = $data.Runs[0]
     if ($English) {
-        '# Relayouter and Magpie benchmarks'
+        '# Windows desktop performance'
         ''
         '[简体中文](BENCHMARKS.md)'
-        ''
-        "$machine · $($data.LogicalCPUs) logical CPUs · $started"
-        ''
-        $builds
-        ''
-        '## Tray-only idle memory and gateway startup'
-        ''
-        "**$($data.Mode)** · $($data.Rounds) × $($data.Seconds) s per configuration · $rows synthetic ledger entries"
-        ''
-        '![Median idle private working set in MiB](benchmark-memory.png)'
-        ''
-        '| Configuration | Private WS (MiB) | Private bytes (MiB) | Total WS (MiB) | Processes | Mean CPU | Ready (ms) |'
     } else {
-        '# Relayouter 与 Magpie 基准测试'
+        '# Windows 桌面性能'
         ''
         '[English](BENCHMARKS.en.md)'
-        ''
-        "$machine · $($data.LogicalCPUs) 个逻辑处理器 · $started"
-        ''
-        $builds
-        ''
-        '## 托盘空闲内存与网关启动'
-        ''
-        "**$($data.Mode)** · 每组 $($data.Rounds) 轮，每轮 $($data.Seconds) 秒 · $rows 条合成账本记录"
-        ''
-        '![空闲私有工作集中位数，单位 MiB](benchmark-memory.png)'
-        ''
-        '| 配置 | 私有工作集 (MiB) | 私有字节 (MiB) | 总工作集 (MiB) | 进程数 | 平均 CPU | 就绪 (ms) |'
-    }
-    '|---|---:|---:|---:|---:|---:|---:|'
-    foreach ($app in $apps) {
-        $row = $idle[$app]
-        "| $($labels[$app]) | **$($row.PrivateWS)** | $($row.PrivateBytes) | $($row.WorkingSet) | $($row.Processes) | $($row.CPU)% | $($row.ReadyMS) |"
     }
     ''
-    if ($English) {
-        '- The test rotates run order each round. Each app starts in the tray from a fresh portable directory with the same ledger. Automatic updates and account discovery are off. Proxies point to loopback.'
-        '- The test samples each Windows Job process tree, including WebView2 and indexers, once a second. Memory and process counts use the median of the last five samples, then the median across rounds. Total WS counts shared pages in each process. Use private WS to compare resident memory.'
-        '- CPU covers the entire sampling window after gateway readiness, including any initial indexing. It is the increase in process tree CPU time divided by elapsed time and logical CPU count. Gateway startup spans process creation to the first valid `GET /` response with matching PID and version (polling every ~10 ms). Both figures are medians across rounds.'
+    "Relayouter $($data.AppVersion) · Magpie $($data.Kernel) · Windows $architecture · $($data.Mode)"
+    ''
+    if ($data.HasWindow) {
+        $openSeconds = $first.Open.Duration
+        $hiddenSeconds = $first.Hidden.Duration
+        $restoredSeconds = $first.Restored.Duration
+        if ($English) {
+            '## Memory usage'
+            ''
+            'Private working set of the full process tree, including WebView2 and the indexer. Each run uses the median of the last five samples per phase. [Memory chart](benchmark-memory.png)'
+            ''
+            "| Configuration | Initial tray ($($data.Seconds) s) | Open ($openSeconds s) | Back in tray ($hiddenSeconds s) | Reopened ($restoredSeconds s) |"
+        } else {
+            '## 内存占用'
+            ''
+            '统计整个进程树的私有工作集，包括 WebView2 和索引进程。各阶段取最后 5 次采样的中位数。[内存对比图](benchmark-memory.png)'
+            ''
+            "| 配置 | 初始驻留（$($data.Seconds) 秒） | 打开主窗口（$openSeconds 秒） | 返回托盘（$hiddenSeconds 秒） | 再次打开（$restoredSeconds 秒） |"
+        }
+        '|---|---:|---:|---:|---:|'
+        foreach ($app in $apps) {
+            $row = $desktop[$app]
+            "| $($labels[$app]) | $($row.Tray.Memory) MiB | $($row.Open.Memory) MiB | $($row.Hidden.Memory) MiB | $($row.RestoredMiB) MiB |"
+        }
         ''
-        'The main window stays closed throughout the test. Memory use changes after the first window opens. Magpie light mode releases hidden WebView2 windows after 30–60 seconds, after Quick sampling ends. Each desktop build uses its own Go toolchain and build flags.'
+        if ($English) {
+            if ($data.Mode -eq 'Quick') {
+                'The Quick run ends before either application releases rendering resources. Use Standard to measure memory after cleanup.'
+            } else {
+                'Relayouter initializes its renderer on first open and releases rendering resources after 20 seconds in the tray. Magpie light mode releases WebView2 after 30–60 seconds.'
+            }
+            ''
+            '## Window response time'
+            ''
+            'Both applications were configured to open the main window on a left click of the tray icon. Timing starts when the test sends the tray event and ends when the window is visible and responds to Windows messages. Charts and request data may still be loading.'
+            ''
+            '| Configuration | First open | Reopen |'
+        } else {
+            if ($data.Mode -eq 'Quick') {
+                'Quick 采样结束时，两款程序均未到释放渲染资源的时间。回收后的内存占用需使用 Standard 模式测量。'
+            } else {
+                'Relayouter 首次打开主窗口时初始化渲染器，返回托盘 20 秒后释放渲染资源。Magpie 轻量模式在返回托盘 30 至 60 秒后释放 WebView2。'
+            }
+            ''
+            '## 窗口响应时间'
+            ''
+            '测试时，两款程序均设为左键点击托盘图标打开主窗口。计时从发送托盘事件开始，到窗口可见且能响应 Windows 消息为止。此时图表和请求数据可能仍在加载。'
+            ''
+            '| 配置 | 首次打开 | 再次打开 |'
+        }
+        '|---|---:|---:|'
+        foreach ($app in $apps) {
+            $row = $desktop[$app]
+            "| $($labels[$app]) | $($row.OpenMS) ms | $($row.RestoreMS) ms |"
+        }
+        if ($ui) {
+            ''
+            Get-UIReport $English
+        }
+        ''
+        if ($English) {
+            '## CPU and graphics memory'
+            ''
+            '| Configuration | Initial tray CPU | Open CPU | Back in tray CPU | Dedicated GPU memory | Shared GPU memory |'
+        } else {
+            '## CPU 和显存占用'
+            ''
+            '| 配置 | 初始托盘 CPU | 主窗口 CPU | 返回托盘 CPU | 专用显存 | 共享显存 |'
+        }
+        '|---|---:|---:|---:|---:|---:|'
+        foreach ($app in $apps) {
+            $row = $desktop[$app]
+            "| $($labels[$app]) | $($row.Tray.CPU)% | $($row.Open.CPU)% | $($row.Hidden.CPU)% | $($row.Dedicated) | $($row.Shared) |"
+        }
+        ''
+        if ($English) {
+            'CPU usage is the mean for each phase, including background indexing. GPU memory was sampled while the main window was open for the first time. Windows may count shared allocations in multiple processes. A dash indicates incomplete samples.'
+        } else {
+            'CPU 占用取各阶段的平均值，包含后台索引开销。显存取主窗口首次打开阶段的读数。Windows 可能将共享显存重复计入多个进程。横线表示采样不足。'
+        }
     } else {
-        '- 每轮轮换三组的启动顺序。每次使用全新便携目录和相同账本，仅驻留托盘，关闭自动更新和账号发现，代理指向回环地址。'
-        '- 网关就绪后，每秒采集 Windows Job 进程树（含 WebView2 和索引进程）。内存与进程数先取每次末 5 个样本的中位数，再取各轮中位数。总工作集会重复计算共享页，比较常驻内存请看私有工作集。'
-        '- 平均 CPU 覆盖网关就绪后的整个采样期，包含首次索引等后台工作。用进程树累计 CPU 时间增量除以采样时长和逻辑处理器数。就绪耗时从创建进程算起，直到 `GET /` 首次返回 PID 和版本均匹配的有效响应（约每 10 ms 轮询一次）。两项均取各轮中位数。'
+        $longRun = $data.Seconds -ge 3600
+        if ($English) {
+            '## Running in the tray'
+            ''
+            "The window stayed hidden for $($data.Seconds) seconds after the gateway was ready."
+            ''
+            '![Median private working set in the tray](benchmark-memory.png)'
+            ''
+            if ($longRun) { '| Client | At 75 s | At the end | Mean CPU |' }
+            else { '| Client | Private working set | Mean CPU |' }
+        } else {
+            '## 常驻托盘'
+            ''
+            "网关就绪后，程序在托盘里运行了 $($data.Seconds) 秒，主窗口始终隐藏。"
+            ''
+            '![托盘状态下的私有工作集](benchmark-memory.png)'
+            ''
+            if ($longRun) { '| 客户端 | 第 75 秒 | 长测结束时 | 平均 CPU |' }
+            else { '| 客户端 | 私有工作集 | 平均 CPU |' }
+        }
+        if ($longRun) { '|---|---:|---:|---:|' } else { '|---|---:|---:|' }
+        foreach ($app in $apps) {
+            $tray = $desktop[$app].Tray
+            $baseline = if ($longRun) { " $($tray.Baseline) MiB |" }
+            "| $($labels[$app]) |$baseline $($tray.Memory) MiB | $($tray.CPU)% |"
+        }
+    }
+    ''
+    $machine = "Windows $($data.Windows) ($architecture) · $($data.CPU.Trim())"
+    $revision = if ($data.Relayouter.Commit -match '^[a-f0-9]{40}$') { ", $($data.Relayouter.Commit.Substring(0, 7))" }
+    if ($English) {
+        '## Test setup'
         ''
-        '采样期间主窗口始终隐藏。首次打开主窗口后，内存占用会随界面内容和图形驱动变化。Magpie 轻量模式在窗口隐藏 30–60 秒后释放 WebView2，Quick 短测会早于释放时间结束。两款程序使用各自的 Go 版本和构建参数。'
+        "Each desktop run used a fresh portable directory with the same $rows synthetic requests. Sampling began when the gateway was ready and covered the entire process tree once per second."
+        if ($data.Rounds -gt 1) { "Launch order rotated between runs. Desktop results are medians across $($data.Rounds) runs per configuration." }
+    } else {
+        '## 测试环境'
+        ''
+        "每次启动使用独立的便携目录和相同的 $rows 条模拟请求。网关就绪后，每秒采集一次整个进程树的资源占用。"
+        if ($data.Rounds -gt 1) { "每种配置测试 $($data.Rounds) 轮，轮换启动顺序。桌面测试结果取各轮中位数。" }
+    }
+    ''
+    "$machine · $started"
+    ''
+    "Relayouter $($data.AppVersion) ($($data.Relayouter.GoVersion)$revision) · Magpie $($data.Kernel) ($($data.Magpie.GoVersion))"
+}
+
+function Get-Diagnostics {
+    "# 接口测试明细 / API measurements"
+    ''
+    "Relayouter $($data.AppVersion) · Magpie $($data.Kernel) · $($data.Mode) · $started"
+    ''
+    '## 网关启动 / Gateway startup'
+    ''
+    '从创建进程到本机网关第一次返回正确的进程 ID 和版本。 / From process creation to the first local response with the expected PID and version.'
+    ''
+    '| Client | Median (ms) |'
+    '|---|---:|'
+    foreach ($app in $apps) {
+        "| $($names[$app]) | $($desktop[$app].ReadyMS) |"
     }
     if ($historyReport) {
+        $config = $historyReport.options
+        $size = $historyReport.page_size
+        $relay = $historyReport.engines.relayouter
+        $upstream = $historyReport.engines.magpie
+        $labels = 'First page', 'All requests', 'Provider', 'Provider and model', 'Failed attempt', 'Provider and model'
         ''
-        Get-HistoryReport $English
+        '## 请求历史分页 / Request history API'
+        ''
+        "$(Format-Number $config.rows 'N0') 条模拟记录，每页 $size 条。首次加载包含初始化和建索引的时间。Magpie 同时生成图表数据和排行，Relayouter 另行加载图表。这里只计 Go 接口耗时。"
+        ''
+        "$(Format-Number $config.rows 'N0') synthetic requests, $size per page. The first page includes initialization and indexing. Magpie also prepares series and rankings. Relayouter loads charts separately. These timings cover the Go APIs only."
+        ''
+        '| Query | Page | Relayouter first p50 (ms) | Magpie first p50 (ms) | Relayouter repeat p50 / p95 (ms) | Magpie repeat p50 / p95 (ms) |'
+        '|---|---:|---:|---:|---:|---:|'
+        $i = 0
+        foreach ($query in $historyReport.validated_pages) {
+            $number = 1 + $query.offset / $size
+            $first = foreach ($engine in $relay, $upstream) {
+                $samples = if ($query.name -eq 'first') { $engine.fresh_to_first_page } else { $engine.pages[$query.name].first_visit }
+                Format-Milliseconds $samples.p50
+            }
+            $warm = foreach ($engine in $relay, $upstream) {
+                $samples = $engine.pages[$query.name].warm
+                "$(Format-Milliseconds $samples.p50) / $(Format-Milliseconds $samples.p95)"
+            }
+            "| $($labels[$i]) | $number | $($first[0]) | $($first[1]) | $($warm[0]) | $($warm[1]) |"
+            $i++
+        }
     }
-    if (!$gateway.Count) { return }
     ''
-    if ($English) {
-        '## HTTP gateway'
-        ''
-        "Each load sends $requests requests per round after warmup. The local mock provider replies immediately. Rates are medians across rounds. Latency and time to the first HTTP response byte use pooled requests for each configuration and load. These figures include loopback and mock service overhead and exclude model inference."
-        ''
-        '| Response | Concurrency | Configuration | req/s | Latency p50 / p95 (ms) | First byte p50 / p95 (ms) |'
-    } else {
-        '## HTTP 网关'
-        ''
-        "每轮每种负载预热后发出 $requests 个请求，本机模拟供应商立即回复。吞吐量取各轮中位数，延迟和 HTTP 响应首字节时间按配置与负载合并各轮请求后取分位数。耗时包括本机回环和模拟服务开销，未调用真实模型。"
-        ''
-        '| 响应 | 并发 | 配置 | 请求/秒 | 延迟 p50 / p95 (ms) | 首字节 p50 / p95 (ms) |'
-    }
+    '## 本机转发 / Loopback forwarding'
+    ''
+    "每种负载预热后发送 $requests 个请求。模拟服务立即回复，耗时包含本机网络开销。吞吐量取各轮中位数，延迟合并各轮请求后计算。"
+    ''
+    "$requests requests per load per round after warmup. A local mock replies immediately. Throughput uses the median across rounds. Latency percentiles pool requests across rounds and include loopback overhead."
+    ''
+    '| Response | Concurrency | Client | req/s | Latency p50 / p95 (ms) | First byte p50 / p95 (ms) |'
     '|---|---:|---|---:|---:|---:|'
     foreach ($row in $gateway) {
         $type = if ($row.Stream) { 'SSE' } else { 'JSON' }
-        "| $type | $($row.Concurrency) | $($labels[$row.App]) | $($row.Rate) | $($row.Latency) | $($row.FirstByte) |"
+        "| $type | $($row.Concurrency) | $($names[$row.App]) | $($row.Rate) | $($row.Latency) | $($row.FirstByte) |"
     }
 }
 
@@ -330,58 +501,29 @@ function Get-RelativeLink($Directory, $Path) {
 }
 
 function Add-Reports($Files, $Directory, $ResultsPath) {
+    $dir = Split-Path -Parent $ResultsPath
+    $details = Join-Path $Directory 'diagnostics.md'
+    $Files[$details] = $utf8.GetBytes($diagnostics)
+    $api = Get-RelativeLink $Directory $details
     $link = Get-RelativeLink $Directory $ResultsPath
-    $zhData = "[桌面与网关数据]($link)"
-    $enData = "[Desktop and gateway data]($link)"
-    if ($historyReport) {
-        $historyLink = Get-RelativeLink $Directory (Join-Path (Split-Path -Parent $ResultsPath) 'history.json')
-        $zhData += " · [请求历史数据]($historyLink)"
-        $enData += " · [Request history data]($historyLink)"
+    $zhData = "[接口测试明细]($api) · [桌面与网关数据]($link)"
+    $enData = "[API measurements]($api) · [Desktop and gateway data]($link)"
+    if ($ui) {
+        $uiLink = Get-RelativeLink $Directory (Join-Path $dir 'ui.json')
+        $zhData += " · [界面操作数据]($uiLink)"
+        $enData += " · [UI samples]($uiLink)"
     }
-    $tool = if ($Directory -eq (Join-Path $root 'docs')) { Get-RelativeLink $Directory $PSScriptRoot }
-    $zhTool = if ($tool) { "[测试工具源码]($tool/)" } else { '`tools/benchmark/`' }
-    $enTool = if ($tool) { "[Benchmark source]($tool/)" } else { '`tools/benchmark/`' }
+    if ($historyReport) {
+        $historyLink = Get-RelativeLink $Directory (Join-Path $dir 'history.json')
+        $zhData += " · [分页接口数据]($historyLink)"
+        $enData += " · [Pagination samples]($historyLink)"
+    }
     $upstream = "https://github.com/yetone/magpie/releases/tag/$($data.Kernel)"
-    $zh = "$chinese`n`n<!-- github-only -->`n$zhData · $zhTool · [上游发行版]($upstream)`n<!-- /github-only -->`n"
-    $en = "$english`n`n<!-- github-only -->`n$enData · $enTool · [Upstream release]($upstream)`n<!-- /github-only -->`n"
+    $zh = "$chinese`n`n$zhData · [上游发行版]($upstream)`n"
+    $en = "$english`n`n$enData · [Upstream release]($upstream)`n"
     $Files["$Directory/BENCHMARKS.md"] = $utf8.GetBytes($zh)
     $Files["$Directory/BENCHMARKS.en.md"] = $utf8.GetBytes($en)
     $Files["$Directory/benchmark-memory.png"] = $png
-}
-
-function Get-Summary([bool]$English) {
-    $relay = $idle.relayouter
-    $magpie = $idle.magpie
-    $light = $idle.light
-    $records = Format-Number $historyReport.options.rows 'N0'
-    $deep = $historyReport.validated_pages | Where-Object name -eq deep
-    $page = 1 + $deep.offset / $historyReport.page_size
-    $ours = Format-Milliseconds $historyReport.engines.relayouter.pages.deep.first_visit.p50
-    $theirs = Format-Milliseconds $historyReport.engines.magpie.pages.deep.first_visit.p50
-    $initial = Format-Number ($historyReport.engines.relayouter.fresh_to_first_page.p50 / 1e9) 'N2'
-    if ($English) {
-        "**Tray memory and startup.** When started directly in the tray on Windows $architecture, Relayouter used **$($relay.PrivateWS) MiB** of private working set and its gateway was ready in **$($relay.ReadyMS) ms**. Magpie $($data.Kernel) used $($magpie.PrivateWS) MiB and took $($magpie.ReadyMS) ms in default mode, or $($light.PrivateWS) MiB and $($light.ReadyMS) ms in light mode."
-        ''
-        "**Request history.** Relayouter took $initial s to index $records synthetic requests and return the first page. The median time for the first query for page $page was **$ours ms** in Relayouter and **$theirs ms** in Magpie, measured at the pagination API."
-    } else {
-        "**托盘内存与启动速度**　Windows $architecture 下直接启动到托盘，Relayouter 的私有工作集为 **$($relay.PrivateWS) MiB**，网关就绪耗时 **$($relay.ReadyMS) ms**。同内核 Magpie $($data.Kernel) 默认模式为 $($magpie.PrivateWS) MiB、$($magpie.ReadyMS) ms，轻量模式为 $($light.PrivateWS) MiB、$($light.ReadyMS) ms。"
-        ''
-        "**请求历史查询**　以 $records 条合成记录为例，Relayouter 首次建立索引并返回首页耗时 $initial 秒。随后首次读取第 $page 页，分页接口的耗时中位数为 Relayouter **$ours ms**、Magpie **$theirs ms**。"
-    }
-}
-
-function Get-Readme($Path, $Summary) {
-    # Decoding the bytes directly preserves an existing UTF-8 BOM.
-    $text = $utf8.GetString([IO.File]::ReadAllBytes($Path))
-    $start = '<!-- benchmark:start -->'
-    $end = '<!-- benchmark:end -->'
-    $left = $text.IndexOf($start)
-    $right = $text.IndexOf($end)
-    if ($left -lt 0 -or $right -le $left -or $text.LastIndexOf($start) -ne $left -or $text.LastIndexOf($end) -ne $right) {
-        throw "Expected one ordered pair of benchmark markers in $Path"
-    }
-    $newline = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
-    $text.Substring(0, $left + $start.Length) + $newline * 2 + ($Summary -join $newline) + $newline * 2 + $text.Substring($right)
 }
 
 function Write-Reports($Files) {
@@ -430,52 +572,83 @@ if ([IO.File]::Exists($historyPath)) {
 } elseif ($Publish) {
     throw 'Missing history.json beside results.json. Run the Standard benchmark to measure both.'
 }
+$uiPath = Join-Path $source.DirectoryName 'ui.json'
+$ui = $null
+if ($data.HasWindow -and [IO.File]::Exists($uiPath)) {
+    $uiBytes = [IO.File]::ReadAllBytes($uiPath)
+    $ui = Read-UI $uiBytes $data
+} elseif ($Publish) {
+    throw 'Missing ui.json beside results.json. Run the Standard benchmark to collect UI samples.'
+}
+
 $architecture = if ($data.Arch -eq 'amd64') { 'x64' } else { $data.Arch.ToUpperInvariant() }
 $requests = $data.Runs[0].Gateway[0].LatencyUS.Count
+$desktop = @{}
+$chart = @{ MemoryMiB = [ordered]@{} }
+$phases = @('Tray')
+if ($data.HasWindow) {
+    $chart.OpenMiB = [ordered]@{}
+    $chart.HiddenMiB = [ordered]@{}
+    $phases += 'Open', 'Hidden'
+}
 
-$idle = @{}
-$memory = [ordered]@{}
-if ($data.Runs.Count -ne $apps.Count * $data.Rounds) { throw 'Unexpected trial count' }
+function Format-GPU($Runs, $Counter) {
+    $values = @(foreach ($run in $Runs) {
+        if ($null -ne $run.Open[$Counter]) { $run.Open[$Counter] }
+    })
+    if ($values.Count -ne $Runs.Count) { return '—' }
+    "$(Format-Number (Get-Median $values)) MiB"
+}
+
 foreach ($app in $apps) {
     $runs = @($data.Runs | Where-Object App -eq $app | Sort-Object Round)
     if ($runs.Count -ne $data.Rounds -or ($runs.Round -join ',') -ne (1..$data.Rounds -join ',')) {
         throw "Expected one $app trial in each round"
     }
-    $mib = (Get-Median $runs.PrivateWS) / 1MB
-    $memory[$names[$app]] = $mib
-    $idle[$app] = @{
-        PrivateWS    = Format-Number $mib
-        PrivateBytes = Format-Number ((Get-Median $runs.PrivateBytes) / 1MB)
-        WorkingSet   = Format-Number ((Get-Median $runs.WorkingSet) / 1MB)
-        Processes    = Format-Number (Get-Median $runs.Processes) '0.#'
-        CPU          = Format-Number (Get-Median $runs.CPU) 'N3'
-        ReadyMS      = Format-Number (Get-Median $runs.ReadyMS)
+    $row = @{ ReadyMS = Format-Number (Get-Median $runs.ReadyMS) }
+    foreach ($phase in $phases) {
+        $mib = Get-Median $runs.$phase.PrivateWS
+        $row[$phase] = @{
+            Memory = Format-Number $mib
+            CPU    = Format-Number (Get-Median $runs.$phase.CPU) 'N2'
+        }
+        $series = if ($phase -eq 'Tray') { 'MemoryMiB' } else { $phase + 'MiB' }
+        $chart[$series][$names[$app]] = $mib
     }
+    if ($data.HasWindow) {
+        $row.OpenMS = Format-Number (Get-Median $runs.OpenMS)
+        $row.RestoreMS = Format-Number (Get-Median $runs.RestoreMS)
+        $row.RestoredMiB = Format-Number (Get-Median $runs.Restored.PrivateWS)
+        $row.Dedicated = Format-GPU $runs GPUDedicatedBytes
+        $row.Shared = Format-GPU $runs GPUSharedBytes
+    } elseif ($data.Seconds -ge 3600) {
+        $row.Tray.Baseline = Format-Number (Get-Median $runs.Tray.Baseline)
+    }
+    $desktop[$app] = $row
 }
 $gateway = @(Get-GatewayRows $data.Runs | Sort-Object Stream, Concurrency, Order)
 $started = ([DateTimeOffset]$data.Started).UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", $culture)
-$relaySize = Format-Number ($data.Relayouter.Bytes / 1MB)
-$magpieSize = Format-Number ($data.Magpie.Bytes / 1MB)
 $rows = Format-Number $data.Rows 'N0'
-$png = & "$PSScriptRoot/render/memory.ps1" $memory
+$png = & "$PSScriptRoot/render/memory.ps1" @chart
 $chinese = (Get-Report $false) -join "`n"
 $english = (Get-Report $true) -join "`n"
+$diagnostics = ((Get-Diagnostics) -join "`n") + "`n"
 
 $files = [ordered]@{}
 $archive = [IO.Path]::GetFullPath("$root/benchmarks/$($data.AppVersion)/results.json")
 if ($source.FullName -ne $archive) {
     Add-Reports $files $source.DirectoryName $source.FullName
-} elseif (!$Publish) {
+} else {
     $preview = Join-Path $root "dist/benchmark/$($source.Directory.Name)-preview"
     Add-Reports $files $preview $source.FullName
 }
 if ($Publish) {
+    $dir = Split-Path -Parent $archive
     if ($source.FullName -ne $archive) {
         $files[$archive] = $raw
-        $files[(Join-Path (Split-Path -Parent $archive) 'history.json')] = $historyBytes
+        $files[(Join-Path $dir 'history.json')] = $historyBytes
+        $files[(Join-Path $dir 'ui.json')] = $uiBytes
     }
-    Add-Reports $files (Join-Path $root 'docs') $archive
-    $files["$root/README.md"] = $utf8.GetBytes((Get-Readme "$root/README.md" (Get-Summary $false)))
-    $files["$root/README.en.md"] = $utf8.GetBytes((Get-Readme "$root/README.en.md" (Get-Summary $true)))
+    $files[(Join-Path $dir 'diagnostics.md')] = $utf8.GetBytes($diagnostics)
 }
 Write-Reports $files

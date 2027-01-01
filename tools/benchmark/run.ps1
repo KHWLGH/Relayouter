@@ -50,10 +50,19 @@ try {
     $dir = "$root/dist/benchmark/$version-$arch-$Mode-" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff')
     $output = "$dir/results.json"
     if ($Mode -ne 'Soak') {
+        [void][IO.Directory]::CreateDirectory($dir)
+        $previousUI = $env:RELAYOUTER_BENCH_UI
+        try {
+            $env:RELAYOUTER_BENCH_UI = "$dir/ui.json"
+            $uiVersion = "-X github.com/yetone/magpie/relayouter/internal/desktop/preferences.clientVersion=$version"
+            go test -mod=readonly -trimpath -tags nogui -ldflags $uiVersion -count=1 -run '^TestRelayouterBenchUI$' ./internal/desktop
+            if (!(Test-Path -LiteralPath "$dir/ui.json")) { throw 'Missing request list UI samples' }
+        } finally {
+            $env:RELAYOUTER_BENCH_UI = $previousUI
+        }
         # The API test uses a separate fixed fixture, independent of -Rows.
         # Build once so both workers report the same binary and VCS revision.
         [string[]]$historyOptions = if ($Mode -eq 'Quick') { '-rows=10000', '-rounds=1', '-repeat=2' } else { '-rows=100000' }
-        [void][IO.Directory]::CreateDirectory($dir)
         $historyExe = "$dir/history.exe"
         go build -mod=readonly -trimpath -tags nogui -o $historyExe ./tools/benchmark/history
         try {
