@@ -70,6 +70,18 @@ Under **快捷切换**, set **主模型** (Main model) and **轻量模型** (Sma
 
 Check **配置预览** to distinguish Windows and WSL instances by configuration path. The main session and subagents can [use different models](ROUTING.en.md#models-for-different-tasks).
 
+### Automatic client maintenance
+
+If gateway models disappear after a client refreshes its settings, select the connected client in **Agents** and open **高级设置**. These options are off by default. Review the scope before enabling one, especially if other apps share the same configuration or service.
+
+| Client | Option | What it does |
+| --- | --- | --- |
+| DeepSeek Harness, DSH Desktop, DS Bot | 自动修复模型路由 | One switch covers all three. It restores model routes in connected local profiles and new profiles in the same folder, preserving the default session model. |
+| OpenMausBot | 自动同步模型列表 | Quit OpenMausBot before enabling this option. It restores the gateway model list if the client overwrites it and keeps the current model. Bot settings are never migrated automatically on Windows. |
+| Claude Science | 自动维护后台服务 | Starts and restarts connected services on the host and in running WSL distributions. It may replace old services or services started by other apps when they become idle. Turning it off leaves running services in place. |
+
+Maintenance runs only while the embedded gateway is serving. The installed app remembers your choice per data directory, even after you disconnect and reconnect a client. In the portable app, enable it again after each restart.
+
 ## Restore a client
 
 After you stop the gateway or quit Relayouter, clients still send requests to the configured address.

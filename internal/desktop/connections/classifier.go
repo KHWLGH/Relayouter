@@ -29,10 +29,10 @@ func classifierChoices(excludeGroupID string) []widgets.NamedValue {
 		seen[ref] = true
 		label := ref
 		if e.Name != "" && e.Name != ref && e.Name != e.Model {
-			label = e.Name + " · " + ref
+			label = e.Name + "（" + ref + "）"
 		}
 		if kind != "" {
-			label = kind + " · " + label
+			label = "[" + kind + "] " + label
 		}
 		out = append(out, widgets.NamedValue{Value: ref, Name: label})
 	}

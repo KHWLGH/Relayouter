@@ -141,7 +141,7 @@ func (d *Library) trashRow(c *ui.Context, lib *ResourceLibrary, r Resource) {
 		note = "移入中断，请恢复原文件"
 	}
 	if d.trashOrder != "" && d.resourceFilter == "" {
-		note = r.kindLabel(r.trash.Kind) + "  ·  " + note
+		note = r.kindLabel(r.trash.Kind) + "  " + note
 	}
 	sel := &d.trashSelection
 	row := widgets.Row(c, 56).Gap(5)

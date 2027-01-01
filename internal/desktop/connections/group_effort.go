@@ -62,7 +62,7 @@ func effortMappingSheet(ctx context.Context, refs []string, before provider.Grou
 		entries[key] = effortMember{ref, fixed, provider.IsGroupRef(ref)}
 		name, acct := provider.MemberAccount(id)
 		if acct != "" {
-			name += " · 已指定账号"
+			name += "（已指定账号）"
 		}
 		options = append(options, widgets.NamedValue{Value: key, Name: fmt.Sprintf("%02d  %s", i+1, name)})
 	}

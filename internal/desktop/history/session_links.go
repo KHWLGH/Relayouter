@@ -109,10 +109,10 @@ func (d *Browser) threadBar(c *ui.Context, book *Conversations, id string) {
 	tiny := d.ContentWidth < 500
 	widgets.Row(c, 42).Gap(5).Children(func() {
 		if origin := d.relationOrigin; origin.id != "" {
-			widgets.Tip(c, widgets.IconAction(c, "prev", "返回筛选结果", func() { d.followThread(book, origin) }), "返回筛选结果 · "+book.locationName(origin))
+			widgets.Tip(c, widgets.IconAction(c, "prev", "返回筛选结果", func() { d.followThread(book, origin) }), "返回筛选结果中的「"+book.locationName(origin)+"」")
 		}
 		if parent.id != "" {
-			widgets.Tip(c, widgets.IconAction(c, "moveUp", "返回上级会话", func() { d.followThread(book, parent) }), "返回上级 · "+book.locationName(parent))
+			widgets.Tip(c, widgets.IconAction(c, "moveUp", "返回上级会话", func() { d.followThread(book, parent) }), "返回上级会话「"+book.locationName(parent)+"」")
 		}
 		if menu != nil {
 			name := "主会话"
@@ -123,7 +123,7 @@ func (d *Browser) threadBar(c *ui.Context, book *Conversations, id string) {
 		} else {
 			label := widgets.Fallback(book.family().Kind[id], "主会话")
 			if parent.id != "" {
-				label += "  ·  " + book.locationName(parent)
+				label = "「" + book.locationName(parent) + "」的" + label
 			}
 			widgets.Tip(c, widgets.Flex(widgets.Label(c, label, 13, widgets.Body)), label)
 		}

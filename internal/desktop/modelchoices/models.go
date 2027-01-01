@@ -17,7 +17,7 @@ import (
 func Option(s *settings.Settings, ref, name, source string) widgets.NamedValue {
 	label := provider.ShownName(s, ref, cmp.Or(s.ModelNames[ref], name, ref))
 	if source != "" && label != ref {
-		label += " · " + source
+		label += "（" + source + "）"
 	}
 	return widgets.NamedValue{Value: ref, Name: label}
 }

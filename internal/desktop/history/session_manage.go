@@ -287,11 +287,11 @@ func (d *Browser) deleteSheet(rows []sessions.Managed, review *emptyReview, pick
 		widgets.SectionLabel(c, "已选 "+widgets.Number(len(rows))+" 个会话")
 		for _, s := range rows[:min(len(rows), 12)] {
 			if review != nil {
-				widgets.KeyValue(c, widgets.ContextAgentName(widgets.Fallback(s.App, s.Agent)), s.ID)
+				widgets.KeyValue(c, clientOf(&s.Session).name(), s.ID)
 				widgets.Paragraph(c, s.Path)
 				continue
 			}
-			widgets.KeyValue(c, widgets.ContextAgentName(widgets.Fallback(s.App, s.Agent)), widgets.SessionName(s.Session))
+			widgets.KeyValue(c, clientOf(&s.Session).name(), widgets.SessionName(s.Session))
 		}
 		if len(rows) > 12 {
 			widgets.Label(c, "还有 "+widgets.Number(len(rows)-12)+" 个会话", 14, widgets.Body)
@@ -512,7 +512,8 @@ func (d *Browser) editGatewayRetention(days, mb int) {
 			if bytes, ok := next.GatewayKeepBytes(); ok {
 				limit = widgets.ByteLabel(bytes)
 			}
-			widgets.KeyValue(c, "保存后", keep+" · "+limit)
+			widgets.KeyValue(c, "保留期限", keep)
+			widgets.KeyValue(c, "空间上限", limit)
 		}
 	}, Apply: func(context.Context) (string, error) {
 		nextDays, err := duration.value()

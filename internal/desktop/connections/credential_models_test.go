@@ -112,7 +112,7 @@ func TestCredentialModelsProtection(t *testing.T) {
 	}
 	s, tt := openCredentialModels(t, target, false, detect)
 	editorClick(t, tt, "使用范围 自选模型")
-	if !tt.HasText("在用 · Codex") {
+	if !tt.HasText("Codex 在用") {
 		t.Fatal("assigned agent did not protect active model")
 	}
 	editorClick(t, tt, "全选结果")
@@ -140,7 +140,7 @@ func TestCredentialModelsProtection(t *testing.T) {
 	}
 	s, tt = openCredentialModels(t, target, false, detect)
 	editorClick(t, tt, "使用范围 自选模型")
-	if !tt.HasText("在用 · Codex") || !strings.Contains(strings.Join(tt.Texts(), " "), "fast没有其它") || s.Problem() == "" {
+	if !tt.HasText("Codex 在用") || !strings.Contains(strings.Join(tt.Texts(), " "), "fast没有其它") || s.Problem() == "" {
 		t.Fatal("last enabled key not protected or impact not acknowledged")
 	}
 	editorClick(t, tt, "确认范围变更")
@@ -220,7 +220,7 @@ func TestCredentialModelsExtra(t *testing.T) {
 	}
 	*value = p.ID + "/vendor/custom"
 	s, tt = openCredentialModels(t, target, true, detect)
-	if !tt.HasText("在用 · Codex") {
+	if !tt.HasText("Codex 在用") {
 		t.Fatal("in-use addition not protected")
 	}
 	editorClick(t, tt, "移除额外模型 extra-one")

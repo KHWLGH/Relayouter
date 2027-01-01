@@ -49,7 +49,7 @@ func limitValue(raw any) string {
 func (n modelLimit) label(v string) string {
 	switch {
 	case v == "" || v == "0" && n.minimum == 1:
-		return "默认 · " + n.fallback
+		return "默认 " + n.fallback
 	case v == "-1":
 		return "关闭"
 	}
@@ -107,7 +107,7 @@ func (d *Editor) editModelLimit(f Preference, n modelLimit) {
 			widgets.Paragraph(c, n.hint)
 			widgets.ChoiceBar(c, "常用值", text, options, false, func(v string) { text = v })
 			if text != "-1" || n.presets[0] != -1 {
-				widgets.Input(c, "自定义（"+n.unit+"）", "默认 · "+n.fallback, &text)
+				widgets.Input(c, "自定义（"+n.unit+"）", "默认 "+n.fallback, &text)
 			}
 			if text == "-1" && n.presets[0] == -1 {
 				modelHint(c, map[string]string{"keepHeldAfter": "不提前发送保活消息。", "groupPatience": "成员都忙时不等待。"}[f.Key])

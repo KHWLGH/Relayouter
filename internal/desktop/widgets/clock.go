@@ -10,7 +10,7 @@ import (
 )
 
 var zones = []NamedValue{
-	{Name: "跟随系统"}, {Value: "UTC", Name: "UTC · 协调世界时"},
+	{Name: "跟随系统"}, {Value: "UTC", Name: "协调世界时（UTC）"},
 	{Value: "Asia/Shanghai", Name: "北京 / 上海"}, {Value: "Asia/Hong_Kong", Name: "香港"},
 	{Value: "Asia/Taipei", Name: "台北"}, {Value: "Asia/Tokyo", Name: "东京"},
 	{Value: "Asia/Singapore", Name: "新加坡"}, {Value: "Europe/London", Name: "伦敦"},

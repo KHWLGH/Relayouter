@@ -56,9 +56,9 @@ func skillAssignmentNote(s *library.Skill) string {
 
 func serverConnectionNote(s *library.Server) string {
 	if s.Transport == "stdio" {
-		return fmt.Sprintf("本机命令 · %d 个参数 · %d 个环境变量", len(s.Args), len(s.Env))
+		return fmt.Sprintf("本机命令，%d 个参数，%d 个环境变量", len(s.Args), len(s.Env))
 	}
-	return fmt.Sprintf("%s · %d 个请求头 · %d 个附加账号", strings.ToUpper(s.Transport), len(s.Headers), len(s.Accounts))
+	return fmt.Sprintf("%s 连接，%d 个请求头，%d 个附加账号", strings.ToUpper(s.Transport), len(s.Headers), len(s.Accounts))
 }
 
 func serverState(s *library.Server) string {

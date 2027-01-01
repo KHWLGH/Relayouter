@@ -50,7 +50,7 @@ func (scope sessionSearchScope) collectOlder(ctx context.Context, h *SessionHits
 			continue
 		}
 		delete(need, ref)
-		if scope.app != "" && (widgets.Fallback(s.App, s.Agent) == scope.app) == other {
+		if scope.app != "" && (clientOf(&s) == parseSessionClient(scope.app)) == other {
 			delete(h.Matches, id)
 			continue
 		}
@@ -162,7 +162,7 @@ func (book *Conversations) searchSummary(h *SessionHits) (string, string) {
 	label := fmt.Sprintf("正文匹配 %d 个会话", book.bodyHits)
 	hint := label
 	if book.olderHits > 0 {
-		label = fmt.Sprintf("正文 %d · 较早 %d", book.bodyHits, book.olderHits)
+		label = fmt.Sprintf("匹配 %d（含较早 %d）", book.bodyHits, book.olderHits)
 		hint += fmt.Sprintf("，其中 %d 个来自较早的历史记录，已按搜索结果补入目录。", book.olderHits)
 	}
 	if h.partial {
@@ -170,7 +170,7 @@ func (book *Conversations) searchSummary(h *SessionHits) (string, string) {
 		hint += "\n" + h.Status
 	}
 	if h.missing > 0 {
-		label = fmt.Sprintf("匹配 %d · 失效 %d", book.bodyHits, h.missing)
+		label = fmt.Sprintf("匹配 %d，失效 %d", book.bodyHits, h.missing)
 		hint += fmt.Sprintf("\n另有 %d 条索引记录已不可用，可刷新会话列表后重试。", h.missing)
 	}
 	return label, hint

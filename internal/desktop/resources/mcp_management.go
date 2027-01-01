@@ -207,7 +207,7 @@ func (d *Library) hubSheet(lib *ResourceLibrary) *core.Sheet {
 	noTrack := !settings.Ref().MCPTelemetry
 	done := d.reopen(lib, "MCP 管理", func(_ context.Context, fresh *ResourceLibrary) (*core.Sheet, error) { return d.hubSheet(fresh), nil })
 	return &core.Sheet{Back: true, Title: "MCP 管理", Width: 560, Body: func(c *ui.Context) {
-		widgets.DetailHeader(c, "MCP 服务", "MCP Hub", fmt.Sprintf("%d 个服务 · %d 个远程 Agent", len(lib.Categories["MCP 服务"]), len(lib.remote)), widgets.EnabledText(lib.hub))
+		widgets.DetailHeader(c, "MCP 服务", "MCP Hub", fmt.Sprintf("%d 个服务，%d 个远程 Agent", len(lib.Categories["MCP 服务"]), len(lib.remote)), widgets.EnabledText(lib.hub))
 		widgets.FormSection(c, "共享入口", "支持 Hub 的 Agent 通过本机网关共用一个入口。需要独立会话或项目工作目录的服务，可在服务详情中设为直连。")
 		widgets.SheetSwitch(c, "启用 MCP Hub", lib.hub, false, func(on bool) {
 			title, note := "启用 MCP Hub", "将支持 Hub 的 Agent 切换到共享入口。使用时需要保持网关运行。"

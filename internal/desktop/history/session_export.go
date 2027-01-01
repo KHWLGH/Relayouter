@@ -92,7 +92,7 @@ func (d *Browser) reviewSessionExport(s sessions.Session) {
 	d.Host.PromptSheet(&core.Sheet{
 		Title: "导出会话", Submit: "选择保存位置", Back: true, Resume: true, Transient: true,
 		Body: func(c *ui.Context) {
-			widgets.DetailHeader(c, "Sessions", widgets.SessionName(s), widgets.ContextAgentName(widgets.Fallback(s.App, s.Agent)), "Markdown")
+			widgets.DetailHeader(c, "Sessions", widgets.SessionName(s), clientOf(&s).name(), "Markdown")
 			sessionExportScope(c, &said)
 		},
 		Progress: func(c *ui.Context) { widgets.Pending(c, "正在导出会话…") },
@@ -139,7 +139,7 @@ func (d *Browser) exportSessions(list []sessions.Session) {
 			name := markdownName(i, s)
 			widgets.Row(c, 36).Gap(9).Children(func() {
 				widgets.Tip(c, widgets.Flex(widgets.Label(c, name, 14, widgets.Ink)).TruncateMiddle(), name)
-				agent := widgets.ContextAgentName(widgets.Fallback(s.App, s.Agent))
+				agent := clientOf(&s).name()
 				widgets.Tip(c, widgets.Label(c, agent, 13, widgets.Body).MaxWidthPercent(32), agent)
 			})
 		})

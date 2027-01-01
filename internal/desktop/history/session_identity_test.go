@@ -156,7 +156,7 @@ func claudeHistory(t *testing.T, root, id, entry string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	historyFile(t, filepath.Join(sessions.ClaudeDir(), "projects", "-fixture", id+".jsonl"), string(line)+"\n")
+	historyFile(t, filepath.Join(root, ".claude", "projects", "-fixture", id+".jsonl"), string(line)+"\n")
 }
 
 func TestSessionAliasNavigation(t *testing.T) {

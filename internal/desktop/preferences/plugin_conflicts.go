@@ -69,7 +69,7 @@ func pluginConflictName(spec string, position int) string {
 			name = "npm 插件"
 		}
 	}
-	return fmt.Sprintf("%d · %s", position, name)
+	return fmt.Sprintf("%d. %s", position, name)
 }
 
 // LastLoaded validates the saved report against plugins.json, including

@@ -71,6 +71,9 @@ type AgentInfo struct {
 
 func (a AgentInfo) advancedNames(telemetry bool) []string {
 	names := []string{"请求脱敏"}
+	if m := a.maintenance(); m.task != nil {
+		names = append(names, m.name)
+	}
 	if telemetry {
 		names = append(names, "停用厂商遥测")
 	}

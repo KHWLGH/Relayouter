@@ -95,7 +95,7 @@ func newSessionRelations(book *Conversations, id, sub string) *sessionRelations 
 			title = widgets.SessionName(s)
 		}
 		n := r.append(relationRow{target: sessionLocation{id: item.ID}, native: s.ID, title: title,
-			role: role, agent: widgets.ContextAgentName(widgets.Fallback(s.App, s.Agent)), last: relationTime(s.Last, s.Start), parent: parent})
+			role: role, agent: clientOf(&s).name(), last: relationTime(s.Last, s.Start), parent: parent})
 		if item.ID == id {
 			r.owner = n
 			if sub == "" {
@@ -330,12 +330,11 @@ func (r *sessionRelations) row(c *ui.Context, n int, searching bool) {
 		}
 		info := node.role
 		if node.agent != "" && node.agent != node.title {
-			info += " · " + node.agent
+			info += "（" + node.agent + "）"
 		}
 		detail := info
 		if !node.last.IsZero() {
-			info += " · " + widgets.SessionLast(node.last)
-			detail += " · " + node.last.In(widgets.DisplayZone()).Format("2006/01/02 15:04:05")
+			detail += "\n" + node.last.In(widgets.DisplayZone()).Format("2006/01/02 15:04:05")
 		}
 		btn := widgets.Flex(widgets.Action(c, "打开 "+node.title, func() { r.open(node.target) })).Height(h - 4).Gap(4).PaddingX(4)
 		btn.Children(func() {
@@ -344,13 +343,20 @@ func (r *sessionRelations) row(c *ui.Context, n int, searching bool) {
 				if n == r.current || searching && node.matched {
 					title.FontWeight(700)
 				}
-				widgets.Tip(c, widgets.Label(c, info, 13, widgets.Body), detail+"\n"+node.native)
+				widgets.Row(c, 18).Gap(5).Children(func() {
+					widgets.Tip(c, widgets.Flex(widgets.Label(c, info, 13, widgets.Body)), detail+"\n"+node.native)
+					if !node.last.IsZero() {
+						widgets.Label(c, widgets.SessionLast(node.last), 12, widgets.Body)
+					}
+				})
 			})
-			if n == r.current {
-				widgets.Label(c, "当前", 13, widgets.Ink).FontWeight(600)
-			} else {
-				widgets.Icon(c, "next", 15, widgets.Body)
-			}
+			ui.Row(c).Width(30).Shrink(0).Justify(ui.Center).Children(func() {
+				if n == r.current {
+					widgets.Label(c, "当前", 13, widgets.Ink).FontWeight(600)
+				} else {
+					widgets.Icon(c, "next", 15, widgets.Body)
+				}
+			})
 		})
 	})
 }

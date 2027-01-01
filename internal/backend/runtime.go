@@ -157,7 +157,8 @@ func Initialize() {
 	gateway.DoctorAgents, gateway.DoctorAgentModels = agent.Doctor, agent.DoctorModels
 	gateway.HubSearchOff = agent.HubSearchOff
 	gateway.HubFindsFrom = agent.HubFindsFrom
-	gateway.WhileServing = append(gateway.WhileServing, library.KeepSkillsCurrent, agent.KeepTelemetryAllOff)
+	gateway.WhileServing = append(gateway.WhileServing, library.KeepSkillsCurrent, agent.KeepTelemetryAllOff,
+		DshMaintenance.serve, OpenMausBotMaintenance.serve, ScienceMaintenance.serve)
 	netproxy.Install()
 }
 

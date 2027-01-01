@@ -81,7 +81,7 @@ func readGroupImpact(ctx context.Context, v *groupRoster, change groupChange) (g
 				if skip {
 					action = "排除"
 				}
-				out.sources = append(out.sources, planLine{p.Name, action + " · " + p.Value})
+				out.sources = append(out.sources, planLine{p.Name, action + " " + p.Value})
 			}
 		}
 	}
@@ -110,7 +110,7 @@ func readGroupImpact(ctx context.Context, v *groupRoster, change groupChange) (g
 		if g.Auto {
 			note = "自动发现"
 		}
-		out.gone = append(out.gone, planLine{widgets.Fallback(g.Name, g.ID), note + " · " + v.refs[g.ID]})
+		out.gone = append(out.gone, planLine{widgets.Fallback(g.Name, g.ID), note + "组 " + v.refs[g.ID]})
 	}
 	out.lastAuto = change.op == removeGroups && removed > 0 && removed == auto
 	if change.op == removeGroups && (len(gone) != len(change.ids) || len(gone) == 0) {
@@ -150,10 +150,10 @@ func readGroupImpact(ctx context.Context, v *groupRoster, change groupChange) (g
 		}
 		label := widgets.Fallback(g.Name, g.ID)
 		for _, ref := range g.Members {
-			check(label+" · 成员", ref)
+			check(label+" 的成员", ref)
 		}
 		for _, ref := range g.Classifiers() {
-			check(label+" · 分类器", ref)
+			check(label+" 的分类器", ref)
 		}
 	}
 	s, err := settings.LoadChecked()
@@ -175,7 +175,7 @@ func readGroupImpact(ctx context.Context, v *groupRoster, change groupChange) (g
 	checkFallbacks("全局备用模型", s.Fallback)
 	for _, p := range provider.All() {
 		if !p.Forgot && !p.Hidden && len(p.Fallback) > 0 {
-			checkFallbacks(widgets.Fallback(p.Shown(), p.ID)+" · 备用模型", p.Fallback)
+			checkFallbacks(widgets.Fallback(p.Shown(), p.ID)+" 的备用模型", p.Fallback)
 		}
 	}
 	check("图像识别", s.Vision)
@@ -384,7 +384,7 @@ func (d *Manager) groupChangeSheet(ctx context.Context, v *groupRoster, change g
 func groupMoveSheet(saved string, moves []agent.Move) *core.Sheet {
 	var failed, done []planLine
 	for _, m := range moves {
-		title := m.Agent + " · " + m.Field
+		title := widgets.MagpieCaption(m.Agent) + " 的" + m.Field
 		if m.Error != "" {
 			failed = append(failed, planLine{title, "未切换，请检查客户端配置并重新选择模型"})
 		} else {
@@ -392,7 +392,7 @@ func groupMoveSheet(saved string, moves []agent.Move) *core.Sheet {
 		}
 	}
 	return &core.Sheet{Title: "路由组已更新", Body: func(c *ui.Context) {
-		widgets.DetailHeader(c, "路由组", saved, fmt.Sprintf("已切换 %d 项  ·  需处理 %d 项", len(done), len(failed)), "")
+		widgets.DetailHeader(c, "路由组", saved, fmt.Sprintf("已切换 %d 项，需处理 %d 项", len(done), len(failed)), "")
 		if len(failed) > 0 {
 			widgets.FormSection(c, "需要手动处理", "路由组变更已保存，以下 Agent 仍在使用原来的模型。")
 			showPlanRows(c, "需处理的 Agent", failed)

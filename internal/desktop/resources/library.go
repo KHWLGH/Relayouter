@@ -541,8 +541,8 @@ func (d *Library) resourceRow(c *ui.Context, lib *ResourceLibrary, kind string, 
 				}
 				if r.group != "" {
 					note = "分组「" + r.group + "」，" + note
-				} else if kind == "技能" && d.skillOrder == "source" && r.bundle == "" {
-					note = r.origin + "  ·  " + note
+				} else if kind == "技能" && d.skillOrder == "source" && r.bundle == "" && r.origin != "" {
+					note = "来自「" + r.origin + "」，" + note
 				}
 				if r.bundle != "" {
 					note = widgets.Fallback(lib.bundles[r.bundle].kind, "扩展") + "「" + r.bundle + "」，" + note

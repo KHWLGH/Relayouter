@@ -69,15 +69,15 @@ func (p *jobPicker) status() string {
 		}
 		return "已选择关闭"
 	case p.choice == "":
-		return "自动选择 · " + cmp.Or(p.automatic, "暂无可用模型")
+		return "自动选择（" + cmp.Or(p.automatic, "暂无可用模型") + "）"
 	case p.missing != "" && !p.dirty():
 		return p.original + " 已不可用。" + cmp.Or(fallbackNote(p.automatic), "目前没有可替代的模型。")
 	case p.dirty():
-		return "已选择 · " + p.choice
+		return "已选择 " + p.choice
 	case !p.offers(p.choice):
-		return "当前设置 · " + p.original + "（未在候选列表中列出）"
+		return "当前设置为 " + p.original + "（未在候选列表中列出）"
 	default:
-		return "当前设置 · " + p.original
+		return "当前设置为 " + p.original
 	}
 }
 

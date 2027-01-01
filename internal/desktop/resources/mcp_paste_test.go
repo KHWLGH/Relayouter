@@ -128,7 +128,7 @@ func TestMCPPasteManyAndCollision(t *testing.T) {
 	if strings.Contains(strings.Join(compactResourceView(h.sheet).Texts(), ""), "fixture-secret") {
 		t.Fatal("picker showed a credential")
 	}
-	clickAccount(t, h, "1 · existing")
+	clickAccount(t, h, "1. existing")
 	if !strings.Contains(h.sheet.Validate(), "同名") {
 		t.Fatal("name collision missed")
 	}
@@ -143,10 +143,34 @@ func TestMCPPasteManyAndCollision(t *testing.T) {
 	if got, err := storedServer("new"); err != nil || got.Env["TOKEN"] != "fixture-secret" || !slices.Equal(got.Args, []string{"x,]", "", " space "}) {
 		t.Fatal("argument order or environment lost", err)
 	}
-	clickAccount(t, h, "2 · extra")
+	clickAccount(t, h, "2. extra")
 	h.submit("确认添加")
 	if got, err := storedServer("extra"); err != nil || got.Headers["Authorization"] != "fixture-secret" {
 		t.Fatal("remote credentials lost", err)
+	}
+}
+
+func TestMCPPasteLongAddedName(t *testing.T) {
+	d, h := editorFixture(t, &library.Library{})
+	name := strings.Repeat("service-name-", 8) + "1"
+	p := &serverImport{
+		servers: []library.Server{{Name: name}, {Name: "next", Transport: "stdio", Command: "fixture"}},
+		added:   []string{name, ""},
+	}
+	picker := p.picker(d, readCatalog(t))
+	tt := compactResourceView(picker)
+	tt.SetScale(2)
+	tt.Frame()
+	drawMCPPreview(t, picker, "mcp-paste-long", 345)
+	checkCompactActions(t, tt, "已添加", "2. next")
+	title, ok := tt.Find("1. " + name)
+	status, _ := tt.Find("已添加")
+	if !ok || title.X+title.W > status.X {
+		t.Fatal("long service name hides its status", title, status)
+	}
+	groupTestClick(t, tt, "2. next")
+	if h.sheet == nil || h.sheet.Submit != "确认添加" {
+		t.Fatal("cannot review remaining import")
 	}
 }
 

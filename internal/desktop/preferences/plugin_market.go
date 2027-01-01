@@ -24,10 +24,18 @@ type pluginMarket struct {
 	catalog, github, hits core.Dataset[marketResults]
 	installed             core.Dataset[marketInstalls]
 	checks                core.Dataset[plugin.VersionChecks]
+	snapshot              marketSnapshot
+	visible               []*marketItem
 	list                  ui.ListState
 	updates               ui.ScrollState
 	updateReport          []string
 	detail                *marketDetail
+}
+
+type marketSnapshot struct {
+	source, hits              *marketResults
+	installed                 *marketInstalls
+	query, kind, scope, order string
 }
 
 type marketItem struct {
@@ -341,24 +349,33 @@ func (m *pluginMarket) body(c *ui.Context) {
 		widgets.Button(c, "搜索 npm", true, m.searchNPM).Height(32).Shrink(0).
 			Disabled(m.hits.Busy || utf8.RuneCountInString(strings.TrimSpace(m.query)) < 2)
 	})
-	items := m.filtered()
+	items := m.visibleItems()
+	status := widgets.Number(len(items)) + " 项"
+	switch {
+	case m.hits.Busy:
+		status = "正在搜索 npm…"
+	case m.source().Busy:
+		status = "正在读取" + m.tab + "…"
+	case m.hits.Data != nil:
+		status += "（含 npm）"
+	case m.query != "" && utf8.RuneCountInString(strings.TrimSpace(m.query)) < 2:
+		status = "搜索 npm 至少需要两个字符"
+	}
+	width, _ := c.Size()
+	compact := width < 480
 	widgets.Row(c, 40).Gap(5).Children(func() {
 		m.picker(c, "插件类别", &m.kind, marketKinds)
 		m.picker(c, "安装状态", &m.scope, marketScopes)
 		m.picker(c, "排序方式", &m.order, marketOrders)
-		status := widgets.Number(len(items)) + " 项"
-		switch {
-		case m.hits.Busy:
-			status = "正在搜索 npm…"
-		case m.source().Busy:
-			status = "正在读取" + m.tab + "…"
-		case m.hits.Data != nil:
-			status += " · 含 npm"
-		case m.query != "" && utf8.RuneCountInString(strings.TrimSpace(m.query)) < 2:
-			status = "搜索 npm 至少需要两个字符"
+		if !compact {
+			widgets.Tip(c, widgets.Flex(widgets.Label(c, status, 12, widgets.Body)).TextAlign(ui.End), status)
 		}
-		widgets.Tip(c, widgets.Flex(widgets.Label(c, status, 12, widgets.Body)).TextAlign(ui.End), status)
 	})
+	if compact {
+		widgets.Row(c, 24).PaddingX(5).Children(func() {
+			widgets.Label(c, status, 12, widgets.Body)
+		})
+	}
 	widgets.Rule(c)
 	source := m.source()
 	issue := source.Issue
@@ -413,6 +430,20 @@ func (m *pluginMarket) picker(c *ui.Context, label string, value *string, choice
 func (m *pluginMarket) queryChanged() {
 	core.DiscardData(&m.hits)
 	m.list.ScrollTo(0, ui.Start)
+}
+
+// Loads replace the data pointers. Reuse the merged, sorted slice across
+// scroll/hover frames until a load, local install or filter changes it.
+func (m *pluginMarket) visibleItems() []*marketItem {
+	key := marketSnapshot{
+		source: m.source().Data, hits: m.hits.Data, installed: m.installed.Data,
+		query: m.query, kind: m.kind, scope: m.scope, order: m.order,
+	}
+	if m.snapshot != key {
+		m.visible = m.filtered()
+		m.snapshot = key
+	}
+	return m.visible
 }
 
 // A catalog result keeps its name and category when npm returns the
@@ -494,11 +525,13 @@ func (p marketItem) blocked() string {
 func (m *pluginMarket) row(c *ui.Context, p marketItem) {
 	status := p.npm.Version
 	local := m.local(p.spec)
+	installed := m.has(p.spec)
+	badge := installed || p.blocked() != ""
 	if local.off {
 		status = "已停用"
-	} else if m.has(p.spec) {
+	} else if installed {
 		status = "已安装"
-	} else if p.blocked() != "" {
+	} else if badge {
 		status = "不可安装"
 	}
 	title := widgets.Fallback(p.title, p.spec)
@@ -508,7 +541,7 @@ func (m *pluginMarket) row(c *ui.Context, p marketItem) {
 			widgets.Row(c, 22).Gap(8).Children(func() {
 				widgets.Tip(c, widgets.Flex(widgets.Label(c, title, 15, widgets.Ink)).FontWeight(650), title)
 				if status != "" {
-					if m.has(p.spec) || p.blocked() != "" {
+					if badge {
 						ui.Box(c).Height(21).PaddingX(7).Radius(5).Background(widgets.Soft).Center().Children(func() {
 							widgets.Label(c, status, 12, widgets.Ink)
 						})
@@ -520,18 +553,25 @@ func (m *pluginMarket) row(c *ui.Context, p marketItem) {
 			if summary := widgets.Fallback(p.summary, p.npm.Description); summary != "" {
 				widgets.Tip(c, widgets.Label(c, summary, 13, widgets.Body).FillWidth(), summary)
 			}
-			meta := widgets.NameOf(marketKinds, p.kind) + "  ·  " + p.source
-			if p.source == "GitHub" {
-				meta += "  ·  " + widgets.Number(p.stars) + " Stars"
-			} else if p.npm.Weekly > 0 {
-				meta += "  ·  周下载 " + widgets.Number(p.npm.Weekly)
-			}
+			source := p.source
 			if p.owner != "" {
-				meta += "  ·  " + p.owner
+				source += "（" + p.owner + "）"
 			} else if title != p.spec {
-				meta += "  ·  " + p.spec
+				source += "（" + p.spec + "）"
 			}
-			widgets.Tip(c, widgets.Label(c, meta, 12, widgets.Body).FillWidth(), meta)
+			widgets.Row(c, 18).Gap(8).Children(func() {
+				widgets.Label(c, widgets.NameOf(marketKinds, p.kind), 12, widgets.Body).Shrink(0)
+				widgets.Tip(c, widgets.Flex(widgets.Label(c, source, 12, widgets.Body)), source)
+				stat := ""
+				if p.source == "GitHub" {
+					stat = widgets.Number(p.stars) + " Stars"
+				} else if p.npm.Weekly > 0 {
+					stat = "周下载 " + widgets.Number(p.npm.Weekly)
+				}
+				if stat != "" {
+					widgets.Tip(c, widgets.Label(c, stat, 12, widgets.Body).MaxWidthPercent(45).Shrink(0), stat)
+				}
+			})
 		})
 		widgets.Icon(c, "next", 16, widgets.Body)
 	})

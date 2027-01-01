@@ -231,7 +231,7 @@ func (s searchService) summary() string {
 	if s.resting != 0 && !s.off {
 		parts = append(parts, fmt.Sprintf("%d 把延后", s.resting))
 	}
-	return strings.Join(parts, " · ")
+	return strings.Join(parts, "，")
 }
 
 func (p *searchPanel) list(c *ui.Context) {

@@ -255,7 +255,7 @@ func TestGroupManagerFallbackReferences(t *testing.T) {
 	change.ids = append(change.ids, "beta")
 	d.reviewGroupChange(v, change)
 	tt := groupSheetFrame(t, h.sheet, 410, "group-fallback-blocked")
-	for _, want := range []string{"仍有 2 处引用", "全局备用模型", "first · 备用模型"} {
+	for _, want := range []string{"仍有 2 处引用", "全局备用模型", "first 的备用模型"} {
 		if !tt.HasText(want) {
 			t.Fatal("missing or duplicated fallback reference", want, tt.Texts())
 		}

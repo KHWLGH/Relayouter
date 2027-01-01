@@ -37,7 +37,7 @@ func (d *Manager) ManageProxies() {
 		}
 		sheet := &core.Sheet{Back: true, Title: "代理管理"}
 		sheet.Body = func(c *ui.Context) {
-			widgets.DetailHeader(c, "Gateway", "命名代理与代理组", "可用于网络、插件、同步和供应商连接", fmt.Sprintf("%d 个代理 · %d 个组", singles, len(rows)-singles))
+			widgets.DetailHeader(c, "Gateway", "命名代理与代理组", "可用于网络、插件、同步和供应商连接", fmt.Sprintf("%d 个代理，%d 个组", singles, len(rows)-singles))
 			widgets.Row(c, 40).Gap(8).Children(func() {
 				widgets.IconButton(c, "plus", "添加代理", true, func() {
 					d.proxyForm(rows, proxyDraft{}, false)

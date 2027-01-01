@@ -183,7 +183,7 @@ func (d *Editor) editWarmupTimes(f Preference) {
 			widgets.Row(c, 48).Gap(8).Children(func() {
 				label := "请检查时间"
 				if err == nil {
-					label = fmt.Sprintf("每天 %d 次 · %s", len(next), warmupLabel(next))
+					label = fmt.Sprintf("每天 %d 次（%s）", len(next), warmupLabel(next))
 				}
 				widgets.Tip(c, widgets.Flex(widgets.Label(c, label, 13, widgets.Body)), label)
 				widgets.Button(c, "清空时间", false, func() { text = "" }).Disabled(text == "")

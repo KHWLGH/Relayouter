@@ -18,6 +18,7 @@ import (
 type agentSetting struct {
 	name, value string
 	hint        string
+	confirm     string
 	options     []widgets.NamedValue
 	model       *agent.Option
 	write       func(string) error
@@ -39,6 +40,21 @@ func agentPreference(name string, options []widgets.NamedValue, read func() stri
 }
 
 func (d *Manager) agentSetting(c *ui.Context, a AgentInfo, field agentSetting) {
+	if field.confirm != "" {
+		busy := d.Saving || d.Agents.Busy || field.write == nil
+		widgets.SheetSwitch(c, field.name, field.value == "true", busy, func(on bool) {
+			if busy {
+				return
+			}
+			if on {
+				d.Host.Confirm("开启"+field.name, field.confirm, "确认开启", func() error { return field.write("true") })
+			} else {
+				d.Host.Change("已关闭"+field.name, func() error { return field.write("false") })
+			}
+		})
+		providerHint(c, field.hint)
+		return
+	}
 	if field.write != nil && field.options == nil {
 		agentLink(c, field.name, widgets.Fallback(field.value, field.hint), func() {
 			d.Host.EditText(a.Name+" 的"+field.name, field.name, field.value, false, field.write)
@@ -193,6 +209,9 @@ func (a AgentInfo) readAdvanced(ctx context.Context) (*[]agentSetting, error) {
 		rows = append(rows, agentPreference("显示自带模型", agentOnOff,
 			func() string { return strconv.FormatBool(!provider.OwnModelsLeftOut(kind)) },
 			func(v string) error { return provider.SetOwnModelsHidden(kind, v == "false") }))
+	}
+	if m := a.maintenance(); m.task != nil {
+		rows = append(rows, m.setting(a))
 	}
 	rows = append(rows, agentRedactionSetting(kind, s))
 	if live.Telemetry != nil {

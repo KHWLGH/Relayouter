@@ -26,7 +26,7 @@ type credentialScope struct {
 
 func (m credentialModel) status() string {
 	if m.protected != "" {
-		return "在用 · " + widgets.MagpieCaption(m.protected)
+		return widgets.MagpieCaption(m.protected) + " 在用"
 	}
 	if m.last {
 		return "仅此凭据"
@@ -294,7 +294,7 @@ func (data credentialModels) extraSheet(t keyTarget, name string, save saveCrede
 		}
 		widgets.Label(c, "添加模型 ID", 14, widgets.Ink).FontWeight(600).MarginTop(14)
 		ui.TextArea(c.Key("额外模型输入"), &raw).Label("添加额外模型").Placeholder("每行一个，或用逗号分隔").OnChange(refresh).FillWidth().Height(94).Padding(8).Border(1, widgets.Line).Radius(5).MarginTop(6)
-		providerHint(c, fmt.Sprintf("保存后共 %d 个 · 新增 %d 个 · 移除 %d 个。重复 ID 会自动合并。", len(draft), added, dropped))
+		providerHint(c, fmt.Sprintf("保存后共 %d 个模型，新增 %d 个，移除 %d 个。重复 ID 会自动合并。", len(draft), added, dropped))
 		if dropped > 0 {
 			providerHint(c, "移除最后一份额外配置后，供应商未列出的模型可能不再可用。")
 		}
@@ -306,7 +306,7 @@ func (data credentialModels) extraSheet(t keyTarget, name string, save saveCrede
 			widgets.Row(c.Key(id), 40).Gap(6).Children(func() {
 				widgets.Tip(c, widgets.Flex(widgets.Label(c, id, 14, widgets.Ink)).TruncateMiddle(), id)
 				if user := data.protectedExtra[id]; user != "" {
-					widgets.Label(c, "在用 · "+widgets.MagpieCaption(user), 13, widgets.Body).MaxWidthPercent(42).TruncateMiddle()
+					widgets.Label(c, widgets.MagpieCaption(user)+" 在用", 13, widgets.Body).MaxWidthPercent(42).TruncateMiddle()
 				} else if removed[id] {
 					widgets.Label(c, "待移除", 13, widgets.Body)
 					widgets.Quick(c, "refresh", "恢复额外模型 "+id, func() { delete(removed, id); refresh() })

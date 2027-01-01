@@ -24,6 +24,8 @@ The preview shows the source path, file counts, and any read errors. The importe
 
 By default, Relayouter imports providers, routes, and keys (**供应商、路由和密钥**), settings and profiles (**设置与配置方案**), library items, artifacts, and memory (**资源库、作品与记忆**), and usage and quota history (**用量与额度历史**). Both provider and gateway keys are included. Relayouter manages update preferences separately.
 
+**供应商、路由和密钥** also copies the `mtls/` folder, which may contain the certificate authority’s private key and records of issued client certificates. Keep the copy secure. If you use both gateways, revoke client certificates on each gateway separately after the import.
+
 If your LAN gateway uses a custom HTTPS certificate, importing settings preserves the HTTPS toggle. The server certificate and private key in the source folder’s `https/` directory stay behind. Check the new gateway’s certificate and each device’s trust settings before reconnecting.
 
 The following options are off by default.

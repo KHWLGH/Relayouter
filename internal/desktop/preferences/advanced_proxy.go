@@ -69,10 +69,10 @@ func proxyChoiceName(p settings.NamedProxy, index int) string {
 		name = fmt.Sprintf("已保存代理 %d", index+1)
 	}
 	if p.IsGroup() {
-		return fmt.Sprintf("%s · 代理组（%d）", name, len(p.Members))
+		return fmt.Sprintf("%s（代理组，%d 项）", name, len(p.Members))
 	}
 	if p.IsSSH() {
-		return name + " · SSH"
+		return name + "（SSH）"
 	}
 	return name
 }
@@ -183,7 +183,7 @@ func proxySheet(key string, s *settings.Settings) *core.Sheet {
 				if u.User != nil {
 					auth = "已填写登录信息"
 				}
-				widgets.Label(c, strings.ToUpper(u.Scheme)+" · "+auth, 13, widgets.Body).MarginTop(10)
+				widgets.Label(c, strings.ToUpper(u.Scheme)+" 代理，"+auth, 13, widgets.Body).MarginTop(10)
 			}
 			if hasSaved {
 				widgets.Button(c, "沿用已保存地址", false, func() { replace = false; login = proxyLogin{} }).MarginTop(14)
@@ -197,7 +197,7 @@ func proxySheet(key string, s *settings.Settings) *core.Sheet {
 				modelHint(c, "直接连接，忽略环境变量和系统代理。")
 			case mode == "":
 				if key != "proxy" {
-					modelHint(c, "当前上游代理 · "+parentLabel)
+					modelHint(c, "当前上游代理为 "+parentLabel)
 				}
 			default:
 				modelHint(c, "使用已保存的代理，共享它的地址和登录信息。")

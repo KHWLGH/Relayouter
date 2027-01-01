@@ -28,7 +28,7 @@ func prepareAdvancedField(f *Preference, s *settings.Settings, raw any) {
 		f.aliases = "每日自动签到 时间 本机"
 		f.Value = widgets.Fallback(s.CheckinAt, "每天开始时")
 		if s.CheckinAt != "" {
-			f.Value += " · " + widgets.Fallback(s.ClockZones[f.Key], "本机时间")
+			f.Value += "（" + widgets.Fallback(s.ClockZones[f.Key], "本机时间") + "）"
 		}
 	case "proxy", "pluginProxy", "syncProxy":
 		f.aliases = "代理组 网络连接 HTTP HTTPS SOCKS5 SSH 直连 用户名 密码"
@@ -119,11 +119,11 @@ func instanceNameSheet(old string) *core.Sheet {
 			ui.Spacer(c)
 			widgets.Button(c, "恢复默认", false, func() { text = "" }).Disabled(text == "")
 		})
-		preview := widgets.Fallback(settings.CleanName(text), fallback)
-		if preview != "" {
-			preview += " · "
+		if preview := widgets.Fallback(settings.CleanName(text), fallback); preview != "" {
+			modelHint(c, "网页标签将显示实例名称「"+preview+"」。")
+		} else {
+			modelHint(c, "网页标签将使用默认名称 magpie。")
 		}
-		modelHint(c, "标签预览  "+preview+"magpie")
 	}, Apply: advancedSave(validate, func(s *settings.Settings) error {
 		if s.Name != old {
 			return core.ErrChanged
@@ -143,7 +143,7 @@ func timeZoneSheet(old string, start int) *core.Sheet {
 		ui.Box(c).Height(14)
 		if loc := catalog[value()]; loc != nil && validate() == "" {
 			now := time.Now().In(loc)
-			modelHint(c, widgets.Fallback(value(), "系统时区")+"  ·  UTC"+now.Format("-07:00"))
+			modelHint(c, widgets.Fallback(value(), "系统时区")+"（UTC"+now.Format("-07:00")+"）")
 			modelHint(c, fmt.Sprintf("当前 %s，每天 %02d:00 开始统计。", now.Format("01-02 15:04"), start))
 		} else {
 			modelHint(c, "保存时将核对时区名称。")
@@ -187,7 +187,7 @@ func checkinSheet(old, zone string, overrides int) *core.Sheet {
 			widgets.ChoiceBar(c, "常用时间", text, widgets.Values([]string{"08:00", "12:00", "18:00"}), false, func(v string) { text = v })
 			z.Field(c, "签到时区")
 			if at := value(); at != "" {
-				modelHint(c, "每天 "+at+" · "+widgets.Fallback(z.Value(), "本机时间"))
+				modelHint(c, "每天 "+at+" 签到（"+widgets.Fallback(z.Value(), "本机时间")+"）")
 			}
 		}
 		if overrides > 0 {

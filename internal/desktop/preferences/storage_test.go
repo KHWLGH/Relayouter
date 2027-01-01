@@ -227,6 +227,10 @@ func TestStorageHTTPSNotice(t *testing.T) {
 	}
 	write(filepath.Join(dir, "cert.pem"), "fixture certificate")
 	write(filepath.Join(dir, "key.pem"), "fixture private key")
+	if err := os.Mkdir(filepath.Join(source, "mtls"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join(source, "mtls", "ca-key.pem"), "fixture CA key")
 	p, err := datadir.Scan(t.Context(), source)
 	if err != nil || !p.HTTPSExcluded || p.Skipped != 1 {
 		t.Fatal("custom HTTPS directory was not identified", err)
@@ -245,8 +249,18 @@ func TestStorageHTTPSNotice(t *testing.T) {
 	confirm := form.Next()
 	for _, s := range []*core.Sheet{form, confirm} {
 		tt := ui.NewTester(s.Body, 510, 640)
-		if !tt.HasText("自备 HTTPS 证书") {
+		if !tt.HasText("自备 HTTPS 证书") || !tt.HasText("撤销客户端证书") {
 			t.Fatal("missing warning", tt.Texts())
+		}
+		for i := range p.Groups {
+			if p.Groups[i].IncludesMTLS {
+				p.Groups[i].Selected = false
+				tt.Frame()
+				if tt.HasText("撤销客户端证书") {
+					t.Fatal("still showing a warning for an excluded CA")
+				}
+				p.Groups[i].Selected = true
+			}
 		}
 	}
 	if _, err := confirm.Apply(t.Context()); err != nil {

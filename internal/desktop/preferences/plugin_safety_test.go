@@ -45,7 +45,7 @@ func TestPluginInstalledScan(t *testing.T) {
 	tt = pluginTester(h.sheet.Body, 366, 520, true, 1.5)
 	pluginScreenshot(t, tt, "plugins-offline-scan")
 	body := strings.Join(tt.Texts(), " ")
-	if !strings.Contains(body, "警告 ·") || !strings.Contains(body, "sample.mjs") ||
+	if !strings.Contains(body, "警告（") || !strings.Contains(body, "sample.mjs") ||
 		strings.Contains(body, "dependency.mjs") || strings.Contains(body, "hidden-sample") || strings.Contains(body, "process.env") || strings.Contains(body, dir) {
 		t.Fatal("scan failed to limit its scope or disclose safe findings", body)
 	}
@@ -154,7 +154,7 @@ func TestPluginProviderConflict(t *testing.T) {
 		t.Fatal("missing explicit conflict confirmation")
 	}
 	tt = pluginTester(s.Body, 366, 495, false, 1)
-	if err := tt.Click("选择插件 1 · local-choice"); err != nil {
+	if err := tt.Click("选择插件 1. local-choice"); err != nil {
 		t.Fatal(err, tt.Texts())
 	}
 	tt.Frame()

@@ -39,6 +39,10 @@ func TestOlderSessionIndexAndApp(t *testing.T) {
 	}
 	// Both the app-specific search and other-app suggestions see just
 	// the new CLI row at the time their snapshots are taken.
+	desktopHits, err := book.searchScope("claude-desktop").find(t.Context(), "共享正文", true, false)
+	if err != nil || len(desktopHits.Matches) != 1 || desktopHits.Matches[stats.SessionID("claude", desktop)].Match == "" {
+		t.Fatal("a CLI-only first page hid the older Desktop conversation", err, desktopHits)
+	}
 	scope := book.searchScope("claude")
 	own, err := scope.find(t.Context(), "共享正文", true, false)
 	if err != nil || len(own.Matches) != 2 || len(book.Items) != 1 {
@@ -48,6 +52,21 @@ func TestOlderSessionIndexAndApp(t *testing.T) {
 	if err != nil || !slices.Equal(others.Ordered, []string{stats.SessionID("claude", desktop)}) {
 		t.Fatal("missing desktop suggestion", err, others)
 	}
+	t.Run("truncated shared source", func(t *testing.T) {
+		before := magpieapi.Local
+		t.Cleanup(func() { magpieapi.Local = before })
+		magpieapi.Local.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("agent") == "claude" {
+				fmt.Fprintf(w, `{"cut":true,"hits":[{"id":"%s","match":"共享正文"}]}`, cli)
+				return
+			}
+			fmt.Fprint(w, `{"hits":[]}`)
+		})
+		h, err := book.searchScope("claude-desktop").find(t.Context(), "共享正文", true, false)
+		if err != nil || len(h.Matches) != 1 || h.Matches[stats.SessionID("claude", desktop)].Match == "" {
+			t.Fatal("CLI hits filled the page before older Desktop files", err, h)
+		}
+	})
 	book.IncludeSearchHits(own)
 	book.IncludeSearchHits(others)
 	book.IncludeSearchHits(own)
@@ -62,6 +81,53 @@ func TestOlderSessionIndexAndApp(t *testing.T) {
 	tr, err := ReadSessionTranscript(t.Context(), rows[0].ID, book.ByID[rows[0].ID], 0, "共享正文", "")
 	if err != nil || !strings.Contains(fmt.Sprint(tr.Parts), "共享正文") {
 		t.Fatal("could not open old match", err)
+	}
+}
+
+func TestOlderSessionWSLSearch(t *testing.T) {
+	root := isolatedHistory(t)
+	const hostID = "08888888-2222-3333-4444-555555555551"
+	const ubuntuID = "08888888-2222-3333-4444-555555555552"
+	const debianID = "08888888-2222-3333-4444-555555555553"
+	const desktopID = "08888888-2222-3333-4444-555555555554"
+	ubuntu, debian := filepath.Join(root, "Ubuntu"), filepath.Join(root, "Debian")
+	claudeHistory(t, root, hostID, "cli")
+	claudeHistory(t, ubuntu, ubuntuID, "cli")
+	claudeHistory(t, debian, debianID, "cli")
+	claudeHistory(t, ubuntu, desktopID, "claude-desktop-3p")
+	homes, off, running := sessions.WSLHomes, sessions.WSLOff, sessions.WSLRunning
+	t.Cleanup(func() {
+		sessions.Reset()
+		sessions.WSLHomes, sessions.WSLOff, sessions.WSLRunning = homes, off, running
+	})
+	sessions.WSLOff, sessions.WSLRunning = nil, nil
+	sessions.WSLHomes = func() []sessions.WSLHome {
+		return []sessions.WSLHome{{Distro: "Ubuntu", Home: ubuntu, Running: true}, {Distro: "Debian", Home: debian, Running: true}}
+	}
+	if err := sessions.SaidReady(t.Context(), 10*time.Second, nil); err != nil {
+		t.Fatal(err)
+	}
+	book, err := catalogPage(t.Context(), []sessions.Session{{Agent: "claude", ID: hostID}, {Agent: "claude", ID: "more"}}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ client, want string }{
+		{"claude@wsl:Ubuntu", ubuntuID}, {"claude", hostID}, {"claude@wsl:Debian", debianID}, {"claude-desktop@wsl:Ubuntu", desktopID},
+	} {
+		scope := book.searchScope(tc.client)
+		hits, err := scope.find(t.Context(), "共享正文", true, false)
+		if err != nil || len(hits.Matches) != 1 || hits.Matches[stats.SessionID("claude", tc.want)].Match == "" {
+			t.Fatalf("%s selected wrong native files: %v %+v", tc.client, err, hits)
+		}
+		other, err := scope.find(t.Context(), "共享正文", true, true)
+		if _, found := other.Lookup(stats.SessionID("claude", tc.want)); err != nil || found || len(other.Ordered) != 3 {
+			t.Fatalf("%s leaked or lost other clients: %v %+v", tc.client, err, other)
+		}
+		book.IncludeSearchHits(hits)
+		rows := book.Rows(ConversationFilter{Agent: tc.client, Search: "共享正文", Hits: hits})
+		if len(rows) != 1 || rows[0].ID != stats.SessionID("claude", tc.want) {
+			t.Fatal("file identity changed or selection leaked", tc.client, rows)
+		}
 	}
 }
 
@@ -179,7 +245,7 @@ func TestOlderSessionSidebar(t *testing.T) {
 		ui.Column(c).Fill().Padding(16).Children(func() { d.SessionView(c, book) })
 	}, 920, 560)
 	tt.Frame()
-	if !tt.HasText("正文 3 · 较早 2") || !tt.HasText("加载更早会话") || book.olderHits != 2 {
+	if !tt.HasText("匹配 3（含较早 2）") || !tt.HasText("加载更早会话") || book.olderHits != 2 {
 		t.Fatal(tt.Texts())
 	}
 	historyPreview(t, tt, "older-search")
@@ -192,7 +258,7 @@ func TestOlderSessionSidebar(t *testing.T) {
 	}
 	d.sessionFolder = "C:/work/Relayouter"
 	tt.Frame()
-	if !tt.HasText("正文 2 · 较早 2") {
+	if !tt.HasText("匹配 2（含较早 2）") {
 		t.Fatal("folder count incorrect", tt.Texts())
 	}
 	d.sessionFolder = "C:/code"

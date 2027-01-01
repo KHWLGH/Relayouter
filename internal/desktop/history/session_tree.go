@@ -49,6 +49,7 @@ type sessionTree struct {
 	upper    map[string]string
 	home     map[string]string
 	depth    map[string]int
+	outline  []widgets.Item
 	// Filtered results start expanded, without changing the user's normal folds.
 	searching        bool
 	folded, closed   map[string]bool
@@ -88,6 +89,7 @@ func (book *Conversations) sessionTree(rows []widgets.Item, grouped bool) *sessi
 		var walk func(*projectNode)
 		walk = func(p *projectNode) {
 			t.dirs[p.Key] = p
+			p.heading = widgets.Item{ID: projectPrefix + p.Key, Name: p.Name, Note: widgets.Number(p.Count)}
 			for _, item := range p.Items {
 				t.home[item.ID] = p.Key
 			}
@@ -190,8 +192,17 @@ func (d *Browser) outline(book *Conversations, rows []widgets.Item) []widgets.It
 	t.grouped, t.picking = grouped, picking
 	t.hiddenID = ""
 	book.catalog = nil
-	out := make([]widgets.Item, 0, len(t.family.Roots))
-	t.depth = make(map[string]int)
+	// The visible list is disposable when a fold changes, but its backing
+	// storage and depth table can be reused for the same filtered tree.
+	out := t.outline[:0]
+	if out == nil {
+		out = make([]widgets.Item, 0, len(rows)+len(t.dirs))
+	}
+	if t.depth == nil {
+		t.depth = make(map[string]int)
+	} else {
+		clear(t.depth)
+	}
 	add := func(e widgets.Item, depth int) {
 		if depth > 0 {
 			t.depth[e.ID] = depth
@@ -212,14 +223,15 @@ func (d *Browser) outline(book *Conversations, rows []widgets.Item) []widgets.It
 		}
 		for _, entry := range book.inner(e.ID) {
 			sub := entry.Sub
+			title := subagentTitle(sub)
 			note := "子 Agent"
-			if sub.Kind != "" && sub.Kind != subagentTitle(sub) {
-				note += " · " + sub.Kind
+			if sub.Kind != "" && sub.Kind != title {
+				note = sub.Kind + " 子 Agent"
 			}
 			if !sub.Last.IsZero() {
-				note += " · " + widgets.SessionLast(sub.Last)
+				note += "  " + widgets.SessionLast(sub.Last)
 			}
-			add(widgets.Item{ID: sessionLocation{e.ID, sub.ID}.key(), Name: subagentTitle(sub), Note: note}, depth+entry.Depth+1)
+			add(widgets.Item{ID: sessionLocation{e.ID, sub.ID}.key(), Name: title, Note: note}, depth+entry.Depth+1)
 		}
 	}
 	if grouped {
@@ -227,7 +239,7 @@ func (d *Browser) outline(book *Conversations, rows []widgets.Item) []widgets.It
 		t.allClosed = len(t.projects) > 0
 		var project func(*projectNode, int)
 		project = func(p *projectNode, depth int) {
-			add(widgets.Item{ID: projectPrefix + p.Key, Name: p.Name, Note: widgets.Number(p.Count)}, depth)
+			add(p.heading, depth)
 			if closed[p.Key] {
 				return
 			}
@@ -247,7 +259,10 @@ func (d *Browser) outline(book *Conversations, rows []widgets.Item) []widgets.It
 			thread(e, 0)
 		}
 	}
-	book.Grouped = out
+	if len(out) < len(t.outline) {
+		clear(t.outline[len(out):])
+	}
+	t.outline, book.Grouped = out, out
 	return out
 }
 

@@ -79,7 +79,7 @@ func (d *Dashboard) capSheet(p *capPanel) *core.Sheet {
 			subtitle = "仅影响此密钥"
 		}
 		if at := quotaReadAt(p.card); at != nil && !at.IsZero() {
-			subtitle += "  ·  " + at.In(widgets.DisplayZone()).Format("01/02 15:04") + " 读数"
+			subtitle += "，读数更新于 " + at.In(widgets.DisplayZone()).Format("01/02 15:04")
 		}
 		widgets.DetailHeader(c, "额度", p.name, subtitle, "")
 		if p.card.ReadError != "" || p.card.Error != "" || p.card.AsOf != nil {
@@ -123,7 +123,7 @@ func capReading(c *ui.Context, w provider.QuotaWindow, rule capRule, saved capSe
 	share := rule.effective(w, saved.All)
 	used := fmt.Sprintf("已用 %.1f%%", w.Used)
 	if w.Limit > 0 {
-		used += "  ·  " + w.Count(false)
+		used += "（" + w.Count(false) + "）"
 	}
 	status := "未设上限"
 	reached := rule.reached(w, saved.All, now)

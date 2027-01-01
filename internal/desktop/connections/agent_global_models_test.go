@@ -84,7 +84,7 @@ func TestGlobalAgentModels(t *testing.T) {
 		return l, s, tt
 	}
 	l, s, tt := open()
-	if len(l.models) != 4 || l.hidden != 1 || s.Problem() == "" || !tt.HasText("在用 · Codex") || strings.Contains(strings.Join(tt.Texts(), " "), "sensitive-test-token") {
+	if len(l.models) != 4 || l.hidden != 1 || s.Problem() == "" || !tt.HasText("Codex 在用") || strings.Contains(strings.Join(tt.Texts(), " "), "sensitive-test-token") {
 		t.Fatal("unexpected catalog, missing in-use label or leaked agent value")
 	}
 	for _, name := range []string{"全局操作 恢复显示", "清空", "搜索全局模型", "切换全局模型 relay/fast"} {

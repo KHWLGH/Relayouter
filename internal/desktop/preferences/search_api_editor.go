@@ -172,7 +172,7 @@ func (p *searchPanel) detail(id string) {
 			case !takesSearchKey(a.v):
 				note = widgets.Fallback(a.v.Auth, "无需密钥")
 			case id == "tavily":
-				note += " · " + widgets.NameOf(searchDepthOptions, a.depth)
+				note += "（" + widgets.NameOf(searchDepthOptions, a.depth) + "）"
 			}
 			widgets.SheetLink(c, "服务设置", note, func() { p.configure(a, false) }).Disabled(p.Saving)
 		}

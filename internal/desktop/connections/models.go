@@ -147,7 +147,7 @@ func (p *ProviderInfo) readModels(source *provider.Provider, cfg *settings.Setti
 			detail = append(detail, "推理 "+strings.Join(levels, "/"))
 		}
 		if by := cfg.ModelEffortDeciders[ref]; by != "" {
-			detail = append(detail, "按轮推理 · "+by)
+			detail = append(detail, "由 "+by+" 按轮决定推理强度")
 		}
 		window := source.WindowIn(m, cfg)
 		if window > 0 {

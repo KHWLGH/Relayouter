@@ -43,7 +43,7 @@ func planLines(rows []gateway.PlanRow, skipped bool, g provider.Group, numbers m
 				}
 				label += fmt.Sprintf(" %d", numbers[source])
 			}
-			model += "  ·  " + label
+			model += "（" + label + "）"
 		}
 		if pinned != "" {
 			reasons = append(reasons, "已指定账号")
@@ -88,7 +88,7 @@ func planLines(rows []gateway.PlanRow, skipped bool, g provider.Group, numbers m
 				reasons = append(reasons, fmt.Sprintf("%.1f token/s", r.LateTPS))
 			}
 		}
-		out = append(out, planLine{model, strings.Join(reasons, "  ·  ")})
+		out = append(out, planLine{model, strings.Join(reasons, "，")})
 	}
 	return out
 }
@@ -126,7 +126,7 @@ func readRoutePreview(g provider.Group, saved bool) routePreview {
 	for _, h := range provider.PatternHits(g) {
 		note := fmt.Sprintf("匹配 %d 个模型", h.Models)
 		if h.Meant != "" {
-			note += "  ·  建议改为 " + h.Meant
+			note += "，建议改为 " + h.Meant
 		}
 		v.hits = append(v.hits, planLine{h.Pattern, note})
 	}
@@ -172,7 +172,7 @@ func (d *Manager) previewGroup(proposed provider.Group, originalID string, saved
 			status = "已保存"
 		}
 		return &core.Sheet{Title: "路由预览", Back: true, Body: func(c *ui.Context) {
-			widgets.DetailHeader(c, "路由组", widgets.Fallback(g.Name, g.ID), g.Ref()+"  ·  "+widgets.RouteLabel(g.Routing), status)
+			widgets.DetailHeader(c, "路由组", widgets.Fallback(g.Name, g.ID), g.Ref()+"（"+widgets.RouteLabel(g.Routing)+"）", status)
 			widgets.SheetLink(c, "用近期请求试算", "不调用模型", func() { d.replayGroup(g, originalID) })
 			v.body(c, g)
 		}}, ctx.Err()
@@ -187,7 +187,7 @@ func (v routePreview) body(c *ui.Context, g provider.Group) {
 		}
 	}
 	if s := v.lanes; s != nil {
-		widgets.FormSection(c, "模型分层", fmt.Sprintf("%s  ·  最低档位 %s  ·  %s 的本地估算，列出各档当前排名第一的模型。", widgets.NameOf(widgets.DynamicGoals, s.Goal), widgets.NameOf(widgets.DynamicTiers, s.Floor), s.At.Local().Format("15:04:05")))
+		widgets.FormSection(c, "模型分层", fmt.Sprintf("目标为「%s」，最低档位为「%s」。根据 %s 的本地估算，列出各档排名第一的模型。", widgets.NameOf(widgets.DynamicGoals, s.Goal), widgets.NameOf(widgets.DynamicTiers, s.Floor), s.At.Local().Format("15:04:05")))
 		for i, m := range []*gateway.DynamicLaneLeader{s.Fast, s.Workhorse, s.Frontier} {
 			tier := widgets.DynamicTiers[i+1].Name
 			if m == nil {
@@ -196,18 +196,18 @@ func (v routePreview) body(c *ui.Context, g provider.Group) {
 			}
 			text := m.Model
 			if m.Resting {
-				text += "  ·  冷却中"
+				text += "（冷却中）"
 			}
-			widgets.KeyValue(c, fmt.Sprintf("%s  ·  %d", tier, m.Count), text)
+			widgets.KeyValue(c, fmt.Sprintf("%s（%d 个）", tier, m.Count), text)
 		}
 	}
 	if v.decision.Turns > 0 || v.moves.Turns > 0 {
 		widgets.FormSection(c, "最近 7 天", "")
 		if a := v.decision; a.Turns > 0 {
-			widgets.KeyValue(c, fmt.Sprintf("分类等待  ·  %d 轮", a.Turns), fmt.Sprintf("中位 %d ms  ·  P95 %d ms", a.Median, a.P95))
+			widgets.KeyValue(c, fmt.Sprintf("分类等待（%d 轮）", a.Turns), fmt.Sprintf("中位数 %d ms，P95 为 %d ms", a.Median, a.P95))
 		}
 		if a := v.moves; a.Turns > 0 {
-			widgets.KeyValue(c, "轮内切换", fmt.Sprintf("升档 %d 轮  ·  降档 %d 轮", a.Up, a.Down))
+			widgets.KeyValue(c, "轮内切换", fmt.Sprintf("升档 %d 轮，降档 %d 轮", a.Up, a.Down))
 		}
 	}
 	if len(v.hits) > 0 {
@@ -231,13 +231,13 @@ func (v routePreview) body(c *ui.Context, g provider.Group) {
 	if v.numbered {
 		hint += " 账号和密钥编号仅用于本次预览。"
 	}
-	widgets.FormSection(c, fmt.Sprintf("候选  ·  %d", len(v.plan)), hint)
+	widgets.FormSection(c, fmt.Sprintf("候选（%d 个）", len(v.plan)), hint)
 	if len(v.plan) == 0 {
 		providerHint(c, "没有常规候选，请检查成员、排除项和可用账号。")
 	}
 	showPlanRows(c, "候选", v.plan)
 	if len(v.out) > 0 {
-		widgets.FormSection(c, fmt.Sprintf("未纳入常规候选  ·  %d", len(v.out)), "")
+		widgets.FormSection(c, fmt.Sprintf("未纳入常规候选（%d 个）", len(v.out)), "")
 		showPlanRows(c, "排除原因", v.out)
 	}
 }
@@ -277,15 +277,15 @@ func replaySheet(ref string, r gateway.ReplayResult) *core.Sheet {
 		case r.FallbackTo != "":
 			target = r.FallbackTo
 		}
-		note := fmt.Sprintf("%s  ·  %d token", row.Time.Local().Format("01-02 15:04"), row.Tokens)
+		note := fmt.Sprintf("%s  共 %d token", row.Time.Local().Format("01-02 15:04"), row.Tokens)
 		if row.Rule > 0 && row.Unsure == "" && row.Use != "" {
-			note += fmt.Sprintf("  ·  规则 %d", row.Rule)
+			note += fmt.Sprintf("，命中规则 %d", row.Rule)
 		}
 		if row.Held {
-			note += "  ·  沿用本轮选择"
+			note += "，沿用本轮选择"
 		}
 		if row.Grown {
-			note += "  ·  上下文超限"
+			note += "，上下文超限"
 		}
 		lines = append(lines, planLine{target, note})
 	}

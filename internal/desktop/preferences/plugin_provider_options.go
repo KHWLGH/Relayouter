@@ -131,7 +131,7 @@ func (detail *pluginDetail) providerSwitches(c *ui.Context, d *Editor) {
 	for j := range detail.switches {
 		v := &detail.switches[j]
 		if j == 0 || detail.switches[j-1].provider != v.provider {
-			widgets.FormSection(c, v.name+" · 供应商选项", "")
+			widgets.FormSection(c, v.name+" 的供应商选项", "")
 		}
 		o := v.option
 		title := widgets.Fallback(o.Labels["zh"], widgets.Fallback(o.Label, o.Key))

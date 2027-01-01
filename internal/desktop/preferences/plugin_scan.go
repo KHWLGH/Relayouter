@@ -56,7 +56,7 @@ type pluginScan struct {
 func pluginScanResult(r *skillscan.Report) pluginScan {
 	out := pluginScan{off: r.Off, more: r.More}
 	for _, f := range r.Findings {
-		line := widgets.Fallback(pluginFindingNames[f.Kind], "其他发现") + "  ·  " + pluginFindingLocation(f)
+		line := widgets.Fallback(pluginFindingNames[f.Kind], "其他发现") + "（" + pluginFindingLocation(f) + "）"
 		if f.Level == skillscan.Warn {
 			out.warnings = append(out.warnings, line)
 		} else {
@@ -111,7 +111,7 @@ func (r pluginScan) render(c *ui.Context) {
 		if len(group.lines) == 0 {
 			continue
 		}
-		widgets.FormSection(c, fmt.Sprintf("%s · %d", group.label, len(group.lines)), "")
+		widgets.FormSection(c, fmt.Sprintf("%s（%d 项）", group.label, len(group.lines)), "")
 		for _, line := range group.lines {
 			ui.Text(c, line).FillWidth().Font(c.Theme().Font).FontSize(14).TextColor(widgets.Ink).Selectable().MarginY(8)
 			widgets.Rule(c)
@@ -163,7 +163,7 @@ func (d *Editor) scanAllPlugins() {
 			i := &pluginInfo{installed: p, version: plugin.Installed(entry.Spec)}
 			row := pluginScanRow{info: i, name: pluginConflictName(p.id, j+1)}
 			if safe := pluginSafeName(p.name); safe != "" {
-				row.name = fmt.Sprintf("%d · %s", j+1, safe)
+				row.name = fmt.Sprintf("%d. %s", j+1, safe)
 			} else {
 				p.name = row.name
 			}

@@ -15,6 +15,8 @@ type projectNode struct {
 	Children        []*projectNode
 	Items           []widgets.Item
 	Count           int
+	heading         widgets.Item
+	distro          string
 }
 
 // As in Magpie's sessions/client.js, a synthetic group cannot be a cwd.
@@ -179,7 +181,8 @@ func (root *projectBranch) tops() []*projectNode {
 	for _, child := range root.children {
 		n := child.compact(true)
 		if child.distro != "" {
-			n.Name = child.distro + " · " + n.Name
+			n.distro = child.distro
+			n.Name = child.distro + "  " + n.Name
 		}
 		out = append(out, n)
 	}
@@ -208,9 +211,8 @@ func disambiguateProjects(nodes []*projectNode) {
 			if !exists {
 				dir, _, _ := (projectLocation{cwd: n.Path}).directory()
 				info.parent, _ = path.Split(dir)
-				if strings.HasPrefix(n.Key, "\x00wsl/") {
-					distro, _, _ := strings.Cut(n.Name, " · ")
-					info.prefix = distro + " · "
+				if n.distro != "" {
+					info.prefix = n.distro + "  "
 				}
 			}
 			if info.parent == "" {

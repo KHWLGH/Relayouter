@@ -32,6 +32,8 @@ type Conversations struct {
 	older            map[string]bool
 	bodyHits         int
 	olderHits        int
+	searchText       map[string]string
+	lastScope        *sessionSearchScope
 	filter           ConversationFilter
 	filtered         []widgets.Item
 	Grouped          []widgets.Item
@@ -54,6 +56,40 @@ type ConversationFilter struct {
 	Hits                         *SessionHits
 }
 
+// The Agents page and gateway qualify a client with @wsl:<distribution>.
+// Native files use separate fields. Keep the file agent and session ID
+// untouched for transcripts, labels and Magpie's index, including #profiles.
+type sessionClient struct{ app, distro string }
+
+func parseSessionClient(id string) sessionClient {
+	app, distro, _ := strings.Cut(id, "@wsl:")
+	return sessionClient{app, distro}
+}
+
+func clientOf(s *sessions.Session) sessionClient {
+	client := parseSessionClient(s.Agent)
+	if s.App != "" {
+		app := parseSessionClient(s.App)
+		client.app = app.app
+		if app.distro != "" {
+			client.distro = app.distro
+		}
+	}
+	if s.WSL != "" {
+		client.distro = s.WSL
+	}
+	return client
+}
+
+func (client sessionClient) id() string {
+	if client.distro != "" {
+		return client.app + "@wsl:" + client.distro
+	}
+	return client.app
+}
+
+func (client sessionClient) name() string { return widgets.ContextAgentName(client.id()) }
+
 func (book *Conversations) family() *sessionFamily {
 	if book.relations == nil {
 		book.relations = buildSessionFamily(book, book.Items)
@@ -61,21 +97,53 @@ func (book *Conversations) family() *sessionFamily {
 	return book.relations
 }
 
-func (book *Conversations) matches(e widgets.Item, s sessions.Session, search string) bool {
-	if widgets.Matches(search, e.Name, e.Note, s.Cwd, s.Title, s.Nickname, s.ID, s.App, s.Agent) || widgets.Matches(search, book.Tags[e.ID]...) {
+// Metadata is immutable within a catalog. Fold case once per row, not on
+// every keystroke. Keep field boundaries so a query cannot join two fields.
+// Only the metadata already visible to this catalog is retained, never the
+// text of a transcript or a search hit.
+func (book *Conversations) matches(e widgets.Item, search string) bool {
+	if search == "" {
 		return true
 	}
-	for _, model := range s.Conversation().Models {
-		if widgets.Matches(search, model.Model) {
-			return true
+	if text, ok := book.searchText[e.ID]; ok {
+		return strings.Contains(text, search)
+	}
+	s := book.ByID[e.ID]
+	var buf strings.Builder
+	buf.Grow(len(e.Name) + len(e.Note) + len(s.Cwd) + len(s.ID) + 64)
+	add := func(v string) {
+		if v != "" {
+			buf.WriteString(v)
+			buf.WriteByte(0)
 		}
+	}
+	add(e.Name)
+	add(e.Note)
+	add(s.Cwd)
+	if s.Title != e.Name {
+		add(s.Title)
+	}
+	add(s.Nickname)
+	add(s.ID)
+	add(s.App)
+	add(s.Agent)
+	for _, tag := range book.Tags[e.ID] {
+		add(tag)
+	}
+	for _, model := range s.Conversation().Models {
+		add(model.Model)
 	}
 	for _, sub := range s.Subagents {
-		if widgets.Matches(search, sub.Title, sub.Kind, sub.ID) {
-			return true
-		}
+		add(sub.Title)
+		add(sub.Kind)
+		add(sub.ID)
 	}
-	return false
+	text := strings.ToLower(buf.String())
+	if book.searchText == nil {
+		book.searchText = make(map[string]string, len(book.Items))
+	}
+	book.searchText[e.ID] = text
+	return strings.Contains(text, search)
 }
 
 // Cache the rows until the query, search results or catalog changes. Keeping
@@ -90,16 +158,27 @@ func (book *Conversations) Rows(filter ConversationFilter) []widgets.Item {
 	book.filter = filter
 	book.bodyHits, book.olderHits = 0, 0
 	book.maintenance = nil
-	book.clearTree()
 	book.selectionChecked = false
 	if filter == (ConversationFilter{}) {
+		book.clearTree()
+		clear(book.filtered)
+		book.filtered = book.filtered[:0]
 		return book.Items
 	}
+	query := strings.ToLower(strings.TrimSpace(filter.Search))
+	client := parseSessionClient(filter.Agent)
+	// Consecutive prefixes often return the same thousands of project rows.
+	// Compare before overwriting each slot, including body excerpts, so an
+	// unchanged result can keep its family and project indexes.
+	previous := book.filtered
+	same := book.tree != nil && book.tree.searching && filter.Search != ""
 	book.filtered = book.filtered[:0]
 	for _, e := range book.Items {
-		s := book.ByID[e.ID]
-		if filter.Agent != "" && widgets.Fallback(s.App, s.Agent) != filter.Agent || filter.Folder != "" && s.Cwd != filter.Folder {
-			continue
+		if filter.Agent != "" || filter.Folder != "" {
+			s := book.ByID[e.ID]
+			if filter.Agent != "" && clientOf(&s) != client || filter.Folder != "" && s.Cwd != filter.Folder {
+				continue
+			}
 		}
 		if filter.Label != "" && !slices.Contains(book.Tags[e.ID], filter.Label) {
 			continue
@@ -110,10 +189,28 @@ func (book *Conversations) Rows(filter ConversationFilter) []widgets.Item {
 				book.olderHits++
 			}
 			e.Note = hit.Before + hit.Match + hit.After
-		} else if !book.matches(e, s, filter.Search) {
+		} else if !book.matches(e, query) {
 			continue
 		}
+		if i := len(book.filtered); same && (i >= len(previous) || previous[i] != e) {
+			same = false
+		}
 		book.filtered = append(book.filtered, e)
+	}
+	if len(book.filtered) < len(previous) {
+		clear(previous[len(book.filtered):])
+	}
+	if !same || len(previous) != len(book.filtered) {
+		book.clearTree()
+	} else {
+		tree := book.tree
+		tree.hiddenID = ""
+		book.catalog = nil
+		if len(tree.folded)+len(tree.closed) > 0 {
+			clear(tree.folded)
+			clear(tree.closed)
+			book.Grouped = nil
+		}
 	}
 	return book.filtered
 }
@@ -171,6 +268,7 @@ func catalogPage(ctx context.Context, list []sessions.Session, limit int) (*Conv
 }
 
 func (book *Conversations) addRows(ctx context.Context, list []sessions.Session) error {
+	book.lastScope = nil
 	folders := make(map[string]bool, len(book.folders))
 	for _, path := range book.folders {
 		folders[path] = true
@@ -189,7 +287,7 @@ func (book *Conversations) addRows(ctx context.Context, list []sessions.Session)
 		if _, ok := book.ByID[id]; ok {
 			continue
 		}
-		agent := widgets.Fallback(s.App, s.Agent)
+		agent := clientOf(&s).id()
 		note := widgets.ContextAgentName(agent) + "  " + widgets.SessionLast(s.Last)
 		if s.Cwd != "" {
 			note += "  " + sessionstats.PlaceName(s.Cwd)
@@ -295,6 +393,11 @@ func (d *Browser) loadConversations(force, earlier bool) {
 		return book, err
 	})
 	if force && d.Phrase != "" {
+		// Cancel both workers and remove their excerpts before showing a
+		// refreshed catalog, even if the replacement query fails.
+		core.DiscardData(&d.BookHits)
+		core.DiscardData(&d.OtherHits)
+		d.LocatedID = ""
 		d.searchBook()
 	}
 }
@@ -391,6 +494,7 @@ func (book *Conversations) IncludeLinked(extra *sessions.Session, id string) {
 		book.ByID = make(map[string]sessions.Session)
 	}
 	book.ByID[id] = *extra
+	book.lastScope = nil
 	book.relations, book.embedded, book.menus = nil, nil, nil
 	book.indexAliases(id, extra)
 	book.indexLabels(id, extra)
@@ -398,7 +502,7 @@ func (book *Conversations) IncludeLinked(extra *sessions.Session, id string) {
 	book.clearTree()
 	book.filter = ConversationFilter{}
 	book.selectionChecked = false
-	agent := widgets.Fallback(extra.App, extra.Agent)
+	agent := clientOf(extra).id()
 	note := widgets.ContextAgentName(agent) + "  " + widgets.SessionLast(extra.Last)
 	book.Items = append([]widgets.Item{{ID: id, Name: widgets.SessionName(*extra), Note: note}}, book.Items...)
 	if !slices.Contains(book.agents, agent) {
@@ -484,7 +588,7 @@ func (d *Browser) SessionView(c *ui.Context, book *Conversations) {
 		} else if id == d.ReadingID {
 			d.locateBookHit(id, s)
 		}
-		line := widgets.ContextAgentName(widgets.Fallback(s.App, s.Agent))
+		line := clientOf(&s).name()
 		if s.Cwd != "" {
 			line += "   /   " + filepath.Base(s.Cwd)
 		}
@@ -552,7 +656,7 @@ func (d *Browser) SessionView(c *ui.Context, book *Conversations) {
 			whole := s.Conversation()
 			tip := "会话详情 " + widgets.Number(d.sessionTokens(whole.Tokens)) + " Token"
 			if current.sub != "" {
-				tip = "用量、上下文和请求均来自所属会话 · " + widgets.SessionName(s)
+				tip = "用量、上下文和请求均来自所属会话「" + widgets.SessionName(s) + "」"
 			}
 			widgets.Tip(c, widgets.Flex(widgets.TextAction(c, "会话用量详情", func() { d.sessionDetails(s, book.Tags[id]) })).Height(36).Gap(10).Justify(ui.Start), tip).Children(func() {
 				widgets.Icon(c, "details", 16, widgets.Body)

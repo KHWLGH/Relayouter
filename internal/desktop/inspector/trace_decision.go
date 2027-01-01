@@ -3,7 +3,6 @@ package inspector
 import (
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/gateway"
@@ -53,7 +52,7 @@ func routeDecision(r *gateway.Route) *traceDecision {
 		v.picked, v.effort = d.PickedModel, d.PickedEffort
 		v.summary = widgets.Fallback(v.phase, "动态路由")
 		if v.tier != "" {
-			v.summary += " · " + v.tier
+			v.summary += "（" + v.tier + "）"
 		}
 		if d.Escalated {
 			v.up = widgets.Fallback(map[string]string{"loop": "检测到循环", "classifier": "分类模型建议", "retry": "失败重试", "outgrown": "上下文超限"}[d.EscalateWhy], "自动升档")
@@ -119,7 +118,7 @@ func (r *TraceRow) decisionSheet() *core.Sheet {
 			if v.kept {
 				label := "保留缓存"
 				if v.warm > 0 {
-					label += "  ·  " + widgets.Number(v.warm) + " token"
+					label = "保留 " + widgets.Number(v.warm) + " 个缓存 Token"
 				}
 				show("选择依据", label)
 			}
@@ -142,17 +141,29 @@ func (r *TraceRow) decisionSheet() *core.Sheet {
 		}
 		if len(v.top) > 0 {
 			widgets.FormSection(c, "候选评分", "分数仅用于本次排序。额度、缓存和后续重试都可能影响实际选择。")
+			hasCache := slices.ContainsFunc(v.top, func(s traceScore) bool { return s.cache != 0 })
 			for _, s := range v.top {
 				widgets.Row(c, 34).Gap(8).Children(func() {
 					widgets.Label(c, s.tier, 13, widgets.Body)
 					widgets.Tip(c, widgets.Flex(widgets.Label(c, s.model, 14, widgets.Ink)), s.model)
 					widgets.Label(c, fmt.Sprintf("%.3f", s.total), 14, widgets.Ink).FontWeight(600)
 				})
-				parts := []string{fmt.Sprintf("质量 %.2f", s.quality), fmt.Sprintf("速度 %.2f", s.speed), fmt.Sprintf("成本 %.2f", s.cost), fmt.Sprintf("健康 %.2f", s.health)}
-				if s.cache != 0 {
-					parts = append(parts, fmt.Sprintf("缓存 %.2f", s.cache))
-				}
-				ui.Text(c, strings.Join(parts, "  ·  ")).FillWidth().FontSize(13).LineHeight(1.5).TextColor(widgets.Body).MarginBottom(8)
+				widgets.Row(c, 44).Gap(4).MarginBottom(6).Children(func() {
+					metric := func(name string, value float64) {
+						widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
+							widgets.Label(c, name, 12, widgets.Body)
+							text := fmt.Sprintf("%.2f", value)
+							widgets.Tip(c, widgets.Label(c, text, 13, widgets.Ink).FillWidth(), text)
+						})
+					}
+					metric("质量", s.quality)
+					metric("速度", s.speed)
+					metric("成本", s.cost)
+					metric("健康", s.health)
+					if hasCache {
+						metric("缓存", s.cache)
+					}
+				})
 				widgets.Rule(c)
 			}
 		}

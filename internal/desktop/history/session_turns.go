@@ -66,10 +66,10 @@ func (g *turnSteps) detail() string {
 		n    int
 	}{{"进度", g.progress}, {"思考", g.thinking}, {"工具消息", g.tools}, {"其他", g.context}} {
 		if item.n > 0 {
-			parts = append(parts, fmt.Sprintf("%s %d", item.name, item.n))
+			parts = append(parts, fmt.Sprintf("%d 条%s", item.n, item.name))
 		}
 	}
-	return strings.Join(parts, " · ")
+	return strings.Join(parts, "、")
 }
 
 // The summary shares a virtual row with the first visible message. For
@@ -146,9 +146,9 @@ func (r *transcriptList) stepBar(c *ui.Context, g *turnSteps) {
 	name := fmt.Sprintf("%s步骤 %d", verb, r.Entry.From+g.first+1)
 	title := fmt.Sprintf("%d 个步骤", g.count())
 	detail := g.detail()
-	tip := verb + "本轮步骤 · " + detail
+	tip := verb + "本轮步骤\n" + detail
 	if g.answer < 0 {
-		detail = "本段暂无回复 · " + detail
+		detail = "本段暂无回复"
 		tip += "\n当前片段还没有回复正文"
 	}
 	widgets.Row(c, 39).Children(func() {
@@ -159,7 +159,7 @@ func (r *transcriptList) stepBar(c *ui.Context, g *turnSteps) {
 		widgets.Tip(c, b, tip).Children(func() {
 			treeIcon(c, g.open)
 			widgets.Label(c, title, 13, widgets.Ink).FontWeight(600)
-			widgets.Flex(widgets.Label(c, detail, 12, widgets.Body))
+			widgets.Flex(widgets.Label(c, detail, 12, widgets.Body)).TextAlign(ui.End)
 			if !g.open && r.stepMatch(g) {
 				widgets.Label(c, "搜索命中", 12, widgets.Ink)
 			}

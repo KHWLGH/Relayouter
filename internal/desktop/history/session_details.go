@@ -16,7 +16,7 @@ func (d *Browser) sessionDetails(s sessions.Session, tags []string) {
 	var detail core.Dataset[sessionstats.LocalConversation]
 	var work core.Dataset[sessions.Work]
 	key := s.Agent + ":" + s.ID
-	source := widgets.ContextAgentName(widgets.Fallback(s.App, s.Agent))
+	source := clientOf(&s).name()
 	kind := "本机会话"
 	if s.Gateway {
 		kind = "网关记录"

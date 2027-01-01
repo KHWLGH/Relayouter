@@ -101,7 +101,7 @@ func (e *skillConsent) view(c *ui.Context) {
 				if e.draft[id] == settings.SkillsWereTranslated {
 					note = "历史授权已失效"
 				} else if e.draft[id] == "" {
-					note += " · 未单独设置"
+					note += "（未单独设置）"
 				}
 				widgets.Label(c, note, 12, widgets.Body)
 			})

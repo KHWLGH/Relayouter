@@ -248,7 +248,7 @@ func pluginUpgradeNotes(c *ui.Context, d *Editor, check plugin.VersionCheck, dat
 	case data.Data == nil:
 		widgets.LinkRow(c, "查看更新说明", "Magpie 社区", read)
 	default:
-		widgets.FormSection(c, "更新说明 · "+data.Data.Version, data.Data.Date)
+		widgets.FormSection(c, "更新说明  "+data.Data.Version, data.Data.Date)
 		widgets.Paragraph(c, data.Data.Text)
 	}
 }
@@ -334,7 +334,7 @@ func (m *pluginMarket) chooseUpgrades(checks []plugin.VersionCheck, upgrade func
 				return "", err
 			}
 			if err := upgrade(ctx, check); err != nil {
-				issues = append(issues, plugin.WithoutUser(check.Package)+" · "+core.ErrorText(err))
+				issues = append(issues, plugin.WithoutUser(check.Package)+" 更新失败，"+core.ErrorText(err))
 			} else {
 				changed = append(changed, check.Spec)
 			}

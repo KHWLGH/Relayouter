@@ -101,12 +101,12 @@ func hubRouteNote(a library.AgentView, enabled bool, s *library.ServerView) stri
 			return "配置不兼容，请检查连接方式和分配"
 		}
 		if s.Hub == library.HubDirect {
-			return "直连 · 此服务始终使用独立入口"
+			return "此服务始终通过独立入口直连"
 		}
 		if strings.Contains(a.ID, "@wsl:") {
 			switch installedMCPID(s.Server) {
 			case "magpie-image", "magpie-vision", "magpie-artifacts":
-				return "独立入口 · 需要读取 WSL 路径"
+				return "使用独立入口读取 WSL 路径"
 			}
 		}
 	}
@@ -114,19 +114,19 @@ func hubRouteNote(a library.AgentView, enabled bool, s *library.ServerView) stri
 		return "Hub 已关闭"
 	}
 	if a.Remote {
-		return "远程 Agent · 通过 Hub 访问"
+		return "远程 Agent 通过 Hub 访问"
 	}
 	switch a.Hub {
 	case "on":
 		return "Hub 共享入口"
 	case "own":
-		return "独立入口 · 客户端已有名为 magpie 的服务"
+		return "客户端已有 magpie 服务，使用独立入口"
 	case "taken":
-		return "独立入口 · 资源库中有服务占用 magpie 名称"
+		return "资源库已占用 magpie 名称，使用独立入口"
 	case "commands":
-		return "独立入口 · 客户端只支持命令启动"
+		return "仅支持命令启动，使用独立入口"
 	case "no-remote":
-		return "独立入口 · 客户端无法接入 Hub"
+		return "无法接入 Hub，使用独立入口"
 	case "unreadable":
 		return "无法读取 MCP 配置"
 	}
@@ -136,7 +136,7 @@ func hubRouteNote(a library.AgentView, enabled bool, s *library.ServerView) stri
 func skillRouteNote(a library.AgentView, enabled bool) string {
 	if enabled && a.SkillRouter == "on" {
 		if a.RouterUnnamed > 0 {
-			return fmt.Sprintf("统一入口 · %d 个技能需打开入口后查看", a.RouterUnnamed)
+			return fmt.Sprintf("打开统一入口可查看另外 %d 个技能", a.RouterUnnamed)
 		}
 		return "统一入口"
 	}
@@ -146,25 +146,25 @@ func skillRouteNote(a library.AgentView, enabled bool) string {
 	}
 	switch a.CopyWhy {
 	case "shared":
-		return "独立副本 · 与其他只读取副本的 Agent 共用目录"
+		return "与其他仅读副本的 Agent 共用目录，使用独立副本"
 	case "desktop", "liveagent", "links":
-		return "独立副本 · 客户端不读取链接"
+		return "客户端不读取链接，使用独立副本"
 	case "wsl", "junction":
-		return "独立副本 · 当前位置不支持链接"
+		return "当前位置不支持链接，使用独立副本"
 	}
 	switch a.SkillRouter {
 	case "copies":
-		return "独立副本 · 统一入口需要链接"
+		return "统一入口需要链接，当前使用独立副本"
 	case "liveagent":
-		return "独立入口 · 客户端仅加载选中的技能"
+		return "客户端仅加载选中技能，使用独立入口"
 	case "shared":
-		return method + " · 使用共享技能目录"
+		return "共享技能目录使用" + method
 	case "taken":
-		return method + " · 资源库有同名技能"
+		return "资源库有同名技能，使用" + method
 	case "own":
-		return method + " · 客户端有同名技能"
+		return "客户端有同名技能，使用" + method
 	case "none":
-		return method + " · 暂无需要汇总的技能"
+		return "暂无需要汇总的技能，使用" + method
 	}
 	return method
 }

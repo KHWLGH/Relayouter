@@ -482,7 +482,7 @@ func previewReader(d *desktop) *inspector.PromptReader {
 		{Role: "user", Text: "看一下用量页的查询流程。切到全部历史再返回今天，能直接恢复之前的筛选和滚动位置吗？"},
 		{Role: "assistant", Text: "我会检查切换时间范围时保存的查询条件，再验证返回时列表的起始位置。"},
 		{Role: "call", Name: "shell", Text: "go test -run TestRequestFilterHistory ./..."},
-		{Role: "result", Name: "shell", Text: "PASS\nok   relayouter   0.43s\n" + strings.Repeat("· 已检查会话、模型与日期筛选\n", 18)},
+		{Role: "result", Name: "shell", Text: "PASS\nok   relayouter   0.43s\n" + strings.Repeat("已检查会话、模型与日期筛选\n", 18)},
 	})}
 	r.Response.Data = &inspector.PromptBody{From: "archive", Blocks: inspector.TextBlocks([]gateway.PromptPiece{
 		{Role: "assistant", Text: "从概览查看某个时段的请求后，按 Esc 可以回到原来的趋势图位置。再打开请求列表时，会恢复你之前选择的模型和日期范围。"},
@@ -931,7 +931,7 @@ func TestPreview(t *testing.T) {
 	}
 	d.Tab = "会话"
 	original := d.Activity.Data.Filter
-	d.Activity.Data.Filter = sessionstats.ActivityFilter{Days: 30, Agent: "claude", Model: previewProviders[1].models[0].ID, Place: "Relayouter · Windows 桌面客户端", Label: "开发与性能调优"}
+	d.Activity.Data.Filter = sessionstats.ActivityFilter{Days: 30, Agent: "claude", Model: previewProviders[1].models[0].ID, Place: "Relayouter 桌面客户端", Label: "开发与性能调优"}
 	render("activity-filtered", defaultWidth, defaultHeight)
 	render("activity-filtered-small", minWidth, minHeight)
 	d.ActivityFilter, d.Activity.Data.Filter = original, original

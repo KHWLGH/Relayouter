@@ -389,7 +389,7 @@ func (d *Browser) message(c *ui.Context, r *transcriptList, s sessions.Session, 
 		if p.Role == "user" {
 			who = widgets.Fallback(p.By, "我")
 		} else {
-			who = widgets.ContextAgentName(widgets.Fallback(s.App, s.Agent))
+			who = clientOf(&s).name()
 		}
 	} else {
 		kind := map[string]string{"tool_use": "工具调用", "tool_result": "工具结果", "thinking": "思考", "context": "上下文"}

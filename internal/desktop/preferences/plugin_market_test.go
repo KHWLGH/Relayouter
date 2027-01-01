@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -204,6 +205,71 @@ func TestPluginMarketFilters(t *testing.T) {
 	}
 }
 
+func TestPluginMarketSnapshot(t *testing.T) {
+	m, _ := openTestMarket(t)
+	m.tab, m.query, m.order = "发现", "", "name"
+	for i := range 1000 {
+		name := fmt.Sprintf("catalog-%04d", i)
+		m.catalog.Data.items = append(m.catalog.Data.items, marketItem{spec: name, kind: "page"})
+	}
+	if got := len(m.visibleItems()); got != 1014 {
+		t.Fatal("catalog merge", got)
+	}
+	if n := testing.AllocsPerRun(50, func() { m.visibleItems() }); n != 0 {
+		t.Fatal("repeated market frame allocated", n)
+	}
+	m.query = "catalog-0999"
+	if got := m.visibleItems(); len(got) != 15 || got[0].spec != m.query {
+		t.Fatal("query or order ignored")
+	}
+	m.hits.Data = &marketResults{items: []marketItem{{spec: m.query, malware: &plugin.Malware{ID: "sample"}}}}
+	if got := m.visibleItems(); len(got) != 1 || got[0].blocked() == "" {
+		t.Fatal("refresh lost npm advisory")
+	}
+	m.scope = "installed"
+	if len(m.visibleItems()) != 0 {
+		t.Fatal("cached items survived a scope change")
+	}
+	m.installed.Data = &marketInstalls{m.query: {}}
+	if len(m.visibleItems()) != 1 {
+		t.Fatal("installation refresh did not invalidate the cache")
+	}
+	m.kind = "agent"
+	if len(m.visibleItems()) != 0 {
+		t.Fatal("cached items survived a kind change")
+	}
+}
+
+func TestPluginMarketNarrow(t *testing.T) {
+	m, _ := openTestMarket(t)
+	defer widgets.Theme(false)
+	m.order = "installed"
+	p := &m.hits.Data.items[0]
+	p.title = longPluginTitle
+	p.summary = strings.Repeat("导出分析报告和趋势图。", 7)
+	p.npm.Weekly = 123456789
+	p.npm.Version = "1.0.0-development.20261231"
+	tt := pluginTester(m.body, 320, 460, true, 2)
+	pluginScreenshot(t, tt, "plugins-market-narrow")
+	for _, label := range []string{"插件类别", "安装状态", "排序方式", "14 项（含 npm）", "市场详情 " + p.spec, p.title, p.npm.Version, "周下载 123,456,789"} {
+		if r, ok := tt.Find(label); !ok || r.W < 16 || r.X < 12 || r.X+r.W > 332.5 {
+			t.Fatalf("clipped or missing %s: %v, %v", label, r, tt.Texts())
+		}
+	}
+	title, _ := tt.Find(p.title)
+	version, _ := tt.Find(p.npm.Version)
+	if title.X+title.W > version.X {
+		t.Fatal("version overlaps the plugin name", title, version)
+	}
+	if err := tt.Click("市场详情 " + p.spec); err != nil || m.detail == nil || m.detail.item.spec != p.spec {
+		t.Fatal("wrong detail opened", err)
+	}
+	tt.Frame()
+	if err := tt.Click("返回市场"); err != nil || m.detail != nil {
+		t.Fatal("failed to leave market detail", err)
+	}
+}
+
 func TestPluginMarketAfterInstall(t *testing.T) {
 	m, h := openTestMarket(t)
 	defer widgets.Theme(false)
@@ -278,10 +344,12 @@ func TestPluginInstallAndUpdateFeedback(t *testing.T) {
 		t.Fatal("valid source still blocked")
 	}
 	pluginScreenshot(t, tt, "plugins-manual-install")
-	m.afterInstall(m.hits.Data.items[0], nil, "插件已安装")
-	tt = pluginTester(h.render, 366, 480, false, 1)
-	if tt.HasText("安装插件…") || !tt.HasText("重试") || !tt.HasText("返回市场") {
-		t.Fatal("missing details allowed retrying a committed install", tt.Texts())
+	for _, info := range []*pluginInfo{nil, {}} {
+		m.afterInstall(m.hits.Data.items[0], info, "插件已安装")
+		tt = pluginTester(h.render, 366, 480, false, 1)
+		if tt.HasText("安装插件…") || !tt.HasText("重试") || !tt.HasText("返回市场") {
+			t.Fatal("missing details allowed retrying a committed install", tt.Texts())
+		}
 	}
 	check := plugin.VersionCheck{Spec: "@magpie-community/test", Package: "@magpie-community/test", Status: "update", Version: "1", Latest: "2"}
 	m.confirmPluginUpgrade(check)

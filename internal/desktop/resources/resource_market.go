@@ -34,7 +34,7 @@ func marketRepoEntries(repos []library.SkillRepo, byStars bool) []marketEntry {
 	entries := make([]marketEntry, 0, len(repos))
 	for _, r := range repos {
 		entries = append(entries, marketEntry{
-			title: r.Repo, repo: r.Repo, note: "GitHub  ·  " + widgets.Number(r.Stars) + " 星  ·  读取仓库并选择技能",
+			title: r.Repo, repo: r.Repo, note: "GitHub 仓库（" + widgets.Number(r.Stars) + " 星），打开后选择技能",
 			skill: &library.MarketSkill{Description: bundleText(r.About), Icon: r.Icon},
 		})
 	}
@@ -128,7 +128,7 @@ func marketServerEntries(query string, servers []library.MarketServer) []marketE
 		}
 		if own := ownMCPInfo(s.ID); own.title != "" {
 			s.Unready = own.issue
-			note = own.title + "  ·  " + own.summary()
+			note = own.title + "，" + own.summary()
 		}
 		out = append(out, marketEntry{title: bundleText(widgets.Fallback(s.Title, s.Name)), note: bundleText(note), have: s.Have, server: s})
 	}

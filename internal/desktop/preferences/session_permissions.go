@@ -70,9 +70,9 @@ func (p sessionPermissions) state(id string, missing bool) (note string, pending
 		// As in Magpie's readsNow, this also includes agents left off the
 		// first selection. They need not be newly installed.
 		if named {
-			return "待确认 · 当前关闭", true
+			return "当前关闭，待确认", true
 		}
-		return "新发现 · 当前关闭", true
+		return "新发现，当前关闭", true
 	}
 	switch {
 	case !named && p.future():
@@ -206,7 +206,7 @@ func (d *Editor) permissions(c *ui.Context, v *Configuration) {
 		note = "默认允许"
 	}
 	const later = "以后发现的 Agent"
-	d.permissionRow(c, "", later, note+" · 当前列表保持不变", future, busy, func() {
+	d.permissionRow(c, "", later, note+"，当前列表保持不变", future, busy, func() {
 		message := "已允许读取以后发现的 Agent 的会话"
 		if future {
 			message = "已关闭以后发现的 Agent 的会话读取权限"

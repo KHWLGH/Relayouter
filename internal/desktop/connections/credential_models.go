@@ -213,7 +213,7 @@ func readCredentialModels(ctx context.Context, p *provider.Provider, ref string,
 	shown := modelIDSet(data.offered)
 	for _, id := range data.scope {
 		if !shown[id] {
-			data.rows = append(data.rows, credentialModel{Item: widgets.Item{ID: id, Name: id, Note: "原选择 · 暂未列出"}})
+			data.rows = append(data.rows, credentialModel{Item: widgets.Item{ID: id, Name: id, Note: "原选择（暂未列出）"}})
 		}
 	}
 	if len(data.extra) > 0 && on {

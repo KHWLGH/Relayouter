@@ -55,7 +55,7 @@ func concurrencyText(n int) string {
 func (v *concurrencyChoice) row(c *ui.Context, title, inherit string, base int) {
 	widgets.Row(c, 36).Gap(6).MarginTop(10).Children(func() {
 		widgets.Flex(widgets.Label(c, title, 14, widgets.Ink)).FontWeight(600)
-		widgets.Label(c, inherit+" · "+concurrencyText(base), 13, widgets.Body)
+		widgets.Label(c, inherit+"（"+concurrencyText(base)+"）", 13, widgets.Body)
 	})
 	options := []widgets.NamedValue{{Name: inherit}, {Value: "off", Name: "不限"}, {Value: "custom", Name: "指定数量"}}
 	widgets.ChoiceBar(c, title, v.mode, options, false, func(mode string) {
@@ -116,7 +116,7 @@ func trafficSummary(p *provider.Provider) string {
 	if n := len(p.AccountConcurrency); n > 0 {
 		parts = append(parts, fmt.Sprintf("%d 项例外", n))
 	}
-	return widgets.Fallback(strings.Join(parts, " · "), "不限并发")
+	return widgets.Fallback(strings.Join(parts, "，"), "不限并发")
 }
 
 func (v providerTraffic) changed(initial providerTraffic) bool {
@@ -130,11 +130,11 @@ func (v providerTraffic) changed(initial providerTraffic) bool {
 func (v providerTraffic) limits(p *provider.Provider) string {
 	requests, err := v.requests.value()
 	if err != nil {
-		return "单个并发上限 · " + err.Error()
+		return "单个并发上限无效，" + err.Error()
 	}
 	accounts, err := v.accounts.value()
 	if err != nil {
-		return "同时使用数量 · " + err.Error()
+		return "同时使用数量无效，" + err.Error()
 	}
 	rpm, err := strconv.Atoi(strings.TrimSpace(v.rpm))
 	if err != nil || provider.CheckRPM(rpm) != nil {
@@ -265,7 +265,7 @@ func laneLabel(p *provider.Provider, ref string, inherited int) string {
 	if n, ok := p.AccountConcurrencyOf(ref); ok {
 		return concurrencyText(n)
 	}
-	return "跟随供应商 · " + concurrencyText(inherited)
+	return "跟随供应商（" + concurrencyText(inherited) + "）"
 }
 
 func (d *Manager) editLane(target keyTarget, name string) {

@@ -170,9 +170,13 @@ func (d *Browser) TrashView(c *ui.Context, rows *[]sessions.Trashed) {
 	widgets.List(c.Key("已删除的会话"), &t.list, len(t.shown), func(i int) {
 		s := (*rows)[t.shown[i]]
 		name := widgets.Fallback(s.Title, s.ID)
-		info := []string{widgets.ContextAgentName(s.Agent), s.Deleted.Local().Format("2006/01/02 15:04")}
+		info := widgets.ContextAgentName(s.Agent)
 		if source := trashSource(s); source != "" {
-			info = append(info, source)
+			info += "（" + source + "）"
+		}
+		deleted := ""
+		if !s.Deleted.IsZero() {
+			deleted = s.Deleted.In(widgets.DisplayZone()).Format("2006/01/02 15:04")
 		}
 		c := c.Key(s.Key)
 		row := widgets.Row(c, 68).Gap(9)
@@ -187,7 +191,16 @@ func (d *Browser) TrashView(c *ui.Context, rows *[]sessions.Trashed) {
 			}).Height(58).PaddingX(4).Children(func() {
 				widgets.Flex(ui.Column(c)).Gap(6).Children(func() {
 					widgets.Tip(c, widgets.Label(c, name, 15, widgets.Ink).FontWeight(640), name)
-					widgets.Tip(c, widgets.Label(c, strings.Join(info, "  ·  "), 13, widgets.Body), s.Cwd)
+					widgets.Row(c, 18).Gap(8).Children(func() {
+						widgets.Tip(c, widgets.Flex(widgets.Label(c, info, 13, widgets.Body)), strings.TrimSpace(info+"\n"+deleted+"\n"+s.Cwd))
+						if deleted != "" {
+							if compact {
+								widgets.Tip(c, widgets.Label(c, widgets.SessionLast(s.Deleted), 12, widgets.Body), "删除时间 "+deleted)
+							} else {
+								widgets.Label(c, deleted, 12, widgets.Body)
+							}
+						}
+					})
 				})
 			})
 			if s.Size > 0 {
@@ -208,7 +221,7 @@ func (d *Browser) TrashView(c *ui.Context, rows *[]sessions.Trashed) {
 func trashSessionReview(c *ui.Context, s sessions.Trashed) {
 	name := widgets.Fallback(s.Title, s.ID)
 	if !s.Deleted.IsZero() {
-		name += "  ·  " + s.Deleted.Local().Format("01/02 15:04")
+		name += "（" + s.Deleted.In(widgets.DisplayZone()).Format("01/02 15:04") + " 删除）"
 	}
 	widgets.KeyValue(c, widgets.ContextAgentName(s.Agent), name)
 }

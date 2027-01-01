@@ -72,7 +72,7 @@ func (d *Browser) bookProject(c *ui.Context, book *Conversations, e widgets.Item
 	}
 	hint := widgets.Fallback(node.Path, node.Name) + "\n" + e.Note + " 个顶层会话"
 	if len(node.Children) > 0 {
-		hint += fmt.Sprintf(" · %d 个子项目", len(node.Children))
+		hint += fmt.Sprintf("，%d 个子项目", len(node.Children))
 	}
 	widgets.Tip(c, widgets.Action(c, title+name, func() {
 		if closed {
@@ -122,7 +122,7 @@ func (d *Browser) threadToggle(c *ui.Context, book *Conversations, e widgets.Ite
 	widgets.Tip(c, widgets.Action(c, label+e.ID, func() {
 		d.setFamilyOpen(book.tree, e.ID, !open)
 		book.Grouped, book.catalog = nil, nil
-	}).Size(21, 36).Shrink(0), fmt.Sprintf("%s· %d 条", label, count)).Children(func() { treeIcon(c, open) })
+	}).Size(21, 36).Shrink(0), fmt.Sprintf("%s（%d 条）", strings.TrimSpace(label), count)).Children(func() { treeIcon(c, open) })
 }
 
 func (d *Browser) embeddedRow(c *ui.Context, book *Conversations, e widgets.Item, active bool, open func()) {

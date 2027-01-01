@@ -17,7 +17,10 @@ func TestTraceDecisionPrivacyAndDisplay(t *testing.T) {
 		Task: secret, Goal: "speed", Phase: "main", TargetTier: "fast", PickedTier: "workhorse", PickedModel: "vendor/chosen", PickedEffort: "medium",
 		Escalated: true, EscalateWhy: "retry", ClassifierBy: "vendor/judge", ClassifierVia: "chat", ClassifierMs: 25,
 		ClassifierError: secret, ClassifierFallback: true, CacheKept: true, CacheTokens: 250,
-		Top: []gateway.DynamicCandidate{{Model: "vendor/chosen", Tier: "workhorse", Total: 1.2, Health: .5}},
+		Top: []gateway.DynamicCandidate{
+			{Model: "vendor/chosen", Tier: "workhorse", Total: 1.2, Health: .5},
+			{Model: strings.Repeat("long-name", 10), Tier: "fast", Total: 1.1, Health: .6, Cache: .1},
+		},
 	}}
 	c := gateway.Route{ID: 48, Rule: &gateway.RuleHit{Classified: &gateway.Classified{
 		By: "vendor/second", Via: secret, Cached: true, Fallback: "previous", Intent: secret, Intents: []string{secret}, Said: secret, After: secret, Effort: secret, Error: secret, EffortError: secret,
@@ -39,11 +42,11 @@ func TestTraceDecisionPrivacyAndDisplay(t *testing.T) {
 		tt := ui.NewTester(func(c *ui.Context) {
 			c.SetTheme(widgets.WindowTheme)
 			ui.Column(c).Width(338).Font(widgets.Tokens.Font.En).Children(func() { s.Body(c) })
-		}, 338, 1180)
+		}, 338, 1460)
 		tt.SetScale(1.5)
 		tt.Frame()
 		text := strings.Join(tt.Texts(), " ")
-		if strings.Contains(text, secret) || !strings.Contains(text, "分类过程") {
+		if strings.ContainsAny(text, "·") || strings.Contains(text, secret) || !strings.Contains(text, "分类过程") {
 			t.Fatal(text)
 		}
 		if id == "47" {
@@ -54,6 +57,12 @@ func TestTraceDecisionPrivacyAndDisplay(t *testing.T) {
 			}
 			if strings.Contains(text, "other") {
 				t.Fatal("shared gateway candidates in view")
+			}
+			first, ok1 := tt.Find("0.50")
+			second, ok2 := tt.Find("0.60")
+			cache, ok3 := tt.Find("0.10")
+			if !ok1 || !ok2 || !ok3 || first.X != second.X || first.Y >= second.Y || second.X+second.W > cache.X || cache.X+cache.W > 338 {
+				t.Fatalf("misaligned score columns: %v %v %v", first, second, cache)
 			}
 		}
 	}

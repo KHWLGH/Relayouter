@@ -178,7 +178,7 @@ func (r *groupDraftReply) review(c *ui.Context, before provider.Group) {
 		providerHint(c, r.Summary)
 	}
 	for _, unmet := range r.Unmet {
-		providerHint(c, "未满足的需求 · "+unmet)
+		providerHint(c, "尚未满足的需求为「"+unmet+"」")
 	}
 	if before.ID != "" {
 		providerHint(c, fmt.Sprintf("成员 %d → %d，规则 %d → %d。保存后将更新这个路由组。", len(before.Members), len(r.Group.Members), len(before.Rules), len(r.Group.Rules)))

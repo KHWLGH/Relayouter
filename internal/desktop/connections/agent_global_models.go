@@ -223,7 +223,7 @@ func (l *globalAgentModels) sheet(detect detectAgents) *core.Sheet {
 			}
 		})
 		widgets.Row(c, 37).Gap(6).Children(func() {
-			widgets.Flex(widgets.Label(c, fmt.Sprintf("已选 %d · 匹配 %d", len(l.selected), len(l.filtered)), 13, widgets.Ink)).FontWeight(600)
+			widgets.Flex(widgets.Label(c, fmt.Sprintf("已选 %d 个，匹配 %d 个", len(l.selected), len(l.filtered)), 13, widgets.Ink)).FontWeight(600)
 			widgets.Tip(c, widgets.Button(c, "全选结果", false, func() {
 				for _, i := range l.filtered {
 					l.choose(l.models[i], true)
@@ -265,7 +265,7 @@ func (l *globalAgentModels) row(c *ui.Context, m globalAgentModel) {
 			})
 			label := m.Note
 			if locked {
-				label = "在用 · " + widgets.MagpieCaption(m.usedBy)
+				label = widgets.MagpieCaption(m.usedBy) + " 在用"
 			}
 			widgets.Label(c, label, 13, widgets.Body).MaxWidthPercent(38).TruncateMiddle()
 		})

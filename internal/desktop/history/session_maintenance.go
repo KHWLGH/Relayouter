@@ -69,7 +69,7 @@ func (book *Conversations) maintenanceFor(rows []widgets.Item) *sessionMaintenan
 	f := book.filter
 	if f.Search == "" && f.Label == "" {
 		for _, s := range book.empty {
-			if f.Agent != "" && f.Agent != widgets.Fallback(s.App, s.Agent) || f.Folder != "" && f.Folder != s.Cwd {
+			if f.Agent != "" && parseSessionClient(f.Agent) != clientOf(&s) || f.Folder != "" && f.Folder != s.Cwd {
 				continue
 			}
 			picks.empty = append(picks.empty, s)

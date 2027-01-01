@@ -20,7 +20,7 @@ func openFirstStorage(s datadir.State, ready func(*mygo.Window)) {
 	d.Ctx = ctx
 	work := mygo.Screen.PrimaryDisplay().WorkArea
 	d.Win = mygo.NewWindow(mygo.WindowOptions{
-		Title: "Relayouter · 选择数据目录", BackgroundColor: d.paperColor(),
+		Title: "为 Relayouter 选择数据目录", BackgroundColor: d.paperColor(),
 		Width: min(600, work.Width), Height: min(510, work.Height),
 		MinWidth: min(500, work.Width), MinHeight: min(450, work.Height),
 		Content: ui.View(func(c *ui.Context) {

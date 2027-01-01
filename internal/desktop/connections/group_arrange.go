@@ -29,9 +29,9 @@ func (v *groupRoster) rows() []groupListRow {
 			note = "模板"
 		}
 		if g.Disabled {
-			note += " · 已停用"
+			note += "（已停用）"
 		}
-		rows = append(rows, groupListRow{g.ID, v.refs[g.ID], widgets.Fallback(g.Name, g.ID), source, fmt.Sprintf("%s · %d 个成员", note, len(g.Members))})
+		rows = append(rows, groupListRow{g.ID, v.refs[g.ID], widgets.Fallback(g.Name, g.ID), source, fmt.Sprintf("%s，共 %d 个成员", note, len(g.Members))})
 	}
 	return rows
 }
@@ -155,7 +155,7 @@ func (v *groupRoster) removeSheet(d *Manager) *core.Sheet {
 		})
 		widgets.Row(c, 29).Gap(8).Children(func() {
 			widgets.Label(c, fmt.Sprintf("已选 %d / %d", selected.Count(), len(visible)), 13, widgets.Ink)
-			widgets.Flex(widgets.Label(c, "Shift 连选 · 更改筛选会清空选择", 12, widgets.Body)).TextAlign(ui.End)
+			widgets.Flex(widgets.Label(c, "按住 Shift 连选，更改筛选会清空选择", 12, widgets.Body)).TextAlign(ui.End)
 		})
 		widgets.Rule(c)
 		if len(visible) == 0 {

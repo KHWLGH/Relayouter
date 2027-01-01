@@ -82,11 +82,15 @@ func (p *serverImport) picker(d *Library, lib *ResourceLibrary) *core.Sheet {
 				continue
 			}
 			shown++
-			title := fmt.Sprintf("%d · %s", i+1, widgets.Fallback(s.Name, "未命名"))
 			if p.added[i] != "" {
-				widgets.KeyValue(c, fmt.Sprintf("%d · %s", i+1, p.added[i]), "已添加")
+				title := fmt.Sprintf("%d. %s", i+1, p.added[i])
+				widgets.Row(c, 36).Gap(10).Children(func() {
+					widgets.Tip(c, widgets.Flex(widgets.Label(c, title, 14, widgets.Body)), title)
+					widgets.Label(c, "已添加", 14, widgets.Ink).Shrink(0)
+				})
 				continue
 			}
+			title := fmt.Sprintf("%d. %s", i+1, widgets.Fallback(s.Name, "未命名"))
 			note := serverConnectionNote(s)
 			if known[s.Name] {
 				note = "已有同名服务，请在预览中改名"

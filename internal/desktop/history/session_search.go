@@ -120,6 +120,7 @@ type SessionHits struct {
 	Status   string
 	indexing bool
 	partial  bool
+	cut      bool
 	retry    time.Time
 	refs     map[string]sessionRef
 	pending  *olderMatches
@@ -169,7 +170,7 @@ func FindSessions(ctx context.Context, phrase, agent string, typed bool) (*Sessi
 		h.Matches[id], h.refs[id] = m.Hit, ref
 	}
 	h.indexing = result.Listing || result.Indexed < result.Listed
-	h.partial = result.Cut || result.Unread
+	h.cut, h.partial = result.Cut, result.Cut || result.Unread
 	switch {
 	case result.Listing:
 		h.Status = "正在整理会话索引…"
@@ -205,6 +206,11 @@ func (scope sessionSearchScope) shared() bool {
 }
 
 func (book *Conversations) searchScope(app string) sessionSearchScope {
+	// The two searches share an immutable snapshot until a batch is added
+	// or an app changes. Replacing the pointer leaves live workers untouched.
+	if book != nil && book.lastScope != nil && book.lastScope.app == app {
+		return *book.lastScope
+	}
 	scope := sessionSearchScope{app: app, agents: []string{app}}
 	if book == nil {
 		return scope
@@ -219,24 +225,36 @@ func (book *Conversations) searchScope(app string) sessionSearchScope {
 		}
 	}
 	if app == "" {
+		book.lastScope = &scope
 		return scope
 	}
 	scope.agents = nil
 	scope.own, scope.outside = make(map[string]bool), make(map[string]int)
+	client := parseSessionClient(app)
+	addSource := func(source string) {
+		if !slices.Contains(scope.agents, source) {
+			scope.agents = append(scope.agents, source)
+		}
+	}
 	for id, s := range book.ByID {
-		if widgets.Fallback(s.App, s.Agent) != app {
+		if clientOf(&s) != client {
 			scope.outside[s.Agent]++
 			continue
 		}
 		scope.own[strings.TrimPrefix(id, "gateway-")] = true
-		if !slices.Contains(scope.agents, s.Agent) {
-			scope.agents = append(scope.agents, s.Agent)
+		addSource(s.Agent)
+	}
+	if len(scope.agents) == 0 || book.more && (client.distro != "" || client.app == "claude-desktop") {
+		// A truncated page may have no files from this distro or app yet.
+		// Search the gateway ID as well as the underlying file source.
+		addSource(app)
+		addSource(client.app)
+		if client.app == "claude-desktop" {
+			addSource("claude")
 		}
 	}
-	if len(scope.agents) == 0 {
-		scope.agents = []string{app}
-	}
 	slices.Sort(scope.agents)
+	book.lastScope = &scope
 	return scope
 }
 
@@ -282,14 +300,20 @@ func (scope sessionSearchScope) search(ctx context.Context, phrase string, typed
 		out.partial = out.partial || hits.partial
 		// Search stops at a per-file-agent limit. Newer CLI matches can
 		// otherwise fill it before a Desktop session is reached.
-		if hits.partial && scope.outside[agent] > 0 && len(out.Matches) < len(scope.own) {
-			found, err := indexedSessions(ctx, phrase, agent, "", typed, len(scope.own)+scope.outside[agent])
+		// If the first page has no rows for this client, reserve room for
+		// one result page beyond the newer sessions from other clients.
+		if hits.cut && (scope.book != nil || scope.outside[agent] > 0 && len(out.Matches) < len(scope.own)) {
+			limit := len(scope.own) + scope.outside[agent]
+			if scope.book != nil {
+				limit += 100
+			}
+			found, err := indexedSessions(ctx, phrase, agent, "", typed, limit)
 			if err != nil {
 				return nil, err
 			}
 			for _, row := range found.Hits {
 				id := stats.SessionID(row.Session.Agent, row.Session.ID)
-				if scope.own[id] || scope.book != nil && !scope.known[id] && widgets.Fallback(row.Session.App, row.Session.Agent) == scope.app {
+				if scope.own[id] || scope.book != nil && !scope.known[id] && clientOf(&row.Session) == parseSessionClient(scope.app) {
 					out.Matches[id] = row.Hit
 					out.refs[id] = sessionRef{row.Session.Agent, row.Session.ID}
 				}
@@ -343,7 +367,7 @@ func findOtherSessions(ctx context.Context, phrase, agent string, typed bool, ex
 		if _, ok := h.Matches[id]; ok || id == "" || exclude[id] || row.Session.Agent == agent {
 			continue
 		}
-		if app != "" && widgets.Fallback(row.Session.App, row.Session.Agent) == app {
+		if app != "" && clientOf(&row.Session) == parseSessionClient(app) {
 			continue
 		}
 		h.Matches[id] = row.Hit

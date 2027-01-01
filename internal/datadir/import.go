@@ -63,11 +63,12 @@ type file struct {
 }
 
 type Group struct {
-	Title    string
-	Selected bool
-	Bytes    int64
-	Issue    string
-	files    []file
+	Title        string
+	Selected     bool
+	IncludesMTLS bool
+	Bytes        int64
+	Issue        string
+	files        []file
 }
 
 func (g Group) Count() int { return len(g.files) }
@@ -230,9 +231,17 @@ func Scan(ctx context.Context, source string) (*Preview, error) {
 				return nil
 			}
 			item := file{name: filepath.FromSlash(path), size: info.Size(), modified: info.ModTime()}
-			// Fingerprint top-level configuration. Stream large journals and
-			// package trees only once, at commit, checking their metadata.
-			if !dir && !strings.HasSuffix(name, ".jsonl") {
+			// Check the CA, key and revocation list against the preview too.
+			// Stream large journals and package trees only once, at commit.
+			if name == "mtls" {
+				g.IncludesMTLS = true
+			}
+			fingerprint := !dir && !strings.HasSuffix(name, ".jsonl")
+			switch path {
+			case "mtls/ca.pem", "mtls/ca-key.pem", "mtls/local-ca.pem", "mtls/local-ca-key.pem", "mtls/clients.json":
+				fingerprint = true
+			}
+			if fingerprint {
 				data, err := readConfig(root, item)
 				if err != nil {
 					return err
@@ -425,6 +434,11 @@ func copyFile(ctx context.Context, src, dst *os.Root, f file) error {
 	if err != nil || !info.Mode().IsRegular() || info.Size() != f.size || !info.ModTime().Equal(f.modified) {
 		return errChanged
 	}
+	if dir := filepath.Dir(f.name); dir != "." {
+		if err := dst.MkdirAll(dir, 0700); err != nil {
+			return err
+		}
+	}
 	if f.digest != [sha256.Size]byte{} {
 		data, err := readConfig(src, f)
 		if err != nil {
@@ -434,9 +448,6 @@ func copyFile(ctx context.Context, src, dst *os.Root, f file) error {
 			return errChanged
 		}
 		return dst.WriteFile(f.name, data, 0600)
-	}
-	if err := dst.MkdirAll(filepath.Dir(f.name), 0700); err != nil {
-		return err
 	}
 	in, err := src.Open(f.name)
 	if err != nil {

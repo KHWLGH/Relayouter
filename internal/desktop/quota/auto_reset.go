@@ -66,7 +66,7 @@ func (d *Dashboard) autoResetOptions(q provider.SubscriptionQuota, target allowa
 			if q.Resets != nil {
 				status = fmt.Sprintf("持有 %d 张", q.Resets.Count)
 			}
-			widgets.DetailHeader(c, "clock", title, "Codex  ·  仅此账号", status)
+			widgets.DetailHeader(c, "clock", title, "仅对当前 Codex 账号生效", status)
 			widgets.FormSection(c, "使用条件", "两项独立生效。启用后，Magpie 可在条件满足时直接消耗重置卡，当前窗口的剩余额度不会结转。")
 			option := func(when, name string, on bool) {
 				widgets.SheetSwitch(c, name, on, d.Saving, func(next bool) {
@@ -97,7 +97,7 @@ func (d *Dashboard) resetCaseSheet(q provider.SubscriptionQuota, target allowanc
 	}
 	return &core.Sheet{Title: action + "「" + name + "」", Submit: "确认" + action, Back: true, Resume: true, Transient: true,
 		Body: func(c *ui.Context) {
-			widgets.DetailHeader(c, "clock", title, "Codex  ·  仅此账号", "")
+			widgets.DetailHeader(c, "clock", title, "仅对当前 Codex 账号生效", "")
 			widgets.FormSection(c, name, before.explanation(when))
 			widgets.Paragraph(c, note)
 		},

@@ -114,7 +114,7 @@ func (d *Manager) groupManagerSheet(v *groupRoster, defaults groupDefaults) *cor
 		}
 	}
 	return &core.Sheet{Title: "路由组管理", Back: true, Body: func(c *ui.Context) {
-		widgets.DetailHeader(c, "路由组", "分组与排序", fmt.Sprintf("自定义 %d  ·  自动发现 %d", own, auto), fmt.Sprintf("共 %d 组", len(visible)))
+		widgets.DetailHeader(c, "路由组", "分组与排序", fmt.Sprintf("自定义 %d 组，自动发现 %d 组", own, auto), fmt.Sprintf("共 %d 组", len(visible)))
 		widgets.SheetLink(c, "调整组顺序", "影响客户端模型列表", func() {
 			d.Host.PromptSheet(v.orderSheet())
 		}).Disabled(len(visible) < 2)
@@ -186,7 +186,7 @@ func (v groupDefaults) summary() string {
 		}
 		wait = fmt.Sprintf("繁忙 %d 秒", n)
 	}
-	return first + " · " + wait
+	return first + "，" + wait
 }
 
 func (v groupDefaults) sheet() *core.Sheet {

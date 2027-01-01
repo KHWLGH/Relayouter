@@ -145,7 +145,7 @@ func (d *Library) confirmTrashSelection(lib *ResourceLibrary, rows []Resource, r
 		}
 		review.List(c, len(rows), func(i int) {
 			r := rows[i]
-			widgets.KeyValue(c, r.kindLabel(r.trash.Kind), r.Name+"  ·  "+r.trash.Removed.Local().Format("01/02 15:04"))
+			widgets.KeyValue(c, r.kindLabel(r.trash.Kind), r.Name+"（"+r.trash.Removed.Local().Format("01/02 15:04")+"）")
 		})
 	}, Progress: review.Progress("正在"+verb+"资源", len(rows)), Apply: func(ctx context.Context) (string, error) {
 		var err error

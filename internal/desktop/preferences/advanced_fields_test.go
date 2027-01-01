@@ -134,7 +134,7 @@ func TestAdvancedSettingEditors(t *testing.T) {
 func TestAdvancedNameAndClock(t *testing.T) {
 	d := advancedFixture(t)
 	form, tt := advancedForm(t, d, "name")
-	if !tt.HasText("Test desktop · magpie") {
+	if !tt.HasText("实例名称「Test desktop」") {
 		t.Fatal(tt.Texts())
 	}
 	advancedInput(t, tt, "Magpie 实例名称", strings.Repeat("a", settings.NameMost+1))
@@ -142,7 +142,7 @@ func TestAdvancedNameAndClock(t *testing.T) {
 		t.Fatal("overlong name")
 	}
 	advancedInput(t, tt, "Magpie 实例名称", " Studio   2 ")
-	if !form.Dirty() || !tt.HasText("Studio 2 · magpie") {
+	if !form.Dirty() || !tt.HasText("实例名称「Studio 2」") {
 		t.Fatal(tt.Texts())
 	}
 	if _, err := form.Apply(t.Context()); err != nil || settings.Load().Name != "Studio 2" {
@@ -233,7 +233,7 @@ func TestAdvancedClaudeWaysOut(t *testing.T) {
 		t.Fatal("bad CIDR accepted")
 	}
 	advancedInput(t, tt, "允许的 IP 或网段（每行一项）", "192.0.2.0/24, 2001:db8::1")
-	if !tt.HasText("2 个地区 · 2 项地址") {
+	if !tt.HasText("2 个地区，2 项地址") {
 		t.Fatal(tt.Texts())
 	}
 	if _, err := form.Apply(t.Context()); err != nil || !slices.Equal(settings.Load().ClaudeWaysOut, []string{"US", "JP", "192.0.2.0/24", "2001:db8::1"}) {
@@ -353,7 +353,7 @@ func TestAdvancedProxyReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	form, tt := advancedForm(t, d, "syncProxy")
-	if !tt.HasText("Both · 代理组") || tt.HasText("test-pass") || tt.HasText("synthetic.invalid") {
+	if !tt.HasText("Both（代理组") || tt.HasText("test-pass") || tt.HasText("synthetic.invalid") {
 		t.Fatal("unsafe label")
 	}
 	if err := settings.Edit(func(s *settings.Settings) error { s.Proxies[1].URL = "https://moved.invalid"; return nil }); err != nil {

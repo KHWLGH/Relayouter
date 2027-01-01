@@ -128,6 +128,11 @@ func importTotal(p *datadir.Preview) string {
 }
 
 func importHTTPSNotice(c *ui.Context, p *datadir.Preview) {
+	for _, g := range p.Groups {
+		if g.IncludesMTLS && g.Selected && g.Issue == "" {
+			widgets.Paragraph(c, "「"+g.Title+"」会复制 mtls 目录，其中可能包含证书颁发机构的私钥。导入后，撤销客户端证书需在两边分别操作。")
+		}
+	}
 	if p.HTTPSExcluded {
 		widgets.Paragraph(c, "来源目录中的 https 文件夹不会复制。若局域网使用自备 HTTPS 证书，导入后请核对网关证书和其他设备的信任设置。")
 	}

@@ -75,11 +75,14 @@ func (m *pluginMarket) afterInstall(item marketItem, info *pluginInfo, notice st
 	item.market = nil
 	m.detail = &marketDetail{item: item, notice: notice}
 	m.detail.name = item.spec
-	m.detail.info.Data = info
-	if info == nil {
+	if info == nil || info.installed == nil {
 		m.detail.info.Issue = "已安装，暂时无法读取本机详情。请重新读取，无需重复安装。"
-	} else if m.installed.Data != nil {
-		(*m.installed.Data)[strings.ToLower(item.spec)] = marketInstall{icon: info.installed.icon, off: !info.installed.enabled}
+	} else {
+		m.detail.info.Data = info
+		if m.installed.Data != nil {
+			(*m.installed.Data)[strings.ToLower(item.spec)] = marketInstall{icon: info.installed.icon, off: !info.installed.enabled}
+			m.snapshot = marketSnapshot{}
+		}
 	}
 	core.LoadData(m.editor.Runtime, &m.installed, true, marketInstalled)
 	core.DiscardData(&m.checks)

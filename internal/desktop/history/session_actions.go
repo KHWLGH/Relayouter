@@ -180,7 +180,7 @@ func (d *Browser) convertSession(s sessions.Session, to string, open bool) {
 		Body: func(c *ui.Context) {
 			widgets.Paragraph(c, "将在 "+target+" 的会话目录中创建副本，并"+action+"。")
 			widgets.KeyValue(c, "会话", widgets.SessionName(s))
-			widgets.KeyValue(c, "来源", widgets.ContextAgentName(widgets.Fallback(s.App, s.Agent)))
+			widgets.KeyValue(c, "来源", clientOf(&s).name())
 			if s.Cwd != "" {
 				widgets.KeyValue(c, "项目", s.Cwd)
 			}

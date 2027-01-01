@@ -69,7 +69,7 @@ func waysOutSheet(old []string, hold bool) *core.Sheet {
 			if issue != "" {
 				summary = "请检查列表"
 			} else if len(next) > 0 {
-				summary = fmt.Sprintf("%d 个地区 · %d 项地址", count, len(next)-count)
+				summary = fmt.Sprintf("%d 个地区，%d 项地址", count, len(next)-count)
 			}
 			widgets.Flex(widgets.Label(c, summary, 13, widgets.Body))
 			widgets.Button(c, "恢复默认", false, func() { regions, addresses = "", "" }).Disabled(regions == "" && addresses == "")
@@ -125,10 +125,10 @@ func statusCodesSheet(key, oldRetry, oldPass string) *core.Sheet {
 	retry, pass := oldRetry, oldPass
 	validate := func() string {
 		if err := validateCodes(retry); err != nil {
-			return "重试规则 · " + err.Error()
+			return "重试规则有误，" + err.Error()
 		}
 		if err := validateCodes(pass); err != nil {
-			return "直返规则 · " + err.Error()
+			return "直返规则有误，" + err.Error()
 		}
 		return ""
 	}

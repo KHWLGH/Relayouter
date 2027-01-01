@@ -42,7 +42,7 @@ func (d *Browser) catalogRows(book *Conversations, rows []widgets.Item) []widget
 	copy(book.catalog, rows)
 	for _, id := range other.Ordered {
 		s, ok := book.ByID[id]
-		if !ok || widgets.Fallback(s.App, s.Agent) == d.SessionAgent ||
+		if !ok || clientOf(&s) == parseSessionClient(d.SessionAgent) ||
 			d.sessionFolder != "" && s.Cwd != d.sessionFolder ||
 			d.sessionLabel != "" && !slices.Contains(book.Tags[id], d.sessionLabel) {
 			continue
@@ -248,7 +248,7 @@ func (d *Browser) selectBookRow(visible []widgets.Item, id string, on, span bool
 func (d *Browser) bookEntry(c *ui.Context, book *Conversations, e widgets.Item, active bool, visible []widgets.Item, open func()) {
 	s := book.ByID[e.ID]
 	tags := book.Tags[e.ID]
-	client := widgets.Fallback(s.App, s.Agent)
+	client := clientOf(&s).id()
 	other := d.SessionAgent != "" && client != d.SessionAgent
 	t := book.tree
 	kind := t.family.Kind[e.ID]
@@ -274,14 +274,17 @@ func (d *Browser) bookEntry(c *ui.Context, book *Conversations, e widgets.Item, 
 	}
 	widgets.Row(c, height).PaddingLeft(treeIndent(t.depth[e.ID])).Gap(2).Children(func() {
 		treeGuides(c, t.depth[e.ID], height)
-		if children > 0 {
-			d.threadToggle(c, book, e, children)
-		}
 		if d.BookSelection != nil {
 			on := d.BookSelection[e.ID]
-			ui.Checkbox(c.Key("选中 "+e.ID), &on, "").Label("选中 " + e.ID).OnChange(func() {
+			ui.Checkbox(c.Key("选中 "+e.ID), &on, "").Height(30).Label("选中 " + e.ID).OnChange(func() {
 				d.selectBookRow(visible, e.ID, on, c.Modifiers()&ui.Shift != 0)
 			})
+		}
+		if children > 0 {
+			d.threadToggle(c, book, e, children)
+		} else if d.BookSelection != nil && t.family.Parent[e.ID] != "" {
+			// Keep child text indented even when the branch icon gives way to a checkbox.
+			ui.Box(c).Width(21).Shrink(0)
 		}
 		var b ui.Element
 		b = widgets.Flex(widgets.Action(c, "选择 "+e.ID, func() {
@@ -311,7 +314,11 @@ func (d *Browser) bookEntry(c *ui.Context, book *Conversations, e widgets.Item, 
 				if book.older[e.ID] && !other && d.Phrase != "" && !s.Last.IsZero() {
 					widgets.Row(c, 19).Gap(5).Children(func() {
 						widgets.Tip(c, widgets.Flex(widgets.Label(c, e.Name, 14, widgets.Ink).FontWeight(640)), e.Name)
-						widgets.Tip(c, widgets.Label(c, widgets.SessionLast(s.Last), 12, widgets.Body), "搜索补入的较早会话 · "+s.Last.In(widgets.DisplayZone()).Format("2006/01/02 15:04"))
+						date := widgets.SessionLast(s.Last)
+						if d.ContentWidth < 700 {
+							date = "较早"
+						}
+						widgets.Tip(c, widgets.Label(c, date, 12, widgets.Body), "搜索补入的较早会话\n"+s.Last.In(widgets.DisplayZone()).Format("2006/01/02 15:04"))
 					})
 				} else {
 					widgets.Tip(c, widgets.Label(c, e.Name, 14, widgets.Ink).FontWeight(640), e.Name)
@@ -329,11 +336,15 @@ func (d *Browser) bookEntry(c *ui.Context, book *Conversations, e widgets.Item, 
 				if len(tags) > 0 {
 					note = strings.Join(tags, "，") + "，" + note
 				}
-				if children > 0 {
-					note = fmt.Sprintf("%d 条关联 · %s", children, note)
-				}
 				if kind != "" {
-					note = kind + " · " + note
+					note = kind + "  " + note
+				}
+				if children > 0 {
+					widgets.Row(c, 17).Gap(4).Children(func() {
+						widgets.Tip(c, widgets.Flex(widgets.Label(c, note, 12, widgets.Body)), note)
+						widgets.Label(c, fmt.Sprintf("%d 条关联", children), 12, widgets.Body)
+					})
+					return
 				}
 				widgets.Tip(c, widgets.Label(c, note, 12, widgets.Body), note)
 			})
@@ -492,7 +503,7 @@ func (d *Browser) bookBulk(c *ui.Context, book *Conversations, rows []widgets.It
 	d.tokenSelectionMenu(c, book, rows)
 	widgets.Row(c, 32).Gap(3).Children(func() {
 		all := len(rows) > 0 && len(d.BookSelection) == len(rows)
-		widgets.Tip(c, ui.Checkbox(c.Key("全选会话"), &all, widgets.Number(len(d.BookSelection))).Label("全选会话"), "全选当前筛选结果").OnChange(func() {
+		widgets.Tip(c, ui.Checkbox(c.Key("全选会话"), &all, widgets.Number(len(d.BookSelection))).Height(28).Label("全选会话"), "全选当前筛选结果").OnChange(func() {
 			clear(d.BookSelection)
 			d.selectionAnchor = ""
 			d.smallPick = smallSelection{}
@@ -509,13 +520,21 @@ func (d *Browser) bookBulk(c *ui.Context, book *Conversations, rows []widgets.It
 		}).Size(24, 32).Disabled(none || d.SessionWorking), "导出所选会话为 Markdown 压缩包").Children(func() {
 			widgets.Icon(c, "export", 16, widgets.Body)
 		})
-		widgets.Action(c, "批量标签", func() {
+		action := func(key, icon, title string, disabled bool, click func()) {
+			button := widgets.Tip(c, widgets.Action(c, key, click).Disabled(disabled).Height(32), key)
+			if d.ContentWidth < 740 {
+				button.Width(24).Children(func() { widgets.Icon(c, icon, 16, widgets.Body) })
+				return
+			}
+			button.PaddingX(4).Children(func() { widgets.Label(c, title, 14, widgets.Ink) })
+		}
+		action("批量标签", "tag", "标签", none, func() {
 			d.EditLabels(d.checkedSessions(book, rows), "")
-		}).Disabled(none).Height(32).PaddingX(4).Children(func() { widgets.Label(c, "标签", 14, widgets.Ink) })
-		widgets.Action(c, "批量删除会话", func() {
+		})
+		action("批量删除会话", "trash", "删除", none || d.Saving, func() {
 			d.planSessionDelete(d.checkedSessions(book, rows), d.smallPick)
-		}).Disabled(none || d.Saving).Height(32).PaddingX(4).Children(func() { widgets.Label(c, "删除", 14, widgets.Ink) })
-		widgets.Action(c, "结束多选", func() { d.BookSelection = nil }).Height(32).PaddingX(4).Children(func() { widgets.Label(c, "取消", 14, widgets.Body) })
+		})
+		action("结束多选", "close", "取消", false, func() { d.BookSelection = nil })
 	})
 }
 

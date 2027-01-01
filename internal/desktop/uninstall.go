@@ -36,7 +36,7 @@ func RunUninstallReview() {
 		d.applyAppearance()
 		work := mygo.Screen.PrimaryDisplay().WorkArea
 		d.Win = mygo.NewWindow(mygo.WindowOptions{
-			Title: "Relayouter · 卸载前检查", BackgroundColor: d.paperColor(),
+			Title: "Relayouter 卸载前检查", BackgroundColor: d.paperColor(),
 			Width: min(defaultWidth, work.Width), Height: min(defaultHeight, work.Height),
 			MinWidth: min(minWidth, work.Width), MinHeight: min(minHeight, work.Height),
 			Content: ui.View(func(c *ui.Context) { d.uninstallView(c, profile) }),

@@ -191,7 +191,7 @@ func (d *Manager) groupView(c *ui.Context, cat *ProviderCatalog) {
 			if stored {
 				note := "查看候选与排除原因"
 				if g.Routing == provider.Dynamic {
-					note = widgets.NameOf(widgets.DynamicGoals, g.Dynamic.EffectiveGoal()) + " · 模型分层"
+					note = "模型分层（" + widgets.NameOf(widgets.DynamicGoals, g.Dynamic.EffectiveGoal()) + "）"
 				}
 				widgets.LinkRow(c, "路由预览", note, func() { d.previewGroup(original, id, true) })
 			}
