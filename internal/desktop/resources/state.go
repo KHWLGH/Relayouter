@@ -23,9 +23,6 @@ type Library struct {
 	*core.Runtime
 	Host              Host
 	Shelf             core.Dataset[ResourceLibrary]
-	Works             core.Dataset[ArtCollection]
-	artMenu           core.Collection
-	artFolder         string
 	ResourceMenu      core.Collection
 	ResourceQuery     string
 	AgentFilter       string
@@ -42,7 +39,6 @@ type Library struct {
 	lastBackground    backgroundReport
 	skillChecks       []skillCheck
 	FocusResource     bool
-	ArtifactTab       string
 }
 
 // SetAgentFilter selects an exact Agent ID across categories. An empty ID

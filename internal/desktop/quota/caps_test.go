@@ -63,6 +63,11 @@ func TestWindowCapRecovery(t *testing.T) {
 	if result := capEffect(windows, s, now); !strings.Contains(result, "01/03 10:00") {
 		t.Fatal("did not wait for both windows", result)
 	}
+	s.Models = []string{"demo"}
+	if effect := capEffect(windows, s, now); !strings.Contains(effect, "部分模型") {
+		t.Fatal(effect)
+	}
+	s.Models = nil
 	windows[1].ResetsAt = nil
 	if result := capEffect(windows, s, now); !strings.Contains(result, "待供应商更新") {
 		t.Fatal("invented recovery time", result)
@@ -186,6 +191,36 @@ func TestWindowCapEditor(t *testing.T) {
 	save()
 	if provider.AccountCapsOf(q.Provider, target.Ref).Window("5 hours") != 0 {
 		t.Fatal("could not restore inheritance")
+	}
+	view.Frame()
+	clickCap(t, view, "账号默认上限")
+	editor = capTestView(h.sheet)
+	clickCap(t, editor, "80%")
+	if err := provider.SetAccountCapModels(q.Provider, target.Ref, []string{"limited"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.sheet.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("model scope change went unnoticed", err)
+	}
+	d.openCaps(q, target)
+	panel = h.sheet
+	view = capTestView(panel)
+	if !view.HasText("limited") {
+		t.Fatal("missing model scope", view.Texts())
+	}
+	clickCap(t, view, "分流模型")
+	scope := capTestView(h.sheet)
+	r, ok = scope.Find("模型 ID（每行一个）")
+	if !ok {
+		t.Fatal("missing model id input")
+	}
+	scope.ClickAt(r.X+14, r.Y+r.H+26)
+	scope.Key(ui.Cmd, ui.KeyA)
+	scope.Type("next")
+	scope.Frame()
+	save()
+	if got := provider.AccountCapsOf(q.Provider, target.Ref); got.All != 70 || len(got.Models) != 1 || got.Models[0] != "next" {
+		t.Fatal("model scope not applied", got)
 	}
 	view.Frame()
 	clickCap(t, view, "账号默认上限")

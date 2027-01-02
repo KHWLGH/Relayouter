@@ -70,3 +70,27 @@ func TestProjectTransfer(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectTransferReviewsNewInstructions(t *testing.T) {
+	dir := t.TempDir()
+	d, h := editorFixture(t, &library.Library{Projects: []*library.Project{{Dir: dir}}})
+	lib := readCatalog(t)
+	data := []byte(`{"kind":"magpie-project","version":1,"instr":"review these instructions"}`)
+	sheet, err := d.importProject(lib, lib.projects[0], data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.PromptSheet(sheet)
+	h.submit("确认合并")
+	if !editorView(h.sheet).HasText("review these instructions") {
+		t.Fatal("missing exact instruction preview")
+	}
+	if _, err := lib.current(); err != nil {
+		t.Fatal("library changed before approval", err)
+	}
+	h.submit("信任并合并")
+	after, err := library.ExportProject(dir)
+	if err != nil || after.Instr != "review these instructions" {
+		t.Fatal("approved instruction not applied", err)
+	}
+}

@@ -1,6 +1,6 @@
 [Relayouter on GitHub](../README.en.md) · [简体中文](README.md) · [Changelog](../CHANGELOG.md)
 
-# Relayouter 0.3.0 user guide
+# Relayouter user guide (development build)
 
 [Quick start](USAGE.en.md) · [Migrate from Magpie](MIGRATION.en.md) · [Track direct requests](ACTIVITY.en.md#track-direct-requests) · [Continue in another client](ACTIVITY.en.md#continue-in-another-client)
 
@@ -15,7 +15,7 @@ Choose **System default** or a language under **Settings → General → Languag
 ## Usage, conversations, and resources
 
 - [Usage, quotas, and conversations](ACTIVITY.en.md) — Cost breakdowns, slow requests, cache hits, conversation search, and export
-- [Library, artifacts, and plugins](WORKSPACE.en.md) — Project skills, MCP servers, sharing, and plugin permissions
+- [Library and plugins](WORKSPACE.en.md) — Project skills, MCP servers, project imports, and plugin permissions
 
 ## Settings and maintenance
 

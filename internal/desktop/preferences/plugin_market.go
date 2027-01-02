@@ -101,7 +101,7 @@ var marketOrders = []widgets.NamedValue{
 }
 
 var marketIcons = map[string]string{
-	"page": "Artifacts", "provider": "03-Providers", "middleware": "命令",
+	"page": "PluginPage", "provider": "03-Providers", "middleware": "命令",
 	"agent": "Agents", "tools": "MCP 服务", "privacy": "脱敏记录", "hooks": "Hooks",
 }
 

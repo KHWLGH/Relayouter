@@ -18,6 +18,7 @@ import (
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/netproxy"
+	"github.com/yetone/magpie/internal/ownenv"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/pluginrt"
 	"github.com/yetone/magpie/internal/proc"
@@ -44,6 +45,11 @@ import (
 
 // ConfigureProcess runs before resolving any profile, including subprocesses.
 func ConfigureProcess() {
+	// The desktop starts the gateway without cli.Main. Keep Magpie-only
+	// credentials out of every child process, including plugin hosts.
+	ownenv.Take()
+	ownenv.Drop(ownenv.OTelHeaders)
+	os.Unsetenv("MAGPIE_OTEL_ENDPOINT")
 	exe, _ := os.Executable()
 	if root := datadir.UseExecutable(exe); root != "" {
 		// MyGo opens crash.log as soon as App.Run starts, before WhenReady.

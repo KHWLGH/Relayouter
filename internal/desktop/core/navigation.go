@@ -9,8 +9,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
-// Only optional Magpie features own pages that can disappear. The Library
-// plugin contributes both the resource collection and Artifacts.
+// Only optional Magpie features own pages that can disappear.
 type DisabledPages struct {
 	Sessions, Library, Groups bool
 }
@@ -19,7 +18,7 @@ func (p DisabledPages) Hides(section, sub string) bool {
 	switch section {
 	case "Sessions":
 		return p.Sessions
-	case "Library", "Artifacts":
+	case "Library":
 		return p.Library
 	case "03-Providers":
 		return p.Groups && sub == "路由组"

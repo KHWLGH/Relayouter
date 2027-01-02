@@ -484,9 +484,6 @@ func (d *desktop) shortcuts(c *ui.Context) {
 			return
 		}
 	}
-	if d.Section == "Artifacts" {
-		d.ArtifactShortcuts(c)
-	}
 	if d.Section == "Sessions" && d.Sub == "" {
 		switch {
 		case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyF):

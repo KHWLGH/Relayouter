@@ -25,9 +25,14 @@ func main() {
 	if len(os.Args) != 3 {
 		log.Fatal("usage: enginebuild <magpie-dir> <output-dir> | check <exe> <arch>")
 	}
+	trimEngine(os.Args[1])
 	for name, adapt := range changes {
-		source := filepath.Join(os.Args[1], "internal", name)
-		out := filepath.Join(os.Args[2], "internal", name)
+		path := filepath.Join("internal", name)
+		if strings.HasPrefix(name, "plugins/") {
+			path = name
+		}
+		source := filepath.Join(os.Args[1], path)
+		out := filepath.Join(os.Args[2], path)
 		data, err := os.ReadFile(source)
 		if err != nil {
 			log.Fatal(err)
@@ -62,7 +67,11 @@ func checkBinary(path, arch string) {
 	for _, blocked := range []string{
 		"posthog.com", "stats-sent", "install-id", "MAGPIE_STATS_HOST", "usemagpie.ai/api/partners", "/api/plugins/report",
 		"usemagpie.ai/api/plugins/tagged", "usemagpie.ai/api/plugins/readme", "usemagpie.ai/api/icon",
-		"github.com/yetone/magpie/plugins/otel", "partner-counts.json",
+		"github.com/yetone/magpie/plugins/otel", "github.com/yetone/magpie/internal/otlp.", "partner-counts.json",
+		"github.com/yetone/magpie/internal/artifact.", "/mcp/magpie/artifacts", "publish_artifact",
+		"magpie-artifacts", "magpie artifacts [open", "/v1/magpie/page-run/", "panelArtHidden",
+		"github.com/yetone/magpie/internal/gateway.(*Server).artifact", "artifact.KeepLAN",
+		"github.com/yetone/magpie/internal/davsync.sharePages",
 		"github.com/yetone/magpie/internal/provider.PushRemoteUpdate",
 		"github.com/yetone/magpie/internal/gui.providerRoutes",
 		"github.com/yetone/magpie/internal/gui.libraryRoutes",
@@ -130,6 +139,13 @@ var changes = map[string]func(string) string{
 		return replace(s, `return base == "magpie" ||`, `return base == "relayouter" || base == "magpie" ||`)
 	},
 	"library/self_here.go": func(s string) string {
+		// Only repair commands this build can actually serve. Leave other
+		// executables and unsupported subcommands as the user configured them.
+		s = replace(s, `"github.com/yetone/magpie/internal/update"`, `"slices"
+			"github.com/yetone/magpie/internal/mcprelay"
+			"github.com/yetone/magpie/internal/update"`)
+		s = replace(s, `&& magpieBinary(s.Command)`, `&& magpieBinary(s.Command) &&
+			(len(s.Args) == 1 || s.Args[1] == "image" || s.Args[1] == "hub" || slices.Contains(mcprelay.Names, s.Args[1]))`)
 		return replace(s, `return base == magpieCommand ||`, `return base == "relayouter" || base == magpieCommand ||`)
 	},
 	"plugin/catalog.go": func(s string) string {

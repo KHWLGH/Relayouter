@@ -22,7 +22,6 @@ func (d *desktop) InvalidateRelated() {
 	d.Masks.Stale = true
 	d.Shelf.Stale = true
 	d.Books.Stale = true
-	d.Works.Stale = true
 	d.Settings.Stale = true
 	d.KeyChoices.Stale = true
 	d.Rankings = nil
@@ -119,8 +118,6 @@ func (d *desktop) FetchSection(force bool) {
 		} else {
 			d.LoadConversations(force)
 		}
-	case "Artifacts":
-		core.LoadData(d.Runtime, &d.Works, force, resources.ReadWorks)
 	case "Advanced":
 		if d.Sub == "插件" {
 			// Re-read both lists together when returning from another page.
@@ -218,8 +215,6 @@ func (d *desktop) workspaceActions(c *ui.Context) {
 			widgets.IconButton(c, "trash", "回收站", false, func() { d.Visit("Library", "回收站") })
 			widgets.IconButton(c, "folder", "发现本机资源", false, d.Discover).Disabled(d.Shelf.Busy || d.Saving)
 			widgets.IconButton(c, "switch", "同步分配", true, d.SyncLibrary).Disabled(d.Shelf.Data == nil || d.Shelf.Busy || d.Saving)
-		case "Artifacts":
-			d.ArtifactActions(c)
 		case "Advanced":
 			if d.Sub != "插件" {
 				d.PluginActions(c, "settings", "", "")
@@ -262,8 +257,6 @@ func (d *desktop) workView(c *ui.Context) {
 		}
 	case "Library":
 		core.ShowData(d.Reload, c, &d.Shelf, d.LibraryView)
-	case "Artifacts":
-		core.ShowData(d.Reload, c, &d.Works, d.Artifacts)
 	case "Advanced":
 		if d.Sub == "插件" {
 			d.SettingView(c, d.Plugins.Data)

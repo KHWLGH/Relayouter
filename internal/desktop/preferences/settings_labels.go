@@ -41,6 +41,7 @@ var SettingLabels = map[string]struct{ Category, Title string }{
 	"redactWordsWhole":   {"脱敏", "仅匹配整个单词"},
 	"redactShape":        {"脱敏", "保留原有格式"},
 	"redactImagesOff":    {"脱敏", "图片脱敏"},
+	"redactModelStrict":  {"脱敏", "本地模型未完成脱敏检查时拦截请求"},
 	"redactImagesStrict": {"脱敏", "拦截无法识别的图片"},
 	"redactNewGroups":    {"脱敏", "新路由组默认开启脱敏"},
 	"showRequestText":    {"隐私与安全", "显示请求正文"},

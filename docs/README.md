@@ -1,6 +1,6 @@
 [Relayouter 项目首页](../README.md) · [English](README.en.md) · [更新日志](../CHANGELOG.md)
 
-# Relayouter 0.3.0 使用手册
+# Relayouter 使用手册（开发版）
 
 [快速上手](USAGE.md) · [从 Magpie 迁移](MIGRATION.md) · [统计直连用量](ACTIVITY.md#统计直连用量) · [在其他客户端继续会话](ACTIVITY.md#在其他客户端继续会话)
 
@@ -15,7 +15,7 @@
 ## 用量、会话与资源
 
 - [用量、额度与会话](ACTIVITY.md)　费用明细、慢请求、缓存命中率、会话搜索和导出
-- [资源库、作品与插件](WORKSPACE.md)　技能和 MCP 服务的项目分配、作品分享和插件权限
+- [资源库与插件](WORKSPACE.md)　技能和 MCP 服务的项目分配、项目配置导入和插件权限
 
 ## 设置与维护
 

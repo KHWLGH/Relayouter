@@ -208,7 +208,7 @@ func TestSyncSwitchService(t *testing.T) {
 	fillBackupField(t, tt, "访问令牌", "fixture-token")
 	fillBackupField(t, tt, "同步口令", pass)
 	fillBackupField(t, tt, "确认同步口令", pass)
-	for _, label := range []string{"Agent 自有设置文件", "用量历史", "包含脱敏后的会话标题", "作品页面及历史版本", "上传时包含密钥", "确认保存在本机"} {
+	for _, label := range []string{"Agent 自有设置文件", "用量历史", "包含脱敏后的会话标题", "上传时包含密钥", "确认保存在本机"} {
 		scrollBackupField(t, tt, label)
 		if err := tt.Click(label); err != nil {
 			t.Fatal(err)
@@ -220,7 +220,7 @@ func TestSyncSwitchService(t *testing.T) {
 	}
 	gh, ok := davsync.Load()
 	if !ok || gh.URL != "github://fixture/private/backups" || gh.Branch != "backups" || gh.Password != "fixture-token" ||
-		!gh.Usage || !gh.SessionTitles || !gh.Pages || !gh.AgentFiles || !gh.Keys {
+		!gh.Usage || !gh.SessionTitles || !gh.AgentFiles || !gh.Keys {
 		t.Fatal("GitHub or scope settings missing")
 	}
 	s := localSyncStatus()

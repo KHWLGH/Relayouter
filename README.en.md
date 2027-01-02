@@ -15,7 +15,7 @@ A native desktop app for managing AI models, accounts, and usage, built on [Magp
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-475569?style=flat-square&amp;labelColor=1E293B" alt="MIT license" /></a>
     <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/KHWLGH/Relayouter?style=flat-square&amp;labelColor=1E293B&amp;label=Go&amp;color=087EA4&amp;logo=go&amp;logoColor=white" alt="Go version" /></a>
     <a href="https://github.com/egoist/mygo/tree/v0.11.1"><img src="https://img.shields.io/badge/MyGo-v0.11.1-4F46E5?style=flat-square&amp;labelColor=1E293B" alt="MyGo v0.11.1" /></a>
-    <a href="https://github.com/yetone/magpie/releases/tag/v0.1.8124"><img src="https://img.shields.io/badge/Magpie-v0.1.8124-0F766E?style=flat-square&amp;labelColor=1E293B" alt="Magpie v0.1.8124" /></a>
+    <a href="https://github.com/yetone/magpie/releases/tag/v0.1.8292"><img src="https://img.shields.io/badge/Magpie-v0.1.8292-0F766E?style=flat-square&amp;labelColor=1E293B" alt="Magpie v0.1.8292" /></a>
     <a href="docs/USAGE.en.md#install-and-start"><img src="https://img.shields.io/badge/Arch-x64%20%7C%20ARM64-475569?style=flat-square&amp;labelColor=1E293B" alt="x64 and ARM64 support" /></a>
     <a href="https://linux.do/"><img src="https://img.shields.io/badge/LINUX%20DO-Community-0F172A?style=flat-square&amp;labelColor=1E293B&amp;logo=linux&amp;logoColor=white" alt="LINUX DO Community" /></a>
   </p>
@@ -49,7 +49,7 @@ Relayouter’s built-in gateway lets Claude Code, OpenCode, Codex, Gemini CLI, A
 
 ## How Relayouter uses Magpie
 
-Relayouter 0.3.0 includes the gateway from Magpie v0.1.8124. It runs without a separate Magpie installation and can [import a copy](docs/MIGRATION.en.md) of your settings and usage history. Release builds omit upstream product analytics and promotional requests.
+The Relayouter development build includes the gateway from Magpie v0.1.8292. It runs without a separate Magpie installation and can [import a copy](docs/MIGRATION.en.md) of your settings and usage history. Release builds omit upstream product analytics and promotional requests.
 
 [MyGo](https://github.com/egoist/mygo) renders the main window and tray panel natively on the GPU. Web plugins load WebView2 on demand. The Usage page can show today’s request count while Relayouter builds a local SQLite index. Once the index is ready, `Ctrl+G` jumps to a page in the request history without clearing your filters.
 

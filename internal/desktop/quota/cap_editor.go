@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -32,7 +33,7 @@ func capEffect(windows []provider.QuotaWindow, saved capSettings, now time.Time)
 		if !hit && !ahead {
 			continue
 		}
-		if w.CapsSome {
+		if w.CapsSome || len(saved.Models) > 0 {
 			some++
 			continue
 		}
@@ -88,6 +89,11 @@ func (d *Dashboard) capSheet(p *capPanel) *core.Sheet {
 		}
 		edit := func(w provider.QuotaWindow) { d.Host.PromptSheet(d.capEditor(p, w)) }
 		widgets.SheetLink(c, "账号默认上限", p.saved.rule(provider.QuotaWindow{}).label(""), func() { edit(provider.QuotaWindow{}) })
+		scope := "全部模型"
+		if len(p.saved.Models) > 0 {
+			scope = strings.Join(p.saved.Models, "、")
+		}
+		widgets.SheetLink(c, "分流模型", scope, func() { d.Host.PromptSheet(d.capModels(p)) })
 		if len(windows) > 0 {
 			if effect := capEffect(windows, p.saved, now); effect != "" {
 				widgets.Paragraph(c, effect)
@@ -133,7 +139,7 @@ func capReading(c *ui.Context, w provider.QuotaWindow, rule capRule, saved capSe
 		status = "已过重置时间"
 	case reached && w.Extra:
 		status = "额外用量达限"
-	case reached && w.CapsSome:
+	case reached && (w.CapsSome || len(saved.Models) > 0):
 		status = "部分模型达限"
 	case reached:
 		status = "已达上限"
@@ -175,6 +181,45 @@ func capReading(c *ui.Context, w provider.QuotaWindow, rule capRule, saved capSe
 	}
 	if note != "" {
 		widgets.Tip(c, widgets.Label(c, note, 13, widgets.Body).MarginBottom(7), note)
+	}
+}
+
+func (d *Dashboard) capModels(p *capPanel) *core.Sheet {
+	initial := strings.Join(p.saved.Models, "\n")
+	text := initial
+	var after capSettings
+	return &core.Sheet{Title: "分流模型", Submit: "保存", Back: true, Resume: true, Transient: true,
+		Dirty: func() bool { return text != initial },
+		Body: func(c *ui.Context) {
+			widgets.Paragraph(c, "达到自设上限时，仅分流列出的模型。留空表示全部模型。供应商额度、预算和 Claude 额外用量上限仍然有效。")
+			widgets.Area(c, "模型 ID（每行一个）", &text, 152)
+		},
+		Apply: func(ctx context.Context) (string, error) {
+			before, err := p.read()
+			if err != nil || !before.same(p.saved) {
+				return "", core.ErrChanged
+			}
+			var models []string
+			for _, line := range strings.Split(text, "\n") {
+				id := strings.TrimSpace(line)
+				if id != "" && !slices.Contains(models, id) {
+					models = append(models, id)
+				}
+			}
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
+			if err := provider.SetAccountCapModels(p.card.Provider, p.target.Ref, models); err != nil {
+				return "", errors.New("无法保存分流上限，请刷新额度后重新打开。")
+			}
+			after, err = p.read()
+			return "", err
+		},
+		Success: func(string) {
+			p.saved = after
+			d.SavedNotice("已保存分流上限")
+			d.RefreshQuotaCache()
+		},
 	}
 }
 

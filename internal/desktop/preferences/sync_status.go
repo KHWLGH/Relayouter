@@ -138,9 +138,6 @@ func localSyncStatus() syncStatus {
 	if v.SessionTitles {
 		s.extras = append(s.extras, "会话标题")
 	}
-	if v.Pages {
-		s.extras = append(s.extras, "作品页面")
-	}
 	if v.Error != "" {
 		s.issues = append(s.issues, "上次同步失败，可重新预览检查连接和备份口令")
 	}
@@ -150,8 +147,8 @@ func localSyncStatus() syncStatus {
 	if v.UsageError != "" {
 		s.issues = append(s.issues, "上次用量或会话标题同步未完成")
 	}
-	if v.PagesSaid != nil || v.Plugins != nil {
-		s.issues = append(s.issues, "作品或本地插件有待处理项")
+	if v.Plugins != nil {
+		s.issues = append(s.issues, "本地插件有待处理项")
 	}
 	if n := len(v.SignIn) + len(v.SignInsStay); n > 0 {
 		s.issues = append(s.issues, fmt.Sprintf("需在本机登录 %d 项", n))

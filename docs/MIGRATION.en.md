@@ -20,9 +20,11 @@ Portable builds create a separate directory automatically and omit the shared op
 
 ## Choose what to import
 
+The development build removes **作品** (Artifacts). Import and sync skip artifact files and leave them in their original folder. Upgrading does not revoke published links. To stop sharing, revoke the links in the previous version before upgrading.
+
 The preview shows the source path, file counts, and any read errors. The importer skips runtime files, caches, and unknown items. Settings, resources, and plugins can contain credentials and local paths.
 
-By default, Relayouter imports providers, routes, and keys (**供应商、路由和密钥**), settings and profiles (**设置与配置方案**), library items, artifacts, and memory (**资源库、作品与记忆**), and usage and quota history (**用量与额度历史**). Both provider and gateway keys are included. Relayouter manages update preferences separately.
+By default, Relayouter imports providers, routes, and keys (**供应商、路由和密钥**), settings and profiles (**设置与配置方案**), library items and memory (**资源库与记忆**), and usage and quota history (**用量与额度历史**). Both provider and gateway keys are included. Relayouter manages update preferences separately.
 
 **供应商、路由和密钥** also copies the `mtls/` folder, which may contain the certificate authority’s private key and records of issued client certificates. Keep the copy secure. If you use both gateways, revoke client certificates on each gateway separately after the import.
 

@@ -134,6 +134,20 @@ func TestPackagedDesktop(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := desktopProfile(t)
+	// Upgrade in place. Neither startup nor shutdown owns old user pages.
+	page := filepath.Join(settings.Dir(), "artifacts", "example", "v1", "index.html")
+	const contents = "<h1>existing user page</h1>"
+	if err := os.MkdirAll(filepath.Dir(page), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(page, []byte(contents), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if data, err := os.ReadFile(page); err != nil || string(data) != contents {
+			t.Errorf("packaged app changed an existing page: %v", err)
+		}
+	})
 	// Route all legacy telemetry destinations to loopback. The complete
 	// startup, forwarding and shutdown cycle must leave this server unused.
 	var reports atomic.Int32

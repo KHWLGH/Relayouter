@@ -39,7 +39,6 @@ type commandSource struct {
 	keyNames  *[]widgets.Item
 	shelf     *resources.ResourceLibrary
 	native    *resources.NativeCatalog
-	works     *resources.ArtCollection
 	hits      *history.SessionHits
 	plugins   *[]magpieapi.PluginPage
 	disabled  core.DisabledPages
@@ -68,7 +67,6 @@ func (d *desktop) openCommands() {
 	}
 	if !d.DisabledPages.Library {
 		core.LoadData(d.Runtime, &d.Shelf, false, resources.ReadLibrary)
-		core.LoadData(d.Runtime, &d.Works, false, resources.ReadWorks)
 	}
 	d.LoadPluginPages(false)
 	core.LoadData(d.Runtime, &d.keyNames, false, func(ctx context.Context) (*[]widgets.Item, error) {
@@ -138,9 +136,6 @@ func (d *desktop) matchingCommands() []command {
 		key.keyNames = &d.Gate.Data.Keys
 	}
 	if !key.disabled.Library {
-		if !d.Works.Stale {
-			key.works = d.Works.Data
-		}
 		if !d.Shelf.Stale && !d.Shelf.Busy {
 			key.shelf = d.Shelf.Data
 			if d.scope == "" && term != "" || d.scope == "资源" {
@@ -319,7 +314,7 @@ func (d *desktop) commandPalette(c *ui.Context, height float32) {
 					title = "供应商与 Agent"
 				}
 				if scope == "资源" {
-					title = "资源与作品"
+					title = "资源库"
 				}
 				button := widgets.Action(c, "查找范围 "+widgets.Fallback(scope, "全部"), func() { d.scope = scope; d.focusSearch = true }).KeepFocus().Height(27).PaddingX(padding)
 				if i18n.Lang() != "zh" {
@@ -397,7 +392,7 @@ func (d *desktop) commandPalette(c *ui.Context, height float32) {
 				status = "正文查找失败"
 			case d.hits.Data != nil:
 				status = d.hits.Data.Status
-			case d.Providers.Busy || d.Agents.Busy || d.Shelf.Busy || d.Books.Busy || d.Works.Busy:
+			case d.Providers.Busy || d.Agents.Busy || d.Shelf.Busy || d.Books.Busy:
 				status = "正在读取本机目录…"
 			}
 			widgets.Tip(c, widgets.Flex(widgets.Label(c, status, 12, widgets.Body)).TextAlign(ui.End).MarginLeft(8).MarginRight(15), status)

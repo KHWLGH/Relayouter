@@ -72,16 +72,17 @@ func (v *concurrencyChoice) row(c *ui.Context, title, inherit string, base int) 
 // This snapshot contains no credentials. Resolve plugin defaults on the
 // provider reader, never from the render loop.
 type providerTraffic struct {
-	requests, accounts                              concurrencyChoice
-	queue, wait, rpm, sessions, first               string
-	noQueue                                         bool
-	inheritedRequests, inheritedAccounts, overrides int
+	requests, accounts                                            concurrencyChoice
+	queue, wait, rpm, sessions, first, windowCount, windowMinutes string
+	noQueue                                                       bool
+	inheritedRequests, inheritedAccounts, overrides               int
 }
 
 func trafficOf(p *provider.Provider) providerTraffic {
 	return providerTraffic{
 		requests: concurrencyOf(p.MaxConcurrency), accounts: concurrencyOf(p.MaxAccounts),
 		queue: strconv.Itoa(p.QueueLimit), wait: strconv.Itoa(p.QueueWait), noQueue: p.NoQueue,
+		windowCount: strconv.Itoa(p.WindowRequests), windowMinutes: strconv.Itoa(p.WindowMinutes),
 		rpm: strconv.Itoa(p.MaxRPM), sessions: strconv.Itoa(p.MaxSessions), first: strconv.Itoa(p.FirstToken),
 		inheritedRequests: p.PluginConcurrency(), inheritedAccounts: p.PluginAtOnce(), overrides: len(p.AccountConcurrency),
 	}
@@ -101,6 +102,9 @@ func trafficSummary(p *provider.Provider) string {
 	}
 	if p.MaxRPM > 0 {
 		parts = append(parts, i18n.F("每分钟 %d 次", p.MaxRPM))
+	}
+	if p.WindowRequests > 0 && p.WindowMinutes > 0 {
+		parts = append(parts, i18n.F("%d 分钟内 %d 次", p.WindowMinutes, p.WindowRequests))
 	}
 	if p.MaxSessions > 0 {
 		parts = append(parts, i18n.F("同时 %d 个会话", p.MaxSessions))
@@ -122,6 +126,7 @@ func trafficSummary(p *provider.Provider) string {
 func (v providerTraffic) changed(initial providerTraffic) bool {
 	return v.requests.changed(initial.requests) || v.accounts.changed(initial.accounts) ||
 		v.noQueue != initial.noQueue || !v.noQueue && (v.queue != initial.queue || v.wait != initial.wait) ||
+		v.windowCount != initial.windowCount || v.windowMinutes != initial.windowMinutes ||
 		v.rpm != initial.rpm || v.sessions != initial.sessions || v.first != initial.first
 }
 
@@ -139,6 +144,11 @@ func (v providerTraffic) limits(p *provider.Provider) string {
 	rpm, err := strconv.Atoi(strings.TrimSpace(v.rpm))
 	if err != nil || provider.CheckRPM(rpm) != nil {
 		return i18n.F("每分钟请求数应为 0 到 %d 之间的整数", provider.MaxRPMLimit)
+	}
+	count, countErr := strconv.Atoi(strings.TrimSpace(v.windowCount))
+	minutes, minutesErr := strconv.Atoi(strings.TrimSpace(v.windowMinutes))
+	if countErr != nil || minutesErr != nil || provider.CheckWindow(count, minutes) != nil {
+		return i18n.F("请求数应为 1 至 %d，窗口应为 1 至 %d 分钟。两项都填 0 可关闭限制。", provider.MaxWindowRequests, provider.MaxWindowMinutes)
 	}
 	sessions, err := strconv.Atoi(strings.TrimSpace(v.sessions))
 	if err != nil || provider.CheckSessions(sessions) != nil {
@@ -164,6 +174,7 @@ func (v providerTraffic) limits(p *provider.Provider) string {
 	// Disabling the queue leaves its saved bounds intact, just like SetNoQueue.
 	if p != nil {
 		p.MaxConcurrency, p.MaxAccounts, p.NoQueue = requests, accounts, v.noQueue
+		p.WindowRequests, p.WindowMinutes = count, minutes
 		p.MaxRPM, p.MaxSessions, p.FirstToken = rpm, sessions, first
 	}
 	return ""
@@ -178,7 +189,7 @@ func (d *Manager) editTraffic(info ProviderInfo) {
 		}
 		initial := trafficOf(live)
 		draft := initial
-		more := live.MaxRPM != 0 || live.MaxSessions != 0 || live.FirstToken != 0
+		more := live.WindowRequests != 0 || live.WindowMinutes != 0 || live.MaxRPM != 0 || live.MaxSessions != 0 || live.FirstToken != 0
 		kind, unit := "密钥", "把"
 		if live.Account != nil {
 			kind, unit = "账号", "个"
@@ -223,12 +234,18 @@ func (d *Manager) editTraffic(info ProviderInfo) {
 					widgets.Flex(ui.Column(c)).Children(func() { providerField(c, "活跃会话数", "0", &draft.sessions) })
 				})
 				providerHint(c, "每"+unit+kind+"分别计算。填 0 表示不限。")
+				ui.Row(c).FillWidth().Gap(14).Children(func() {
+					widgets.Flex(ui.Column(c)).Children(func() { providerField(c, "窗口请求上限", "0", &draft.windowCount) })
+					widgets.Flex(ui.Column(c)).Children(func() { providerField(c, "滑动窗口（分钟）", "0", &draft.windowMinutes) })
+				})
+				providerHint(c, "每个账号或密钥独立计数，达到上限后改用其他可用成员。两项都填 0 可关闭限制。")
 				providerField(c, "等待首字（秒）", "0", &draft.first)
 				providerHint(c, "等待超过指定时间仍未收到流式回复时，网关会尝试其它可用"+kind+"。填 0 表示供应商不另设超时。")
 			}
 			widgets.Button(c, "恢复供应商默认值", false, func() {
 				draft.requests, draft.accounts = concurrencyChoice{}, concurrencyChoice{}
 				draft.queue, draft.wait, draft.noQueue = "0", "0", false
+				draft.windowCount, draft.windowMinutes = "0", "0"
 				draft.rpm, draft.sessions, draft.first = "0", "0", "0"
 			}).MarginTop(14)
 		}, Apply: func(ctx context.Context) (string, error) {

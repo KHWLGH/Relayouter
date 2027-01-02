@@ -58,7 +58,7 @@ type syncForm struct {
 	pathStyle, keepAddress, confirmed                         bool
 	providers, preferences, profiles, agents, agentFiles      bool
 	library, skills, mcp, memory, keys, localProviderSettings bool
-	usage, titles, pages, signIns                             bool
+	usage, titles, signIns                                    bool
 }
 
 func safeSyncURL(address string, schemes ...string) bool {
@@ -86,7 +86,7 @@ func newSyncForm(cfg davsync.Config, kind string) syncForm {
 		providers: enabled(cfg.Providers), preferences: enabled(cfg.Settings), profiles: enabled(cfg.Profiles),
 		agents: cfg.Agents, agentFiles: cfg.AgentFiles, keys: cfg.Keys, localProviderSettings: cfg.ProviderSettingsHere,
 		library: enabled(cfg.Library), skills: enabled(cfg.Skills), mcp: enabled(cfg.MCP), memory: enabled(cfg.Memory),
-		usage: cfg.Usage, titles: cfg.SessionTitles, pages: cfg.Pages, signIns: cfg.SignIns,
+		usage: cfg.Usage, titles: cfg.SessionTitles, signIns: cfg.SignIns,
 	}
 	if cfg.Azure() {
 		f.address = cfg.AzureContainerURL()
@@ -234,9 +234,9 @@ func (f syncForm) config(s syncStatus, temporary bool) (davsync.Config, error) {
 	cfg.Providers, cfg.Settings, cfg.Profiles = &f.providers, &f.preferences, &f.profiles
 	cfg.Library, cfg.Skills, cfg.MCP, cfg.Memory = &f.library, &f.skills, &f.mcp, &f.memory
 	cfg.Agents, cfg.AgentFiles, cfg.Keys = f.agents, f.agentFiles, f.keys
-	cfg.Usage, cfg.SessionTitles, cfg.Pages = f.usage, f.usage && f.titles, f.pages
+	cfg.Usage, cfg.SessionTitles = f.usage, f.usage && f.titles
 	cfg.SignIns, cfg.ProviderSettingsHere = f.signIns, f.localProviderSettings
-	if len(cfg.Synced()) == 0 && !cfg.SignIns && !cfg.Usage && !cfg.Pages {
+	if len(cfg.Synced()) == 0 && !cfg.SignIns && !cfg.Usage {
 		return davsync.Config{}, errors.New("请至少选择一项同步内容")
 	}
 	return cfg, nil

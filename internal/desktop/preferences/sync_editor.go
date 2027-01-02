@@ -222,7 +222,6 @@ func (f *syncForm) scope(c *ui.Context, temporary, loginLocked bool) {
 		if f.usage {
 			check("包含脱敏后的会话标题", &f.titles).MarginLeft(backupChildInset)
 		}
-		check("作品页面及历史版本", &f.pages)
 	}
 	widgets.SectionLabel(c, "敏感数据")
 	if temporary {

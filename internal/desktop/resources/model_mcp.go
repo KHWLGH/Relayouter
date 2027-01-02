@@ -30,7 +30,7 @@ func installedMCPID(s *library.Server) string {
 		}
 	}
 	switch s.Args[1] {
-	case "image", "vision", "artifacts":
+	case "image", "vision":
 		return "magpie-" + s.Args[1]
 	case "search":
 		return "magpie-web-search"

@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -189,7 +190,50 @@ func (d *Library) importProject(lib *ResourceLibrary, p *library.Project, data [
 	if err != nil {
 		return nil, err
 	}
+	// ApplyProject computes the additions against the live library. Stop
+	// before any write and show those exact additions on the UI thread.
 	var result *library.ProjectApplied
+	var pending *library.ExportBrings
+	review := errors.New("review project additions")
+	apply := func(approved *library.ExportBrings) func(context.Context) (string, error) {
+		return func(ctx context.Context) (string, error) {
+			if err := bundleCurrent(ctx, lib); err != nil {
+				return "", err
+			}
+			now, statErr := os.Stat(p.Dir)
+			if statErr != nil || !os.SameFile(target, now) {
+				return "", core.ErrChanged
+			}
+			var applyErr error
+			result, applyErr = library.ApplyProject(p.Dir, &e, func(add *library.ExportBrings) error {
+				if approved == nil {
+					pending = add
+					return review
+				}
+				if !reflect.DeepEqual(approved, add) {
+					return core.ErrChanged
+				}
+				return ctx.Err()
+			})
+			if errors.Is(applyErr, review) {
+				return "", nil
+			}
+			if applyErr != nil {
+				if _, err := lib.current(); err != nil {
+					return "导入中断，部分配置可能已经保存。请刷新并核对目标项目。", nil
+				}
+				return "", applyErr
+			}
+			return "", nil
+		}
+	}
+	done := func(msg string) {
+		if msg != "" {
+			d.Tell(msg)
+			return
+		}
+		d.projectResult(p.Dir, result)
+	}
 	return &core.Sheet{Back: true, Title: "合并项目配置", Submit: "确认合并", Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "目标项目", p.Dir)
 		widgets.Paragraph(c, "保留现有分配并合并所选配置。缺失的独立 Hooks 和子 Agent 定义会写入资源库，其他缺失资源将在结果中列出。")
@@ -202,29 +246,35 @@ func (d *Library) importProject(lib *ResourceLibrary, p *library.Project, data [
 			widgets.Paragraph(c, "已分配的 Hook 可在对应 Agent 事件中运行命令。可展开完整 JSON 查看。")
 		}
 		preview(c)
-	}, Apply: func(ctx context.Context) (string, error) {
-		if err := bundleCurrent(ctx, lib); err != nil {
-			return "", err
-		}
-		now, statErr := os.Stat(p.Dir)
-		if statErr != nil || !os.SameFile(target, now) {
-			return "", core.ErrChanged
-		}
-		var applyErr error
-		result, applyErr = library.ApplyProject(p.Dir, &e)
-		if applyErr != nil {
-			if _, err := lib.current(); err != nil {
-				return "导入中断，部分配置可能已经保存。请刷新并核对目标项目。", nil
-			}
-			return "", applyErr
-		}
-		return "", nil
-	}, Success: func(msg string) {
-		if msg != "" {
-			d.Tell(msg)
+	}, Apply: apply(nil), Success: func(msg string) {
+		if pending == nil {
+			done(msg)
 			return
 		}
-		d.projectResult(p.Dir, result)
+		add := pending
+		pending = nil
+		d.Host.PromptSheet(&core.Sheet{Back: true, Title: "确认新增内容", Submit: "信任并合并", Apply: apply(add), Success: done, Body: func(c *ui.Context) {
+			widgets.KeyValue(c, "目标项目", p.Dir)
+			widgets.Paragraph(c, "以下内容可能运行命令、安装软件包或改变 Agent 的行为。请仅合并来自可信来源的内容。")
+			for _, h := range add.Hooks {
+				widgets.RawKeyValue(c, "Hook", h.Name+"  "+h.Event)
+				widgets.RawParagraph(c, h.Command)
+			}
+			for _, a := range add.Subagents {
+				widgets.RawKeyValue(c, "子 Agent", a.Name)
+				widgets.RawParagraph(c, a.Prompt)
+			}
+			for _, name := range add.Pi {
+				widgets.KeyValue(c, "Pi 包", name)
+			}
+			for _, name := range add.ClaudePlugins {
+				widgets.KeyValue(c, "Claude 插件", name)
+			}
+			if add.Instr != "" {
+				widgets.SectionLabel(c, "项目指令")
+				widgets.RawParagraph(c, add.Instr)
+			}
+		}})
 	}}, nil
 }
 

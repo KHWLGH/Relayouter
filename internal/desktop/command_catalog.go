@@ -307,11 +307,6 @@ func (d *desktop) resourceCommands(f *commandFinder, src commandSource) {
 			}
 		}
 	}
-	if src.works != nil {
-		for _, item := range src.works.Items {
-			f.add(command{title: item.Name, note: i18n.T("作品") + " " + item.Note, icon: "Artifacts", run: func() { d.OpenWork(item.ID) }})
-		}
-	}
 	if src.plugins != nil {
 		for _, page := range *src.plugins {
 			note := "插件页面"

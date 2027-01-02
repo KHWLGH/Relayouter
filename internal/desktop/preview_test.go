@@ -16,7 +16,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/access"
 	agentpkg "github.com/yetone/magpie/internal/agent"
-	"github.com/yetone/magpie/internal/artifact"
 	"github.com/yetone/magpie/internal/budget"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/gateway"
@@ -267,17 +266,6 @@ func fixtureAt(now time.Time) *desktop {
 		{Name: "浏览器", Transport: "stdio", Connection: "直连", Agents: []string{"Codex"}},
 	}
 	d.Shelf.Data = lib
-	d.Works.Data = &resources.ArtCollection{
-		Items: []widgets.Item{{ID: "1", Name: "用量趋势对照", Note: "已置顶   /   Relayouter"}, {ID: "2", Name: "请求时间分布", Note: "本机   /   今天"}},
-		ByID: map[string]*artifact.Artifact{
-			"1": {ID: "1", Title: "用量趋势对照", Pinned: true, Folder: "Relayouter", Updated: now, Versions: []artifact.Version{
-				{N: 1, Label: "第一版", Agent: "codex", Size: 12990, At: now.Add(-9 * time.Hour)},
-				{N: 2, Label: "加入本周与上周对比", Agent: "claude", Size: 15398, At: now.Add(-time.Hour)},
-				{N: 3, Label: "补充缓存命中率", Agent: "codex", Size: 18312, At: now},
-			}},
-			"2": {ID: "2", Title: "请求时间分布", Updated: now, Versions: []artifact.Version{{N: 1, Label: "第一版", Agent: "claude", Size: 18420, At: now}}},
-		},
-	}
 	d.Books.Data = &history.Conversations{Items: []widgets.Item{{ID: "0", Name: "用量页首次打开优化", Note: "Codex   /   17:02"}, {ID: "1", Name: "调整图表刻度", Note: "Claude Code   /   昨天"}}, ByID: map[string]sessions.Session{"0": {ID: "0", Agent: "Codex", Title: "用量页首次打开优化", Cwd: "Relayouter", Resume: "codex resume <id>", Cost: 4.34, Tokens: sessions.Tokens{Input: 86201}}}}
 	d.Reader.Data = &history.Transcript{ID: "0", Transcript: sessions.Transcript{Parts: []sessions.Part{{Role: "user", Text: "用量页首次打开时，能不能先看到今天的数字，再在后台同步？"}, {Role: "assistant", Text: "可以。先读取已保存的用量概览，再在后台找出新增记录。\n\n这样即使有很长的历史记录，也能先看今日统计。\n\n~~~go\nsummary := cache.Today()\n~~~"}, {Role: "user", Text: "保留近 7 天和全部历史的切换。"}}}}
 	d.ReadingID = "0"
@@ -678,7 +666,7 @@ func TestPreview(t *testing.T) {
 	conf.TrayPace = d.TrayPrefs.Pace
 	d.Settings.Data.Fields = preferences.SettingsFields(conf)
 	for _, item := range []struct{ name, section, sub string }{
-		{"usage", "01-Usage", ""}, {"requests", "02-Requests", ""}, {"agents", "Agents", ""}, {"providers", "03-Providers", ""}, {"groups", "03-Providers", "路由组"}, {"gateway", "Gateway", ""}, {"keys", "Gateway", "网关密钥"}, {"library", "Library", ""}, {"sessions", "Sessions", ""}, {"works", "Artifacts", ""}, {"trace", "02-Requests", "请求路由"}, {"masks", "02-Requests", "脱敏记录"}, {"preferences", "Advanced", "Magpie 设置"},
+		{"usage", "01-Usage", ""}, {"requests", "02-Requests", ""}, {"agents", "Agents", ""}, {"providers", "03-Providers", ""}, {"groups", "03-Providers", "路由组"}, {"gateway", "Gateway", ""}, {"keys", "Gateway", "网关密钥"}, {"library", "Library", ""}, {"sessions", "Sessions", ""}, {"trace", "02-Requests", "请求路由"}, {"masks", "02-Requests", "脱敏记录"}, {"preferences", "Advanced", "Magpie 设置"},
 	} {
 		if item.name == "library" {
 			d.Section = "Library"
@@ -1192,9 +1180,6 @@ func TestPreview(t *testing.T) {
 	d.NoProviders = true
 	render("first-connection", minWidth, minHeight)
 	d.NoProviders = false
-	d.Section = "Artifacts"
-	d.Works.Data = &resources.ArtCollection{}
-	renderNight("works-empty-night")
 	d.Section = "Gateway"
 	d.Gate.Data.Served = gateway.Served{}
 	render("gateway-stopped", minWidth, minHeight)

@@ -49,6 +49,8 @@ function Invoke-TargetGo {
 
 function New-PackedMagpie($work, $source) {
     $module = 'github.com/yetone/magpie'
+    $engineVersion = Invoke-Go list -mod=readonly -m -f '{{.Version}}' $module
+    if ($engineVersion -cne 'v0.1.8292') { throw "Review engine adaptations before changing the pinned Magpie version ($engineVersion)" }
     $internal = Join-Path $source 'internal'
     # The native desktop reads only the picker and marks from the web UI.
     # Plugin files and pagebridge.js are served separately by Magpie.
@@ -74,11 +76,14 @@ function New-PackedMagpie($work, $source) {
     Invoke-Go mod edit "-modfile=$work/go.mod" "-replace=$module=./dist/.magpie/src"
     $virtual = Join-Path $work 'src'
     $files = @{}
+    # The pinned gateway is assembled from source. Do not link the page
+    # runtime, bundled JS libraries, desktop helpers or page sync engine.
+    $excluded = '^internal\\((?:artifact|otlp)\\|(?:gateway|gui|cli|library)\\artifacts?(?:_.*)?\.go$|gui\\readme_mermaid\.go$|davsync\\pages\.go$)|^plugins\\otel\\'
     $files["$virtual/go.mod"] = "$source/go.mod"
     foreach ($dir in 'internal', 'plugins', 'site') {
         foreach ($file in [IO.Directory]::EnumerateFiles("$source/$dir", '*', 'AllDirectories')) {
             $relative = [IO.Path]::GetRelativePath($source, $file)
-            if ($relative -notmatch '_test\.go$|\\testdata\\|\\gui\\assets\\') {
+            if ($relative -notmatch $excluded -and $relative -notmatch '_test\.go$|\\testdata\\|\\gui\\assets\\') {
                 $files[(Join-Path $virtual $relative)] = $file
             }
         }
@@ -113,6 +118,12 @@ function Write-Licenses {
     $localConfig = Join-Path $virtual 'internal/configjson'
     $packages = Invoke-TargetGo list @packedArgs -tags $buildTags -deps -f $format . |
         Where-Object { $_ -and !$_.EndsWith("|$localConfig") } | ForEach-Object { $_.Replace($virtual, $magpieDir) }
+    foreach ($blocked in 'internal/artifact', 'internal/otlp', 'plugins/otel') {
+        $path = Join-Path $magpieDir $blocked
+        if ($packages.Where({ $_.EndsWith("|$path") }, 'First').Count) {
+            throw "Unexpected Magpie dependency in the desktop build: $blocked"
+        }
+    }
     $modules = $packages | Group-Object { $_.Split('|')[0] } | Sort-Object Name
     if (!$modules) { throw 'Missing dependency inventory' }
     $notices = [Text.StringBuilder]::new()
@@ -124,9 +135,6 @@ function Write-Licenses {
         $dirs = @($dir) + @($module.Group | ForEach-Object { $_.Split('|')[3] })
         $files = Get-ChildItem -LiteralPath ($dirs | Sort-Object -Unique) -File | Where-Object {
             $_.Name -match '^(LICENSE|LICENCE|NOTICE|COPYRIGHT|COPYING|THIRD[-_ ]PARTY[-_ ](NOTICES?|LICENSES?))([-.].*)?$' -and $_.Extension -ne '.go'
-        }
-        if ($name -eq 'github.com/yetone/magpie') {
-            $files = @($files) + (Get-Item -LiteralPath "$dir/internal/artifact/libs/THIRD_PARTY_LICENSES.txt")
         }
         # go-localereader declares MIT and credits its author in the README.
         # Append the standard grant without Relayouter's copyright line.
@@ -180,7 +188,7 @@ function Write-GuideScreenshots {
     $previous = $env:RELAYOUTER_PREVIEWS
     try {
         $env:RELAYOUTER_PREVIEWS = "$work/previews"
-        $tests = '^(TestPreview|TestAboutDocuments|TestSettingsUpdates|TestBackupCompactRows|TestPluginLayout)$'
+        $tests = '^(TestPreview|TestModelVisibilityPages|TestModelSwitchWorkspace|TestAboutDocuments|TestSettingsUpdates|TestBackupCompactRows|TestPluginLayout)$'
         Invoke-Go test @packedArgs -trimpath -tags $buildTags -count=1 -run $tests ./internal/desktop ./internal/desktop/preferences
         $frames = foreach ($name in & "$PSScriptRoot/tools/guide.ps1" -ListScreenshots) {
             Get-Item -LiteralPath "$work/previews/$name"
@@ -251,7 +259,7 @@ function Build-Executable($payload) {
     Invoke-Go run ./internal/winres $Version $resource $targetArch
     try {
         $flags = "-s -w -H=windowsgui -X github.com/egoist/mygo.production=1 -X github.com/yetone/magpie/relayouter/internal/desktop/preferences.clientVersion=$Version"
-        $flags += " -X github.com/yetone/magpie/internal/gateway.RelayouterVersion=$Version $updateFlags"
+        $flags += " $updateFlags"
         Invoke-TargetGo build @packedArgs -trimpath -tags $buildTags -ldflags $flags -o $exe .
     } finally {
         Remove-Item -LiteralPath $resource

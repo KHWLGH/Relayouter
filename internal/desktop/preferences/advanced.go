@@ -39,6 +39,7 @@ type Configuration struct {
 	allowEnv      bool
 	ruleCount     int
 	allowCount    int
+	unmaskedCount int
 	actionCount   int
 	providerIssue string
 	updateProxy   string
@@ -75,7 +76,7 @@ func ReadSettings(ctx context.Context) (*Configuration, error) {
 		return nil, err
 	}
 	v := &Configuration{address: gateway.Addr(), nameFormat: provider.SuffixMode(), ruleCount: len(s.RedactRules),
-		allowCount: len(s.RedactAllow), actionCount: len(s.RedactActions)}
+		allowCount: len(s.RedactAllow), unmaskedCount: len(s.UnmaskedProjects), actionCount: len(s.RedactActions)}
 	v.allowed, v.allowEnv = gateway.AllowIPs()
 	display, displayErr := clientprefs.Load()
 	v.displayIssue = core.ErrorText(displayErr)

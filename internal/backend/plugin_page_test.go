@@ -71,7 +71,7 @@ func (ui *automation) checkPluginPage(previews string) {
 	ui.snapshot(previews, "background-plugins.png")
 	ui.press(ui.find("筛选插件 页面与面板"))
 	ui.find("打开插件 本机验证")
-	if ui.element("启用 资源库与作品") != "" {
+	if ui.element("启用 资源库") != "" {
 		t.Fatal("page filter included an unrelated built-in")
 	}
 	ui.press(ui.find("打开插件 本机验证"))
@@ -136,15 +136,13 @@ func (ui *automation) checkPluginPage(previews string) {
 			break
 		}
 	}
-	const library = "启用 资源库与作品"
+	const library = "启用 资源库"
 	ui.find("资源库")
-	ui.find("作品")
 	ui.press(ui.find(library))
 	waitUntil(t, "disabled built-in still in navigation", func() bool {
-		return ui.element("资源库") == "" && ui.element("作品") == ""
+		return ui.element("资源库") == ""
 	})
 	ui.press(ui.find(library))
 	ui.find("资源库")
-	ui.find("作品")
 	ui.hiddenWindows(1)
 }

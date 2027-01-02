@@ -23,7 +23,7 @@ var Mono []byte
 var Tokens []byte
 
 // Generated from the shipping dependency graph by build.ps1. Keep a copy
-// for plain go run and MyGo's in-memory UI tests.
+// for package tests and MyGo's in-memory UI previews.
 //
 //go:embed licenses.gz
 var Licenses []byte

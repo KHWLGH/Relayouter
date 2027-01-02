@@ -77,7 +77,6 @@ Configure price, region, and exchange rate checks under **设置 → 隐私与�
 | Exchange rates | Updated on demand. When disabled, the app uses cached or built-in rates. |
 | Plugin and resource marketplaces | Opening a marketplace fetches its catalog. Community indexes and descriptions use GitHub first. The resource market may load avatars. |
 | Icon proxy | The default uses bundled, embedded, or cached icons. A configured `RELAYOUTER_ICON_PROXY` receives the image URL in `?url=`. |
-| Artifact sharing | Publishing sends the artifact to the selected server, which can be self-hosted. |
 
 Under **设置 → 隐私与安全**, disable vendor telemetry for supported clients. The embedded gateway checks for newly discovered clients every minute. See the current state in each client’s advanced settings. **MCP 服务遥测** passes opt-out environment variables to compatible services.
 
@@ -90,6 +89,10 @@ Under **设置 → 隐私与安全**, disable vendor telemetry for supported cli
 | 隐私与安全 → 请求归档 | Archiving works independently of body display. Review **保存位置** and **容量上限** before enabling it. The archive then stores requests, responses, and HTTP headers that may contain sensitive information. |
 | 网关 → 请求脱敏 → 规则与设置 | Choose categories, sensitive terms, exceptions, image detection, and providers allowed to receive original text. |
 | 网关 → 请求脱敏 → 本机测试 | **文本规则** runs local text rules only. **完整检测** follows gateway settings and can download models or call plugin rules. |
+
+Enable **本地模型未完成脱敏检查时拦截请求** to block requests that require a local masking check if the model cannot finish it. This option applies only to this computer.
+
+Local agents working in folders listed in **项目脱敏例外** (project masking exceptions) or their subfolders may send keys and personal data without masking. An exception applies only when a local agent sends the request, the gateway can identify its project, and no rule requires masking. Click **显示并编辑** to review the list. Enter one absolute local project path per line. Remove a line and save to revoke that exception.
 
 To test text redaction, add `Project Delta` as a temporary sensitive term in **规则与设置**. Open **本机测试**, enter “Summarize the Project Delta meeting notes,” and click **预览结果** to see the match. Remove the term when finished.
 

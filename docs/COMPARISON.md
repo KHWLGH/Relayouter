@@ -2,7 +2,7 @@
 
 # Relayouter 与 Magpie
 
-Relayouter 0.3.0 内置 [Magpie v0.1.8124](https://github.com/yetone/magpie/releases/tag/v0.1.8124) 网关，可独立运行。以下对比这两个版本在 Windows 上的功能和默认设置。
+Relayouter 开发版内置 [Magpie v0.1.8292](https://github.com/yetone/magpie/releases/tag/v0.1.8292) 网关，可独立运行。以下对比两款应用在 Windows 上的功能和默认设置。
 
 ## 配置与数据
 

@@ -1,8 +1,8 @@
 [← User guide](README.en.md) · [简体中文](WORKSPACE.md)
 
-# Library, artifacts, and plugins
+# Library and plugins
 
-**资源库** (Library) holds skills, instructions, and tools for your clients. **作品** (Artifacts) stores pages and their versions. **插件** (Plugins) add pages, panels, and background features to Relayouter itself.
+**资源库** (Library) holds skills, instructions, and tools for your clients. **插件** (Plugins) add pages, panels, and background features to Relayouter itself.
 
 ## Assign skills to a project
 
@@ -72,19 +72,13 @@ Click **恢复所选** and review the list. For resources, choose whether to res
 
 Removing a project from the list leaves its files and configuration in place. To remove assignments as well, clear them in the project before removing it.
 
-## Share an artifact
+## Import a project configuration
 
-Find a page under **作品**. Click a version to preview it. **打开** at the top right always opens the latest version.
+A project file can include hook commands, subagent definitions, plugins, Pi packages, and instructions. Only merge content from sources you trust.
 
-![An artifact with three versions and controls to open or share it](screenshots/works.png)
-
-1. Click **分享**. The destination appears under **在线分享**. For a self-hosted service, enter the address under **分享服务器**.
-2. Select **发布最新版本**, review the version and contents, then click **确认上传并发布**. The upload includes the title, summary, page files, attachments, and any database contents used by that version.
-3. **Anyone with the link can access a new online share by default.** To restrict access, set the audience and members under **管理访问权限** before distributing the link.
-
-When a newer version exists, select the artifact under **已分享** and choose **分享 → 更新分享** to keep the link and permissions. **撤下分享** revokes the link.
-
-For access on the current network, choose **开启局域网分享**. Anyone on that network with the link can open it. **停止局域网分享** revokes the LAN link.
+1. Open the target project under **资源库**. Choose **项目配置迁移 → 选择文件导入** and select a Magpie project JSON file.
+2. Check the destination and resource assignments. Click **确认合并**. If any additions require review, Relayouter lists them before writing changes. Review them and click **信任并合并** (Trust and merge) to proceed.
+3. Check the results for missing resources. The project keeps its existing instructions and assignments.
 
 ## Install and update plugins from the marketplace
 
@@ -116,4 +110,4 @@ With at least two enabled standalone pages, open **页面与面板 → 页面排
 
 ![An active usage plugin with a shortcut back to the built-in view](screenshots/plugins.png)
 
-Web plugins load WebView2 on demand. If a plugin replaces the usage page, click **原生用量** under its name to return to the built-in view. The **资源库与作品** switch controls both the library and artifacts. **模型路由组** controls the routing groups entry.
+Web plugins load WebView2 on demand. If a plugin replaces the usage page, click **原生用量** under its name to return to the built-in view. The **资源库** switch controls the library entry. **模型路由组** controls the routing groups entry.

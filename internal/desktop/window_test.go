@@ -466,7 +466,6 @@ func TestOptionalPageNavigation(t *testing.T) {
 		tt := ui.NewTester(d.view, 940, 580)
 		clickOn(t, tt, "资源库")
 		clickOn(t, tt, "会话")
-		clickOn(t, tt, "作品")
 		clickOn(t, tt, "供应商")
 		clickOn(t, tt, "路由组")
 		d.Back(false)

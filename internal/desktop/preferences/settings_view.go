@@ -297,7 +297,7 @@ func (d *Editor) groupSettings(c *ui.Context, v *Configuration, group, query str
 
 func (d *Editor) maskSettingsLink(c *ui.Context, v *Configuration, query string, begin func()) {
 	const name = "请求脱敏"
-	match := widgets.Matches(query, name, "隐私与安全", "脱敏记录 脱敏规则 自定义规则 测试脱敏 本机测试 预览 例外名单 按类型处理 处理方式",
+	match := widgets.Matches(query, name, "隐私与安全", "脱敏记录 脱敏规则 自定义规则 测试脱敏 本机测试 预览 例外名单 项目脱敏例外 按类型处理 处理方式",
 		"原文改发 改发目标 允许原文 免脱敏 例外供应商 redactRouteTo", "本机脱敏模型 本地模型 图片文字识别 OCR 规则包")
 	for _, f := range v.Fields {
 		if f.Category == "脱敏" && widgets.Matches(query, f.Title, f.Key, f.aliases) {

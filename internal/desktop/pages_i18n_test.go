@@ -38,7 +38,6 @@ func TestPageLanguages(t *testing.T) {
 			{"library", "Library", "技能", []string{"检查更新", "安装技能"}},
 			{"trash", "Sessions", "回收站", []string{"全选回收记录"}},
 			{"sessions", "Sessions", "", []string{"返回用量", "网关记录", "回收站", "读取权限", "会话用量"}},
-			{"works", "Artifacts", "", []string{"新建作品", "作品选项"}},
 		} {
 			d.Section, d.Sub = p.section, p.sub
 			if p.section == "Library" {

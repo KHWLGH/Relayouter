@@ -59,6 +59,8 @@ For accounts billed by usage, the quota page shows a balance. An ≈ marks a [lo
 
 For local accounts and keys that report quota, open **… → 分流上限** (Usage cap) to set a default percentage. Each window can inherit that setting, have no cap, or use its own percentage. Choose **按量** for a fixed amount when the provider reports both the total and its unit. For example, with an 80% weekly cap, the gateway tries other accounts according to the routing strategy once the latest reading reaches 80% used. Requests may fail if no account is available. Direct requests still consume quota.
 
+Under **分流模型**, enter one model ID per line to apply your caps only to those models. Leave the list empty to apply the caps to all models. Provider quotas, budgets, and limits on Claude extra usage still apply.
+
 When Codex uses a reset card, unused quota in the current window does not carry over. In an eligible account’s menu, open **自动使用重置卡** and confirm each condition separately. **周额度耗尽** applies to exhausted weekly quota, and **重置卡即将过期** applies to expiring cards. Reaching a usage cap or exhausting the five-hour quota alone does not trigger the weekly condition.
 
 ## Tokens and caching

@@ -16,7 +16,7 @@ func trafficTester(s *core.Sheet, width int) *ui.Tester {
 	return ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(widgets.WindowTheme)
 		ui.Column(c).Fill().Children(func() { s.Body(c) })
-	}, width, 1040)
+	}, width, 1240)
 }
 
 func TestProviderTraffic(t *testing.T) {
@@ -54,6 +54,15 @@ func TestProviderTraffic(t *testing.T) {
 		t.Fatal("invalid request rate accepted")
 	}
 	changeCredentialField(t, tt, "输入每分钟请求数", "20")
+	changeCredentialField(t, tt, "输入窗口请求上限", "100")
+	if s.Problem() == "" {
+		t.Fatal("accepted a window without a duration")
+	}
+	changeCredentialField(t, tt, "输入滑动窗口（分钟）", "10081")
+	if s.Problem() == "" {
+		t.Fatal("accepted a window longer than seven days")
+	}
+	changeCredentialField(t, tt, "输入滑动窗口（分钟）", "300")
 	changeCredentialField(t, tt, "输入活跃会话数", "6")
 	changeCredentialField(t, tt, "输入等待首字（秒）", "601")
 	if s.Problem() == "" {
@@ -66,7 +75,7 @@ func TestProviderTraffic(t *testing.T) {
 	}
 	applyModelSheet(t, s)
 	q := read()
-	if q.MaxRPM != 20 || q.MaxSessions != 6 || q.FirstToken != 8 {
+	if q.WindowMinutes != 300 || q.WindowRequests != 100 || q.MaxRPM != 20 || q.MaxSessions != 6 || q.FirstToken != 8 {
 		t.Fatal("advanced limits lost")
 	}
 	if q.Concurrency() != 3 || q.AtOnce() != 1 || q.QueueLimit != 4 || q.QueueWait != 20 || q.NoQueue || q.Key != p.Key || !maps.Equal(q.AccountProxies, p.AccountProxies) {
@@ -89,7 +98,7 @@ func TestProviderTraffic(t *testing.T) {
 	if q = read(); q.NoQueue || q.QueueLimit != 0 || q.QueueWait != 0 || q.MaxAccounts != nil || q.MaxConcurrency != nil {
 		t.Fatal("did not clear provider limits")
 	}
-	if q.MaxRPM != 0 || q.MaxSessions != 0 || q.FirstToken != 0 {
+	if q.WindowMinutes != 0 || q.WindowRequests != 0 || q.MaxRPM != 0 || q.MaxSessions != 0 || q.FirstToken != 0 {
 		t.Fatal("advanced limits not cleared")
 	}
 }

@@ -32,7 +32,7 @@ func pluginLayoutFixture(d *Editor) *Configuration {
 		{id: "magpie-provider-notes", name: "magpie-provider-notes", enabled: true},
 		{id: "@example/request-inspector", name: "@example/request-inspector", pageTitle: longPluginTitle},
 		{id: "groups", builtin: true, enabled: true, opens: "groups"},
-		{id: "library", builtin: true, enabled: true, parts: []pluginrt.Part{{Slot: "nav.page", Key: "library"}, {Slot: "nav.page", Key: "artifacts"}}},
+		{id: "library", builtin: true, enabled: true, parts: []pluginrt.Part{{Slot: "nav.page", Key: "library"}}},
 		{id: "search", builtin: true, settings: "models"},
 		{id: "sessions", builtin: true, enabled: true, inUse: true, opens: "sessions"},
 		{id: "warmups", builtin: true, enabled: true, opens: "providers"},
@@ -167,11 +167,11 @@ func TestPluginLayout(t *testing.T) {
 			if size.name == "plugins" {
 				pluginScreenshot(t, tt, "plugins-builtins")
 			}
-			if box("启用 模型路由组").X != box("启用 资源库与作品").X {
-				t.Fatal("multiple page links shifted the builtin switch")
+			if box("启用 模型路由组").X != box("启用 资源库").X {
+				t.Fatal("misaligned builtin switches")
 			}
-			if err := tt.Click("打开作品"); err != nil || host.section != "Artifacts" {
-				t.Fatal("missing second builtin destination", err)
+			if err := tt.Click("打开资源库"); err != nil || host.section != "Library" {
+				t.Fatal("missing library destination", err)
 			}
 			cfg.plugins = nil
 			tt.Frame()
@@ -337,7 +337,7 @@ func TestPluginLayoutIdentity(t *testing.T) {
 		{id: "library", name: "Library", builtin: true, enabled: true, opens: "library"},
 	}}
 	tt := pluginTester(func(c *ui.Context) { d.plugins(c, cfg) }, 536, 303, false, 1)
-	for _, key := range []string{"打开插件 独立页面", "打开插件 阅读选项", "打开资源库", "启用 资源库与作品"} {
+	for _, key := range []string{"打开插件 独立页面", "打开插件 阅读选项", "打开资源库", "启用 资源库"} {
 		if _, ok := tt.Find(key); !ok {
 			t.Fatal("package shadowed the builtin", key)
 		}

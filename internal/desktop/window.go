@@ -11,7 +11,7 @@ type entry struct {
 	id, name, subtitle, sub string
 }
 
-// The rail and the top bar share the same nine destinations. Subpages
+// The rail and the top bar share the same destinations. Subpages
 // also appear by name in quick search.
 var navigation = []entry{
 	{"01-Usage", "用量概览", "USAGE", ""},
@@ -19,7 +19,6 @@ var navigation = []entry{
 	{"03-Providers", "供应商", "PROVIDERS", ""},
 	{"Sessions", "会话", "SESSIONS", ""},
 	{"Library", "资源库", "LIBRARY", ""},
-	{"Artifacts", "作品", "ARTIFACTS", ""},
 	{"Gateway", "网关", "GATEWAY", ""},
 	{"Advanced", "插件", "PLUGINS", "插件"},
 	{"Advanced", "设置", "SETTINGS", "Magpie 设置"},

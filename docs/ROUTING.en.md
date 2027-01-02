@@ -79,6 +79,8 @@ Pin a client to an account under **可用 Agent**. Select **跟随路由策略**
 
 Under **路由与权限 → 并发与排队**, set concurrent requests per account or key, queue size, and maximum wait. Use **并发上限** on an individual account or key to override the limit. With queuing disabled, the gateway tries other available members. If none are available, the request may return HTTP 429.
 
+Expand **速率、会话与首字等待**. Set **窗口请求上限** to 100 and **滑动窗口（分钟）** to 300 to allow each account or key up to 100 requests in any five-hour window. At the limit, the gateway tries another available member. Set both values to 0 to disable this limit.
+
 With **加权分配** (Weighted routing), set relative weights under **订阅账号 → 路由权重**. When both accounts are available, an account with weight 2 should receive roughly twice as many requests as one with weight 1. [Model selection](PROVIDERS.en.md#manage-multiple-keys), [usage caps](ACTIVITY.en.md#account-quotas), and pinned clients can change the actual shares. Saving a weight leaves the routing strategy unchanged.
 
 ## One model from several providers

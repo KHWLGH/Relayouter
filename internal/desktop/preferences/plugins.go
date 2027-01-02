@@ -22,7 +22,6 @@ var builtinViews = map[string]struct{ title, section, sub string }{
 	"usage":     {"用量", "01-Usage", ""},
 	"gateway":   {"网关", "Gateway", ""},
 	"library":   {"资源库", "Library", ""},
-	"artifacts": {"作品", "Artifacts", ""},
 	"sessions":  {"会话", "Sessions", ""},
 	"masking":   {"脱敏记录", "02-Requests", "脱敏记录"},
 	"routing":   {"请求路由", "02-Requests", "请求路由"},
@@ -34,7 +33,7 @@ var builtinPlugins = map[string]struct{ title, icon, description string }{
 	"budget":     {"网关密钥限额", "网关密钥", "按密钥限制用量或费用"},
 	"gateway":    {"网关管理", "Gateway", "查看网关状态、密钥和接入方式"},
 	"groups":     {"模型路由组", "路由组", "组合多个模型，失败时自动切换"},
-	"library":    {"资源库与作品", "Library", "管理指令、技能、MCP 服务和作品"},
+	"library":    {"资源库", "Library", "管理指令、技能和 MCP 服务"},
 	"middleware": {"网关脚本扩展", "命令", "运行处理请求与响应的 JavaScript 插件"},
 
 	"redact":   {"请求脱敏", "脱敏记录", "按脱敏规则替换请求中的敏感信息"},
@@ -254,7 +253,7 @@ func (d *Editor) plugins(c *ui.Context, v *Configuration) {
 			}
 		}
 		widgets.IconButton(c, "plus", "安装插件", false, d.installPlugin).Height(32).Shrink(0).Disabled(d.Saving)
-		widgets.IconButton(c, "Artifacts", "插件市场", true, d.OpenPluginMarket).Height(32).Shrink(0).Disabled(d.Saving)
+		widgets.IconButton(c, "PluginPage", "插件市场", true, d.OpenPluginMarket).Height(32).Shrink(0).Disabled(d.Saving)
 	})
 	query := strings.TrimSpace(d.pluginFilter)
 	widgets.ScrollPage(c, "插件列表 "+d.pluginScope+"/"+query, func() {
@@ -538,11 +537,11 @@ func (p pluginListing) presentation() (title, subtitle, icon string) {
 	title, subtitle, icon = p.title(), p.name, "插件"
 	if p.page.Key != "" {
 		title = p.page.Label()
-		icon = widgets.Fallback(builtinPlugins[p.page.Replaces].icon, "Artifacts")
+		icon = widgets.Fallback(builtinPlugins[p.page.Replaces].icon, "PluginPage")
 	} else if len(p.panels) != 0 {
 		icon = panelIcons[p.panels[0].Slot]
 	} else if p.pageTitle != "" {
-		icon = "Artifacts"
+		icon = "PluginPage"
 	}
 	switch {
 	case p.advisory != "":

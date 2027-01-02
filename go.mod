@@ -10,7 +10,7 @@ require (
 	github.com/egoist/mygo/relayouter-view v0.0.0
 	github.com/tc-hib/winres v0.3.1
 	github.com/tidwall/jsonc v0.3.3
-	github.com/yetone/magpie v0.1.8124
+	github.com/yetone/magpie v0.1.8292
 	golang.org/x/crypto v0.62.0
 	golang.org/x/mod v0.43.0
 	golang.org/x/net v0.65.0

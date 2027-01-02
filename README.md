@@ -15,7 +15,7 @@
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-475569?style=flat-square&amp;labelColor=1E293B" alt="MIT 许可" /></a>
     <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/KHWLGH/Relayouter?style=flat-square&amp;labelColor=1E293B&amp;label=Go&amp;color=087EA4&amp;logo=go&amp;logoColor=white" alt="Go 版本" /></a>
     <a href="https://github.com/egoist/mygo/tree/v0.11.1"><img src="https://img.shields.io/badge/MyGo-v0.11.1-4F46E5?style=flat-square&amp;labelColor=1E293B" alt="MyGo v0.11.1" /></a>
-    <a href="https://github.com/yetone/magpie/releases/tag/v0.1.8124"><img src="https://img.shields.io/badge/Magpie-v0.1.8124-0F766E?style=flat-square&amp;labelColor=1E293B" alt="Magpie v0.1.8124" /></a>
+    <a href="https://github.com/yetone/magpie/releases/tag/v0.1.8292"><img src="https://img.shields.io/badge/Magpie-v0.1.8292-0F766E?style=flat-square&amp;labelColor=1E293B" alt="Magpie v0.1.8292" /></a>
     <a href="docs/USAGE.md#安装与启动"><img src="https://img.shields.io/badge/Arch-x64%20%7C%20ARM64-475569?style=flat-square&amp;labelColor=1E293B" alt="支持 x64 和 ARM64" /></a>
     <a href="https://linux.do/"><img src="https://img.shields.io/badge/LINUX%20DO-%E7%90%86%E6%83%B3%E5%9E%8B%E7%A4%BE%E5%8C%BA-0F172A?style=flat-square&amp;labelColor=1E293B&amp;logo=linux&amp;logoColor=white" alt="LINUX DO 社区" /></a>
   </p>
@@ -49,7 +49,7 @@
 
 ## 与 Magpie 的关系
 
-Relayouter 0.3.0 内置 Magpie v0.1.8124 网关，无需另装 Magpie。已有的配置和用量记录可以[导入为副本](docs/MIGRATION.md)。发行版移除了上游的产品统计上报和推广请求。
+Relayouter 开发版内置 Magpie v0.1.8292 网关，无需另装 Magpie。已有的配置和用量记录可以[导入为副本](docs/MIGRATION.md)。发行版移除了上游的产品统计上报和推广请求。
 
 Relayouter 通过 [MyGo](https://github.com/egoist/mygo) 在 GPU 上原生绘制主窗口和托盘面板，网页插件按需加载 WebView2。导入历史记录时，用量页可以先显示当天的请求数。本地 SQLite 索引建好后，在请求列表中按 `Ctrl+G` 跳页会保留当前筛选条件。
 

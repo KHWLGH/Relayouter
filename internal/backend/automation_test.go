@@ -32,14 +32,15 @@ import (
 func TestBackgroundUI(t *testing.T) {
 	exe := filepath.Join(t.TempDir(), "Relayouter.exe")
 	args := []string{"build", "-trimpath", "-ldflags", "-s -w -H=windowsgui", "-o", exe}
-	tags := "nogui,e2e"
-	if overlay, err := filepath.Abs("../../dist/.magpie/overlay.json"); err == nil {
-		if _, err := os.Stat(overlay); err == nil {
-			args = append(args, "-mod=readonly", "-modfile="+filepath.Join(filepath.Dir(overlay), "go.mod"), "-overlay="+overlay)
-			tags += ",packedassets,grpcnotrace"
-		}
+	overlay, err := filepath.Abs("../../dist/.magpie/overlay.json")
+	if err != nil {
+		t.Fatal(err)
 	}
-	build := exec.CommandContext(t.Context(), "go", append(args, "-tags", tags, "../..")...)
+	if _, err := os.Stat(overlay); err != nil {
+		t.Fatal("run the desktop test through build.ps1 -Task Background or Smoke", err)
+	}
+	args = append(args, "-mod=readonly", "-modfile="+filepath.Join(filepath.Dir(overlay), "go.mod"), "-overlay="+overlay)
+	build := exec.CommandContext(t.Context(), "go", append(args, "-tags", "nogui,e2e,packedassets,grpcnotrace", "../..")...)
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build automation client: %v\n%s", err, out)
 	}

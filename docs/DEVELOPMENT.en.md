@@ -15,7 +15,9 @@ go list -m github.com/egoist/mygo github.com/yetone/magpie
 .\dist\Relayouter.exe
 ```
 
-The [build script](../build.ps1) uses [enginebuild](../internal/enginebuild/main.go) to generate a temporary Go overlay for the pinned Magpie release. It selects helper commands and local management endpoints and adapts naming, privacy, and backups. The overlay also preserves fields from newer configurations when Magpie writes `providers.json` and `settings.json`. Use the script build to create separate profiles, [import existing data](MIGRATION.en.md), or edit existing settings. Plain `go build` and `go run` skip these adaptations and may drop unknown fields when saving.
+The [build script](../build.ps1) uses [enginebuild](../internal/enginebuild/main.go) to generate a temporary Go overlay for the pinned Magpie release. It selects helper commands and local management endpoints and adapts naming, privacy, and backups. The overlay also preserves unknown fields from [imported configurations](MIGRATION.en.md) when Magpie writes `providers.json` and `settings.json`. The desktop entry point requires the gateway prepared by the script. Plain `go build .` and `go run .` cannot build the desktop app. You can still run `go test` on individual packages that do not depend on the overlay.
+
+The gateway is pinned to Magpie `v0.1.8292`. The build excludes the Artifacts runtime and page sync code. [Build adaptations](../internal/enginebuild/trim.go) remove the routes, background tasks, MCP server, and built-in plugin entry. Run `.\build.ps1 -Task Check` to test old sync settings, data directories, and gateway routes. Run `.\build.ps1 -Task Smoke` to verify the executable.
 
 ### Build and test commands
 
@@ -29,7 +31,7 @@ The [build script](../build.ps1) uses [enginebuild](../internal/enginebuild/main
 | `.\build.ps1 -Task NativeTray` | Exercise real windows, the tray panel, and native context menus in the foreground. |
 | `.\build.ps1 -Task Package` | Build installers, portable ZIPs, and checksums for both architectures. |
 | `.\build.ps1 -Task Release` | Default task. Run Check, package the app, and run background checks for the host architecture. |
-| `.\build.ps1 -Task Licenses` | Refresh the [license snapshot](../assets/licenses.gz) used by direct Go runs and UI tests after dependency or license changes. |
+| `.\build.ps1 -Task Licenses` | Refresh the [license snapshot](../assets/licenses.gz) used by package tests and UI previews after dependency or license changes. |
 | `.\build.ps1 -Task Screenshots` | Render screenshots for the home pages and guides. |
 | `.\tools\guide.ps1` | Export the bilingual Markdown manual with local images. |
 | `.\tools\benchmark\run.ps1` | Run the [Quick desktop and API benchmarks](../tools/benchmark/README.en.md). This opens the main windows. |
@@ -70,7 +72,7 @@ Each page’s `state.go` defines its controller and `Host` interface. [Window as
 | [history](../internal/desktop/history) | Conversation statistics, search, reading, tags, migration, and trash |
 | [inspector](../internal/desktop/inspector) | Context, optimization advice, routes, and redaction records |
 | [connections](../internal/desktop/connections) | Clients, providers, credentials, models, groups, and gateway |
-| [resources](../internal/desktop/resources) | Library, editors, and artifacts |
+| [resources](../internal/desktop/resources) | Library, editors, and project transfers |
 | [preferences](../internal/desktop/preferences) | Settings, permissions, plugins, and backups |
 | [tray](../internal/desktop/tray) | Client, model, and reasoning controls sharing the connections catalog |
 
@@ -147,7 +149,7 @@ Select regression tests based on what changed during an upgrade. Live sign-ins, 
 | Usage, quotas, and requests | Switch navigation modes and check totals, details, model charts, filters, pagination, and export. |
 | Agents, providers, and gateway | Use temporary settings and mock services to check main and subagent models, routing, key permissions, ports, rate limits, and budgets. |
 | Conversations and library | Test search, migration, trash, name conflicts, interrupted operations, and Windows junctions in isolated directories. |
-| Artifacts, plugins, and settings | Check sharing and sync with local mocks, exercise plugin pages in hidden WebView2, and test scheduled backups as needed. |
+| Plugins and settings | Check sync with local mocks, exercise plugin pages in hidden WebView2, and test scheduled backups as needed. |
 
 ## Maintain the upstream comparison
 

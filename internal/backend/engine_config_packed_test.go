@@ -23,6 +23,7 @@ func TestEngineProviderFields(t *testing.T) {
 		"future":{"amount":9007199254740993},
 		"providers":[
 			{"id":"one","name":"One","chat":"https://one.invalid/v1","key":"primary","future":"one","models":["before"],
+			 "windowRequests":37,"windowMinutes":300,"accountCapModels":{"fixture":["before"]},
 			 "keys":[{"key":"a","future":"alpha"},{"key":"b","future":"beta"},{"key":"c","future":"gamma"}]},
 			{"id":"two","name":"Two","future":"two"}
 		],
@@ -51,10 +52,12 @@ func TestEngineProviderFields(t *testing.T) {
 	var got struct {
 		Future    struct{ Amount uint64 }
 		Providers []struct {
-			ID     string
-			Future string
-			Models []string
-			Keys   []struct{ Key, Future string }
+			ID                            string
+			Future                        string
+			Models                        []string
+			Keys                          []struct{ Key, Future string }
+			WindowRequests, WindowMinutes int
+			AccountCapModels              map[string][]string
 		}
 		Groups []struct{ Future string }
 	}
@@ -67,6 +70,10 @@ func TestEngineProviderFields(t *testing.T) {
 	}
 	if len(got.Providers) != 2 || got.Providers[0].ID != "renamed" {
 		t.Fatal("unexpected provider list", got)
+	}
+	saved := got.Providers[0]
+	if models := saved.AccountCapModels["fixture"]; len(models) != 1 || models[0] != "before" || saved.WindowRequests != 37 || saved.WindowMinutes != 300 {
+		t.Error("model selection or rename lost provider limits")
 	}
 	if got.Future.Amount != 9007199254740993 || got.Providers[0].Future != "one" ||
 		got.Providers[1].Future != "two" || len(got.Groups) != 1 || got.Groups[0].Future != "pair" {
@@ -85,7 +92,8 @@ func TestEngineSettingsFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := settings.Path()
-	data := []byte(`{"future":9007199254740993,"sessionReads":{"asked":true,"future":"nested"},"port":17482}`)
+	data := []byte(`{"future":9007199254740993,"sessionReads":{"asked":true,"future":"nested"},"port":17482,"emptyMemberLimit":4,
+		"unmaskedProjects":["C:\\sample"],"redactModelStrict":true,"desktopSessions":true}`)
 	if err := os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -109,12 +117,18 @@ func TestEngineSettingsFields(t *testing.T) {
 			t.Fatal(err)
 		}
 		var got struct {
-			Port         *int
-			Future       uint64
-			SessionReads struct{ Future string }
+			Port                               *int
+			Future                             uint64
+			SessionReads                       struct{ Future string }
+			EmptyMemberLimit                   int
+			UnmaskedProjects                   []string
+			RedactModelStrict, DesktopSessions bool
 		}
 		if err := json.Unmarshal(b, &got); err != nil || got.Future != 9007199254740993 || got.SessionReads.Future != "nested" || got.Port != nil {
 			t.Errorf("wrong fields after edit (recovery=%t): %+v %v", damage != nil, got, err)
+		}
+		if got.EmptyMemberLimit != 4 || len(got.UnmaskedProjects) != 1 || got.UnmaskedProjects[0] != "C:\\sample" || !got.RedactModelStrict || !got.DesktopSessions {
+			t.Errorf("lost 8292 settings after edit (recovery=%t)", damage != nil)
 		}
 	}
 	if backup, err := os.ReadFile(lastgood.Bak(path)); err != nil || !bytes.Equal(backup, data) {

@@ -19,8 +19,13 @@ import (
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/agentenv"
 	"github.com/yetone/magpie/internal/backup"
+	"github.com/yetone/magpie/internal/browsermcp"
+	"github.com/yetone/magpie/internal/davsync"
+	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/iconproxy"
 	"github.com/yetone/magpie/internal/library"
+	"github.com/yetone/magpie/internal/mcprelay"
+	"github.com/yetone/magpie/internal/ownenv"
 	"github.com/yetone/magpie/internal/pluginrt"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
@@ -86,10 +91,12 @@ func TestEngineIdentity(t *testing.T) {
 		}
 	}
 	custom := filepath.Join(root, "custom.exe")
+	unsupported := filepath.Join(root, "missing", "magpie.exe")
 	lib := library.Library{MCP: []*library.Server{
 		{Name: "builtin", Transport: "stdio", Command: exe, Args: []string{"mcp", "image"}},
 		{Name: "legacy", Transport: "stdio", Command: "magpie.exe", Args: []string{"mcp", "image"}},
 		{Name: "custom", Transport: "stdio", Command: custom, Args: []string{"mcp", "image"}},
+		{Name: "old", Transport: "stdio", Command: unsupported, Args: []string{"mcp", "artifacts"}},
 	}}
 	raw, err := json.Marshal(&lib)
 	if err != nil {
@@ -100,13 +107,15 @@ func TestEngineIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	export, err := library.Collect()
-	if err != nil || len(export.MCP) != 3 {
+	if err != nil || len(export.MCP) != len(lib.MCP) {
 		t.Fatalf("MCP export: %v", err)
 	}
 	for _, item := range export.MCP {
 		want := "magpie"
 		if item.Name == "custom" {
 			want = custom
+		} else if item.Name == "old" {
+			want = unsupported
 		}
 		if item.Command != want {
 			t.Errorf("%s command = %q, want %q", item.Name, item.Command, want)
@@ -127,13 +136,15 @@ func TestEngineIdentity(t *testing.T) {
 	}
 	data, err := os.ReadFile(path)
 	var restored library.Library
-	if err != nil || json.Unmarshal(data, &restored) != nil || len(restored.MCP) != 3 {
+	if err != nil || json.Unmarshal(data, &restored) != nil || len(restored.MCP) != len(lib.MCP) {
 		t.Fatalf("restored library: %v", err)
 	}
 	for _, item := range restored.MCP {
 		want := exe
 		if item.Name == "custom" {
 			want = custom
+		} else if item.Name == "old" {
+			want = unsupported
 		}
 		if strings.EqualFold(item.Command, want) {
 			continue
@@ -144,6 +155,35 @@ func TestEngineIdentity(t *testing.T) {
 		if err != nil || wantErr != nil || !os.SameFile(actual, expected) {
 			t.Errorf("restored %s command = %q, want %q", item.Name, item.Command, want)
 		}
+	}
+}
+
+func TestEngineChildEnvironment(t *testing.T) {
+	for _, key := range ownenv.Names {
+		t.Setenv(key, "fixture")
+		t.Cleanup(func() { ownenv.Drop(key) })
+	}
+	t.Setenv("MAGPIE_OTEL_ENABLED", "true")
+	t.Setenv("MAGPIE_OTEL_ENDPOINT", "https://example.invalid")
+	ConfigureProcess()
+	for _, key := range ownenv.Names {
+		if _, ok := os.LookupEnv(key); ok {
+			t.Errorf("child process would inherit %s", key)
+		}
+	}
+	if _, ok := ownenv.Lookup(ownenv.OTelHeaders); ok || os.Getenv("MAGPIE_OTEL_ENDPOINT") != "" || os.Getenv("MAGPIE_OTEL_ENABLED") != "false" {
+		t.Fatal("retained telemetry collector configuration")
+	}
+}
+
+func TestEngineServerIconSanitizer(t *testing.T) {
+	icon := []byte(`<svg xmlns="http://www.w3.org/2000/svg" onload="run()"><script>run()</script><rect width="2" height="2"/></svg>`)
+	clean, err := library.SanitizeSVG(icon)
+	if err != nil || bytes.Contains(clean, []byte("run()")) || !bytes.Contains(clean, []byte("<rect")) {
+		t.Fatalf("server icon sanitizer: %s, %v", clean, err)
+	}
+	if _, err := library.SanitizeSVG([]byte("<svg>")); err == nil {
+		t.Fatal("accepted malformed SVG")
 	}
 }
 
@@ -242,5 +282,61 @@ func TestEnginePrivacy(t *testing.T) {
 		if got.NoAutoUpdate != s.NoAutoUpdate || got.AutoRestart != s.AutoRestart || got.UpdateMirror != s.UpdateMirror {
 			t.Fatal("backup changed the original client's update preferences")
 		}
+	}
+}
+
+// Test the shipping engine with a pre-existing data folder and an old
+// opt-in. Neither the sync engine nor the gateway should own those pages.
+func TestEngineWithoutArtifacts(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	dir := filepath.Join(settings.Dir(), "artifacts")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "index.json")
+	const original = "existing user file"
+	if err := os.WriteFile(path, []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var cfg davsync.Config
+	if err := json.Unmarshal([]byte(`{"artifacts":true,"artifactMB":512,"usage":true}`), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := json.Marshal(cfg); err != nil || bytes.Contains(data, []byte("artifact")) || !cfg.Usage {
+		t.Fatal("legacy page sync options still active or usage sync lost", err)
+	}
+	if browsermcp.Serve("artifacts") != nil || browsermcp.Serve("vision") == nil {
+		t.Fatal("unexpected MCP server set")
+	}
+	for _, name := range mcprelay.Names {
+		if name == "artifacts" {
+			t.Fatal("legacy helper still available")
+		}
+	}
+	for _, server := range gateway.OwnMCPTools(t.Context()) {
+		if server.Name == "magpie-artifacts" {
+			t.Fatal("page tools still advertised")
+		}
+	}
+	handler := gateway.New().Handler()
+	for _, route := range []string{"/", "/a/example/", "/mcp/magpie/artifacts", "/a/example/_api/db", "/v1/magpie/page-run/example/mcp"} {
+		method := http.MethodPost
+		if route == "/" || route == "/a/example/" {
+			method = http.MethodGet
+		}
+		req := httptest.NewRequest(method, "http://127.0.0.1"+route, nil)
+		req.RemoteAddr = "127.0.0.1:12345"
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if route == "/" {
+			if w.Code != 200 || strings.Contains(w.Body.String(), "/mcp/magpie/artifacts") || !strings.Contains(w.Body.String(), "/v1/chat/completions") {
+				t.Fatal("unexpected gateway discovery", w.Code)
+			}
+		} else if w.Code != http.StatusNotFound {
+			t.Errorf("%s: got %d, want 404", route, w.Code)
+		}
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != original {
+		t.Fatal("legacy page data changed", err)
 	}
 }

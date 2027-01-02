@@ -105,7 +105,7 @@ func hubRouteNote(a library.AgentView, enabled bool, s *library.ServerView) stri
 		}
 		if strings.Contains(a.ID, "@wsl:") {
 			switch installedMCPID(s.Server) {
-			case "magpie-image", "magpie-vision", "magpie-artifacts":
+			case "magpie-image", "magpie-vision":
 				return "使用独立入口读取 WSL 路径"
 			}
 		}

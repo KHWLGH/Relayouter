@@ -22,7 +22,7 @@ type agentTools struct {
 func (d *Manager) agentTools(c *ui.Context, a AgentInfo) {
 	if d.DisabledPages.Library {
 		if d.agentTarget.name == "RTK" || d.agentTarget.name == "Context Mode" {
-			d.Tell("请先启用「资源库与作品」插件，再管理 " + d.agentTarget.name)
+			d.Tell("请先启用「资源库」插件，再管理 " + d.agentTarget.name)
 			d.agentTarget = fieldTarget{}
 		}
 		return

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -38,7 +39,7 @@ func (p *capPanel) read() (capSettings, error) {
 }
 
 func (a capSettings) same(b capSettings) bool {
-	return a.All == b.All && maps.Equal(a.Windows, b.Windows) && maps.Equal(a.Permille, b.Permille) &&
+	return slices.Equal(a.Models, b.Models) && a.All == b.All && maps.Equal(a.Windows, b.Windows) && maps.Equal(a.Permille, b.Permille) &&
 		maps.Equal(a.Amounts, b.Amounts) && maps.Equal(a.Paces, b.Paces) &&
 		a.fallback == b.fallback && a.stop == b.stop && a.careful == b.careful
 }

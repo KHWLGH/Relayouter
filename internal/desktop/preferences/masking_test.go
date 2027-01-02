@@ -211,7 +211,7 @@ func TestMaskLocalReadersAndPreview(t *testing.T) {
 	r.image.Reader = ""
 	d.Settings.Data.Fields = SettingsFields(s)
 	tt.Frame()
-	for _, label := range []string{"本机脱敏模型", "图片文字识别", "拦截无法识别的图片", maskRouteTitle, maskProvidersTitle} {
+	for _, label := range []string{"本机脱敏模型", "本地模型未完成脱敏检查时拦截请求", "图片文字识别", "拦截无法识别的图片", maskRouteTitle, maskProvidersTitle} {
 		if _, ok := tt.Find(label); !ok {
 			t.Fatal("missing masking control", label, tt.Texts())
 		}
@@ -232,6 +232,48 @@ func (h *maskFormHost) Prepare(_ string, read func(context.Context) (*core.Sheet
 		h.t.Fatal(err)
 	}
 	h.form = form
+}
+
+func TestMaskProjectExceptions(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
+	h := &maskFormHost{t: t}
+	d := &Editor{Runtime: &core.Runtime{Ctx: t.Context()}, Host: h}
+	enter := func(path string) error {
+		t.Helper()
+		d.maskProjects()
+		tt := ui.NewTester(h.form.Body, 458, 540)
+		field, ok := tt.Find("每行一项")
+		if !ok {
+			t.Fatal("missing exception list")
+		}
+		tt.ClickAt(field.X+18, field.Y+field.H+28)
+		tt.Type(path)
+		tt.Frame()
+		_, err := h.form.Apply(t.Context())
+		return err
+	}
+	if err := enter("relative"); err == nil {
+		t.Fatal("accepted a relative path")
+	}
+	project := t.TempDir()
+	if err := enter(project); err != nil || !slices.Equal(settings.Load().UnmaskedProjects, []string{project}) {
+		t.Fatal("failed to save a project exception", err)
+	}
+	d.maskProjects()
+	tt := ui.NewTester(h.form.Body, 458, 540)
+	if _, ok := tt.Find("每行一项"); ok {
+		t.Fatal("project paths visible without revealing them")
+	}
+	if err := settings.Edit(func(s *settings.Settings) error {
+		s.UnmaskedProjects = nil
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.form.Apply(t.Context()); !errors.Is(err, core.ErrChanged) || len(settings.Load().UnmaskedProjects) != 0 {
+		t.Fatal("stale editor restored a revoked exception", err)
+	}
 }
 
 func TestMaskSettingsForms(t *testing.T) {

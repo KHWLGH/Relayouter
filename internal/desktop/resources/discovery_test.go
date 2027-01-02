@@ -27,7 +27,7 @@ func isolateDiscovery(t *testing.T) {
 
 func TestDiscoveryRequiresScan(t *testing.T) {
 	isolateDiscovery(t)
-	host := &workHost{}
+	host := &resourceDialog{t: t}
 	d := &Library{Host: host}
 	d.Discover()
 	if host.sheet == nil || host.sheet.Submit != "开始扫描" || host.sheet.Apply == nil || host.sheet.Success == nil {

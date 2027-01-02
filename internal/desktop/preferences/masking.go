@@ -2,6 +2,7 @@ package preferences
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/gwmw"
 	"github.com/yetone/magpie/internal/masking"
+	"github.com/yetone/magpie/internal/projectmask"
 	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
@@ -92,6 +94,7 @@ func (d *Editor) MaskSettings(c *ui.Context, v *Configuration) {
 			row("redactPersonal")
 			widgets.LinkRow(c, "个人信息类别", fields["redactKinds"].Value, d.editMaskCategories)
 			d.maskReaderLink(c, false)
+			row("redactModelStrict")
 			widgets.LinkRow(c, "自定义敏感词", fields["redactWords"].Value, func() { d.maskWords(false) })
 			row("redactWordsWhole")
 			row("redactWordsAnyCase")
@@ -100,6 +103,7 @@ func (d *Editor) MaskSettings(c *ui.Context, v *Configuration) {
 			widgets.SectionLabel(c, "处理方式")
 			widgets.LinkRow(c, "按类型处理", fmt.Sprintf("%d 项自定义", v.actionCount), d.editMaskActions)
 			widgets.LinkRow(c, "例外名单", fmt.Sprintf("%d 项，按原文发送", v.allowCount), func() { d.maskWords(true) })
+			widgets.LinkRow(c, "项目脱敏例外", i18n.F("%d 个目录", v.unmaskedCount), d.maskProjects)
 			row("redactShape")
 			row("redactImagesOff")
 			if fields["redactImagesOff"].Inline == true {
@@ -128,16 +132,24 @@ func (d *Editor) maskWords(allow bool) {
 	if allow {
 		title, hint = "例外名单", "每行一个完整值，忽略大小写。个人信息可用 * 通配，密钥和自定义规则需完整匹配。自定义敏感词优先。"
 	}
+	d.maskList(title, hint, func(s *settings.Settings) *[]string {
+		if allow {
+			return &s.RedactAllow
+		}
+		return &s.RedactWords
+	}, nil)
+}
+
+func (d *Editor) maskProjects() {
+	d.maskList("项目脱敏例外", "每行填写一个本机项目目录的绝对路径。来自这些目录及子目录的本机 Agent 请求可能按原文发送，包括密钥和个人信息。强制脱敏规则仍然有效。",
+		func(s *settings.Settings) *[]string { return &s.UnmaskedProjects }, projectmask.Check)
+}
+
+func (d *Editor) maskList(title, hint string, values func(*settings.Settings) *[]string, check func(string) (string, error)) {
 	d.Host.Prepare(title, func(context.Context) (*core.Sheet, error) {
 		s, err := settings.LoadChecked()
 		if err != nil {
 			return nil, err
-		}
-		values := func(s *settings.Settings) *[]string {
-			if allow {
-				return &s.RedactAllow
-			}
-			return &s.RedactWords
 		}
 		old := *values(&s)
 		text := strings.Join(old, "\n")
@@ -160,6 +172,15 @@ func (d *Editor) maskWords(allow bool) {
 			var next []string
 			for line := range strings.SplitSeq(text, "\n") {
 				if word := strings.TrimSpace(line); word != "" {
+					// Validate new folders outside the settings lock. An old
+					// folder may no longer exist but can still be removed.
+					if check != nil && !slices.Contains(old, word) {
+						checked, err := check(word)
+						if err != nil {
+							return "", errors.New("请填写已有本机项目目录的绝对路径，不能使用整个驱动器、用户主目录或其上级目录。")
+						}
+						word = checked
+					}
 					next = append(next, word)
 				}
 			}

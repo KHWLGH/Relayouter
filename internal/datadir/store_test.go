@@ -185,6 +185,8 @@ func TestStorageImport(t *testing.T) {
 	put(t, source, "providers.json", `{"providers":[{"name":"example"}]}`)
 	put(t, source, "icons/vendor.png", "asset")
 	put(t, source, "library/skills/a/SKILL.md", "sample")
+	const page = "artifacts/example/v1/index.html"
+	put(t, source, page, "local page")
 	put(t, source, "usage.jsonl", "{}\n")
 	put(t, source, "plugins.yml", "preset: all\nplugins:\n  - id: otel\n  - id: gateway\n")
 	put(t, source, "plugins.json", `{"plugins":[{"spec":"demo","autoUpdate":"on","options":{"n":1}}]}`)
@@ -199,7 +201,7 @@ func TestStorageImport(t *testing.T) {
 		t.Fatal(err)
 	}
 	n, _ := p.Total()
-	if n != 6+len(modelFiles) || p.Skipped != 2 {
+	if n != 6+len(modelFiles) || p.Skipped != 3 {
 		t.Fatalf("selected=%d skipped=%d groups=%+v", n, p.Skipped, p.Groups)
 	}
 	for i, g := range p.Groups {
@@ -221,6 +223,9 @@ func TestStorageImport(t *testing.T) {
 	to := after.Dir(after.Pending)
 	if after.Active != Shared || after.Pending == "" || contents(t, source, "settings.json") != config {
 		t.Fatal("original changed")
+	}
+	if _, err := os.Stat(filepath.Join(to, "artifacts")); !os.IsNotExist(err) || contents(t, source, page) != "local page" {
+		t.Fatal("import must ignore the old page store and leave the original intact")
 	}
 	for _, name := range append(modelFiles, "providers.json", "icons/vendor.png", "library/skills/a/SKILL.md", "plugins/node_modules/demo/index.js", "relayouter-plugin-permissions.json", "usage.jsonl") {
 		if contents(t, to, name) != contents(t, source, name) {

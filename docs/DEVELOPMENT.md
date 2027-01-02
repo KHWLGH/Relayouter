@@ -15,7 +15,9 @@ go list -m github.com/egoist/mygo github.com/yetone/magpie
 .\dist\Relayouter.exe
 ```
 
-[构建脚本](../build.ps1)通过 [enginebuild](../internal/enginebuild/main.go) 为锁定的 Magpie 生成临时 Go overlay，选择辅助命令和本机管理接口，适配程序名称、隐私与备份行为。脚本还会在 Magpie 写入 `providers.json` 和 `settings.json` 前保留新版配置中的未知字段。首次建立独立目录、[导入配置](MIGRATION.md)或编辑现有配置时请使用脚本生成的程序。直接运行 `go build` 或 `go run` 会跳过这些适配，写回配置时可能丢失未知字段。
+[构建脚本](../build.ps1)通过 [enginebuild](../internal/enginebuild/main.go) 为锁定的 Magpie 生成临时 Go overlay，选择辅助命令和本机管理接口，适配程序名称、隐私与备份行为。脚本还会在 Magpie 写入 `providers.json` 和 `settings.json` 前保留[导入配置](MIGRATION.md)中的未知字段。桌面程序依赖脚本生成的精简网关，直接运行 `go build .` 或 `go run .` 无法生成桌面程序。可用 `go test` 单独测试不依赖构建适配的包。
+
+网关基线固定为 Magpie `v0.1.8292`。构建脚本排除作品运行时和页面同步代码，[精简规则](../internal/enginebuild/trim.go)移除网关路由、后台任务、MCP 服务和内置插件入口。请用 `.\build.ps1 -Task Check` 验证旧同步设置、数据目录和网关接口，用 `.\build.ps1 -Task Smoke` 检查成品。
 
 ### 构建与测试命令
 
@@ -29,7 +31,7 @@ go list -m github.com/egoist/mygo github.com/yetone/magpie
 | `.\build.ps1 -Task NativeTray` | 前台测试真实窗口、托盘面板和 Windows 右键菜单 |
 | `.\build.ps1 -Task Package` | 生成双架构安装器、便携 ZIP 和校验文件 |
 | `.\build.ps1 -Task Release` | 默认任务，包含 Check、打包和本机架构的后台验证 |
-| `.\build.ps1 -Task Licenses` | 依赖或许可变化时更新直接运行 Go 和界面测试使用的[许可快照](../assets/licenses.gz) |
+| `.\build.ps1 -Task Licenses` | 依赖或许可变化时更新独立包测试和界面预览使用的[许可快照](../assets/licenses.gz) |
 | `.\build.ps1 -Task Screenshots` | 生成首页和手册引用的截图 |
 | `.\tools\guide.ps1` | 单独导出带本地图片的双语 Markdown 手册 |
 | `.\tools\benchmark\run.ps1` | 运行 [Quick 桌面与接口测试](../tools/benchmark/README.md)，会打开主窗口 |
@@ -70,7 +72,7 @@ go list -m github.com/egoist/mygo github.com/yetone/magpie
 | [history](../internal/desktop/history) | 会话统计、搜索、阅读、标签、迁移和回收站 |
 | [inspector](../internal/desktop/inspector) | 上下文、调优建议、路由追踪和脱敏记录 |
 | [connections](../internal/desktop/connections) | Agent 接入、供应商、凭据、模型、路由组和网关 |
-| [resources](../internal/desktop/resources) | 资源库、资源编辑和作品 |
+| [resources](../internal/desktop/resources) | 资源库、资源编辑和项目配置迁移 |
 | [preferences](../internal/desktop/preferences) | 设置、权限、插件和备份 |
 | [tray](../internal/desktop/tray) | 托盘中的 Agent、模型与推理强度选择器，复用接入页的模型目录 |
 
@@ -147,7 +149,7 @@ go test -trimpath -tags nogui -timeout 22m -count=1 -run '^TestInstalledLedger$'
 | 用量、额度和请求 | 切换导航，核对总量、明细、模型图表、筛选、翻页和导出 |
 | Agent、供应商和网关 | 使用临时配置及模拟服务验证主模型、子 Agent、路由、密钥权限、端口、限流和预算 |
 | 会话和资源库 | 在隔离目录测试搜索、迁移、回收站、同名冲突、中断恢复及 Windows 目录联接 |
-| 作品、插件和设置 | 用本机模拟服务检查分享与同步，用隐藏 WebView2 检查插件页，按需验证定时备份 |
+| 插件和设置 | 用本机模拟服务检查同步，用隐藏 WebView2 检查插件页，按需验证定时备份 |
 
 ## 维护上游对比
 
