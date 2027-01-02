@@ -208,7 +208,7 @@ func (plan *modelPublication) publish(id string, save func() error) error {
 // SavePicks interprets dropping the last pick as "serve the vendor's
 // list". Here all picks went away at the vendor, so keep Magpie's waiting
 // state. Use the stored record, never the resolved account credentials.
-func saveWaitingPicks(before, next provider.Provider) error {
+func saveWaitingPicks(before, next provider.Provider, editConnection bool) error {
 	stored, err := provider.Stored()
 	if err != nil {
 		return err
@@ -220,6 +220,7 @@ func saveWaitingPicks(before, next provider.Provider) error {
 		if !slices.Equal(row.Models, before.Models) || !slices.Equal(row.Match, before.Match) || !slices.Equal(row.Delisted, before.Delisted) {
 			return core.ErrChanged
 		}
+		original := row
 		row.Models, row.PickedFrom, row.ByHand = nil, nil, nil
 		row.Match, row.Delisted, row.DelistedAt = next.Match, next.Delisted, next.DelistedAt
 		row.NoModels, row.FreeOnly, row.BestInFamily = false, false, false
@@ -229,10 +230,31 @@ func saveWaitingPicks(before, next provider.Provider) error {
 		row.HiddenDrawers, row.HiddenVideomakers = next.HiddenDrawers, next.HiddenVideomakers
 		row.HiddenAPIModels, row.DecisionIDs = next.HiddenAPIModels, next.DecisionIDs
 		_, replaced, err := provider.Restore([]provider.Provider{row})
-		if err == nil && replaced != 1 {
+		if err != nil {
+			return err
+		}
+		if replaced != 1 {
 			return core.ErrChanged
 		}
-		return err
+		if !editConnection {
+			return nil
+		}
+		// Save validates and normalizes the edited connection. It retains
+		// a waiting selection once the previous picks have been set aside.
+		next.PickedFrom = nil
+		if err := provider.Save(next); err != nil {
+			rows, readErr := provider.Stored()
+			for _, current := range rows {
+				// Restore stamps the new edit time itself.
+				row.Edited = current.Edited
+				if current.ID == row.ID && sameProviderForSave(&current, &row) {
+					_, _, undoErr := provider.Restore([]provider.Provider{original})
+					return errors.Join(err, undoErr)
+				}
+			}
+			return errors.Join(err, readErr, core.ErrChanged)
+		}
+		return nil
 	}
 	return core.ErrChanged
 }

@@ -66,8 +66,7 @@ func TestProviderModelPriceUsage(t *testing.T) {
 	}
 	checkCost(record, .7)
 	open := func() *ui.Tester {
-		p := read()
-		d.modelPrice(p, p.filterModels(id, true)[0])
+		mountedModelEditor(&d, read()).editDraftPrice(id)
 		return ui.NewTester(func(c *ui.Context) {
 			c.SetTheme(widgets.WindowTheme)
 			ui.Column(c).Fill().Children(func() { h.sheet.Body(c) })
@@ -188,7 +187,7 @@ func TestProviderModelPriceLayout(t *testing.T) {
 		for _, dark := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%dx%d/dark=%t", size.w, size.h, dark), func(t *testing.T) {
 				widgets.Theme(dark)
-				d.modelPrice(p, p.Models[0])
+				mountedModelEditor(&d, p).editDraftPrice(id)
 				tt := ui.NewTester(func(c *ui.Context) {
 					c.SetTheme(widgets.WindowTheme)
 					ui.Column(c).Width(510).FillHeight().Background(widgets.Paper).PaddingX(26).Font(widgets.Tokens.Font.En).Children(func() {
@@ -201,7 +200,7 @@ func TestProviderModelPriceLayout(t *testing.T) {
 						widgets.Rule(c)
 						widgets.Row(c, 66).Gap(12).Justify(ui.End).Children(func() {
 							widgets.Button(c, "取消", false, func() {})
-							widgets.Button(c, h.sheet.Submit, true, func() {})
+							widgets.Button(c, widgets.Fallback(h.sheet.Submit, "保存"), true, func() {})
 						})
 					})
 				}, size.w, size.h)
@@ -228,7 +227,7 @@ func TestProviderModelPriceLayout(t *testing.T) {
 				tt.Frame()
 				check("阶梯阈值")
 				check("长上下文写入 1 小时单价")
-				if r, ok := tt.Find("保存价格"); !ok || r.Y+r.H > float32(size.h) {
+				if r, ok := tt.Find("保存"); !ok || r.Y+r.H > float32(size.h) {
 					t.Fatal("save was scrolled out of the panel")
 				}
 			})

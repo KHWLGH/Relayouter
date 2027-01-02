@@ -27,7 +27,7 @@ Choose a connection method under **供应商** (Providers). On first launch, **�
 
 ![Shortcuts for adding a provider, signing in, and restoring a backup](screenshots/first-connection.png)
 
-Open **可用模型** (Available models) for the service. If the list is empty, click **拉取模型** (Fetch models). If **模型列表变更** (Model list changes) opens, review the changes and click **应用到草稿** (Apply to draft). Subscriptions and plugins refresh the local cache directly. A dashed outline marks models offered by default. To choose a specific set, click the models you want. Click **保存** (Save) to apply your changes. [More connection options](PROVIDERS.en.md)
+Open **可用模型** (Available models) for the service. If the list is empty, click **拉取模型** (Fetch models). A check mark means the model is enabled. Press `Ctrl+F` to search by name or ID. Click a model to enable or disable it. Relayouter saves ordinary selections automatically. If **模型列表变更** (Model list changes) opens, review the affected models and selection rules before saving. [More connection options](PROVIDERS.en.md)
 
 ## Connect a client
 

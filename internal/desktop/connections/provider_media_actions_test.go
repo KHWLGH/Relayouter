@@ -42,16 +42,15 @@ func TestProviderMediaPurposeDraft(t *testing.T) {
 	if host.sheet != s || !s.Dirty() || e.pending() || settings.Ref().ModelKinds[ref] != "" {
 		t.Fatal("a media edit saved or left its parent before applying")
 	}
-	s.SubmitLocal()
-	if !e.draft.view.media.has(provider.KindVideo, id) || e.draft.view.media.changedListing() || !e.pending() {
-		t.Fatal("pending purpose not reflected in media groups")
-	}
-	copy := e.draft.clone()
+	// A preview on the add form may still lose an ID between pulls.
+	pending := e.draft.clone()
+	pending.view.media.setKind(id, provider.KindVideo)
+	copy := pending.clone()
 	copy.view.media.setKind(id, "")
-	if copy.dirty() || !copy.view.media.has(provider.KindImage, id) || e.draft.view.media.currentKind(id) != provider.KindVideo {
+	if copy.dirty() || !copy.view.media.has(provider.KindImage, id) || pending.view.media.currentKind(id) != provider.KindVideo {
 		t.Fatal("undo mutated the original or lost the original classification")
 	}
-	again, err := e.draft.preview(t.Context(), nil)
+	again, err := pending.preview(t.Context(), nil)
 	if err != nil || !again.view.media.has(provider.KindVideo, id) {
 		t.Fatal("refresh dropped a purpose edit", err)
 	}
@@ -62,17 +61,20 @@ func TestProviderMediaPurposeDraft(t *testing.T) {
 	}
 	staged := mountedModelEditor(d, read())
 	staged.draft = missing
+	staged.creating = newProviderEditor(&provider.Provider{})
+	staged.creating.adding, staged.creating.modelPanel = true, staged.providerModelPanel
+	staged.form = &core.Sheet{}
 	staged.draft.setListing("only")
 	staged.editMedia()
 	tt = modelSheetTester(host.sheet)
 	clickModelControl(t, tt, "模型操作 "+id)
 	clickModelControl(t, tt, "撤销用途修改")
 	host.sheet.SubmitLocal()
-	if missing.view.media.hasKindEdits() || missing.view.listing != "only" || missing.fetched == nil {
+	if staged.draft.view.media.hasKindEdits() || staged.draft.view.listing != "only" || staged.draft.fetched == nil {
 		t.Fatal("undoing a delisted purpose change discarded other draft fields")
 	}
 	set("chat", id)
-	commitDraft(t, e.draft)
+	applyModelSheet(t, s)
 	got := read()
 	if settings.Ref().ModelKinds[ref] != provider.KindVideo || !got.media.has(provider.KindVideo, id) || !got.Allowed["chat"] {
 		t.Fatal("media purpose lost after saving")
@@ -97,6 +99,7 @@ func TestProviderMediaAddPurposeAndDecisions(t *testing.T) {
 	widgets.LoadDesign()
 	e := modelEditFixture(d, ProviderInfo{ID: p.ID})
 	e.creating, e.form = newProviderEditor(&p), &core.Sheet{Title: "添加供应商"}
+	e.creating.modelPanel = e.providerModelPanel
 	if e.mediaCount() != 1 || !e.canEditKind() {
 		t.Fatal("a new provider was missing Decisions or purpose editing")
 	}

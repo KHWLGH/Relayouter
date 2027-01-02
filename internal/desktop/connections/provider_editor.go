@@ -117,6 +117,7 @@ type providerEditor struct {
 	name, id, key     string
 	probeIDs          []string // immutable selection on a protocol-detection request
 	modelPanel        *providerModelPanel
+	preview           connectionModelPreview
 	project, location string
 	workspace         string
 	server            string
@@ -293,7 +294,14 @@ func (v *providerEditor) saveContext(ctx context.Context) error {
 		return err
 	}
 	before := v.before
-	p, err := provider.Find(before.ID)
+	plan := v.preview.plan
+	var p *provider.Provider
+	var err error
+	if plan != nil {
+		p, err = plan.base.currentModels(ctx)
+	} else {
+		p, err = provider.Find(before.ID)
+	}
 	if err != nil {
 		return core.ErrChanged
 	}
@@ -310,13 +318,27 @@ func (v *providerEditor) saveContext(ctx context.Context) error {
 	if p.Account != nil && !sameSubscriptionOptions(p, before) {
 		return core.ErrChanged
 	}
-	if err := v.apply(p); err != nil {
+	next := *p
+	if err := v.apply(&next); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return providerSaveError(provider.Save(*p))
+	if plan == nil {
+		return providerSaveError(provider.Save(next))
+	}
+	if modelTargetDigest(&next) != v.preview.target || !maps.Equal(p.AccountProxies, before.AccountProxies) {
+		return errors.New("连接已改变，请重新拉取模型")
+	}
+	err = plan.commitProvider(ctx, p, &next)
+	if errors.Is(err, core.ErrChanged) {
+		return core.ErrChanged
+	}
+	if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+		return ctx.Err()
+	}
+	return providerSaveError(err)
 }
 
 // Magpie validation can quote a URL, an account, a file path or a server
@@ -460,8 +482,12 @@ func (d *Manager) OpenProviderSettings(id, tab string) {
 	d.OpenProviderField(id, tab, "")
 }
 
+func editorProviderInfo(p *provider.Provider) ProviderInfo {
+	return ProviderInfo{ID: p.ID, Name: p.Shown(), Host: p.Host(), Icon: p.Icon, Keys: p.KeyList(),
+		off: p.Off, addressDigest: addresses(p).digest(), privateHost: containsCredential(p, p.Host())}
+}
+
 func (d *Manager) OpenProviderField(id, tab, field string) {
-	previous := d.modelPanels[id]
 	d.Host.Prepare("编辑配置", func(ctx context.Context) (*core.Sheet, error) {
 		p, err := provider.Find(id)
 		if err != nil || p.ID != id || p.Hidden || p.Forgot {
@@ -470,8 +496,9 @@ func (d *Manager) OpenProviderField(id, tab, field string) {
 		v := newProviderEditor(p)
 		v.tab = tab
 		v.target = fieldTarget{name: field}
-		var preview connectionModelPreview
+		current := editorProviderInfo(p)
 		form := &core.Sheet{Title: "编辑供应商", Width: 580, Back: true, Dirty: v.dirty}
+		form.Apply = func(ctx context.Context) (string, error) { return "", v.saveContext(ctx) }
 		form.Body = func(c *ui.Context) {
 			if p.Account != nil {
 				v.subscriptionFields(c)
@@ -483,16 +510,20 @@ func (d *Manager) OpenProviderField(id, tab, field string) {
 				return
 			}
 			v.basicFields(c, form)
+			if len(current.Keys) == 1 {
+				// Rotation also migrates key-scoped settings and gateway access.
+				// Use the same management action as the key list.
+				k := current.Keys[0]
+				widgets.SheetLink(c, "替换密钥", k.Masked, func() { d.replaceKey(current, k) }).Disabled(form.Working || v.dirty())
+			}
 			d.keysLink(c, v.keysURL())
-			preview.row(c, d, form, v)
+			v.preview.row(c, d, form, v)
 			d.providerDetect(c, form, v)
 			d.providerIconField(c, form, v)
 			v.maskingField(c)
 			widgets.Rule(c)
-			current := ProviderInfo{ID: id, Name: p.Shown(), Host: p.Host(), Icon: p.Icon, Keys: p.KeyList()}
 			widgets.SheetLink(c, "删除供应商", p.Shown(), func() { d.confirmProviderDelete(current) })
 		}
-		preview.bind(d, form, v, previous)
 		return form, ctx.Err()
 	})
 }

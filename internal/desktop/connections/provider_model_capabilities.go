@@ -2,6 +2,7 @@ package connections
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -18,7 +19,9 @@ import (
 type modelCapabilities struct {
 	listed                      []string
 	fast, persistent, responses bool
-	window, output              int
+	window, maxWindow, output   int
+	inputs, outputs             []string
+	images                      string
 	original                    string
 }
 
@@ -27,13 +30,15 @@ func prepareCapabilities(p *provider.Provider, fetched []catalog.Model, rows []p
 	if candidates == nil && p.ID != "" {
 		candidates = p.Available()
 	}
-	byID := make(map[string]catalog.Model, len(candidates))
+	byID := make(map[string]catalog.Model, min(len(rows), len(candidates)))
 	for _, m := range candidates {
 		id := m.ID
 		if fetched != nil && p.ID != "" {
 			id = p.ListedModelID(id)
 		}
-		byID[id] = m
+		if len(rows) != 1 || rows[0].model.ID == id {
+			byID[id] = m
+		}
 	}
 	target := *p
 	if target.ID == "" {
@@ -52,7 +57,14 @@ func prepareCapabilities(p *provider.Provider, fetched []catalog.Model, rows []p
 		m := byID[r.model.ID]
 		m.ID = r.model.ID
 		caps := modelCapabilities{listed: p.ListedEfforts(m), fast: fast, responses: responses,
-			window: m.Context, output: m.Output, original: original[m.ID]}
+			window: m.Context, maxWindow: m.MaxContext, output: m.Output, original: original[m.ID],
+			inputs: provider.InputsOf(m), outputs: m.OutputModalities}
+		switch {
+		case m.ImageInput != nil && !*m.ImageInput:
+			caps.images = "off"
+		case m.ImageInput != nil || m.Images || catalog.SeesImages(m.ID):
+			caps.images = "on"
+		}
 		if responses {
 			if len(m.APIs) != 0 {
 				caps.persistent = slices.Contains(m.APIs, string(provider.Responses))
@@ -65,8 +77,35 @@ func prepareCapabilities(p *provider.Provider, fetched []catalog.Model, rows []p
 	}
 }
 
-func (r *preferenceRow) canEditCapabilities() bool {
-	return r.capabilities.fast || r.saved.fast || r.initial.fast || len(r.capabilities.listed) != 0 || r.saved.levels != "" || r.initial.levels != ""
+func (r *preferenceRow) automaticImages() string {
+	answer := "未知"
+	switch r.capabilities.images {
+	case "on":
+		answer = "支持"
+	case "off":
+		answer = "不支持"
+	}
+	return i18n.T("自动") + " · " + i18n.T(answer)
+}
+
+func modalityNames(kinds []string) string {
+	var names []string
+	for _, kind := range kinds {
+		switch kind {
+		case "text":
+			kind = i18n.T("文本")
+		case "image":
+			kind = i18n.T("图片")
+		case "audio":
+			kind = i18n.T("音频")
+		case "video":
+			kind = i18n.T("视频")
+		case "pdf":
+			kind = "PDF"
+		}
+		names = append(names, kind)
+	}
+	return strings.Join(names, " · ")
 }
 
 func (r *preferenceRow) supportedLevels() []string {
@@ -94,37 +133,58 @@ func (r *preferenceRow) toggleLevel(level string) {
 	if slices.Equal(next, listed) {
 		next = nil
 	}
-	r.value.levels = strings.Join(next, ",")
+	r.setLevels(strings.Join(next, ","))
 }
 
-func (r *preferenceRow) editCapabilities(c *ui.Context, back func()) {
-	widgets.Row(c, 36).Gap(8).Children(func() {
-		widgets.Quick(c, "prev", "返回模型设置", back)
-		widgets.Label(c, "补充模型能力", 14, widgets.Ink).FontWeight(600)
-		widgets.Flex(widgets.RawLabel(c, r.model.ID, 13, widgets.Body)).TruncateMiddle()
+func (r *preferenceRow) setLevels(levels string) {
+	r.value.levels = levels
+	// Like Magpie, supplying levels enables reasoning. Apply that when
+	// editing them so a later explicit choice of Disabled still wins.
+	if levels == "" || levels == r.initial.levels {
+		r.value.off, r.reenabled = r.value.off || r.reenabled, false
+	} else if r.value.off {
+		r.value.off, r.reenabled = false, true
+	}
+}
+
+func (r *preferenceRow) editCapabilities(c *ui.Context) {
+	caps := r.capabilities
+	if caps.maxWindow > 0 && caps.maxWindow != caps.window {
+		widgets.RawKeyValue(c, i18n.T("最大上下文"), strconv.Itoa(caps.maxWindow))
+	}
+	// Follow Magpie's model list, including the pending image override.
+	entry := provider.Entry{Inputs: caps.inputs, Outputs: caps.outputs}
+	if images := widgets.Fallback(r.value.images, caps.images); images != "" {
+		entry.Images = images == "on"
+		entry.ImageInput = &entry.Images
+	}
+	in, out := entry.Modalities()
+	if len(in) > 0 {
+		widgets.RawKeyValue(c, i18n.T("输入模态"), modalityNames(in))
+	}
+	if len(out) > 0 {
+		widgets.RawKeyValue(c, i18n.T("输出模态"), modalityNames(out))
+	}
+	widgets.Row(c, 38).Gap(6).Children(func() {
+		widgets.Flex(widgets.Label(c, "支持的推理等级", 13, widgets.Ink))
+		widgets.Button(c, "沿用供应商列表", false, func() { r.setLevels("") }).Disabled(r.value.levels == "")
 	})
-	widgets.Rule(c)
-	if len(r.capabilities.listed) != 0 || r.saved.levels != "" || r.initial.levels != "" {
-		widgets.Row(c, 38).Children(func() {
-			widgets.Label(c, "推理等级", 13, widgets.Ink)
-			ui.Spacer(c)
-			widgets.Button(c, "沿用供应商列表", false, func() { r.value.levels = "" }).Disabled(r.value.levels == "")
+	on := caps.listed
+	if r.value.levels != "" {
+		on = strings.Split(r.value.levels, ",")
+	} else if len(on) == 0 {
+		providerHint(c, "模型列表未声明推理等级，可按上游支持的等级自选。")
+	}
+	for chunk := range slices.Chunk(r.supportedLevels(), 4) {
+		widgets.Row(c, 32).Gap(6).Children(func() {
+			for _, level := range chunk {
+				selected := slices.Contains(on, level)
+				ui.Checkbox(c.Key(level), &selected, i18n.T(effortNames[level])).WidthPercent(23).Label(i18n.T("推理等级") + " " + level).OnChange(func() { r.toggleLevel(level) })
+			}
 		})
-		on := r.capabilities.listed
-		if r.value.levels != "" {
-			on = strings.Split(r.value.levels, ",")
-		}
-		for chunk := range slices.Chunk(r.supportedLevels(), 4) {
-			widgets.Row(c, 32).Gap(6).Children(func() {
-				for _, level := range chunk {
-					selected := slices.Contains(on, level)
-					ui.Checkbox(c.Key(level), &selected, i18n.T(effortNames[level])).WidthPercent(23).Label(i18n.T("推理等级") + " " + level).OnChange(func() { r.toggleLevel(level) })
-				}
-			})
-		}
-		if r.saved.off && r.saved.levels != r.value.levels && r.value.levels != "" {
-			widgets.Paragraph(c, "保存自定义等级后将重新启用推理。")
-		}
+	}
+	if r.reenabled {
+		widgets.Paragraph(c, "保存自定义等级后将重新启用推理。")
 	}
 	if r.capabilities.fast || r.saved.fast || r.initial.fast {
 		ui.Checkbox(c, &r.value.fast, i18n.T("支持快速模式")).Label(i18n.T("支持快速模式")).Height(34).Disabled(!r.capabilities.fast && !r.value.fast)

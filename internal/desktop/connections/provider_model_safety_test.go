@@ -34,7 +34,11 @@ func TestProviderDraftRememberAfterAdd(t *testing.T) {
 	commitDraft(t, d)
 	for _, id := range []string{"new1", "new2"} {
 		d = newProviderModelDraft(read())
-		d.mode("listed")
+		if d.view.Mode != "listed" {
+			d.mode("listed")
+			commitDraft(t, d)
+			d = newProviderModelDraft(read())
+		}
 		if err := d.addInput(id); err != nil {
 			t.Fatal(err)
 		}
@@ -45,13 +49,10 @@ func TestProviderDraftRememberAfterAdd(t *testing.T) {
 		}
 	}
 	d = newProviderModelDraft(read())
-	for _, id := range []string{"new1", "manual", "new2"} {
-		d.restorePrevious()
-		if !d.view.Allowed[id] || id == "manual" && !slices.Equal(d.view.patterns, []string{"never-*"}) {
-			t.Fatal(id, d.view.picks, d.view.patterns)
-		}
+	prev := d.selection.Previous
+	if prev == nil || !slices.Contains(prev.Picks, "new1") || prev.Previous == nil || !slices.Contains(prev.Previous.Picks, "manual") || !slices.Equal(prev.Previous.Rules, []string{"never-*"}) {
+		t.Fatal("legacy selection lost")
 	}
-	commitDraft(t, d)
 	v := newProviderEditor(&provider.Provider{})
 	v.adding, v.id, v.name, v.key = true, "from-input", "Example", "example-key"
 	v.field("chat").text = "http://127.0.0.1:1/v1"
@@ -118,7 +119,7 @@ func TestProviderDraftRefreshExclusions(t *testing.T) {
 	}
 	d.toggle([]string{"new-a"}, false)
 	again, err := d.preview(t.Context(), nil)
-	if err != nil || again.view.Allowed["new-a"] || !again.view.Allowed["new-b"] || !again.view.fresh["new-a"] || again.view.fresh["new-b"] {
+	if err != nil || again.view.Allowed["new-a"] || !again.view.Allowed["new-b"] {
 		t.Fatal("repeat lost manual exclusion", err)
 	}
 	set("old", "other", "new-a")
@@ -127,7 +128,7 @@ func TestProviderDraftRefreshExclusions(t *testing.T) {
 		t.Fatal(err)
 	}
 	commitDraft(t, last)
-	if got := read(); got.fresh["new-a"] || got.Allowed["new-a"] || got.Allowed["new-b"] || got.away["new-b"] || !got.Allowed["old"] {
+	if got := read(); !got.fresh["new-a"] || got.Allowed["new-a"] || got.Allowed["new-b"] || got.away["new-b"] || !got.Allowed["old"] {
 		t.Fatal(got.picks, got.away)
 	}
 }
@@ -168,34 +169,32 @@ func TestProviderDraftSingleModelOptions(t *testing.T) {
 	e := modelEditor{Manager: &d, providerModelPanel: d.modelPanel(p), info: p}
 	e.draftOption("alpha", "模型备注", parameterEditor("模型备注"))
 	changeModelField(t, modelSheetTester(h.sheet), "编辑模型备注", "draft note")
-	h.sheet.SubmitLocal()
+	applyModelSheet(t, h.sheet)
+	e = mountedModelEditor(&d, read())
 	e.editDraftLimit("alpha", false)
 	changeModelField(t, modelSheetTester(h.sheet), "上下文窗口 alpha", "128k")
-	h.sheet.SubmitLocal()
+	applyModelSheet(t, h.sheet)
+	e = mountedModelEditor(&d, read())
 	e.quickOption("alpha", "模型 API 协议", string(provider.Responses))
 	h.sheet.Opened()
+	e = mountedModelEditor(&d, read())
 	e.quickOption("alpha", "图片输入", "on")
 	h.sheet.Opened()
+	e = mountedModelEditor(&d, read())
 	e.editDraftProxy("alpha")
-	if h.sheet.SubmitLocal == nil || h.sheet.Apply != nil {
-		t.Fatal("proxy not staged")
+	if h.sheet.SubmitLocal != nil || h.sheet.Apply == nil {
+		t.Fatal("proxy requires a second save")
 	}
-	if read().contexts["alpha"] != 0 || provider.ModelNote(p.ID, "alpha") != "" {
-		t.Fatal("staging wrote provider")
-	}
-	commitDraft(t, e.draft)
 	p = read()
 	if settings.Ref().ModelAPIs[p.ID+"/alpha"] != string(provider.Responses) || !settings.Ref().ModelImages[p.ID+"/alpha"] || p.contexts["alpha"] < 128000 || provider.ModelNote(p.ID, "alpha") != "draft note" {
-		t.Fatal("combined save", p.contexts, provider.ModelNote(p.ID, "alpha"), e.draft.view.preferences["alpha"].after.window)
+		t.Fatal("single saves lost sibling changes", p.contexts, provider.ModelNote(p.ID, "alpha"))
 	}
-	e = modelEditor{Manager: &d, providerModelPanel: &providerModelPanel{draft: newProviderModelDraft(p)}, info: p}
-	d.modelPanels[p.ID] = e.providerModelPanel
+	e = mountedModelEditor(&d, p)
 	e.resetDraftOptions("alpha")
-	h.sheet.SubmitLocal()
 	if read().contexts["alpha"] == 0 {
-		t.Fatal("reset was not staged")
+		t.Fatal("reset changed the provider before confirmation")
 	}
-	commitDraft(t, e.draft)
+	applyModelSheet(t, h.sheet)
 	if p = read(); p.contexts["alpha"] != 0 || provider.ModelNote(p.ID, "alpha") != "" || !p.Allowed["alpha"] || !p.Allowed["beta"] {
 		t.Fatal("reset damaged selection or left overrides")
 	}
@@ -220,14 +219,13 @@ func TestProviderDraftNestedOptions(t *testing.T) {
 	}
 	changeModelField(t, modelSheetTester(h.sheet), "编辑模型备注", "nested")
 	h.sheet.SubmitLocal()
-	if h.sheet != sheet || e.draft.dirty() {
+	if h.sheet != sheet || e.draft.dirty() || provider.ModelNote(p.ID, "alpha") != "" {
 		t.Fatal("child bypassed the parent")
 	}
-	sheet.SubmitLocal()
-	if got := e.draft.view.preferences["alpha"].after; got.name != "display" || got.note != "nested" {
+	applyModelSheet(t, sheet)
+	if got := readOverrides(settings.Ref(), p.ID+"/alpha"); got.name != "display" || got.note != "nested" {
 		t.Fatal("lost sibling edits", got.name, got.note)
 	}
-	commitDraft(t, e.draft)
 }
 
 func TestProviderDraftLateEditGuard(t *testing.T) {
@@ -261,13 +259,9 @@ func TestProviderDraftLateEditGuard(t *testing.T) {
 	}
 }
 
-func TestProviderDraftReconcile(t *testing.T) {
-	read, set := seedDraftList(t, []string{"a"}, nil, "a", "b")
-	set("a", "b", "new")
-	d, err := newProviderModelDraft(read()).preview(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestProviderConcurrentOverrideIsRejected(t *testing.T) {
+	read, _ := seedDraftList(t, []string{"a"}, nil, "a", "b")
+	d := newProviderModelDraft(read())
 	rows := preferenceRows(d.view, settings.Ref(), "a")
 	rows[0].value.name = "draft"
 	rows[0].value.note = "unrelated"
@@ -275,16 +269,8 @@ func TestProviderDraftReconcile(t *testing.T) {
 	if err := provider.SetModelName(d.base.ID+"/a", "external"); err != nil {
 		t.Fatal(err)
 	}
-	next, affected, err := d.reviewOptions(t.Context())
-	if err != nil || len(affected) != 1 || affected[0].id != "a" || !slices.Equal(affected[0].conflicts, []string{"模型别名"}) || d.view.preferences["a"].after.name != "draft" {
-		t.Fatal(err, affected)
-	}
-	if next.view.preferences["a"].after.name != "external" || next.view.preferences["a"].after.note != "unrelated" || read().modelState.vendor["new"] {
-		t.Fatal("review wrote or lost draft")
-	}
-	commitDraft(t, next)
-	if provider.ModelNote(d.base.ID, "a") != "unrelated" || settings.Ref().ModelNames[d.base.ID+"/a"] != "external" || !read().modelState.vendor["new"] {
-		t.Fatal("lost concurrent edit")
+	if err := d.save(t.Context()); !errors.Is(err, core.ErrChanged) || provider.ModelNote(d.base.ID, "a") != "" || settings.Ref().ModelNames[d.base.ID+"/a"] != "external" {
+		t.Fatal("overwrote concurrent change or saved a partial edit", err)
 	}
 }
 
@@ -309,23 +295,5 @@ func TestProviderDraftRefreshCatalogRevision(t *testing.T) {
 	after, err := liveBytes(p.ID)
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatal("overwrote external refresh", err)
-	}
-}
-
-func TestProviderDraftReviewFields(t *testing.T) {
-	// Conflicts are grouped by editor, without exposing a request credential.
-	change := preferenceChange{before: modelOverrides{price: "base"}, after: modelOverrides{
-		headers: "draft-secret", price: "draft", name: "same", output: 8192, levels: "low,high", note: "mine",
-	}}
-	saved := modelOverrides{headers: "saved-secret", price: "published", name: "same", output: 4096, off: true, window: 65536}
-	var review modelOptionReview
-	updated := change.reconcile(saved, &review)
-	if !slices.Equal(review.conflicts, []string{"推理等级", "模型请求头", "单模型价格", "最大输出"}) {
-		t.Fatal(review.conflicts)
-	}
-	want := saved
-	want.note = "mine"
-	if updated.before != saved || updated.after != want {
-		t.Fatal("review lost saved fields or an unrelated draft change")
 	}
 }

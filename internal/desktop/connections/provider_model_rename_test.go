@@ -321,13 +321,19 @@ func TestModelIDMoveRestoreFromReset(t *testing.T) {
 	h := &providerEditorHost{t: t}
 	d := &Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}
 	e := mountedModelEditor(d, read())
-	e.input = "pending"
-	e.resetDraftOptions("alias")
+	e.editModelPreferences("alias")
+	parent := h.sheet
+	tt := modelSheetTester(parent)
+	tt.SetSize(720, 1120)
+	tt.Frame()
+	changeModelField(t, tt, "模型别名 alias", "pending")
+	clickModelControl(t, tt, "重置单模型设置")
 	if !modelSheetTester(h.sheet).HasText("请先保存或取消模型修改，再单独恢复原始 ID。") {
 		t.Fatal("missing pending edit warning")
 	}
-	e.input = ""
-	e.resetDraftOptions("alias")
+	h.PromptSheet(parent)
+	clickModelControl(t, tt, "撤销模型设置 alias")
+	clickModelControl(t, tt, "重置单模型设置")
 	clickModelControl(t, modelSheetTester(h.sheet), "单独恢复原始 ID")
 	if h.sheet.Title != "模型 ID 映射" || !h.sheet.Dirty() {
 		t.Fatal("expected an independent confirmation")

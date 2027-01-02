@@ -1519,27 +1519,19 @@ func TestCommandCatalog(t *testing.T) {
 	}
 }
 
-func TestProviderModelDraftQuit(t *testing.T) {
+func TestProviderModelQuit(t *testing.T) {
 	widgets.LoadDesign()
 	d := fixture()
 	d.Section, d.ProviderTab = "03-Providers", "可用模型"
 	tt := ui.NewTester(d.view, 840, defaultHeight)
-	clickOn(t, tt, "提供 "+d.Providers.Data.Sources["openai"].Models[0].ID)
+	clickOn(t, tt, "模型 ID")
+	tt.Type("not-submitted")
 	clickOn(t, tt, "网关")
-	if !d.PendingProviderModels() || !d.deferQuit() || d.discard != leaveApp {
-		t.Fatal("leaving supplier lost draft or did not guard exit")
+	if d.deferQuit() || d.discard != 0 {
+		t.Fatal("unsubmitted model input created a quit prompt")
 	}
-	tt.Frame()
-	if !tt.HasText("放弃修改并退出 Relayouter？") {
-		t.Fatal("no quit warning")
-	}
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
-	if !d.PendingProviderModels() || d.discard != 0 {
-		t.Fatal("cancelling quit dropped draft")
-	}
-	d.DiscardProviderModels()
-	if d.deferQuit() {
-		t.Fatal("discarded draft still blocks quit")
+	d.Saving = true
+	if !d.deferQuit() || !d.quitAfterSave || d.discard != 0 {
+		t.Fatal("did not wait for the model write")
 	}
 }

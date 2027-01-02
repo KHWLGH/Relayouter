@@ -2,10 +2,5 @@
   "另有 %d 个": ["and %d more","另有 %d 個","ほか %d 件","und %d weitere","외 %d개"],
   "新增 %d 个模型": ["%d new models","新增 %d 個模型","モデルが %d 件増えました","%d neue Modelle","모델 %d개 추가됨"],
   "减少 %d 个模型": ["%d fewer models","減少 %d 個模型","モデルが %d 件減りました","%d Modelle weniger","모델 %d개 감소"],
-  "与上次相同": ["Same as last time","與上次相同","前回と同じです","Wie beim letzten Mal","이전과 동일"],
-  "连接已保存，自选和设置草稿已保留。请重新拉取新连接的模型。": ["Connection saved. Your model picks and settings are still in the draft. Fetch models for the new connection.","連線已儲存，自選和設定草稿已保留。請重新擷取新連線的模型。","接続を保存しました。選択したモデルと設定の下書きは保持されています。新しい接続でモデルを再取得してください。","Verbindung gespeichert. Die Modellauswahl und Einstellungen bleiben im Entwurf. Rufen Sie die Modelle für die neue Verbindung ab.","연결을 저장했습니다. 선택한 모델과 설정 초안은 유지됩니다. 새 연결의 모델을 다시 불러오세요."],
-  "删除后，这家供应商未保存的模型草稿也会丢失。": ["Deleting this provider also discards its unsaved model draft.","刪除後，這家供應商未儲存的模型草稿也會遺失。","このプロバイダーを削除すると、未保存のモデルの下書きも失われます。","Beim Löschen dieses Anbieters geht auch der ungespeicherte Modellentwurf verloren.","이 공급자를 삭제하면 저장하지 않은 모델 초안도 사라집니다."],
-  "隐藏后，可重新显示供应商继续编辑，退出应用前请保存草稿。": ["You can show this provider again to keep editing. Save the draft before quitting the app.","隱藏後，可重新顯示供應商繼續編輯，結束應用程式前請儲存草稿。","再表示すると編集を続けられます。アプリの終了前に下書きを保存してください。","Blenden Sie den Anbieter wieder ein, um weiterzuarbeiten. Speichern Sie den Entwurf vor dem Beenden der App.","공급자를 다시 표시하면 편집을 계속할 수 있습니다. 앱을 종료하기 전에 초안을 저장하세요."],
-  "返回模型草稿": ["Back to model draft","返回模型草稿","モデルの下書きに戻る","Zurück zum Modellentwurf","모델 초안으로 돌아가기"],
-  "已删除供应商": ["Provider deleted","已刪除供應商","プロバイダーを削除しました","Anbieter gelöscht","공급자 삭제됨"]
+  "与上次相同": ["Same as last time","與上次相同","前回と同じです","Wie beim letzten Mal","이전과 동일"]
 }

@@ -78,7 +78,6 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 	hidden, kept := provider.AgentsOff(), provider.GroupKept()
 	out.memberGroups = provider.MemberGroups()
 	visibility := agentModelFilters(cfg)
-	seen, first := readSeen(), seenModels{}
 	for _, p := range provider.All() {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -106,7 +105,6 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 			info.keyLimits, info.budgetCount = p.KeySpendCaps, len(p.BudgetsOn())
 		}
 		info.readModels(&p, cfg, provider.KeptListing(p))
-		info.readSeenModels(&p, seen, first)
 		info.globalHidden, info.keptBy = hidden, kept
 		info.hiddenBy = visibility.hiddenBy(info)
 		status := "可用"
@@ -153,7 +151,6 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 		}
 		out.GroupItems = append(out.GroupItems, widgets.Item{ID: g.ID, Name: widgets.Fallback(g.Name, g.ID), Note: i18n.F("%d 个成员，%s", len(g.Members), i18n.T(note))})
 	}
-	first.save(true)
 	return out, nil
 }
 
@@ -203,8 +200,8 @@ func (d *Manager) selectAccount(id, user string) {
 
 func (d *Manager) resetProviderDetail(id string) {
 	d.detailProvider = id
+	d.activeModels = nil
 	d.modelQuery, d.mediaQuery, d.accountQuery, d.accountJump = "", "", "", ""
-
 	d.focusModels = false
 }
 
@@ -239,16 +236,7 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 			d.lastProviderSearch, d.filteredCatalog = query, cat
 			d.filteredProviders = cat.filterProviders(query)
 		}
-		items := d.filteredProviders
-		if d.PendingProviderModels() {
-			items = slices.Clone(items)
-			for i := range items {
-				if p := d.modelPanels[items[i].ID]; p != nil && p.pending() {
-					items[i].Note = i18n.T("未保存") + "  " + items[i].Note
-				}
-			}
-		}
-		return items
+		return d.filteredProviders
 	}, nil, func(id string) {
 		p, ok := cat.Sources[id]
 		if !ok {
@@ -273,6 +261,11 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 		if p.login != "" {
 			credentials = "订阅账号"
 		}
+		counts := &p
+		if panel := d.activeModels; panel != nil && panel.writing != nil && panel.draft.base.ID == p.ID {
+			counts = &panel.draft.view
+		}
+		modelCount := i18n.F("已启用 %d / %d", len(counts.Models), len(counts.AllModels))
 		if d.DetailWidth() >= parallelModelsWidth && !d.modelsExpanded {
 			widgets.Rule(c)
 			widgets.Flex(ui.Row(c)).FillWidth().MinHeight(0).AlignItems(ui.Stretch).Gap(16).Children(func() {
@@ -290,14 +283,7 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 				widgets.Flex(ui.Column(c)).Children(func() {
 					widgets.Row(c, 39).Gap(7).Children(func() {
 						widgets.Icon(c, "model", 16, widgets.Ink)
-						widgets.Heading(c, "可用模型")
-						panel := d.modelPanel(p)
-						if d.focusModels {
-							panel.list.filter = ""
-						}
-						if d.modelQuery != "" || panel.list.filter != "" {
-							widgets.Label(c, i18n.F("匹配 %d 个", len(panel.list.rows(panel.draft.view, d.modelQuery))), 13, widgets.Body)
-						}
+						widgets.RawTip(c, widgets.Heading(c, "可用模型"), modelCount)
 						ui.Spacer(c)
 						widgets.Quick(c, "collapse", "展开模型列表", func() { d.modelsExpanded = true; d.ProviderTab = "可用模型" })
 					})
@@ -310,7 +296,13 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 		models := d.ProviderTab == "可用模型"
 		widgets.Row(c, 35).Gap(6).Children(func() {
 			providerTab(c, credentials, !models, func() { d.ProviderTab = "" })
-			providerTab(c, "可用模型", models, func() { d.ProviderTab = "可用模型" })
+			tab := providerTab(c, "可用模型", models, func() {
+				if !models && d.activeModels != nil {
+					d.activeModels.chips.pinned = nil
+				}
+				d.ProviderTab = "可用模型"
+			})
+			widgets.RawTip(c, tab, modelCount)
 			ui.Spacer(c)
 			d.providerRequests(c, p)
 			if d.DetailWidth() >= parallelModelsWidth {
@@ -326,8 +318,8 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 	})
 }
 
-func providerTab(c *ui.Context, name string, active bool, choose func()) {
-	widgets.TextAction(c, name, choose).Height(32).Children(func() {
+func providerTab(c *ui.Context, name string, active bool, choose func()) ui.Element {
+	return widgets.TextAction(c, name, choose).Height(32).Children(func() {
 		if active {
 			widgets.Label(c, name, 14, widgets.Ink).FontWeight(680)
 			ui.Box(c).Absolute().Left(7).Right(7).Bottom(-3).Height(2).Background(widgets.Ink)
@@ -338,23 +330,11 @@ func providerTab(c *ui.Context, name string, active bool, choose func()) {
 }
 
 func (d *Manager) providerRequests(c *ui.Context, p ProviderInfo) {
-	panel := d.modelPanels[p.ID]
-	useDraft := panel != nil && panel.pending()
-	test := func() {
-		if useDraft {
-			e := modelEditor{Manager: d, providerModelPanel: panel, info: p}
-			e.testDraft("")
-			return
-		}
-		d.testProviderModels(p, nil)
-	}
+	test := func() { d.testProviderModels(p, nil) }
 	requests := func() {
 		d.Host.Requests(stats.Query{Period: d.Query.Period, Provider: p.ID})
 	}
 	models := p.Models
-	if useDraft {
-		models = panel.draft.view.Models
-	}
 	disabled := d.Saving || d.Providers.Busy || !p.Ready || len(models) == 0
 	width := d.credentialWidth()
 	widgets.Tip(c, widgets.TextAction(c, "测试模型", test).Height(28).Gap(5), "选择模型和密钥发送测试请求").Disabled(disabled).Children(func() {

@@ -39,7 +39,7 @@ type mediaSheet struct {
 func (e modelEditor) editMedia() { e.editMediaQuery("") }
 
 func (e modelEditor) editMediaQuery(query string) {
-	draft, revision := e.draft, e.draft.revision
+	draft := e.draft
 	v := mediaSheet{providerMedia: draft.view.media.clone(), editor: e, query: query}
 	if e.creating != nil && draft.fetched == nil && len(v.groups[gateway.KindDecision]) == 0 {
 		// The built-in Decisions endpoint works even before the first fetch.
@@ -48,7 +48,7 @@ func (e modelEditor) editMediaQuery(query string) {
 			v.regroup()
 		}
 	}
-	s := &core.Sheet{Title: "非聊天模型", Width: 580, Submit: "应用到草稿", Back: true, Transient: true}
+	s := &core.Sheet{Title: "非聊天模型", Width: 580, Back: true}
 	v.sheet = s
 	s.Dirty = func() bool { return strings.TrimSpace(v.input) != "" || !v.sameEdits(draft.view.media) }
 	s.Validate = func() string {
@@ -68,7 +68,7 @@ func (e modelEditor) editMediaQuery(query string) {
 		})
 		providerHint(c, "取消勾选后，模型将从对应的选择列表中隐藏。")
 		width, height := c.Size()
-		if !e.DisabledPages.Groups && (e.creating != nil || e.pending() || s.Dirty()) {
+		if !e.DisabledPages.Groups && (e.creating != nil || s.Dirty()) {
 			providerHint(c, "请先保存供应商和模型修改，再添加到路由组。")
 			height -= 32
 		}
@@ -97,21 +97,13 @@ func (e modelEditor) editMediaQuery(query string) {
 			})
 		}).FillWidth().PaddingRight(widgets.ScrollGutter).MarginTop(6).Height(min(float32(len(v.lines)*34), max(120, height-250)))
 	}
-	s.SubmitLocal = func() {
-		if s.Problem() != "" {
-			return
-		}
-		if draft != e.draft || revision != draft.revision ||
-			e.form == nil && e.modelPanels[e.info.ID] != e.providerModelPanel {
-			s.Issue = core.ErrChanged.Error()
-			return
-		}
+	e.applyModelSheet(s, func(next *providerModelDraft) error {
 		if s.Dirty() {
-			draft.view.media = v.providerMedia.clone()
-			draft.revision++
+			next.view.media = v.providerMedia.clone()
+			next.revision++
 		}
-		e.Host.PromptSheet(e.form)
-	}
+		return nil
+	})
 	e.Host.PromptSheet(s)
 }
 
@@ -240,7 +232,7 @@ func (v *mediaSheet) chip(c *ui.Context, key mediaKey, chip mediaChip, kind stri
 			// sheet or provider draft intact until the model is published.
 			menu.Submenu(i18n.T("添加到路由组"), func(groups *ui.Menu) {
 				e.modelGroupMenu(groups, e.info.ID+"/"+key.id)
-			}).Disabled(e.busy || e.pending() || v.sheet.Dirty() || !on)
+			}).Disabled(e.busy || v.sheet.Dirty() || !on)
 		}
 		if v.marksKinds && mediaOutput(kind) && menu.Item(i18n.T("模型用途")).Chosen() {
 			v.editor.kindSheet(key.id, v.currentKind(key.id), v.sheet, func(next string) error {

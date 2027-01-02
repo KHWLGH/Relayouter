@@ -1,7 +1,6 @@
 package connections
 
 import (
-	"context"
 	"errors"
 	"strconv"
 	"strings"
@@ -16,88 +15,55 @@ import (
 
 type draftOptionBuilder func(*provider.Provider, *settings.Settings, *preferenceRow) (*core.Sheet, func() error, error)
 
-// All single-model sheets share the same parent draft, including Add
-// Provider. Opening a second option must preserve the first option's
-// original baseline for conflict detection and for Undo.
+// An option opened from Model Settings edits its row there. A standalone
+// option saves immediately, unless the provider has yet to be created.
 func (e modelEditor) draftOption(id, title string, build draftOptionBuilder) {
-	draft, rev := e.draft, e.draft.revision
-	view := draft.view
-	var proposed *provider.Provider
-	if e.creating != nil {
-		p, err := e.creating.proposedProvider(false)
-		if err != nil {
-			e.issue(err)
-			return
-		}
-		p.ID = ""
-		proposed = &p
-	}
-	e.Host.Prepare(title, func(ctx context.Context) (*core.Sheet, error) {
-		live, cfg := proposed, &settings.Settings{}
-		if live == nil {
-			var err error
-			if live, err = draft.base.currentModels(ctx); err != nil {
-				return nil, err
-			}
-			if cfg, err = settings.RefChecked(); err != nil {
-				return nil, err
-			}
-		}
-		rows := preferenceRows(view, cfg, id)
-		if e.optionRow != nil && e.optionRow.model.ID == id {
-			rows = []preferenceRow{*e.optionRow}
-			rows[0].initial = rows[0].value
-		}
+	e.preparePreferences(id, title, func(live *provider.Provider, cfg *settings.Settings, rows []preferenceRow) (*core.Sheet, error) {
 		if id == "" || len(rows) != 1 {
 			return nil, core.ErrChanged
 		}
-		prepareCapabilities(live, draft.fetched, rows)
 		s, apply, err := build(live, cfg, &rows[0])
 		if err != nil {
 			return nil, err
 		}
-		s.Back, s.Transient = true, true
+		s.Back = true
 		if apply == nil {
-			return s, ctx.Err()
+			return s, nil
 		}
-		s.Submit = "应用到草稿"
-		s.SubmitLocal = func() {
-			if e.draft != draft || draft.revision != rev ||
-				e.form == nil && e.modelPanels[e.info.ID] != e.providerModelPanel ||
-				e.creating != nil && e.creating.modelPanel != e.providerModelPanel {
-				s.Issue = core.ErrChanged.Error()
-				return
-			}
-			if s.Validate != nil {
-				if issue := s.Validate(); issue != "" {
-					s.Issue = issue
-					return
-				}
-			}
-			if err := apply(); err != nil {
-				s.Issue = core.ErrorText(err)
-				return
-			}
-			if e.optionRow != nil {
+		if e.optionRow != nil {
+			s.Submit, s.Transient = "完成", true
+			s.SubmitLocal = func() {
 				if e.optionRow.value != rows[0].initial {
 					s.Issue = core.ErrChanged.Error()
 					return
 				}
+				if s.Issue = s.Problem(); s.Issue != "" {
+					return
+				}
+				if err := apply(); err != nil {
+					s.Issue = core.ErrorText(err)
+					return
+				}
 				e.optionRow.value = rows[0].value
 				e.optionRow.limits = rows[0].limits
+				e.optionRow.reenabled = rows[0].reenabled
 				e.Host.PromptSheet(e.optionParent)
-				return
 			}
-			if rows[0].initial != rows[0].value {
-				draft.stagePreferences(rows)
-			}
-			e.Host.PromptSheet(e.form)
+			return s, nil
 		}
-		// A menu choice has already supplied the value.
+		change := func(next *providerModelDraft) error {
+			if err := apply(); err != nil {
+				return err
+			}
+			next.stagePreferences(rows)
+			return nil
+		}
 		if s.Body == nil && s.FullBody == nil {
-			s.Opened = s.SubmitLocal
+			e.applyModelShortcut(s, change)
+		} else {
+			e.applyModelSheet(s, change)
 		}
-		return s, ctx.Err()
+		return s, nil
 	})
 }
 
@@ -208,9 +174,9 @@ func (e modelEditor) resetDraftOptions(id string) {
 		}
 		return &core.Sheet{Title: title, Body: func(c *ui.Context) {
 			widgets.RawKeyValue(c, i18n.T("模型"), id)
-			widgets.Paragraph(c, "清除该模型的别名、协议、能力、关联、推理、上下文和输出上限、价格、代理和请求参数。保留模型 ID 映射、用途和勾选状态。保存前可以撤销。")
+			widgets.Paragraph(c, "清除该模型的别名、协议、能力、关联、推理、上下文和输出上限、价格、代理和请求参数。保留模型 ID 映射、用途和勾选状态。")
 			if original != "" {
-				pending := e.pending() || e.optionParent != nil && e.optionParent.Dirty != nil && e.optionParent.Dirty()
+				pending := e.optionParent != nil && e.optionParent.Dirty != nil && e.optionParent.Dirty()
 				if pending {
 					widgets.Paragraph(c, "请先保存或取消模型修改，再单独恢复原始 ID。")
 				} else {
@@ -223,6 +189,7 @@ func (e modelEditor) resetDraftOptions(id string) {
 		}}, func() error {
 			row.value = modelOverrides{}
 			row.limits = [2]modelLimitInput{}
+			row.reenabled = false
 			return nil
 		}, nil
 	})

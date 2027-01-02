@@ -18,48 +18,43 @@ func (e modelEditor) batchMenu(menu *ui.Menu, shown []widgets.Item) {
 	p := e.draft.view
 	batch := p.modelBatch(shown)
 	scope := "全部"
-	if *e.search != "" || e.list.filter != "" {
+	if *e.search != "" || e.list.filter != "" || len(shown) != len(p.AllModels) {
 		scope = "筛选结果"
 	}
 	if menu.Item(i18n.F("启用%s (%d)", i18n.T(scope), len(batch.enable))).Disabled(len(batch.enable) == 0).Chosen() {
-		e.chips.revealed = true
-		e.draft.toggle(batch.enable, true)
+		e.toggleModels(batch.enable, true)
 	}
 	if menu.Item(i18n.F("停用%s (%d)", i18n.T(scope), len(batch.disable))).Disabled(len(batch.disable) == 0).Chosen() {
-		e.draft.toggle(batch.disable, false)
+		e.toggleModels(batch.disable, false)
 	}
-	if len(e.tests) > 0 {
-		failed := e.failedPicks()
-		if menu.Item(i18n.T("只选可用")).Disabled(len(failed) == 0).Chosen() {
-			e.draft.toggle(failed, false)
-		}
-		if menu.Item(i18n.T("清除测试结果")).Chosen() {
-			e.tests = nil
-		}
+	if len(e.tests) > 0 && menu.Item(i18n.T("清除测试结果")).Chosen() {
+		e.tests = nil
 	}
-	if e.draft.selection.Previous != nil && menu.Item(i18n.T("切换到上次自选")).Chosen() {
-		e.draft.restorePrevious()
-	}
-	if menu.Item(i18n.T("批量编辑模型")).Chosen() {
+	menu.Separator()
+	if menu.Item(i18n.T("匹配规则")).Chosen() {
 		e.batchEdit()
 	}
-	if e.draft.hasSelection() && menu.Item(i18n.T("清空全部自选")).Disabled(e.busy).Chosen() {
-		e.clearPicks()
-	}
-	if e.form == nil {
-		menu.Separator()
-		if len(p.preferences) > 0 && menu.Item(i18n.T("核对外部修改")).Disabled(e.busy).Chosen() {
-			e.reviewDraftOptions()
+	menu.Submenu(i18n.T("在客户端列表中"), func(sub *ui.Menu) {
+		for _, opt := range modelListings {
+			if sub.Item(i18n.T(opt.Name)).Checked(opt.Value == p.listing).Chosen() && p.listing != opt.Value {
+				next := e.draft.clone()
+				next.setListing(opt.Value)
+				if e.creating != nil {
+					e.draft = next
+				} else {
+					e.Host.ChangeAfter("", func() error { return next.save(e.Ctx) }, nil)
+				}
+			}
 		}
-		if !p.refreshOnly && p.modelState != nil && !p.modelState.listedAt.IsZero() && menu.Item(i18n.T("忘记已拉取列表")).Disabled(e.pending() || e.busy).Chosen() {
-			e.Host.PromptSheet(&core.Sheet{Title: "忘记已拉取列表", Submit: "忘记", Body: func(c *ui.Context) {
-				widgets.RawKeyValue(c, i18n.T("供应商"), p.Name)
-				widgets.Paragraph(c, "仅移除这家供应商的拉取缓存。自选、匹配规则和单模型设置都会保留。可用模型可能变为内置列表，或需要重新拉取。")
-			}, Apply: func(ctx context.Context) (string, error) { return "", p.forgetFetched(ctx) }, Success: func(string) { delete(e.modelPanels, p.ID); e.Tell("已移除模型列表缓存") }})
-		}
+	})
+	if e.form == nil && !p.refreshOnly && p.modelState != nil && !p.modelState.listedAt.IsZero() && menu.Item(i18n.T("忘记已拉取列表")).Disabled(e.busy).Chosen() {
+		e.Host.PromptSheet(&core.Sheet{Title: "忘记已拉取列表", Submit: "忘记", Body: func(c *ui.Context) {
+			widgets.RawKeyValue(c, i18n.T("供应商"), p.Name)
+			widgets.Paragraph(c, "仅移除这家供应商的拉取缓存。自选、匹配规则和单模型设置都会保留。可用模型可能变为内置列表，或需要重新拉取。")
+		}, Apply: func(ctx context.Context) (string, error) { return "", p.forgetFetched(ctx) }, Success: func(string) { e.Tell("已移除模型列表缓存") }})
 	}
 	if menu.Item(i18n.F("测试已选模型 (%d)", len(batch.test))).Disabled(e.busy || e.creating == nil && !e.info.Ready || len(batch.test) == 0).Chosen() {
-		if e.creating != nil || e.pending() {
+		if e.creating != nil {
 			e.testDraftBatch(batch.test)
 		} else {
 			e.confirmModelTests(e.info, batch.test, nil, true)
@@ -67,98 +62,66 @@ func (e modelEditor) batchMenu(menu *ui.Menu, shown []widgets.Item) {
 	}
 }
 
-// Clear only the draft. The previous picks, rules and waiting models
-// remain restorable. Saving a switch to usage-only has its own confirmation.
-func (e modelEditor) clearPicks() {
-	if strings.TrimSpace(e.input) != "" {
-		e.parkedInput, e.input = e.input, ""
-	}
-	e.draft.trackPicks(nil)
-	e.draft.selection = e.draft.fromOffer(false)
-	e.draft.selected()
-}
-
-// Keep explicit IDs separate from rules. In particular a comma in a
-// regular expression is not a delimiter, and clearing IDs preserves rules.
+// Rules never replace a hand-picked set. A legacy automatic inclusion
+// policy remains active until the user explicitly disables it.
 func (e modelEditor) batchEdit() {
-	draft, rev := e.draft, e.draft.revision
+	draft := e.draft
 	view := draft.view
-	sel := draft.selection
-	if view.Mode != "selected" {
-		sel = draft.fromOffer(true)
+	initial := strings.Join(view.patterns, "\n")
+	patterns := initial
+	disable := false
+	s := &core.Sheet{Title: "匹配规则", Back: true}
+	s.Dirty = func() bool { return patterns != initial || disable }
+	change := func(next *providerModelDraft) error {
+		if disable {
+			next.disableAuto = true
+		}
+		if patterns == initial {
+			return nil
+		}
+		return next.setRules(strings.Split(patterns, "\n"))
 	}
-	ids, patterns := strings.Join(sel.Picks, "\n"), strings.Join(sel.Rules, "\n")
-	oldIDs, oldPatterns := ids, patterns
-	shown := e.list.rows(view, *e.search)
-	candidates := view.modelBatch(shown).enable
-	s := &core.Sheet{Title: "批量编辑模型", Back: true, Transient: true, Submit: "应用到草稿"}
-	s.Dirty = func() bool { return ids != oldIDs || patterns != oldPatterns }
-	var lastIDs, lastPatterns string
-	var next *providerModelDraft
-	var problem string
-	compute := func() string {
-		if next == nil || ids != lastIDs || patterns != lastPatterns {
-			lastIDs, lastPatterns = ids, patterns
-			next = draft.clone()
-			next.selection = sel
-			problem = core.ErrorText(next.replace(widgets.SplitList(ids), strings.Split(patterns, "\n")))
+	var preview *providerModelDraft
+	var last, problem string
+	s.Validate = func() string {
+		if preview == nil || last != patterns {
+			last, preview = patterns, draft.clone()
+			problem = core.ErrorText(change(preview))
 		}
 		return problem
 	}
-	s.Validate = compute
 	s.Body = func(c *ui.Context) {
-		widgets.Paragraph(c, "手动选择和自动匹配分别保留。清空两项将停止提供模型。")
-		widgets.Row(c, 37).Gap(6).Children(func() {
-			widgets.Button(c, i18n.F("追加筛选结果 (%d)", len(candidates)), false, func() {
-				ids = strings.Join(widgets.SplitList(ids+"\n"+strings.Join(candidates, "\n")), "\n")
-			}).Disabled(len(candidates) == 0)
-			widgets.Button(c, "清空", false, func() { ids = "" }).Label(i18n.T("清空模型 ID"))
-		})
-		widgets.Area(c, "模型 ID", &ids, 123)
-		widgets.Area(c, "自动匹配条件   /   如 gpt-*、free:* 或 re:^claude-.*", &patterns, 78)
-		if compute() == "" {
-			widgets.KeyValue(c, "自动匹配", fmt.Sprint(len(next.view.matched)))
-			if len(next.view.matched) > 0 {
-				var matches []string
-				for _, m := range next.view.AllModels {
-					if next.view.matched[m.ID] {
-						matches = append(matches, m.ID)
-					}
+		widgets.Area(c, "自动匹配条件   /   如 gpt-*、free:* 或 re:^claude-.*", &patterns, 110)
+		if s.Validate() == "" {
+			var matches []string
+			for _, m := range preview.view.AllModels {
+				if preview.view.matched[m.ID] {
+					matches = append(matches, m.ID)
 				}
+			}
+			widgets.KeyValue(c, "自动匹配", fmt.Sprint(len(matches)))
+			if len(matches) > 0 {
 				modelReviewList(c, matches)
 			}
-		}
-	}
-	s.SubmitLocal = func() {
-		if e.draft != draft || draft.revision != rev {
-			s.Issue = core.ErrChanged.Error()
-			return
-		}
-		if compute() != "" {
-			return
-		}
-		if s.Dirty() {
-			if len(next.selection.Picks)+len(next.selection.Rules) == 0 && draft.hasSelection() {
-				e.clearPicks()
-			} else {
-				e.draft = next
+			view.explainPolicyChange(c, preview.view.Mode)
+			if e.creating == nil {
+				s.Submit = ""
+				if preview.view.Mode == "none" && view.Mode != "none" {
+					s.Submit = "停止提供全部模型"
+				}
 			}
 		}
-		e.Host.PromptSheet(e.form)
+		if auto := view.modelState.auto; len(auto) > 0 {
+			widgets.RawKeyValue(c, i18n.T("自动加入"), strings.Join(auto, ", "))
+			widgets.Checked(c, "关闭自动加入", &disable)
+		}
 	}
+	e.applyModelSheet(s, change)
 	e.Host.PromptSheet(s)
 }
 
 // Testing a draft must never publish it to the gateway. Keep the creation
 // form on the sheet stack while the cancellable request is in flight.
-func (e modelEditor) testDraft(id string) {
-	if id == "" {
-		e.testDraftBatch(nil)
-		return
-	}
-	e.testDraftAs(id, "")
-}
-
 func (e modelEditor) testDraftAs(id, client string) {
 	var proposed *provider.Provider
 	if e.creating != nil {
@@ -176,9 +139,6 @@ func (e modelEditor) testDraftAs(id, client string) {
 		e.form.Issue = ""
 	}
 	ids := modelIDs(e.draft.view.Models)
-	if id == "" && len(ids) > 0 {
-		id = ids[0]
-	}
 	if id == "" {
 		return
 	}
@@ -229,7 +189,7 @@ func (e modelEditor) testDraftAs(id, client string) {
 			}
 			recorded := false
 			return &core.Sheet{Title: "模型测试结果", Back: true, Body: func(c *ui.Context) {
-				if !recorded && client == "" && e.creating == nil && e.modelPanels[base.ID] == e.providerModelPanel {
+				if !recorded && client == "" && e.creating == nil && e.activeModels == e.providerModelPanel {
 					e.recordTests(result)
 					recorded = true
 				}

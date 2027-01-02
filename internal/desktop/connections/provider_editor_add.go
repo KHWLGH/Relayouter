@@ -69,7 +69,7 @@ func (v *providerEditor) submittedDraft() (*providerModelDraft, error) {
 		return newProviderModelDraft(ProviderInfo{}), nil
 	}
 	draft := v.modelPanel.draft.clone()
-	if input := v.modelPanel.inputToCommit(); input != "" {
+	if input := strings.TrimSpace(v.modelPanel.input); input != "" {
 		if err := draft.addInput(input); err != nil {
 			return nil, err
 		}

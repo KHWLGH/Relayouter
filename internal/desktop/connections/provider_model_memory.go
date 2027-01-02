@@ -107,6 +107,18 @@ func (d *providerModelDraft) withMemory(p *provider.Provider, adding bool, save 
 		before = st.memory
 	}
 	next := d.memory()
+	// Magpie can start a new manual selection while an older one is
+	// parked at the root. Its active IDs and rules live in providers.json.
+	if !adding && d.base.Mode == "selected" && (d.view.Mode == "selected" || d.view.Mode == "none") &&
+		len(before.Picks)+len(before.Rules) > 0 {
+		next.Picks, next.Rules = before.Picks, before.Rules
+		next.Away, next.Since = before.Away, before.Since
+	}
+	// Changing visibility, a capability or a price must never rewrite a
+	// parked legacy selection, even if its IDs now appear in the catalog.
+	if !adding && d.base.Mode == d.view.Mode && d.initial.equal(d.selection) {
+		next = before
+	}
 	unlock, ok := filelock.Lock(memoryPath()+".lock", time.Second)
 	if !ok {
 		return core.ErrChanged

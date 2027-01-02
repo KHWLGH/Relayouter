@@ -1,13 +1,12 @@
 package connections
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"math"
-	"reflect"
+
 	"slices"
 	"strconv"
 	"strings"
@@ -27,22 +26,6 @@ type modelPricing struct {
 	saved          settings.ModelPrice
 	custom         bool
 	list, fallback *catalog.Price
-}
-
-func (p ProviderInfo) modelPricing(ctx context.Context, id string) (modelPricing, error) {
-	var info modelPricing
-	live, err := p.currentModels(ctx)
-	if err != nil {
-		return info, err
-	}
-	if id == "" || id == "*" || !provider.ServesModel(*live, id) {
-		return info, core.ErrChanged
-	}
-	cfg, err := settings.RefChecked()
-	if err != nil {
-		return info, err
-	}
-	return pricingForModel(live, *cfg, id), ctx.Err()
 }
 
 func pricingForModel(live *provider.Provider, cfg settings.Settings, id string) modelPricing {
@@ -210,7 +193,7 @@ func priceSheet(pid, id, name string, info modelPricing) (*core.Sheet, func(*set
 	tiered := fields.above != "" || hints.above != ""
 	restore := false
 	ref := pid + "/" + id
-	s := &core.Sheet{Back: true, Title: modelPriceTitle, Submit: "保存价格", Body: func(c *ui.Context) {
+	s := &core.Sheet{Back: true, Title: modelPriceTitle, Body: func(c *ui.Context) {
 		widgets.Row(c, 34).Gap(8).Children(func() {
 			widgets.Tip(c, widgets.Flex(widgets.Heading(c, id)), ref)
 			if info.custom {
@@ -297,42 +280,5 @@ func (e modelEditor) editDraftPrice(id string) {
 			row.value.price = optionJSON(settings.StatedPrice(*price))
 			return nil
 		}, nil
-	})
-}
-
-func (d *Manager) modelPrice(p ProviderInfo, m widgets.Item) {
-	d.Host.Prepare(modelPriceTitle, func(ctx context.Context) (*core.Sheet, error) {
-		info, err := p.modelPricing(ctx, m.ID)
-		if err != nil {
-			return nil, err
-		}
-		ref := p.ID + "/" + m.ID
-		s, resolve := priceSheet(p.ID, m.ID, p.Name, info)
-		s.Apply = func(ctx context.Context) (string, error) {
-			now, err := p.modelPricing(ctx, m.ID)
-			if err != nil {
-				return "", err
-			}
-			if !reflect.DeepEqual(now, info) {
-				return "", core.ErrChanged
-			}
-
-			price, changed, err := resolve(settings.Ref())
-			if err != nil || !changed {
-				return "", err
-			}
-			if err := ctx.Err(); err != nil {
-				return "", err
-			}
-			return "changed", provider.SetModelPrice(ref, price)
-		}
-		s.Success = func(changed string) {
-			if changed == "" {
-				return
-			}
-			d.Host.RepriceUsage()
-			d.Tell("单模型价格已更新，正在重算用量")
-		}
-		return s, ctx.Err()
 	})
 }

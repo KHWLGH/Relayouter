@@ -23,7 +23,7 @@ func (v *providerEditor) addressInputs() []string {
 // look up a remote icon or persist an uploaded image.
 func (v *providerEditor) dirty() bool {
 	p := v.before
-	if v.unredacted != p.Unredacted || v.options.dirty(p) || v.modelPanel != nil && v.modelPanel.pending() {
+	if v.preview.plan != nil || v.unredacted != p.Unredacted || v.options.dirty(p) || v.modelPanel != nil && v.modelPanel.pending() {
 		return true
 	}
 	if p.Account != nil {

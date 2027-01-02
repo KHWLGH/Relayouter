@@ -1,12 +1,12 @@
 {
-  "预览模型列表": ["Preview model list","預覽模型清單","モデル一覧をプレビュー","Modellliste ansehen","모델 목록 미리 보기"],
   "使用当前填写的连接信息": ["Use the connection details in this form","使用目前填寫的連線資訊","入力中の接続設定を使用","Eingetragene Verbindungsdaten verwenden","입력 중인 연결 정보 사용"],
-  "上次预览 (%d)": ["Last preview (%d)","上次預覽 (%d)","前回のプレビュー (%d)","Letzte Vorschau (%d)","이전 미리 보기 (%d)"],
-  "关闭预览": ["Close preview","關閉預覽","プレビューを閉じる","Vorschau schließen","미리 보기 닫기"],
   "此连接需要先保存，再从「可用模型」拉取": ["Save this connection first, then fetch the list under Available models.","請先儲存此連線，再從「可用模型」取得清單。","この接続を保存してから「利用可能なモデル」で一覧を取得してください。","Speichern Sie die Verbindung und rufen Sie die Liste unter „Verfügbare Modelle“ ab.","연결을 저장한 후 ‘사용 가능한 모델’에서 목록을 가져오세요."],
   "允许向以上地址发送当前密钥和请求头": ["Allow sending the current keys and headers to these addresses","允許將目前的金鑰和請求標頭傳送至以上位址","上記のアドレスに現在のキーとヘッダーを送信することを許可する","Schlüssel und Header an diese Adressen senden dürfen","위 주소로 현재 키와 요청 헤더 전송 허용"],
   "地址已变更，请核对后授权": ["The addresses changed. Verify them before granting access.","位址已變更，請核對後授權","アドレスが変更されました。確認してから許可してください。","Die Adressen haben sich geändert. Prüfen Sie diese vor der Freigabe.","주소가 변경되었습니다. 주소를 확인한 후 허용하세요."],
-  "仅预览返回的模型，不会保存连接、更新模型缓存或更改自选。": ["Preview only. Your saved connection, model cache and selections stay unchanged.","僅預覽傳回的模型，不會儲存連線、更新模型快取或變更自選。","取得したモデルをプレビューします。接続の保存、キャッシュの更新、選択の変更は行いません。","Nur Vorschau. Verbindung, Modellcache und Auswahl bleiben unverändert.","모델을 미리 봅니다. 저장된 연결, 모델 캐시와 선택 사항은 변경되지 않습니다."],
   "请求会使用 %d 把已启用的密钥和当前请求头。请核对以下地址。": ["The request will use the enabled keys (%d) and current headers. Verify the addresses below.","請求會使用 %d 把已啟用的金鑰和目前的請求標頭。請核對以下位址。","有効なキー %d 件と現在のヘッダーを使用します。以下のアドレスを確認してください。","Die Anfrage verwendet %d aktive Schlüssel und die aktuellen Header. Prüfen Sie die folgenden Adressen.","요청에 활성 키 %d개와 현재 헤더를 사용합니다. 아래 주소를 확인하세요."],
-  "未能预览模型，请检查连接地址、密钥和请求头": ["Could not preview models. Check the addresses, keys and headers.","無法預覽模型，請檢查連線位址、金鑰和請求標頭。","モデルを取得できませんでした。接続先、キー、ヘッダーを確認してください。","Modellvorschau fehlgeschlagen. Prüfen Sie Adressen, Schlüssel und Header.","모델을 미리 볼 수 없습니다. 주소, 키와 요청 헤더를 확인하세요."]
+  "连接已改变，请重新拉取模型": ["The connection changed. Fetch the models again.","連線已變更，請重新取得模型","接続設定が変わりました。モデルを再取得してください。","Die Verbindung hat sich geändert. Rufen Sie die Modelle erneut ab.","연결이 변경되었습니다. 모델을 다시 불러오세요."],
+  "移除拉取结果": ["Discard fetched list","移除取得的清單","取得した一覧を破棄","Abgerufene Liste verwerfen","불러온 목록 지우기"],
+  "保存后将停止提供": ["No longer available after saving","儲存後將停止提供","保存後に利用できなくなるモデル","Nach dem Speichern nicht mehr verfügbar","저장 후 사용할 수 없는 모델"],
+  "返回的列表含有敏感或无效内容，不会更新模型缓存。": ["The list contains sensitive or invalid data. The model cache will stay unchanged.","傳回的清單含有敏感或無效內容，不會更新模型快取。","取得した一覧に機密情報または無効なデータが含まれるため、モデルのキャッシュは更新されません。","Die Liste enthält vertrauliche oder ungültige Daten. Der Modellcache bleibt unverändert.","반환된 목록에 민감하거나 유효하지 않은 내용이 있어 모델 캐시를 업데이트하지 않습니다."],
+  "未能拉取模型，请检查连接地址、密钥和请求头": ["Could not fetch models. Check the endpoint, keys, and headers.","無法取得模型，請檢查連線位址、金鑰和請求標頭。","モデルを取得できませんでした。接続先、キー、リクエストヘッダーを確認してください。","Die Modelle konnten nicht abgerufen werden. Prüfen Sie die Adresse, die Schlüssel und die Anfrageheader.","모델을 불러올 수 없습니다. 주소, 키 및 요청 헤더를 확인하세요."]
 }

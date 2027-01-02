@@ -13,6 +13,7 @@ type Host interface {
 	PluginActions(c *ui.Context, kind, id, name string)
 	Change(message string, apply func() error)
 	ChangeAfter(message string, apply func() error, after func())
+	WriteProviderModels(apply func() error, done func(bool))
 	Confirm(title, explanation, verb string, apply func() error)
 	EditText(title, field, value string, private bool, save func(string) error)
 	FetchSection(force bool)
@@ -58,7 +59,7 @@ type Manager struct {
 	filteredProviders         []widgets.Item
 	detailProvider            string
 	modelQuery, mediaQuery    string
-	modelPanels               map[string]*providerModelPanel
+	activeModels              *providerModelPanel
 	visibility                visibilitySearch
 	accountQuery, accountJump string
 	focusModels               bool

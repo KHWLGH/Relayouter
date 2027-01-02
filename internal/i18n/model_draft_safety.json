@@ -1,7 +1,4 @@
 {
-  "取消本组": ["Deselect group","取消本組","グループを解除","Gruppe abwählen","그룹 선택 해제"],
-  "清空全部自选": ["Clear all picks","清空全部自選","選択をすべてクリア","Gesamte Auswahl löschen","모든 선택 지우기"],
-  "取消选择当前结果": ["Deselect results","取消選取目前結果","検索結果の選択を解除","Treffer abwählen","현재 결과 선택 해제"],
   "，已自动分配 ID %s": [", assigned ID %s","，已自動指派 ID %s","。ID %s が割り当てられました",", zugewiesene ID %s",", 할당된 ID %s"],
   "模型 %s 仍未上架，请重新拉取或移除下架记录后再添加": ["Model %s is still delisted. Fetch again or remove the delisting record before adding it.","模型 %s 仍未上架，請重新擷取或移除下架記錄後再新增","モデル %s はまだリストにありません。再取得するか、掲載終了の記録を削除してから追加してください。","Modell %s fehlt noch. Liste erneut abrufen oder den Eintrag für das entfernte Modell vor dem Hinzufügen löschen.","모델 %s이(가) 아직 목록에 없습니다. 다시 불러오거나 목록에서 제외된 기록을 지운 후 추가하세요."],
   "保存后的模型范围与预览不一致，请重新打开供应商核对": ["The saved model selection differs from the preview. Reopen the provider to review it.","儲存後的模型範圍與預覽不一致，請重新開啟供應商核對","保存されたモデルの範囲がプレビューと異なります。プロバイダーを開き直して確認してください。","Die gespeicherte Modellauswahl weicht von der Vorschau ab. Anbieter erneut öffnen und die Auswahl prüfen.","저장된 모델 범위가 미리 보기와 다릅니다. 공급자를 다시 열어 확인하세요."],

@@ -17,7 +17,7 @@ A local snapshot restores all the settings it contains. Find it by date in **快
 
 Keep pre-restore copies private. They can contain previous keys encrypted on this device. Rolling back restores the providers and keys changed by that operation. It clears keys for providers that had none and removes providers added by the restore. Expand **查看受影响的供应商和模型 ID** in the preview to check the list. Rollback stops if those providers have changed since the restore. Older copies lack a record of additions and cannot remove them.
 
-Save pending model edits before migrating. Current local snapshots restore saved selections, offline model lists, favorites, and recent models exactly as recorded, including empty lists. Older backups that lack these records leave the local entries intact.
+Current local snapshots restore saved selections, offline model lists, favorites, and recent models exactly as recorded, including empty lists. Older backups that lack these records leave the local entries intact.
 
 When importing an encrypted backup, select **供应商与路由组** for saved picks and matching rules. Select **偏好设置** to merge offline lists, favorites, and recent models. Recent models from the backup come first in their saved order, followed by local entries missing from the backup. Explicit model visibility choices in the backup take precedence for each client. Unspecified choices keep their local values.
 

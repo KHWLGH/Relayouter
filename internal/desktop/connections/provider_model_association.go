@@ -208,7 +208,7 @@ func (o *associationOptions) field(c *ui.Context, runtime *core.Runtime, name, h
 func (e modelEditor) associationSheet(p *provider.Provider, row *preferenceRow) *core.Sheet {
 	id := row.model.ID
 	var same, upstream associationOptions
-	s := &core.Sheet{Title: "模型关联", Width: 560, Submit: "应用到草稿", Back: true, Transient: true}
+	s := &core.Sheet{Title: "模型关联", Width: 560, Back: true}
 	s.Dirty = func() bool { return row.initial != row.value }
 	s.Validate = func() string {
 		_, err := cleanAssociation(p, id, row.initial, row.value)

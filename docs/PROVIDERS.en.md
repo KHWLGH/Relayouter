@@ -63,56 +63,61 @@ Press `Ctrl+K` in the main window and search for **代理管理** to configure a
 
 Select a service in **供应商列表** and open **可用模型** (Available models). This controls which models the provider offers to the gateway. To change a client’s main model, use **Agents → 快捷切换** or the [tray](ROUTING.en.md#switch-models-from-the-tray).
 
-1. Click **拉取模型**. Results usually go straight into your draft. If previously listed models are missing or some keys could not be read, review **模型列表变更** (Model list changes) and click **应用到草稿** (Apply to draft). Subscriptions, plugins, and sources used only for routing decisions refresh the local cache directly when there are no pending edits.
-2. Press `Ctrl+F` to search by name or ID. A dashed outline indicates a default model. Click one to switch to **仅所选** (Selected only). Check marks indicate your picks. Select all models from a vendor, or enter one or more IDs at the bottom and press `Enter` or click **保存** directly.
-3. Check the count and click **保存**. Relayouter saves the list you just fetched. Models you unchecked stay unchecked across refreshes. Your draft survives switching providers or pages. Click **取消** to discard it.
+1. Click **拉取模型** to refresh the list. For standard API providers, **模型列表变更** (Model list changes) lets you review a refresh that would remove enabled models or change your selection policy. Subscription accounts and plugins use Magpie’s built-in refresh and update directly. Relayouter keeps a record of your picks if the provider temporarily delists them.
+2. Press `Ctrl+F` to search by name, alias, or ID. Click the funnel icon in the search box to open **分类** (Filters). Choose any combination of **每系最新** (Latest in each family), **免费模型** (Free), **近 7 天新增** (New in the last 7 days), **支持图片** (Image input), and **支持推理** (Reasoning). Models must match all selected filters. Searches and filters leave your settings unchanged. Pressing `Ctrl+F` keeps the current filters.
+3. A check mark indicates an enabled model. Click a model to enable or disable it. Relayouter saves rapid changes together. When you start customizing the default list, other enabled models stay enabled. If you restore the original selection while viewing that list, Relayouter continues to follow the provider’s defaults. To add unlisted models, enter one or more IDs at the bottom and press `Enter`.
 
-If another window has edited per-model settings, review the affected models under **批量 → 核对外部修改**. Click **应用到草稿** to use the saved values for conflicting settings while keeping the rest of your edits and the list preview. Review the result before saving.
+![Two enabled models with check marks and a funnel icon at the right of the search box for filtering](screenshots/models.png)
 
-![Two of four OpenAI models selected, with an unsaved indicator on the left and Cancel and Save at bottom right](screenshots/models.png)
+Hover over **可用模型** to see how many models are enabled and how many are in the list. When you open the list or change a filter, enabled models appear first. Each model appears once, and the order stays stable as you click. If the list includes multiple vendors, click a vendor heading to collapse or expand its models. In wide windows, **展开模型列表** hides the key or account pane until you click **恢复双栏**.
 
-On first use, **新发现** (Newly discovered) highlights models the source added in the last seven days. Later it highlights additions since the last list you reviewed. Selecting a model or saving the list clears the corresponding markers. Your picks and newly discovered models stay visible even when a long custom list is collapsed. Click **显示其余模型** to reveal the rest, or search the full list directly. Click a vendor heading to collapse or expand its models. In wide windows, **展开模型列表** hides the key or account pane until you click **恢复双栏**.
+To enable or disable models in bulk, open **…** beside the search box and check the action and count. Bulk actions skip collapsed groups. When you deselect the last manually selected model and have no matching rules or models awaiting relisting, Relayouter asks you to switch to **仅看用量** (Usage only). Confirming stops the provider from serving models and turns off any rules that automatically add new models. Leaving this mode also restores models added through individual accounts or keys.
 
-When editing an existing provider, click **预览模型列表** to query the URL and headers in the form using enabled keys. If the address or proxy has changed, verify the destination before allowing the request. Some authentication methods require you to save the connection before fetching models under **可用模型**.
+### Existing selections and rules
 
-When available, **保存连接后带回模型草稿** (Keep the preview as a draft after saving the connection) is checked by default. After saving the connection, review the draft under **可用模型** and click **保存** to apply your picks. To preview only, clear the checkbox or close the preview.
+- Imported **每系最新** and **仅免费** (Free only) policies continue to follow the provider’s list. If you change the selection, **转为手动选择** (Switch to manual selection) asks for confirmation. Relayouter keeps the current set and applies your change.
+- Click a model marked **自动匹配** or open **… → 匹配规则** (Matching rules). Enter one pattern per line, such as `gpt-*`. Saving preserves manually added IDs. If you have **自动加入** rules, refreshing the list adds new models that match. To stop this, check **关闭自动加入** and save.
+- Manage models marked **由账号或密钥单独添加** under **额外模型** for that account or key. In **… → 在客户端列表中**, show all models, hide group members, or list only routing groups. Use the [gateway model list](GATEWAY.en.md#manage-the-gateway-model-list) to adjust visibility across providers.
 
-To clear the cached list, choose **批量 → 忘记已拉取列表** under **可用模型**. Your picks, rules, and per-model settings are preserved.
+### Change a connection
 
-**供应商列表** uses the provider’s default selection. **每系最新** selects the newest model in each family. **仅免费** selects free models, and **仅看用量** stops serving models. If this would turn off every active model, Relayouter asks for confirmation when you save. Return to **仅所选** to restore saved IDs and rules. Entering a new ID while using a default selection keeps the models currently offered. To retrieve an earlier custom selection, choose **批量 → 切换到上次自选**. Edit IDs and patterns such as `gpt-*` separately under **匹配规则**. Relayouter keeps a recovery record for temporarily delisted picks.
+Click **编辑** beside the provider’s name. Fetching models uses the address and headers in the form and the enabled keys. If you changed the address or proxy, verify the destination before authorizing the request. Click **拉取模型** to review the new list and see which models will stop being served. Click **保存** to update the connection and list together. The same rules for automatically adding models and restoring delisted picks apply here and in **可用模型**. To keep the old list, click **移除拉取结果** before saving. Some authentication methods require you to save the connection first and then fetch the list under **可用模型**.
 
-Right-click a model to toggle **图片输入** (Image input) or choose a request protocol under **模型 API 协议** when available. Both changes go straight into the draft. Hover over a long name to see the full name and ID.
+If the provider has one key, open **替换密钥** (Replace key) directly in the editor. Save or discard any connection edits first. For multiple keys, replace them individually under [provider keys](#manage-multiple-keys).
 
-Open **模型设置** (Model settings) at the bottom of **可用模型** to edit several models in one session. Select a model on the left in a wide window, or use the arrows beside the search field in a narrow window. To edit just one model, right-click it and choose **模型设置**.
+To clear a cached list, choose **… → 忘记已拉取列表** in **可用模型**. Your picks, rules, and per-model settings are preserved.
 
-1. Preview the display name beside **模型别名** (Alias). Choose the request protocol and image input setting. Enter limits such as `128k` or `1m` for context and output, or leave them blank to restore the defaults.
-2. Under **协议与能力**, set reasoning levels, service speed, or prices. Open **模型关联** to link an equivalent model or choose an upstream provider for an OpenRouter model. Use **模型参数** for the system prompt, proxy, note, and request headers where supported.
-3. Click **已修改** (Modified) to review only models with changes. **撤销模型设置** restores the current model’s last saved settings and keeps other drafts intact. You can also undo edits to a model that disappeared after a refresh. Click **应用到草稿**, then **保存** in **可用模型**.
+### Adjust model settings
 
-**重置单模型设置** clears the current model’s overrides while keeping its ID mapping, task, and selection. After confirming, apply the change to the draft and save.
+Right-click a model to toggle **图片输入** (Image input) or choose **模型 API 协议** when the provider offers several protocols. Both changes take effect immediately. Hover over a model to see its full name and ID.
 
-Changing **模型 ID 映射** also moves references. Save or discard other edits before opening this command from **协议与能力** or a model’s context menu. Choose another ID if the destination already has settings. If a warning reports a partial migration, check the active ID and the affected lists before retrying.
+Right-click a model and choose **模型设置** to edit it individually. To edit several enabled models together, open **模型设置** at the bottom of **可用模型**. Select a model on the left in a wide window, or use the arrows beside the search box in a narrow window.
 
-If the provider omits supported reasoning levels, open **补充模型能力** (Model capabilities) beside the model ID. Select the levels the provider accepts, or use **沿用供应商列表** to restore the listed levels. Only check **支持快速模式** if the provider supports Fast. Existing speed preferences may take effect again and incur extra charges.
+1. Preview the display name beside **模型别名** (Alias). Choose the request protocol and image input setting. Enter limits such as `128k` or `1m` for context and output, or leave them blank to restore the defaults. Input and output modalities and the maximum context window appear when available.
+2. If the provider omits a reasoning level it accepts, check it under **支持的推理等级** (Supported reasoning levels). Click **沿用供应商列表** to restore the provider’s list. **协议与能力 → 推理等级** determines which levels clients can request. Only check **支持快速模式** if the provider supports Fast. Existing speed preferences may take effect again and incur extra charges.
+3. Under **协议与能力**, adjust service speed or pricing. Open **模型关联** to link an equivalent model or choose an upstream provider for an OpenRouter model. Use **模型参数** for the system prompt, proxy, note, and request headers where supported.
+4. Click **已修改** (Modified) to review models with changes. **撤销模型设置** restores the current model’s last saved settings and keeps other edits intact. Click **保存** in **模型设置** to apply all edits.
 
-In **非聊天模型** (Non-chat models), browse or search by task, including image and video generation, embeddings, reranking, audio, and decisions. Uncheck a model to hide it from the corresponding picker. Where supported, right-click a model and select **模型用途** to change its task. You can also add saved, enabled models to routing groups from this menu, except for decision models. Providers with a compatible Decisions endpoint also offer **添加决策模型 ID** to add models. Click **应用到草稿**, then save in **可用模型**.
+**重置单模型设置** clears the current model’s overrides while keeping its ID mapping, task, and selection. Changing **模型 ID 映射** also moves references. Save or discard other edits before opening this command from **协议与能力** or a model’s context menu. Choose another ID if the destination already has settings. If a warning reports a partial migration, check the active ID and the affected lists before retrying.
 
-To add a saved, enabled model to a new or existing custom routing group, right-click it and choose **添加到路由组**. Review the members and save the group to apply the change.
+In **非聊天模型** (Non-chat models), browse or search by task, including image and video generation, embeddings, reranking, audio, and decisions. Uncheck a model and save to hide it from the corresponding picker. Where supported, right-click a model and select **模型用途** to change its task. Providers with a compatible Decisions endpoint also offer **添加决策模型 ID** to add models.
 
-Under **在客户端列表中**, show all models, hide group members, or list only routing groups. Use the [gateway model list](GATEWAY.en.md#manage-the-gateway-model-list) to adjust visibility across providers.
+To add an enabled model to a new or existing custom routing group, right-click it and choose **添加到路由组**. Decision models are excluded. Review the members and save the group to apply the change.
 
-Right-click a model or open **… → 复制**. **复制模型 ID** copies the provider’s ID. **复制网关模型 ID** includes the provider prefix. If a gateway key has restrictions, use an ID from [the list returned for that key](GATEWAY.en.md#list-available-models).
+### Copy and test models
 
-Tests send real requests and may incur charges. Click **测试模型** to choose a target, or use **批量** to test selected models. A batch with multiple models tests each enabled key by default. Check the number of requests before confirming, or switch to **自动选择** or a single key. You can also test accounts individually and filter the results. Where supported, right-click a model and select **模拟 Codex 测试** or **模拟 Claude Code 测试** to use that client’s request format and the client headers recorded by the gateway. With the built-in gateway running, some accounts support **核对实际回答模型** to check which model replied.
+Right-click a model or open **… → 复制** beside it. **复制模型 ID** copies the provider’s ID. **复制网关模型 ID** includes the provider prefix. If a gateway key has restrictions, use an ID from [the list returned for that key](GATEWAY.en.md#list-available-models).
+
+Tests send real requests and may incur charges. Right-click a model and choose **测试此模型**, or choose **测试已选模型** under **…** beside the search box. By default, **测试已选模型** tests every enabled key, even when only one model matches the filters. Check the number of requests before confirming, or switch to **自动选择** or a single key. You can also test accounts individually and filter the results. Where supported, right-click a model and select **模拟 Codex 测试** or **模拟 Claude Code 测试** to use that client’s request format and the client headers recorded by the gateway. With the built-in gateway running, some accounts support **核对实际回答模型** to check which model replied.
 
 In **非聊天模型**, right-click a supported image, embedding, or reranking model and select **测试此模型**. An image test requests one generated image. If the image endpoint does not support the model, Magpie may retry through the chat endpoint.
 
-After testing with **自动选择** (Automatic), hover over a model to see its result. **只选可用** unchecks models whose latest test failed in the draft. Untested, skipped, or queued models stay selected, as do models added by rules or individual accounts. Tests targeting specific keys or accounts leave the model selection unchanged.
+After testing with **自动选择** (Automatic), hover over a model to see its result. On the results page, click **停用失败模型** (Disable failed models) and review the list before confirming. Untested, skipped, or queued models stay selected, as do models added by rules, individual accounts, or keys. Tests targeting specific keys or accounts leave the model selection unchanged.
 
 ### Missing models
 
-- **Missing from the provider.** Switch to **显示全部** (Show all) and clear the search. If you see **拉取已关**, check **停用模型列表拉取**. Enter a known ID at the bottom to add it manually.
-- **Available from the provider but missing in the client.** Check that you saved your picks and that the scope isn’t **仅看用量** (Usage only). Review the [gateway list](GATEWAY.en.md#manage-the-gateway-model-list), [client list](ROUTING.en.md#customize-the-model-list), and [gateway key permissions](GATEWAY.en.md#restrict-access).
+- **Missing from the provider.** Clear the search and click **清除筛选** (Clear filters). If you see **拉取已关**, check **停用模型列表拉取**. Enter a known ID at the bottom to add it manually.
+- **Available from the provider but missing in the client.** Check that the model is enabled and that the provider is outside **仅看用量** mode. Review the [gateway list](GATEWAY.en.md#manage-the-gateway-model-list), [client list](ROUTING.en.md#customize-the-model-list), and [gateway key permissions](GATEWAY.en.md#restrict-access).
 - **Only chat models appear.** Check your selections in **非聊天模型** or [query the gateway by type](GATEWAY.en.md#query-by-model-type).
 - **The test fails.** Check account access, protocol, and model ID against the service’s examples. Resellers may use different names.
 

@@ -58,10 +58,6 @@ const (
 // lose a draft behind a picker, preview or pending read.
 func (d *desktop) confirmDiscard(action leaveAction) bool {
 	s := d.Dialog
-	if action == leaveApp && d.PendingProviderModels() {
-		d.discard = action
-		return true
-	}
 	if s == nil || s.Working && d.Saving {
 		return false
 	}
@@ -124,7 +120,6 @@ func (d *desktop) discardDialog(c *ui.Context) {
 				}
 				d.PromptSheet(nil)
 				if action == leaveApp {
-					d.DiscardProviderModels()
 					d.Win.Update(mygo.App.Quit)
 				}
 			})

@@ -2,7 +2,6 @@ package connections
 
 import (
 	"cmp"
-	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -20,15 +19,13 @@ type chipModel struct {
 }
 
 type chipSection struct {
-	name, icon                  string
-	models                      []chipModel
-	selected, editable, checked int
+	name, icon string
+	models     []chipModel
 }
 
 type chipLine struct {
-	remaining int
-	group     *chipSection
-	items     []chipModel
+	group *chipSection
+	items []chipModel
 }
 
 // Pack by measured text width only when the model set or available space
@@ -40,9 +37,7 @@ type modelChips struct {
 	lang, query, filter string
 	font, latin         string
 	lines               []chipLine
-	hidden              map[string]bool
-	revealed            bool
-	fold                bool
+	hidden, pinned      map[string]bool
 	scroll              ui.ListState
 }
 
@@ -73,19 +68,8 @@ func chipWidth(c *ui.Context, label, badge string, available float32) (float32, 
 }
 
 func modelBadge(p ProviderInfo, m widgets.Item) string {
-	switch {
-	case p.away[m.ID]:
-		return i18n.T("暂时下架")
-	case p.noAPI[m.ID]:
-		return i18n.T("缺少 API")
-	case p.matched[m.ID]:
-		return i18n.T("自动匹配")
-	case p.hand[m.ID]:
-		return i18n.T("手动添加")
-	case p.fresh[m.ID]:
-		return i18n.T("新增")
-	case p.free[m.ID]:
-		return i18n.T("免费")
+	if badge := p.modelStatus(m.ID); badge != "" {
+		return badge
 	}
 	for part := range strings.SplitSeq(m.Note, "，") {
 		if size, ok := strings.CutSuffix(part, " 上下文"); ok {
@@ -95,35 +79,70 @@ func modelBadge(p ProviderInfo, m widgets.Item) string {
 	return ""
 }
 
-// As in Magpie, opening a saved selection shows the choices and new
-// arrivals. A search or explicit filter always spans the whole catalog.
-func (e modelEditor) foldOthers() bool {
-	p := e.draft.view
-	// A short list fits in a few rows and is quicker to scan in full.
-	return len(p.AllModels) > 8 && !e.chips.revealed && *e.search == "" && e.list.filter == "" && p.Mode == "selected" && len(p.Models) > 0 && len(p.Models) < len(p.AllModels)
+func (p ProviderInfo) modelStatus(id string) string {
+	switch {
+	case p.away[id]:
+		return i18n.T("暂时下架")
+	case p.noAPI[id]:
+		return i18n.T("缺少 API")
+	case p.matched[id]:
+		return i18n.T("自动匹配")
+	case p.hand[id]:
+		return i18n.T("手动添加")
+	case p.fresh[id]:
+		return i18n.T("新增")
+	case p.free[id]:
+		return i18n.T("免费")
+	}
+	return ""
+}
+
+// Batch operations use catalog order. A collapsed section isn't part of
+// the visible results even when it matches the current search.
+func (e modelEditor) batchRows() []widgets.Item {
+	shown := e.list.rows(e.draft.view, *e.search)
+	if len(e.chips.hidden) == 0 {
+		return shown
+	}
+	hidden := make(map[string]bool)
+	for _, line := range e.chips.lines {
+		if g := line.group; g != nil && e.chips.hidden[g.name] {
+			for _, m := range g.models {
+				hidden[m.item.ID] = true
+			}
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(shown), func(m widgets.Item) bool { return hidden[m.ID] })
 }
 
 func (e modelEditor) chipRows(c *ui.Context, shown []widgets.Item) []chipLine {
 	l := &e.chips
 	w := max(120, e.width-widgets.ScrollGutter-6)
-	fold := e.foldOthers()
-	if l.query != *e.search || l.filter != e.list.filter || l.fold != fold {
+	p := e.draft.view
+	if l.pinned == nil || l.query != *e.search || l.filter != e.list.filter {
+		// Pin once per query so successive clicks change the checkmarks
+		// immediately without moving the next target under the pointer.
+		l.hidden = make(map[string]bool)
+		l.pinned = make(map[string]bool)
+		for _, m := range shown {
+			if p.Allowed[m.ID] {
+				l.pinned[m.ID] = true
+			}
+		}
+		if len(l.pinned) == len(shown) {
+			clear(l.pinned) // a fully selected directory still has maker groups
+		}
 		l.scroll.ScrollTo(0, ui.Start)
 	} else if l.draft == e.draft && l.width == w && l.revision == e.draft.revision && l.lang == i18n.Lang() &&
 		l.font == c.Theme().Font && l.latin == widgets.Tokens.Font.En {
 		return l.lines
 	}
 	l.font, l.latin = c.Theme().Font, widgets.Tokens.Font.En
-	l.fold = fold
 	l.query, l.filter, l.width, l.lang = *e.search, e.list.filter, w, i18n.Lang()
 	l.draft, l.revision = e.draft, e.draft.revision
-	if l.hidden == nil {
-		l.hidden = map[string]bool{}
-	}
-	p := e.draft.view
 	sections := map[string]*chipSection{}
 	var groups []*chipSection
-	remaining := 0
+	first := &chipSection{}
 	var draftNames map[string]int
 	if len(p.preferences) > 0 {
 		draftNames = make(map[string]int, len(p.AllModels))
@@ -132,9 +151,9 @@ func (e modelEditor) chipRows(c *ui.Context, shown []widgets.Item) []chipLine {
 		}
 	}
 	meta := p.modelState.presentation
+	q := strings.TrimSpace(l.query)
 	if len(meta) > 0 {
 		shown = slices.Clone(shown)
-		q := strings.TrimSpace(l.query)
 		rank := func(id string) int {
 			if q == id || q == p.ID+"/"+id {
 				return -1
@@ -144,10 +163,6 @@ func (e modelEditor) chipRows(c *ui.Context, shown []widgets.Item) []chipLine {
 		slices.SortStableFunc(shown, func(a, b widgets.Item) int { return cmp.Compare(rank(a.ID), rank(b.ID)) })
 	}
 	for _, m := range shown {
-		if fold && !p.Allowed[m.ID] && !p.fresh[m.ID] && !p.away[m.ID] && !p.hand[m.ID] && !p.noAPI[m.ID] {
-			remaining++
-			continue
-		}
 		info := meta[m.ID]
 		icon := p.makers[m.ID]
 		if p.makers == nil {
@@ -173,14 +188,8 @@ func (e modelEditor) chipRows(c *ui.Context, shown []widgets.Item) []chipLine {
 			sections[name] = g
 			groups = append(groups, g)
 		}
-		if p.Allowed[m.ID] {
-			g.selected++
-		}
-		if !p.accountAdded[m.ID] && !p.matched[m.ID] && !p.noAPI[m.ID] && !p.away[m.ID] {
-			g.editable++
-			if p.Allowed[m.ID] {
-				g.checked++
-			}
+		if l.pinned[m.ID] || q == m.ID || q == p.ID+"/"+m.ID {
+			g = first
 		}
 		label := p.chipLabel(m)
 		if draftNames != nil {
@@ -189,15 +198,28 @@ func (e modelEditor) chipRows(c *ui.Context, shown []widgets.Item) []chipLine {
 		if info.duplicate && label != m.ID {
 			label += "  ·  " + m.ID
 		}
-		width, badge := chipWidth(c, label, modelBadge(p, m), w)
+		width, badge := chipWidth(c, label, p.modelStatus(m.ID), w)
 		g.models = append(g.models, chipModel{m, label, badge, width})
 	}
 	l.lines = nil
+	// Pinning changes order, not how many makers the search matched.
+	if len(groups) == 1 {
+		clear(l.hidden)
+		if len(first.models) > 0 {
+			groups[0].models = append(first.models, groups[0].models...)
+		}
+		first = groups[0]
+	} else if len(first.models) > 0 {
+		groups = append([]*chipSection{first}, groups...)
+	}
 	for _, g := range groups {
-		if len(groups) > 1 || l.hidden[g.name] && l.query == "" {
+		if len(g.models) == 0 {
+			continue
+		}
+		if g != first {
 			l.lines = append(l.lines, chipLine{group: g})
 		}
-		if l.hidden[g.name] && l.query == "" {
+		if l.hidden[g.name] {
 			continue
 		}
 		var line chipLine
@@ -213,9 +235,6 @@ func (e modelEditor) chipRows(c *ui.Context, shown []widgets.Item) []chipLine {
 		if len(line.items) > 0 {
 			l.lines = append(l.lines, line)
 		}
-	}
-	if remaining > 0 {
-		l.lines = append(l.lines, chipLine{remaining: remaining})
 	}
 	return l.lines
 }
@@ -249,15 +268,6 @@ func (e modelEditor) renderChips(c *ui.Context, shown []widgets.Item) {
 	}
 	rows := ui.List(c.Key("provider-chips"), &e.chips.scroll, len(lines), func(i int) {
 		line := lines[i]
-		if line.remaining != 0 {
-			widgets.Row(c, chipRowHeight).Children(func() {
-				widgets.TextAction(c, "显示其余模型", func() { e.chips.revealed = true }).Height(28).Gap(4).Children(func() {
-					ui.Icon(c, widgets.DownIcon).Size(13, 13).TextColor(widgets.Body)
-					widgets.RawLabel(c, i18n.F("显示其余 %d 个模型", line.remaining), 13, widgets.Body)
-				})
-			})
-			return
-		}
 		if g := line.group; g != nil {
 			e.section(c.Key(g.name), g)
 			return
@@ -276,35 +286,24 @@ func (e modelEditor) renderChips(c *ui.Context, shown []widgets.Item) {
 }
 
 func (e modelEditor) section(c *ui.Context, g *chipSection) {
-	collapsed := e.chips.hidden[g.name] && *e.search == ""
-	widgets.Row(c, chipRowHeight).Gap(5).Children(func() {
-		widgets.Flex(widgets.Action(c, i18n.T("展开或折叠")+" "+g.name, func() {
-			e.chips.hidden[g.name] = !collapsed
-			e.chips.draft = nil
-		})).Height(30).Gap(5).Children(func() {
-			icon := widgets.DownIcon
-			if collapsed {
-				icon = foldedModelIcon
-			}
-			ui.Icon(c, icon).Size(13, 13).TextColor(widgets.Body)
-			if g.icon != "" {
-				widgets.Brand(c, g.icon, "", 16)
-			}
-			widgets.Flex(widgets.RawLabel(c, g.name, 13, widgets.Ink)).FontWeight(600)
-			widgets.RawLabel(c, fmt.Sprintf("%d / %d", g.selected, len(g.models)), 12, widgets.Body)
-		})
-		all := g.checked == g.editable && g.editable > 0
-		text := "全选"
-		if all {
-			text = "取消本组"
+	collapsed := e.chips.hidden[g.name]
+	widgets.Action(c, i18n.T("展开或折叠")+" "+g.name, func() {
+		if collapsed {
+			delete(e.chips.hidden, g.name)
+		} else {
+			e.chips.hidden[g.name] = true
 		}
-		widgets.Button(c, text, false, func() {
-			ids := make([]string, 0, len(g.models))
-			for _, m := range g.models {
-				ids = append(ids, m.item.ID)
-			}
-			e.draft.toggleBatch(ids, !all)
-		}).Height(25).Label(i18n.T(text) + " " + g.name).Disabled(e.busy || g.editable == 0)
+		e.chips.draft = nil
+	}).FillWidth().Height(chipRowHeight).Gap(5).Children(func() {
+		icon := widgets.DownIcon
+		if collapsed {
+			icon = foldedModelIcon
+		}
+		ui.Icon(c, icon).Size(13, 13).TextColor(widgets.Body)
+		if g.icon != "" {
+			widgets.Brand(c, g.icon, "", 16)
+		}
+		widgets.Flex(widgets.RawLabel(c, g.name, 13, widgets.Ink)).FontWeight(600)
 	})
 }
 
@@ -312,7 +311,7 @@ func (e modelEditor) chip(c *ui.Context, chip chipModel) {
 	p, m := e.draft.view, chip.item
 	id := m.ID
 	on := p.Allowed[id]
-	fixed := p.accountAdded[id] || p.matched[id] || p.noAPI[id] || p.away[id]
+	fixed := p.fixedModel(id)
 	auto := on && p.Mode != "selected" && !fixed
 	tip := id
 	if name := p.chipLabel(m); name != id {
@@ -343,18 +342,15 @@ func (e modelEditor) chip(c *ui.Context, chip chipModel) {
 	}
 	menu := func(menu *ui.Menu) {
 		if menu.Item(i18n.T("测试此模型")).Disabled(e.busy || p.away[id] || p.noAPI[id]).Chosen() {
-			if e.creating == nil && !e.pending() && e.draft.base.Allowed[id] {
+			if e.creating == nil && e.draft.base.Allowed[id] {
 				e.testProviderModels(e.draft.base, []string{id})
 			} else {
-				e.testDraft(id)
+				e.testDraftAs(id, "")
 			}
 		}
 		e.probeMenu(menu, id)
 		if menu.Item(i18n.T("模型设置")).Disabled(e.busy || id == "*" || p.away[id]).Chosen() {
 			e.editModelPreferences(id)
-		}
-		if (e.creating != nil || e.pending() || !on) && e.canEditKind() && id != "*" && menu.Item(i18n.T("模型用途")).Disabled(e.busy || p.away[id]).Chosen() {
-			e.editModelKind(id)
 		}
 		if e.creating != nil {
 			e.draftOptionsMenu(menu, m)
@@ -366,33 +362,26 @@ func (e modelEditor) chip(c *ui.Context, chip chipModel) {
 		}
 		if p.hand[id] || p.away[id] {
 			if menu.Item(i18n.T("移除模型记录")).Disabled(e.busy).Chosen() {
-				e.draft.remove(id)
+				e.removeModel(id)
 			}
 		}
-
 	}
 	btn := widgets.Action(c, i18n.T("提供")+" "+id, func() {
-		if p.matched[id] {
+		if p.matched[id] && !e.busy {
 			e.batchEdit()
 			return
 		}
 		if !fixed {
-			e.chips.revealed = true
-			e.draft.toggle([]string{id}, !on || auto)
+			e.toggleModels([]string{id}, !on)
 		}
-	}).Height(28).Width(chip.width).Radius(14).PaddingLeft(7).PaddingRight(4).Gap(4).Border(1, widgets.Line).PopoverMenu(menu).Disabled(e.busy)
+	}).Height(28).Width(chip.width).Radius(14).PaddingLeft(7).PaddingRight(4).Gap(4).Border(1, widgets.Line).PopoverMenu(menu).Disabled(e.selectionBusy())
 	color := widgets.Body
 	if on {
-		color = widgets.Ink
-		if auto {
-			btn.BorderColor(widgets.Dim).BorderStyle(ui.BorderDashed)
-		} else {
-			color = widgets.SelectedInk
-			btn.BorderColor(widgets.Body).Background(widgets.SelectedFill)
-		}
+		color = widgets.SelectedInk
+		btn.BorderColor(widgets.Body).Background(widgets.SelectedFill)
 	}
 	widgets.RawTip(c, btn.Description(tip), tip).Children(func() {
-		if on && !auto {
+		if on {
 			widgets.Icon(c, "ok", 12, color)
 		} else {
 			ui.Box(c).Width(12)
@@ -400,7 +389,7 @@ func (e modelEditor) chip(c *ui.Context, chip chipModel) {
 		widgets.Flex(widgets.RawLabel(c, chip.label, 13, color)).Font(chipFont(c, chip.label)).FontWeight(550).TruncateMiddle()
 		if chip.badge != "" {
 			badgeColor := widgets.Body
-			if on && !auto {
+			if on {
 				badgeColor = widgets.SelectedInk.Mix(widgets.SelectedFill, .25)
 			}
 			widgets.RawLabel(c, chip.badge, 11, badgeColor).Font(chipFont(c, chip.badge)).FontWeight(400).MarginLeft(2).Shrink(0)

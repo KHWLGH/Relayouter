@@ -19,50 +19,40 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/testenv"
 )
 
-func TestModelHandoffFromEditedConnection(t *testing.T) {
+func TestProviderEditorPublishesFetchedDirectoryOnSave(t *testing.T) {
 	server, _ := testDraftServer(t, "new", "kept")
-	read := modelFixture(t, server.URL+"/original", []string{"kept"}, nil)
+	read := modelFixture(t, server.URL+"/original", []string{"kept", "manual"}, []string{"family-*"})
 	p, err := provider.Find(read().ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	widgets.LoadDesign()
-	h := &providerEditorHost{t: t}
-	d := &Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}
 	v := newProviderEditor(p)
 	v.field("chat").text = server.URL + "/v1"
-	var preview connectionModelPreview
-	sheet, err := preview.review(v)
+	sheet, err := v.preview.review(v)
 	if err != nil {
 		t.Fatal(err)
 	}
 	clickModelControl(t, modelSheetTester(sheet), previewAuthorization)
 	applyModelSheet(t, sheet)
-	form := &core.Sheet{}
-	prev := d.modelPanel(read())
-	if err := prev.draft.addInput("manual"); err != nil {
-		t.Fatal(err)
-	}
-	preview.bind(d, form, v, prev)
-	if !preview.carry {
-		t.Fatal("valid preview should follow the connection")
+	if _, _, ok := catalog.Live(p.ID); ok {
+		t.Fatal("fetched list was published before saving the connection")
 	}
 	v.field("chat").text = server.URL + "/other/v1"
-	if _, err := form.Apply(t.Context()); err == nil {
+	if err := v.saveContext(t.Context()); err == nil {
 		t.Fatal("stale list was accepted")
 	}
 	v.field("chat").text = server.URL + "/v1"
-	applyModelSheet(t, form)
-	panel := d.modelPanels[p.ID]
-	if panel == nil || !panel.pending() || !slices.Contains(panel.draft.added, "new") || !panel.draft.view.Allowed["kept"] {
-		t.Fatal("preview not handed to draft", d.Notice)
+	server.Close() // Saving must not ask the vendor again.
+	if err := v.saveContext(t.Context()); err != nil {
+		t.Fatal(err)
 	}
-	if _, _, ok := catalog.Live(p.ID); ok {
-		t.Fatal("published preview before saving models")
+	got, err := provider.Find(p.ID)
+	if err != nil || got.Chat != v.field("chat").text || !slices.Equal(got.Models, p.Models) || !slices.Equal(got.Match, p.Match) {
+		t.Fatal("publishing changed the selection or lost the connection", err)
 	}
-	commitDraft(t, panel.draft)
-	if !slices.Equal(read().picks, []string{"kept", "manual"}) {
-		t.Fatal("publishing changed the selection")
+	if models, _, ok := catalog.Live(p.ID); !ok || len(models) != 2 || !slices.Contains(modelIDs(read().AllModels), "new") {
+		t.Fatal("one connection save must publish the fetched directory")
 	}
 }
 
@@ -96,6 +86,9 @@ func TestDraftBatchModelAndKeyConfirmation(t *testing.T) {
 	h := &providerEditorHost{t: t}
 	d := &Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}
 	e := mountedModelEditor(d, read())
+	e.creating = newProviderEditor(p)
+	e.creating.adding, e.creating.modelPanel = true, e.providerModelPanel
+	e.form = &core.Sheet{}
 	if err := e.draft.addInput("b"); err != nil {
 		t.Fatal(err)
 	}

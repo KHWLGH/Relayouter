@@ -418,7 +418,7 @@ func (d *Manager) modelResults(p ProviderInfo, checks []modelCheck, draft *draft
 			} else if r.failed {
 				failed = append(failed, r)
 				// A failed key says nothing about the other keys' access.
-				if len(options) == 1 && !p.accountAdded[r.id] && !p.matched[r.id] {
+				if len(options) == 1 && p.Allowed[r.id] && !p.fixedModel(r.id) {
 					removable = append(removable, r.id)
 				}
 			}
@@ -436,7 +436,10 @@ func (d *Manager) modelResults(p ProviderInfo, checks []modelCheck, draft *draft
 	return &core.Sheet{Title: title, Transient: draft != nil, Back: draft != nil, FullBody: func(c *ui.Context) {
 		// The results are prepared in a worker. Record them on the UI
 		// thread, once, only against the same provider snapshot.
-		panel := d.modelPanels[p.ID]
+		panel := d.activeModels
+		if panel != nil && panel.draft.base.ID != p.ID {
+			panel = nil
+		}
 		if !reported && draft != nil {
 			if draft.panel.draft == draft.original && draft.original.revision == draft.snapshot.revision {
 				draft.panel.recordTests(checks)
@@ -481,9 +484,9 @@ func (d *Manager) modelResults(p ProviderInfo, checks []modelCheck, draft *draft
 		})
 		widgets.Rule(c)
 		widgets.Row(c, 58).Gap(8).Justify(ui.End).Children(func() {
-			if draft == nil && len(removable) > 0 && (panel == nil || !panel.pending()) {
+			if draft == nil && len(removable) > 0 {
 				widgets.Button(c, fmt.Sprintf("停用失败模型 (%d)", len(removable)), false, func() {
-					d.confirmModelBatch(p, removable, false, len(failed)-len(removable))
+					d.confirmModelBatch(p, removable, false)
 				})
 			}
 			widgets.Button(c, "完成", true, func() {
@@ -512,15 +515,4 @@ func (p *providerModelPanel) recordTests(checks []modelCheck) {
 		}
 		p.tests[result.id] = result
 	}
-}
-
-func (p *providerModelPanel) failedPicks() []string {
-	view := p.draft.view
-	var failed []string
-	for id, result := range p.tests {
-		if result.failed && !result.queued && view.Allowed[id] && !view.matched[id] && !view.accountAdded[id] {
-			failed = append(failed, id)
-		}
-	}
-	return failed
 }

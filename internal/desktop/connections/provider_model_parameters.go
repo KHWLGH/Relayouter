@@ -1,7 +1,6 @@
 package connections
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -70,7 +69,7 @@ func parameterEditor(title string) draftOptionBuilder {
 			before := row.value.tier
 			choice := before
 			options := modelSpeeds[:1]
-			if provider.CanFast(*live, id) {
+			if row.value.fast && row.capabilities.fast || provider.CanFast(*live, id) {
 				options = modelSpeeds[:2]
 				if provider.CanUltra(*live, id) {
 					options = modelSpeeds
@@ -89,7 +88,6 @@ func parameterEditor(title string) draftOptionBuilder {
 				widgets.Paragraph(c, "Agent 未单独选择速度时使用此设置，路由组按组内配置请求。加速可能产生额外费用。")
 			}}
 			if len(options) > 1 || before != "" {
-
 				return sheet, func() error { row.value.tier = choice; return nil }, nil
 			}
 			return sheet, nil, nil
@@ -134,60 +132,4 @@ func parameterEditor(title string) draftOptionBuilder {
 			}, nil
 		}
 	}
-}
-
-// Keep direct editors for callers outside the provider's model workspace.
-// Both entry points use the same controls and validation.
-func (d *Manager) directParameter(p ProviderInfo, m widgets.Item, title string) {
-	d.Host.Prepare(title, func(ctx context.Context) (*core.Sheet, error) {
-		live, err := p.selectedModel(ctx, m.ID)
-		if err != nil {
-			return nil, err
-		}
-		cfg, err := settings.RefChecked()
-		if err != nil {
-			return nil, err
-		}
-		rows := preferenceRows(p, cfg, m.ID)
-		if len(rows) != 1 {
-			return nil, core.ErrChanged
-		}
-		row := &rows[0]
-		sheet, apply, err := parameterEditor(title)(live, cfg, row)
-		if err != nil || apply == nil {
-			return sheet, err
-		}
-		sheet.Apply = func(ctx context.Context) (string, error) {
-			current, err := p.selectedModel(ctx, m.ID)
-			if err != nil {
-				return "", err
-			}
-			now := readOverrides(settings.Ref(), p.ID+"/"+m.ID)
-			if title == "系统提示词" && now.prompt != row.saved.prompt || title == "模型请求头" && now.headers != row.saved.headers ||
-				title == "服务速度" && now.tier != row.saved.tier || title == "模型备注" && now.note != row.saved.note {
-				return "", core.ErrChanged
-			}
-			if err := apply(); err != nil {
-				return "", err
-			}
-			edit := preferenceChange{row.saved, row.value}
-			if err := edit.validateOptions(current, m.ID); err != nil {
-				return "", err
-			}
-			patch := modelPreferencePatch{p.ID + "/" + m.ID: edit}
-			return "", patch.save(func() error { return ctx.Err() })
-		}
-		return sheet, ctx.Err()
-	})
-}
-func (d *Manager) modelText(p ProviderInfo, m widgets.Item, note bool) {
-	title := "系统提示词"
-	if note {
-		title = "模型备注"
-	}
-	d.directParameter(p, m, title)
-}
-func (d *Manager) modelSpeed(p ProviderInfo, m widgets.Item) { d.directParameter(p, m, "服务速度") }
-func (d *Manager) modelHeaders(p ProviderInfo, m widgets.Item) {
-	d.directParameter(p, m, "模型请求头")
 }

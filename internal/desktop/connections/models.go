@@ -2,10 +2,8 @@ package connections
 
 import (
 	"context"
-	"errors"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -199,6 +197,10 @@ func (p *ProviderInfo) readModelCatalog(source *provider.Provider, cfg *settings
 // A refresh can change a filtered selection even when the saved IDs did
 // not move. Compare the same projection the user reviewed, off the UI thread.
 func (p ProviderInfo) currentModels(ctx context.Context) (*provider.Provider, error) {
+	return p.checkedModelSource(ctx, false)
+}
+
+func (p ProviderInfo) checkedModelSource(ctx context.Context, selectionOnly bool) (*provider.Provider, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -225,7 +227,9 @@ func (p ProviderInfo) currentModels(ctx context.Context) (*provider.Provider, er
 	if !p.sameModelState(fresh) {
 		return nil, core.ErrChanged
 	}
-	if fresh.listsOff != p.listsOff || !slices.Equal(fresh.picks, p.picks) || !slices.Equal(fresh.AllModels, p.AllModels) ||
+	// Changing a display name or note in another window does not invalidate
+	// an ID-based click. Editors that write metadata still check the full row.
+	if fresh.listsOff != p.listsOff || !slices.Equal(fresh.picks, p.picks) || !selectionOnly && !slices.Equal(fresh.AllModels, p.AllModels) ||
 		!maps.Equal(fresh.Allowed, p.Allowed) || !maps.Equal(fresh.matched, p.matched) ||
 		!maps.Equal(fresh.noAPI, p.noAPI) || !maps.Equal(fresh.accountAdded, p.accountAdded) {
 		return nil, core.ErrChanged
@@ -262,30 +266,42 @@ func modelIDs(models []widgets.Item) []string {
 
 func (p ProviderInfo) filterModels(query string, selected bool) []widgets.Item {
 	if selected {
-		return p.modelsIn(query, "on")
+		p.AllModels = p.Models
 	}
 	return p.modelsIn(query, "")
 }
 
-func (p ProviderInfo) matchesModelFilter(id, filter string) bool {
-	switch filter {
-	case "on":
-		return p.Allowed[id]
-	case "off":
-		return !p.Allowed[id]
-	case "match":
-		return p.matched[id]
-	case "noAPI":
-		return p.noAPI[id]
-	case "added":
-		return p.hand[id] || p.accountAdded[id]
-	case "away":
-		return p.away[id]
+// These categories describe the catalog. A filter never changes the
+// provider's saved selection, automatic rules or client visibility.
+var modelFilters = []widgets.NamedValue{
+	{Value: "latest", Name: "每系最新"}, {Value: "free", Name: "免费模型"}, {Value: "fresh", Name: "近 7 天新增"},
+	{Value: "images", Name: "支持图片"}, {Value: "reasoning", Name: "支持推理"},
+}
+
+func (p ProviderInfo) inCategory(id, category string) bool {
+	st := p.modelState
+	switch category {
+	case "latest":
+		return st != nil && st.latest[id]
+	case "free":
+		return p.free[id]
 	case "fresh":
 		return p.fresh[id]
-	default:
-		return true
+	case "images":
+		if st != nil {
+			value := imageOverride(st.images, p.ID+"/"+id)
+			if edit, ok := p.preferences[id]; ok {
+				value = edit.after.images
+			}
+			return value == "on" || value == "" && st.presentation[id].images
+		}
+	case "reasoning":
+		if edit, ok := p.preferences[id]; ok && (edit.after.off || edit.after.levels != "" || edit.after.efforts != "") {
+			return !edit.after.off
+		}
+		return st != nil && st.reasoning[id]
 	}
+	return false
 }
 
 // AllModels is also the snapshot used to detect concurrent changes when
@@ -343,9 +359,16 @@ func (p ProviderInfo) modelsIn(query, filter string) []widgets.Item {
 	}
 	id, qualified := strings.CutPrefix(query, p.ID+"/")
 	var shown []widgets.Item
+	var categories []string
+	if filter != "" {
+		categories = strings.Split(filter, ",")
+	}
+nextModel:
 	for _, m := range p.AllModels {
-		if !p.matchesModelFilter(m.ID, filter) {
-			continue
+		for _, category := range categories {
+			if !p.inCategory(m.ID, category) {
+				continue nextModel
+			}
 		}
 		exact := m.ID == query || qualified && m.ID == id
 		if !exact && !widgets.Matches(query, m.ID, p.chipLabel(m), m.Name, m.Note, modelMakerName(p.makers[m.ID]), p.catalogNames[m.ID]) && !widgets.Matches(query, p.modelNote(m)) {
@@ -358,11 +381,6 @@ func (p ProviderInfo) modelsIn(query, filter string) []widgets.Item {
 		}
 	}
 	return shown
-}
-
-var modelFilters = []widgets.NamedValue{
-	{Value: "", Name: "显示全部"}, {Value: "on", Name: "仅看已选"}, {Value: "off", Name: "仅看未选"},
-	{Value: "match", Name: "自动匹配"}, {Value: "noAPI", Name: "缺少 API"}, {Value: "added", Name: "单独添加"}, {Value: "away", Name: "暂时下架"}, {Value: "fresh", Name: "新发现"},
 }
 
 // The worker replaces the catalog on reload. Keep filtering out of the
@@ -387,7 +405,7 @@ func (v *modelList) rows(p ProviderInfo, query string) []widgets.Item {
 }
 
 func (e modelEditor) providerModelMenu(menu *ui.Menu, m widgets.Item) {
-	d, p, busy := e.Manager, e.info, e.busy || e.pending()
+	d, p, busy := e.Manager, e.info, e.busy
 	on := p.Allowed[m.ID]
 	ref := p.ID + "/" + m.ID
 	menu.Submenu(i18n.T("复制"), func(copy *ui.Menu) {
@@ -423,45 +441,6 @@ func (e modelEditor) providerModelMenu(menu *ui.Menu, m widgets.Item) {
 	if menu.Item(i18n.T("模型 ID 映射")).Disabled(busy || m.ID == "*").Chosen() {
 		d.modelMapping(p, m)
 	}
-
-}
-
-// A window lives on the provider, an output limit in settings. Each
-// editor submits one change through the corresponding Magpie setter.
-func (d *Manager) modelLimit(p ProviderInfo, m widgets.Item, output bool) {
-	ref := p.ID + "/" + m.ID
-	title, before := "上下文窗口", p.contexts[m.ID]
-	if output {
-		title, before = "最大输出", p.outputs[ref]
-	}
-	value := ""
-	if before > 0 {
-		value = strconv.Itoa(before)
-	}
-	d.Host.EditText(title+"   /   "+m.ID, "Token 数，支持 128k、1m，留空恢复默认", value, false, func(v string) error {
-		n := 0
-		if v != "" {
-			var err error
-			n, err = provider.ParseTokens(v)
-			if err != nil || n < 1 {
-				return errors.New("请填写正数或留空恢复默认")
-			}
-		}
-		live, err := p.requestTarget()
-		if err != nil {
-			return err
-		}
-		if output {
-			if settings.Shared().ModelOutputs[ref] != before {
-				return core.ErrChanged
-			}
-			return provider.SetModelOutput(ref, n)
-		}
-		if live.Contexts[m.ID] != before {
-			return core.ErrChanged
-		}
-		return provider.SetContext(*live, m.ID, n)
-	})
 }
 
 func (e modelEditor) draftOptionsMenu(menu *ui.Menu, m widgets.Item) {
@@ -512,5 +491,4 @@ func (e modelEditor) draftOptionsMenu(menu *ui.Menu, m widgets.Item) {
 			e.resetDraftOptions(m.ID)
 		}
 	}).Disabled(busy)
-
 }

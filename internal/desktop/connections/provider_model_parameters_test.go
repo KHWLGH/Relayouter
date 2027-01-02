@@ -20,7 +20,10 @@ func TestProviderModelParameters(t *testing.T) {
 	p := read()
 	m := p.filterModels("gpt-synthetic", true)[0]
 	ref := p.ID + "/" + m.ID
-	d.modelText(p, m, false)
+	open := func(id, title string) {
+		mountedModelEditor(&d, read()).draftOption(id, title, parameterEditor(title))
+	}
+	open(m.ID, "系统提示词")
 	tt := modelSheetTester(h.sheet)
 	const prompt = "追加到 Agent 系统提示词之后"
 	tt.Key(0, ui.KeyTab)
@@ -33,26 +36,30 @@ func TestProviderModelParameters(t *testing.T) {
 	if provider.ModelSystemPrompt(p.ID, m.ID) != "synthetic instruction" || provider.ModelSystemPrompt(p.ID, "other") != "" {
 		t.Fatal("system prompt was not scoped to one model")
 	}
-	d.modelText(read(), m, false)
+	open(m.ID, "系统提示词")
+	tt = modelSheetTester(h.sheet)
+	tt.Key(0, ui.KeyTab)
+	tt.Type("discard this edit")
+	tt.Frame()
 	if err := provider.SetModelSystemPrompt(ref, "from another edit"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.sheet.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
 		t.Fatal("a stale prompt replaced the current text", err)
 	}
-	d.modelText(read(), m, true)
+	open(m.ID, "模型备注")
 	changeModelField(t, modelSheetTester(h.sheet), "编辑模型备注", "a    note")
 	applyModelSheet(t, h.sheet)
-	d.modelSpeed(read(), m)
+	open(m.ID, "服务速度")
 	clickModelControl(t, modelSheetTester(h.sheet), "服务速度 Fast")
 	applyModelSheet(t, h.sheet)
 	if provider.ModelTier(p.ID, m.ID) != "priority" || provider.ModelNote(p.ID, m.ID) != "a note" || provider.ModelSystemPrompt(p.ID, m.ID) != "from another edit" {
 		t.Fatal("independent parameters did not survive a second edit")
 	}
-	d.modelSpeed(read(), m)
+	open(m.ID, "服务速度")
 	clickModelControl(t, modelSheetTester(h.sheet), "服务速度 标准")
 	applyModelSheet(t, h.sheet)
-	d.modelText(read(), m, false)
+	open(m.ID, "系统提示词")
 	tt = modelSheetTester(h.sheet)
 	tt.Key(0, ui.KeyTab)
 	tt.Key(ui.Cmd, ui.KeyA)
@@ -63,7 +70,7 @@ func TestProviderModelParameters(t *testing.T) {
 	if cfg.ModelSystemPrompts[ref] != "" || cfg.ModelTiers[ref] != "" || cfg.ModelNotes[ref] != "a note" {
 		t.Fatal("reset changed an unrelated parameter")
 	}
-	d.modelSpeed(read(), p.filterModels("other", true)[0])
+	open("other", "服务速度")
 	if h.sheet.Apply != nil {
 		t.Fatal("unsupported speed offered on the other model")
 	}
@@ -81,7 +88,7 @@ func TestProviderModelHeaders(t *testing.T) {
 	if err := provider.SetModelHeaders(ref, map[string]string{"X-Route": synthetic}); err != nil {
 		t.Fatal(err)
 	}
-	d.modelHeaders(read(), m)
+	mountedModelEditor(&d, read()).draftOption(m.ID, "模型请求头", parameterEditor("模型请求头"))
 	tt := modelSheetTester(h.sheet)
 	if tt.HasText(synthetic) {
 		t.Fatal("existing value was rendered")
@@ -105,7 +112,7 @@ func TestProviderModelHeaders(t *testing.T) {
 	if _, err := h.sheet.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
 		t.Fatal("accepted stale headers", err)
 	}
-	d.modelHeaders(read(), m)
+	mountedModelEditor(&d, read()).draftOption(m.ID, "模型请求头", parameterEditor("模型请求头"))
 	tt = modelSheetTester(h.sheet)
 	clickModelControl(t, tt, "移除模型请求头 1")
 	clickModelControl(t, tt, "移除模型请求头 2")
@@ -139,7 +146,7 @@ func TestProviderModelParametersMenu(t *testing.T) {
 	}
 	clickModelControl(t, tt, "模型参数")
 	clickModelControl(t, tt, "系统提示词")
-	if h.sheet == nil || h.sheet.SubmitLocal == nil || h.sheet.Title != "系统提示词" {
+	if h.sheet == nil || h.sheet.Apply == nil || h.sheet.Title != "系统提示词" {
 		t.Fatal("model row did not open the parameter editor")
 	}
 }

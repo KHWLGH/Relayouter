@@ -139,6 +139,8 @@ func TestProviderMediaSheet(t *testing.T) {
 	})
 	edit := modelEditFixture(d, ProviderInfo{media: media})
 	edit.form = &core.Sheet{Title: "添加供应商"}
+	edit.creating = newProviderEditor(&provider.Provider{})
+	edit.creating.adding, edit.creating.modelPanel = true, edit.providerModelPanel
 	edit.editMedia()
 	s := h.sheet
 	tt := modelSheetTester(s)
@@ -166,12 +168,10 @@ func TestProviderMediaSheet(t *testing.T) {
 	if edit.pending() {
 		t.Fatal("restoring original visibility left a dirty draft")
 	}
-	edit.form = nil
-	d.modelPanels = map[string]*providerModelPanel{edit.info.ID: edit.providerModelPanel}
 	edit.editMedia()
 	s = h.sheet
 	clickModelControl(t, modelSheetTester(s), "列出 img-a")
-	delete(d.modelPanels, edit.info.ID)
+	edit.creating.modelPanel = nil
 	s.SubmitLocal()
 	if s.Issue == "" || edit.pending() || h.sheet != s {
 		t.Fatal("a background reload let a detached sheet lose edits")

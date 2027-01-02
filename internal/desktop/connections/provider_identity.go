@@ -110,10 +110,6 @@ func (d *Manager) copyProvider(p ProviderInfo) {
 }
 
 func (d *Manager) renameProvider(p ProviderInfo) {
-	if panel := d.modelPanels[p.ID]; panel != nil && panel.pending() {
-		d.ReportError(errors.New("请先保存或取消模型修改"))
-		return
-	}
 	d.Host.Prepare("修改供应商 ID", func(ctx context.Context) (*core.Sheet, error) {
 		before, err := p.identitySource(nil)
 		if err != nil {

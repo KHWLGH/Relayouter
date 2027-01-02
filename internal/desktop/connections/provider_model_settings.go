@@ -11,7 +11,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/provider"
-	"github.com/yetone/magpie/internal/settings"
+
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/i18n"
@@ -121,6 +121,10 @@ func (d *Manager) openModelMapping(p ProviderInfo, m widgets.Item, restore bool)
 				return next, nil
 			},
 			Success: func(id string) {
+				// Renaming jumps to the new ID even if a category no longer matches.
+				if d.activeModels != nil {
+					d.activeModels.list.filter = ""
+				}
 				d.modelQuery, d.focusModels = id, true
 				if partial {
 					d.ReportError(errors.New(i18n.T("模型 ID 已更改，但部分引用未能迁移。请核对 Agent 当前模型、模型列表、路由组和网关密钥。")))
@@ -138,13 +142,6 @@ var outputKinds = []widgets.NamedValue{
 	{Value: provider.KindVideo, Name: "视频生成"},
 	{Value: provider.KindSpeech, Name: "文字转语音"},
 	{Value: provider.KindTranscription, Name: "语音转文字"},
-}
-
-func modelLevels(live *provider.Provider, id string) ([]string, bool) {
-	if known := live.Known(id); len(known) != 0 {
-		return known, true
-	}
-	return live.HandLevels(id), false
 }
 
 // The agent-facing subset (ModelEfforts) never replaces the model's
@@ -168,7 +165,7 @@ func reasoningSheet(id string, levels []string, known bool, before []string, off
 	}, Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "模型", id)
 		widgets.Choice(c, "推理等级", &mode, []string{"自动", "自选", "禁用"})
-		providerHint(c, "这里选择提供给 Agent 的推理等级。要调整模型支持的等级，请打开「补充模型能力」。")
+		providerHint(c, "这里选择提供给 Agent 的推理等级。模型实际支持的等级可以在「模型设置」中修改。")
 		if by != "" {
 			widgets.KeyValue(c, "推理决策模型", by)
 			if mode == "禁用" {
@@ -213,49 +210,4 @@ func reasoningSheet(id string, levels []string, known bool, before []string, off
 		}
 		return mode == "禁用", selected, nil
 	}
-}
-
-func (d *Manager) modelReasoning(p ProviderInfo, m widgets.Item) {
-	const title = "推理等级"
-	d.Host.Prepare(title, func(ctx context.Context) (*core.Sheet, error) {
-		live, err := p.selectedModel(ctx, m.ID)
-		if err != nil {
-			return nil, err
-		}
-		ref := p.ID + "/" + m.ID
-		cfg, err := settings.RefChecked()
-		if err != nil {
-			return nil, err
-		}
-		before, off := cfg.ModelEfforts[ref], cfg.ModelReasonless[ref]
-		levels, known := modelLevels(live, m.ID)
-
-		s, resolve := reasoningSheet(m.ID, levels, known, before, off, cfg.ModelEffortDeciders[ref])
-		s.Apply = func(ctx context.Context) (string, error) {
-			latest, err := p.selectedModel(ctx, m.ID)
-			if err != nil {
-				return "", err
-			}
-			now, err := settings.RefChecked()
-			if err != nil {
-				return "", err
-			}
-			current, listed := modelLevels(latest, m.ID)
-			if listed != known || !slices.Equal(current, levels) || off != now.ModelReasonless[ref] || !slices.Equal(before, now.ModelEfforts[ref]) {
-				return "", core.ErrChanged
-			}
-			if err := ctx.Err(); err != nil {
-				return "", err
-			}
-			disabled, selected, err := resolve()
-			if err != nil {
-				return "", err
-			}
-			if disabled {
-				return "", provider.SetModelReasonless(ref, true)
-			}
-			return "", provider.SetModelEfforts(ref, selected)
-		}
-		return s, ctx.Err()
-	})
 }

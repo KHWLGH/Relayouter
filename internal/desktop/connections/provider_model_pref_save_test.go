@@ -22,30 +22,28 @@ func TestProviderDraftSettingsAreReversible(t *testing.T) {
 	e := mountedModelEditor(&d, p)
 	e.editModelPreferences("manual")
 	tt := modelSheetTester(h.sheet)
-	clickModelControl(t, tt, "模型别名 manual")
-	tt.Type("Beta")
-	h.sheet.SubmitLocal()
-	snapshot := e.draft.clone()
-	e.editModelPreferences("manual")
-	tt = modelSheetTester(h.sheet)
+	changeModelField(t, tt, "模型别名 manual", "Beta")
+	if !h.sheet.Dirty() || e.draft.dirty() || settings.Ref().ModelNames[p.ID+"/manual"] != "" {
+		t.Fatal("an in-progress edit left the model settings form")
+	}
 	clickModelControl(t, tt, "撤销模型设置 manual")
-	h.sheet.SubmitLocal()
-	if e.pending() || !snapshot.dirty() || snapshot.view.preferences["manual"].after.name != "Beta" {
-		t.Fatal("undo lost the worker snapshot or left an edit in the parent")
+	if h.sheet.Dirty() || e.draft.dirty() {
+		t.Fatal("undo left an edit in the form or panel")
 	}
-	e.editModelPreferences("manual")
-	tt = modelSheetTester(h.sheet)
-	clickModelControl(t, tt, "模型别名 manual")
-	tt.Type("Wrong")
-	s := h.sheet
-	e.draft.setListing("only")
-	s.SubmitLocal()
-	if s.Issue == "" || len(e.draft.view.preferences) != 0 {
-		t.Fatal("an expired child replaced its parent draft")
+	changeModelField(t, tt, "模型别名 manual", "Wrong")
+	live, err := provider.Find(p.ID)
+	if err != nil {
+		t.Fatal(err)
 	}
-	d.DiscardProviderModels()
-	if d.PendingProviderModels() || read().listing != "" || settings.Ref().ModelNames[p.ID+"/manual"] != "" {
-		t.Fatal("discarding a provider draft wrote to the profile")
+	live.Match = []string{"changed-*"}
+	if err := provider.Save(*live); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.sheet.Apply(t.Context()); !errors.Is(err, core.ErrChanged) || !h.sheet.Dirty() || e.draft.dirty() {
+		t.Fatal("a stale settings form was committed or lost its edits", err)
+	}
+	if !slices.Equal(read().patterns, live.Match) || settings.Ref().ModelNames[p.ID+"/manual"] != "" {
+		t.Fatal("a stale settings form overwrote the profile")
 	}
 }
 

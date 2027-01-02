@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -67,19 +68,50 @@ func TestProviderModelViewOrder(t *testing.T) {
 		c.SetTheme(widgets.WindowTheme)
 		ui.Column(c).Fill().Children(func() { e.view(c) })
 	}, 600, 700)
-	if !tt.HasText("显示其余 9 个模型") || !tt.HasText("Shared  ·  gpt-5.9") || !tt.HasText("Shared  ·  gpt-5.10-preview") || tt.HasText("提供 remote") {
-		t.Fatal("expected only picks and new models with disambiguating IDs", tt.Texts())
+	if tt.HasText("显示其余 9 个模型") || !tt.HasText("Shared  ·  gpt-5.9") || !tt.HasText("Shared  ·  gpt-5.10-preview") || !tt.HasText("提供 remote") {
+		t.Fatal("expected all models with disambiguating IDs", tt.Texts())
 	}
+	order := func() []string {
+		var ids []string
+		for _, line := range e.chips.lines {
+			for _, m := range line.items {
+				ids = append(ids, m.item.ID)
+			}
+		}
+		return ids
+	}
+	ordered := order()
+	if len(ordered) != len(models) || ordered[0] != "gpt-5.9" || len(modelIDSet(ordered)) != len(models) {
+		t.Fatal("expected selected model first and every ID exactly once", ordered)
+	}
+	for _, label := range []string{"全选 OpenAI", "取消本组 OpenAI", "0 / 5"} {
+		if _, ok := tt.Find(label); ok {
+			t.Errorf("maker controls ignored pinned models: %s", label)
+		}
+	}
+	clickModelControl(t, tt, "展开或折叠 OpenAI")
+	if got := modelIDs(e.batchRows()); !slices.Contains(got, "gpt-5.9") || slices.Contains(got, "gpt-5.10") || !maps.Equal(modelIDSet(got), modelIDSet(order())) {
+		t.Fatal("batch targets were not the visible results", got, order())
+	}
+	clickModelControl(t, tt, "模型批量操作")
+	if !tt.HasText("启用筛选结果 (5)") || !tt.HasText("停用筛选结果 (1)") {
+		t.Fatal("batch menu included folded models or skipped a pinned model", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
 	clickModelControl(t, tt, "模型查找")
 	tt.Type("sample/remote")
 	tt.Frame()
 	if !tt.HasText("提供 remote") || tt.HasText("提供 gpt-5.9") {
-		t.Fatal("search did not look through folded models")
+		t.Fatal("qualified search returned unrelated models")
 	}
 	clickModelControl(t, tt, "清除模型搜索")
-	clickModelControl(t, tt, "显示其余模型")
-	if !tt.HasText("提供 remote") || e.pending() {
-		t.Fatal("revealing other models changed picks")
+	if !slices.Equal(order(), ordered) || e.pending() {
+		t.Fatal("clearing search changed picks or did not restore the directory")
+	}
+	e.draft.toggle([]string{"model-2"}, true)
+	tt.Frame()
+	if !slices.Equal(order(), ordered) || !slices.Equal(before, modelIDs(p.AllModels)) {
+		t.Fatal("a toggle moved the next target or sorted the vendor list in place")
 	}
 	rows := preferenceRows(e.draft.view, settings.Ref(), "gpt-5.9")
 	rows[0].value.name = "model-10"
@@ -92,7 +124,7 @@ func TestProviderModelViewOrder(t *testing.T) {
 
 func mountedModelEditor(d *Manager, p ProviderInfo) modelEditor {
 	e := modelEditFixture(d, p)
-	d.modelPanels = map[string]*providerModelPanel{p.ID: e.providerModelPanel}
+	d.activeModels = e.providerModelPanel
 	return e
 }
 
@@ -124,15 +156,7 @@ func TestProviderModelPreferences(t *testing.T) {
 	if name, _ := provider.ModelName(p.ID, "first"); name != "" {
 		t.Fatal("saved on type")
 	}
-	s.SubmitLocal()
-	if !edit.pending() || settings.Ref().ModelNames[p.ID+"/first"] != "" || len(edit.draft.view.modelsIn("My model", "")) != 1 {
-		t.Fatal("settings should be searchable in the draft without committing them")
-	}
-	edit.editModelPreferences("")
-	if field, ok := modelSheetTester(h.sheet).Access("模型别名 first"); !ok || field.Value != "My model" {
-		t.Fatal("reopening lost an unsaved alias")
-	}
-	commitDraft(t, edit.draft)
+	applyModelSheet(t, s)
 	cfg := settings.Ref()
 	if cfg.ModelNames[p.ID+"/first"] != "My model" || cfg.ModelNames[p.ID+"/second"] != "Saved" || !cfg.ModelImages[p.ID+"/second"] || !slices.Equal(read().picks, p.picks) {
 		t.Fatal("preferences overwrote unrelated settings")
@@ -141,6 +165,9 @@ func TestProviderModelPreferences(t *testing.T) {
 	edit.editModelPreferences("first")
 	s = h.sheet
 	tt = modelSheetTester(s)
+	if field, ok := tt.Access("模型别名 first"); !ok || field.Value != "My model" {
+		t.Fatal("reopening lost the saved alias")
+	}
 	if tt.HasText("搜索模型") || tt.HasText("模型别名 second") {
 		t.Fatal("a single model opened the whole provider")
 	}
@@ -149,8 +176,7 @@ func TestProviderModelPreferences(t *testing.T) {
 	if err := provider.SetModelName(p.ID+"/first", "Elsewhere"); err != nil {
 		t.Fatal(err)
 	}
-	s.SubmitLocal()
-	if err := edit.draft.save(t.Context()); !errors.Is(err, core.ErrChanged) {
+	if _, err := s.Apply(t.Context()); !errors.Is(err, core.ErrChanged) || settings.Ref().ModelNames[p.ID+"/first"] != "Elsewhere" {
 		t.Fatal("stale alias was overwritten", err)
 	}
 }

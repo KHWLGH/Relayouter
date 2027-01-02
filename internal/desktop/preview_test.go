@@ -856,15 +856,15 @@ func TestPreview(t *testing.T) {
 	render("edit-group", defaultWidth, defaultHeight)
 	d.Dialog = nil
 	d.ProviderTab = "可用模型"
-	modelPreview := ui.NewTester(d.view, 840, defaultHeight)
-	for _, m := range d.Providers.Data.Sources["openai"].Models[:2] {
-		clickOn(t, modelPreview, "提供 "+m.ID)
-	}
-	render("models", 840, defaultHeight)
-	render("models-small", minWidth, minHeight)
-	d.DiscardProviderModels()
 	cat := d.Providers.Data
 	originalProvider := cat.Sources["openai"]
+	preview := originalProvider
+	preview.Mode, preview.Models = "selected", preview.Models[:2]
+	preview.Allowed = map[string]bool{preview.Models[0].ID: true, preview.Models[1].ID: true}
+	cat.Sources["openai"] = preview
+	render("models", 840, defaultHeight)
+	render("models-small", minWidth, minHeight)
+	cat.Sources["openai"] = originalProvider
 	long := originalProvider
 	long.Name = "华东研发团队的多模型推理服务"
 	long.Host = "inference.shanghai.production.example.com"

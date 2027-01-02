@@ -52,7 +52,11 @@ func (p ProviderInfo) presentation(ms []catalog.Model) map[string]modelPresentat
 	unknown := modelMakerRank("")
 	var many bool
 	for _, m := range p.AllModels {
-		a := row{id: m.ID, name: p.chipLabel(m), meta: meta[m.ID], group: modelMakerRank(p.makers[m.ID])}
+		info, listed := meta[m.ID]
+		if !listed {
+			info.images = catalog.SeesImages(m.ID)
+		}
+		a := row{id: m.ID, name: p.chipLabel(m), meta: info, group: modelMakerRank(p.makers[m.ID])}
 		switch {
 		case a.meta.route:
 			a.group = -2

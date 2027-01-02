@@ -1,7 +1,6 @@
 package connections
 
 import (
-	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -39,10 +38,6 @@ func (edit preferenceChange) checkEffortRevision(p *provider.Provider, id string
 		}
 	}
 	return nil
-}
-
-func effortUnavailable(p *provider.Provider, model string, cfg *settings.Settings) string {
-	return unavailableDecision(p, model, cfg.ModelReasonless[p.ID+"/"+model])
 }
 
 func unavailableDecision(p *provider.Provider, model string, off bool) string {
@@ -156,54 +151,10 @@ func (e modelEditor) editDraftEffort(id string, decision bool) {
 			}
 			off, selected, err := resolve()
 			if err == nil {
+				row.reenabled = false
 				row.value.off, row.value.efforts = off, strings.Join(selected, ",")
 			}
 			return err
 		}, nil
-	})
-}
-
-func (d *Manager) modelEffortBy(p ProviderInfo, m widgets.Item) {
-	const title = "按轮选择推理强度"
-	d.Host.Prepare(title, func(ctx context.Context) (*core.Sheet, error) {
-		live, err := p.selectedModel(ctx, m.ID)
-		if err != nil {
-			return nil, err
-		}
-		cfg, err := settings.RefChecked()
-		if err != nil {
-			return nil, err
-		}
-		ref := p.ID + "/" + m.ID
-		before := cfg.ModelEffortDeciders[ref]
-		blocked := effortUnavailable(live, m.ID, cfg)
-
-		s, resolve, err := decisionSheet(ref, before, blocked)
-		if err != nil {
-			return nil, err
-		}
-		s.Apply = func(ctx context.Context) (string, error) {
-			current, err := p.selectedModel(ctx, m.ID)
-			if err != nil {
-				return "", err
-			}
-			now, err := settings.RefChecked()
-			if err != nil {
-				return "", err
-			}
-			if now.ModelEffortDeciders[ref] != before || effortUnavailable(current, m.ID, now) != blocked {
-				return "", core.ErrChanged
-			}
-
-			chosen, err := resolve()
-			if err != nil {
-				return "", err
-			}
-			if err := ctx.Err(); err != nil {
-				return "", err
-			}
-			return "", provider.SetModelEffortBy(ref, chosen)
-		}
-		return s, ctx.Err()
 	})
 }

@@ -128,9 +128,9 @@ func TestProviderDraftLastDelistedRecovers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d.toggle([]string{"first"}, true)
+	d.toggle([]string{"second"}, false)
 	if !slices.Equal(d.view.picks, []string{"first"}) || d.view.Allowed["second"] {
-		t.Fatal("clicking a default chip did not pick just it")
+		t.Fatal("disabling a default chip lost the other model")
 	}
 	commitDraft(t, d)
 	set("second")
@@ -215,7 +215,7 @@ func TestProviderDraftNewProviderPreview(t *testing.T) {
 	if _, _, ok := catalog.Live(p.ID); ok {
 		t.Fatal("preview wrote a cache entry")
 	}
-	d.toggle([]string{"b"}, true)
+	d.toggle([]string{"a"}, false)
 	other := p
 	other.Key = "different"
 	if err := d.applyNew(&other); !errors.Is(err, core.ErrChanged) {
@@ -425,9 +425,9 @@ func TestProviderDraftFilteredBatchKeepsParkedModels(t *testing.T) {
 	}
 	commitDraft(t, d)
 	d = newProviderModelDraft(read())
-	d.restorePrevious()
-	if !slices.Equal(d.view.picks, []string{"a", "private-id"}) || !slices.Equal(d.view.patterns, []string{"rule-*"}) || !d.view.matched["rule-1"] {
-		t.Fatal("lost explicit picks or rules after restoring the older selection", d.view.picks, d.view.patterns)
+	prev := d.selection.Previous
+	if prev == nil || !slices.Equal(prev.Picks, []string{"a", "private-id"}) || !slices.Equal(prev.Rules, []string{"rule-*"}) {
+		t.Fatal("lost legacy picks or rules")
 	}
 }
 
@@ -451,4 +451,16 @@ func BenchmarkProviderDraftBatch(b *testing.B) {
 			}
 		})
 	}
+}
+
+// Simulate the former mode selector when constructing legacy fixtures.
+func (d *providerModelDraft) mode(mode string) {
+	if d.view.Mode == mode {
+		return
+	}
+	if mode == "selected" {
+		d.selection.Since = time.Time{}
+	}
+	d.view.Mode = mode
+	d.rebuild()
 }

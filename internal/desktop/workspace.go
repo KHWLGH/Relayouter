@@ -343,6 +343,18 @@ func (d *desktop) ChangeAfter(message string, apply func() error, after func()) 
 	})
 }
 
+// Per-model writes refresh just the affected catalog entry. The shared
+// writer also makes normal shutdown wait for the last queued change.
+func (d *desktop) WriteProviderModels(apply func() error, done func(bool)) {
+	d.writeChange("", apply, func(ok bool) {
+		d.InvalidateRelated()
+		done(ok)
+		if !ok || d.Section != "03-Providers" {
+			d.FetchSection(true)
+		}
+	})
+}
+
 func (d *desktop) writeChange(message string, apply func() error, done func(bool)) {
 	if d.Saving || d.Win == nil {
 		return
@@ -359,7 +371,7 @@ func (d *desktop) writeChange(message string, apply func() error, done func(bool
 			d.WriteStarted = time.Time{}
 			if err != nil {
 				d.ReportError(err)
-			} else {
+			} else if message != "" {
 				d.SavedNotice(message)
 			}
 			done(err == nil)

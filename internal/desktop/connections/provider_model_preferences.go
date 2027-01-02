@@ -57,8 +57,7 @@ func readOverrides(cfg *settings.Settings, ref string) modelOverrides {
 	return v
 }
 
-// The before value always belongs to the original, saved model. Reopening the
-// sheet only changes the draft, including when it is nested in Add Provider.
+// Keep the saved baseline separate from values edited in a nested sheet.
 type preferenceChange struct {
 	before, after modelOverrides
 }
@@ -68,11 +67,24 @@ type preferenceRow struct {
 	saved, initial, value modelOverrides
 	capabilities          modelCapabilities
 	limits                [2]modelLimitInput
+	reenabled             bool // Undo only the automatic side effect of editing levels.
 }
 
 func (e modelEditor) editModelPreferences(id string) {
-	draft, rev := e.draft, e.draft.revision
-	p := draft.view
+	e.preparePreferences(id, "模型设置", func(live *provider.Provider, _ *settings.Settings, rows []preferenceRow) (*core.Sheet, error) {
+		s := modelPreferenceSheet(e.draft.view, rows, modelProtocolOptions(live), e)
+		e.applyModelSheet(s, func(next *providerModelDraft) error {
+			next.stagePreferences(rows)
+			return nil
+		})
+		return s, nil
+	})
+}
+
+// A nested option starts with the row shown in its parent, including any
+// unsaved limits and capabilities. Standalone editors read a fresh baseline.
+func (e modelEditor) preparePreferences(id, title string, build func(*provider.Provider, *settings.Settings, []preferenceRow) (*core.Sheet, error)) {
+	draft := e.draft
 	var proposed *provider.Provider
 	if e.creating != nil {
 		v, err := e.creating.proposedProvider(false)
@@ -85,7 +97,7 @@ func (e modelEditor) editModelPreferences(id string) {
 		proposed = &v
 		e.form.Issue = ""
 	}
-	e.Host.Prepare("模型设置", func(ctx context.Context) (*core.Sheet, error) {
+	e.Host.Prepare(title, func(ctx context.Context) (*core.Sheet, error) {
 		live := proposed
 		cfg := &settings.Settings{}
 		if live == nil {
@@ -99,37 +111,35 @@ func (e modelEditor) editModelPreferences(id string) {
 				return nil, err
 			}
 		}
-		rows := preferenceRows(p, cfg, id)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if parent := e.optionRow; parent != nil {
+			if parent.model.ID != id {
+				return nil, core.ErrChanged
+			}
+			row := *parent
+			row.initial = row.value
+			return build(live, cfg, []preferenceRow{row})
+		}
+		rows := preferenceRows(draft.view, cfg, id)
 		if len(rows) == 0 {
 			return nil, core.ErrChanged
 		}
 		prepareCapabilities(live, draft.fetched, rows)
-		s := modelPreferenceSheet(p, rows, modelProtocolOptions(live), e)
-		s.SubmitLocal = func() {
-			if e.draft != draft || rev != draft.revision ||
-				e.form == nil && e.modelPanels[e.info.ID] != e.providerModelPanel ||
-				e.creating != nil && e.creating.modelPanel != e.providerModelPanel {
-				s.Issue = core.ErrChanged.Error()
-				return
-			}
-			if issue := s.Validate(); issue != "" {
-				s.Issue = issue
-				return
-			}
-			if s.Dirty() {
-				draft.stagePreferences(rows)
-			}
-			e.Host.PromptSheet(e.form)
-		}
-		return s, ctx.Err()
+		return build(live, cfg, rows)
 	})
 }
 
 func preferenceRows(p ProviderInfo, cfg *settings.Settings, id string) []preferenceRow {
-	rows := make([]preferenceRow, 0, len(p.Models))
+	count := len(p.Models)
+	if id != "" {
+		count = 1
+	}
+	rows := make([]preferenceRow, 0, count)
 	seen := make(map[string]bool)
 	add := func(m widgets.Item) {
-		if m.ID == "" || m.ID == "*" || seen[m.ID] || id != "" && m.ID != id {
+		if m.ID == "" || m.ID == "*" || seen[m.ID] {
 			return
 		}
 		saved := readOverrides(cfg, p.ID+"/"+m.ID)
@@ -143,12 +153,16 @@ func preferenceRows(p ProviderInfo, cfg *settings.Settings, id string) []prefere
 		seen[m.ID] = true
 		rows = append(rows, preferenceRow{model: m, saved: saved, initial: value, value: value})
 	}
-	if id == "" {
-		for _, m := range p.Models {
-			add(m)
+	if id != "" {
+		if i := slices.IndexFunc(p.AllModels, func(m widgets.Item) bool { return m.ID == id }); i >= 0 {
+			add(p.AllModels[i])
+		} else if _, edited := p.preferences[id]; edited {
+			add(widgets.Item{ID: id, Name: id})
 		}
-	} else if i := slices.IndexFunc(p.AllModels, func(m widgets.Item) bool { return m.ID == id }); i >= 0 {
-		add(p.AllModels[i])
+		return rows
+	}
+	for _, m := range p.Models {
+		add(m)
 	}
 	// A refresh or a scope change can remove a row. Keep its pending edit
 	// reachable, so it can be restored or reverted without losing other work.
@@ -172,9 +186,6 @@ func (d *providerModelDraft) stagePreferences(rows []preferenceRow) {
 		if r.value.name != r.saved.name {
 			r.value.name = strings.Join(strings.Fields(r.value.name), " ")
 		}
-		if r.value.levels != "" && r.value.levels != r.initial.levels {
-			r.value.off = false
-		}
 		if r.value.proxy == r.saved.proxy {
 			r.value.proxyGuard = [32]byte{}
 		}
@@ -197,7 +208,7 @@ func modelPreferenceSheet(p ProviderInfo, rows []preferenceRow, protocols []widg
 	if len(rows) > 1 {
 		width = 920
 	}
-	s := &core.Sheet{Title: "模型设置", Width: width, Submit: "应用到草稿", Back: true, Transient: true}
+	s := &core.Sheet{Title: "模型设置", Width: width, Back: true}
 	s.Dirty = func() bool {
 		for i := range rows {
 			if r := &rows[i]; r.value != r.initial || r.invalidLimit() != "" {

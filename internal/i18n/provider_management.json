@@ -1,0 +1,21 @@
+{
+  "输入模态": ["Input types","輸入模態","入力形式","Eingabetypen","입력 유형"],
+  "输出模态": ["Output types","輸出模態","出力形式","Ausgabetypen","출력 유형"],
+  "最大上下文": ["Maximum context","最大上下文","最大コンテキスト","Maximaler Kontext","최대 컨텍스트"],
+  "支持的推理等级": ["Supported reasoning levels","支援的推理等級","対応する推論レベル","Unterstützte Denkstufen","지원되는 추론 수준"],
+  "这里选择提供给 Agent 的推理等级。模型实际支持的等级可以在「模型设置」中修改。": ["Choose the reasoning levels available to agents. To change which levels the model supports, open Model settings.","在此選擇提供給 Agent 的推理等級。若要調整模型支援的等級，請開啟「模型設定」。","ここではエージェントに提供する推論レベルを選択します。モデルが対応するレベルは「モデル設定」で変更できます。","Wählen Sie die Denkstufen für Agenten aus. Welche Stufen das Modell unterstützt, legen Sie in den Modelleinstellungen fest.","에이전트에 제공할 추론 수준을 선택하세요. 모델이 지원하는 수준은 모델 설정에서 변경할 수 있습니다."],
+  "支持": ["Supported","支援","対応","Unterstützt","지원"],
+  "不支持": ["Unsupported","不支援","非対応","Nicht unterstützt","지원 안 함"],
+  "文本": ["Text","文字","テキスト","Text","텍스트"],
+  "分类": ["Filters","分類","絞り込み","Filter","필터"],
+  "免费模型": ["Free models","免費模型","無料モデル","Kostenlose Modelle","무료 모델"],
+  "支持图片": ["Image input","支援圖片","画像入力対応","Bildeingabe","이미지 입력 지원"],
+  "支持推理": ["Reasoning","支援推理","推論対応","Denkfunktion","추론 지원"],
+  "已启用 %d / %d": ["Enabled %d / %d","已啟用 %d / %d","有効 %d / %d","Aktiv %d / %d","사용 중 %d / %d"],
+  "自动加入": ["Auto-add","自動加入","自動追加","Automatisch hinzufügen","자동 추가"],
+  "关闭自动加入": ["Turn off auto-add","關閉自動加入","自動追加をオフにする","Automatisches Hinzufügen deaktivieren","자동 추가 끄기"],
+  "停止提供模型后，将同时关闭自动加入规则。": ["Stopping all models also turns off the rules for adding new models automatically.","停止提供模型時，也會關閉自動加入規則。","モデルの提供を停止すると、自動追加ルールも無効になります。","Wenn Sie keine Modelle mehr anbieten, werden auch die Regeln zum automatischen Hinzufügen deaktiviert.","모델 제공을 중지하면 자동 추가 규칙도 꺼집니다."],
+  "转为手动选择": ["Switch to manual selection","改為手動選擇","手動選択に切り替え","Zur manuellen Auswahl wechseln","수동 선택으로 전환"],
+  "这会停止自动跟随模型列表，保留当前提供范围并应用本次修改。": ["The model list will stop updating your selection automatically. This change will apply to the models currently offered.","將停止自動跟隨模型清單，保留目前提供的範圍並套用這次修改。","モデル一覧への自動追従を停止し、現在提供中のモデルを基に今回の変更を適用します。","Die Auswahl folgt der Modellliste nicht mehr automatisch. Die Änderung wird auf das aktuelle Modellangebot angewendet.","모델 목록에 따른 자동 선택을 중지하고 현재 제공 중인 모델을 기준으로 이번 변경을 적용합니다."],
+  "停止提供全部模型": ["Stop serving all models","停止提供所有模型","すべてのモデルの提供を停止","Alle Modelle deaktivieren","모든 모델 제공 중지"]
+}

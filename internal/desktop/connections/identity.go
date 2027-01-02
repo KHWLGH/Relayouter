@@ -122,28 +122,6 @@ func (d *Manager) confirmProviderDelete(p ProviderInfo) {
 	if p.login != "" {
 		s = core.Confirmation("隐藏订阅供应商", "将「%s」移出供应商列表和网关路由。登录凭据和模型选择会保留，可在「登录订阅」中恢复。", "隐藏", p.removeProvider, p.Name)
 	}
-	if panel := d.modelPanels[p.ID]; panel != nil && panel.pending() {
-		body := s.Body
-		s.Body = func(c *ui.Context) {
-			body(c)
-			if p.login == "" {
-				widgets.Paragraph(c, "删除后，这家供应商未保存的模型草稿也会丢失。")
-			} else {
-				widgets.Paragraph(c, "隐藏后，可重新显示供应商继续编辑，退出应用前请保存草稿。")
-			}
-			widgets.Button(c, "返回模型草稿", false, func() {
-				d.Host.PromptSheet(nil)
-				d.selectAccount(p.ID, "")
-				d.ProviderTab, d.focusModels = "可用模型", true
-			})
-		}
-		if p.login == "" {
-			s.Success = func(string) {
-				delete(d.modelPanels, p.ID)
-				d.Tell("已删除供应商")
-			}
-		}
-	}
 	d.Host.PromptSheet(s)
 }
 

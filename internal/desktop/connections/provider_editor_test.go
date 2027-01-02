@@ -197,12 +197,12 @@ func TestProviderEditorModelManagement(t *testing.T) {
 	}
 	edit := modelEditFixture(&d, info)
 	edit.batchEdit()
-	h.sheet.SubmitLocal()
+	if h.sheet.Title != "匹配规则" || h.sheet.Dirty() {
+		t.Fatal("opening the rule editor changed the saved selection")
+	}
+	applyModelSheet(t, h.sheet)
 	edit.input = "large"
 	if err := edit.addInput(); err != nil {
-		t.Fatal(err)
-	}
-	if err := edit.draft.save(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	stale := newProviderModelDraft(info)
@@ -217,7 +217,7 @@ func TestProviderEditorModelManagement(t *testing.T) {
 		t.Fatal("adding a model erased the match rule")
 	}
 	draft := newProviderModelDraft(info)
-	if err := draft.replace(nil, []string{"re:["}); err == nil || draft.dirty() {
+	if err := draft.setRules([]string{"re:["}); err == nil || draft.dirty() {
 		t.Fatal("invalid rule restored the default list")
 	}
 	draft.toggle([]string{"manual"}, false)
@@ -229,7 +229,7 @@ func TestProviderEditorModelManagement(t *testing.T) {
 	if !slices.Equal(draft.view.patterns, p.Match) || !slices.Equal(draft.view.picks, []string{"manual", "large"}) {
 		t.Fatal("removing a match did not retain rules and other picks")
 	}
-	if err := draft.replace(draft.view.picks, nil); err != nil {
+	if err := draft.setRules(nil); err != nil {
 		t.Fatal(err)
 	}
 	commitDraft(t, draft)
@@ -238,17 +238,16 @@ func TestProviderEditorModelManagement(t *testing.T) {
 	}
 	info = read()
 	model := info.filterModels("large", true)[0]
-	d.modelLimit(info, model, false)
-	if err := h.save("128k"); err != nil {
-		t.Fatal(err)
+	widgets.LoadDesign()
+	mountedModelEditor(&d, info).editDraftLimit(model.ID, false)
+	changeModelField(t, modelSheetTester(h.sheet), "上下文窗口 "+model.ID, "128k")
+	applyModelSheet(t, h.sheet)
+	if _, err := h.sheet.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("stale context window update was accepted", err)
 	}
-	if err := h.save("256k"); !errors.Is(err, core.ErrChanged) {
-		t.Fatal("stale context window update was accepted")
-	}
-	d.modelLimit(info, model, true)
-	if err := h.save("8k"); err != nil {
-		t.Fatal(err)
-	}
+	mountedModelEditor(&d, read()).editDraftLimit(model.ID, true)
+	changeModelField(t, modelSheetTester(h.sheet), "最大输出 "+model.ID, "8k")
+	applyModelSheet(t, h.sheet)
 	info = read()
 	if info.contexts[model.ID] != 128000 || info.outputs[p.ID+"/"+model.ID] != 8000 {
 		t.Fatal("model limits did not survive a catalog reload")
@@ -266,16 +265,16 @@ func TestProviderEditorModelManagement(t *testing.T) {
 		}
 		tt.Frame()
 	}
-	h.sheet.SubmitLocal()
+	if settings.Ref().ModelAPIs[p.ID+"/"+model.ID] != "" {
+		t.Fatal("the protocol changed before saving model settings")
+	}
+	applyModelSheet(t, h.sheet)
+	edit = mountedModelEditor(&d, read())
 	edit.editModelPreferences(model.ID)
 	tt = modelSheetTester(h.sheet)
 	clickModelControl(t, tt, "模型别名 "+model.ID)
 	tt.Type("展示名称")
-	h.sheet.SubmitLocal()
-	if settings.Ref().ModelAPIs[p.ID+"/"+model.ID] != "" {
-		t.Fatal("the protocol changed before the provider was saved")
-	}
-	commitDraft(t, edit.draft)
+	applyModelSheet(t, h.sheet)
 	if settings.Ref().ModelAPIs[p.ID+"/"+model.ID] != string(provider.Responses) {
 		t.Fatal("the chosen model protocol was not saved")
 	}
@@ -328,12 +327,12 @@ func TestProviderEditorModelPreviewBeforeAdd(t *testing.T) {
 	if len(probe.probeIDs) != 2 || !v.matchesDetect(probe) {
 		t.Fatal("detector missed fetched selection")
 	}
-	clickModelControl(t, tt, "提供 gpt-sample")
+	clickModelControl(t, tt, "提供 gpt-other")
 	if v.matchesDetect(probe) || !slices.Equal(v.detectDraft().probeIDs, []string{"gpt-sample"}) {
 		t.Fatal("detection kept an outdated model")
 	}
 	clickModelControl(t, tt, "模型批量操作")
-	clickModelControl(t, tt, "批量编辑模型")
+	clickModelControl(t, tt, "匹配规则")
 	if host.sheet.Dirty() {
 		t.Fatal("untouched draft is dirty")
 	}

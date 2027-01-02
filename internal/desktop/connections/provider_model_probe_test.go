@@ -53,6 +53,10 @@ func TestModelProbeClientAndAPI(t *testing.T) {
 	}
 	for _, test := range []struct{ option, suffix string }{{"模拟 Codex 测试", "/responses"}, {"模拟 Claude Code 测试", "/messages"}, {"测试此模型", "/messages"}} {
 		if test.option == "测试此模型" {
+			// Only Add Provider can still have an unpublished protocol edit.
+			e.creating = newProviderEditor(live)
+			e.creating.adding, e.creating.modelPanel = true, e.providerModelPanel
+			e.form = &core.Sheet{}
 			e.draft.view.preferences = map[string]preferenceChange{id: {after: modelOverrides{api: string(provider.Anthropic)}}}
 		}
 		tt := ui.NewTester(func(c *ui.Context) {
@@ -90,7 +94,7 @@ func TestModelProbeRejectsMediaInChat(t *testing.T) {
 	d := &Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}
 	e := mountedModelEditor(d, read())
 	e.draft.view.media.setKind(id, provider.KindImage)
-	e.testDraft(id)
+	e.testDraftAs(id, "")
 	h.sheet.SubmitLocal()
 	if !modelSheetTester(h.sheet).HasText("已跳过非聊天模型，请在「非聊天模型」中查看可用的测试") {
 		t.Fatal("missing hint")

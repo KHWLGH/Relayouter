@@ -28,7 +28,7 @@ func TestProviderModelEffortMenu(t *testing.T) {
 	clickModelControl(t, tt, "模型操作 answer")
 	clickModelControl(t, tt, "协议与能力")
 	clickModelControl(t, tt, "按轮选择推理强度")
-	if h.sheet == nil || h.sheet.Title != "按轮选择推理强度" || h.sheet.SubmitLocal == nil {
+	if h.sheet == nil || h.sheet.Title != "按轮选择推理强度" || h.sheet.Apply == nil {
 		t.Fatal("missing effort chooser in model menu")
 	}
 }
@@ -52,7 +52,7 @@ func TestProviderModelEffort(t *testing.T) {
 				if by := provider.ModelEffortBy(p.ID, m.ID); by != "" && !strings.Contains(m.Note, by) {
 					t.Fatal("model row omitted decision model")
 				}
-				d.modelEffortBy(p, m)
+				mountedModelEditor(&d, p).editDraftEffort(m.ID, true)
 				return h.sheet
 			}
 		}

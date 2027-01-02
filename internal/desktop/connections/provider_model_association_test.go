@@ -101,15 +101,17 @@ func TestProviderAssociationOnlyEditsDraft(t *testing.T) {
 	info := read()
 	widgets.LoadDesign()
 	host := &providerEditorHost{t: t}
-	d := Manager{Runtime: &core.Runtime{}, Host: host}
-	e := modelEditFixture(&d, info)
-	d.modelPanels = map[string]*providerModelPanel{info.ID: e.providerModelPanel}
-	rows := preferenceRows(e.draft.view, settings.Ref(), "one")
-	rows[0].value.name = "Custom alias"
-	e.draft.stagePreferences(rows)
-	e.editAssociation("one")
+	d := Manager{Runtime: &core.Runtime{Ctx: t.Context()}, Host: host}
+	e := mountedModelEditor(&d, info)
+	e.editModelPreferences("one")
+	parent := host.sheet
+	controls := modelSheetTester(parent)
+	controls.SetSize(720, 960)
+	controls.Frame()
+	changeModelField(t, controls, "模型别名 one", "Custom alias")
+	clickModelControl(t, controls, "模型关联 one")
 	s := host.sheet
-	if s == nil {
+	if s == nil || s == parent {
 		t.Fatal("missing association editor")
 	}
 	tt := ui.NewTester(func(c *ui.Context) {
@@ -131,16 +133,12 @@ func TestProviderAssociationOnlyEditsDraft(t *testing.T) {
 		t.Fatal("no submit")
 	}
 	s.SubmitLocal()
-	change := e.draft.view.preferences["one"].after
-	if change.sameAs != "deepseek-v4.1-flash" || change.name != "Custom alias" {
-		t.Fatal("lost staged settings", s.Issue, change.sameAs, change.name)
-	}
-	if len(settings.Ref().ModelSameAs) != 0 {
+	if host.sheet != parent || len(settings.Ref().ModelSameAs) != 0 {
 		t.Fatal("saved association before draft was committed")
 	}
-	commitDraft(t, e.draft)
+	applyModelSheet(t, parent)
 	got := settings.Ref()
-	if got.ModelSameAs[info.ID+"/one"] != change.sameAs || got.ModelNames[info.ID+"/one"] != "Custom alias" || !slices.Equal(read().picks, info.picks) {
+	if got.ModelSameAs[info.ID+"/one"] != "deepseek-v4.1-flash" || got.ModelNames[info.ID+"/one"] != "Custom alias" || !slices.Equal(read().picks, info.picks) {
 		t.Fatal("draft commit lost fields or changed model picks")
 	}
 }

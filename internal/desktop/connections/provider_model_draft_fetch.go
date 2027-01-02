@@ -5,8 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/yetone/magpie/internal/catalog"
@@ -34,8 +34,7 @@ func modelTargetDigest(p *provider.Provider) endpointDigest {
 }
 
 // Subscription and plugin lists are maintained by the sign-in itself.
-// There is no stateless query for these, so the UI confirms an explicit
-// refresh separately, and only offers it without pending edits.
+// Use Magpie's native refresh for these stateful sources.
 func (p ProviderInfo) refreshModels(ctx context.Context) (string, error) {
 	live, err := p.currentModels(ctx)
 	if err != nil {
@@ -67,12 +66,22 @@ func (d *providerModelDraft) preview(ctx context.Context, newProvider *provider.
 		return nil, err
 	}
 	var p provider.Provider
+	var before []byte
 	if newProvider == nil {
 		live, err := d.base.currentModels(ctx)
 		if err != nil {
 			return nil, err
 		}
 		p = *live
+		// The key partitions and the reviewed changes both depend on this
+		// exact catalog. Do not replace a refresh made during the request.
+		before, err = liveBytes(p.ID)
+		if err != nil {
+			return nil, err
+		}
+		if stamp, _ := p.Listed(); d.base.modelState == nil || !stamp.Equal(d.base.modelState.listedAt) {
+			return nil, core.ErrChanged
+		}
 	} else {
 		p = *newProvider
 	}
@@ -80,16 +89,17 @@ func (d *providerModelDraft) preview(ctx context.Context, newProvider *provider.
 	if err != nil {
 		return nil, err
 	}
+	plan.before = before
 	return d.previewModels(ctx, p, plan, newProvider != nil)
 }
 
-// The connection editor may already have fetched this exact target.
-// Importing the results uses the same draft comparison as Fetch models.
+// The connection editor can fetch an authorized replacement endpoint.
+// Compare its list against the saved provider, just like the model page.
 func (d *providerModelDraft) previewModels(ctx context.Context, p provider.Provider, plan *modelPublication, adding bool) (*providerModelDraft, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if !adding && (d.base.ID != p.ID || d.base.modelState == nil || d.base.modelState.target != modelTargetDigest(&p)) {
+	if !adding && (d.base.ID != p.ID || d.base.modelState == nil) {
 		return nil, core.ErrChanged
 	}
 	ms := plan.list
@@ -120,7 +130,7 @@ func (d *providerModelDraft) previewModels(ctx context.Context, p provider.Provi
 	}
 	next.view.ID = p.ID
 	next.view.readModelCatalog(&p, &cfg, provider.Listing{
-		Available: avail, Exposed: p.ExposedOf(avail), Newest: p.NewestInFamily(avail),
+		Available: avail, Exposed: p.ExposedOf(avail),
 	})
 	next.view.media = d.view.media.refreshed(&p, ms)
 	next.view.ID = targetID
@@ -165,10 +175,6 @@ func (d *providerModelDraft) compare(previous *providerModelDraft) {
 		}
 	}
 	slices.Sort(d.missing)
-	if base := d.base.modelState; base != nil {
-		st.seen = base.seen
-	}
-	d.view.fresh = nil
 	hand := modelIDSet(d.selection.Hand)
 	// PicksOf may include models added since a select-all. Include them
 	// in the preview but never present them to JoinPicks as manual picks.
@@ -232,23 +238,31 @@ func sameSavedSelection(a, b *provider.Provider) bool {
 		slices.Equal(a.Match, b.Match) && slices.Equal(a.Delisted, b.Delisted)
 }
 
-func (d *providerModelDraft) commit(ctx context.Context, p *provider.Provider) error {
+// Keep the saved target for the concurrency checks in withMemory. A fetch
+// from the connection editor also submits its validated form in this write.
+func (d *providerModelDraft) commitProvider(ctx context.Context, p, edited *provider.Provider) error {
+	if st := d.base.modelState; st != nil && st.memoryErr != nil {
+		return st.memoryErr
+	}
+	if d.view.Mode == "selected" {
+		if err := d.base.validateModelIDs(d.selection.Picks, p.ModelIDs()); err != nil {
+			return err
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	// currentModels already checked the local selection and target. Publish
 	// exactly what the user saw without asking the vendor a second time.
 	plan := d.partitions
-	if plan != nil && !plan.builtin {
-		reviewed := *plan
-		raw, err := liveBytes(p.ID)
-		if err != nil {
-			return err
-		}
-		if stamp, _ := p.Listed(); !stamp.Equal(d.base.modelState.listedAt) {
-			return core.ErrChanged
-		}
-		reviewed.before = raw
-		plan = &reviewed
-	}
 	before, next := *p, *p
+	editConnection := edited != nil && !sameProviderForSave(p, edited)
+	if editConnection {
+		next = *edited
+	}
+	if d.disableAuto {
+		next.AutoInclude = nil
+	}
 	keys := plan.mergeKeyModels(&next)
 	windows, err := d.applyWindows(&next)
 	if err != nil {
@@ -257,7 +271,7 @@ func (d *providerModelDraft) commit(ctx context.Context, p *provider.Provider) e
 	save := func() error { return provider.SavePicks(next) }
 	if d.view.Mode == d.base.Mode && d.initial.equal(d.selection) && len(d.included) == 0 && len(d.excluded) == 0 {
 		// Never stamp PickedFrom for a listing or preference-only change.
-		if !keys && !windows && d.view.listing == d.base.listing && !d.view.media.changedListing() {
+		if !editConnection && !d.disableAuto && !keys && !windows && d.view.listing == d.base.listing && !d.view.media.changedListing() {
 			save = func() error { return nil }
 		} else {
 			if err := d.applyListing(&next); err != nil {
@@ -279,7 +293,7 @@ func (d *providerModelDraft) commit(ctx context.Context, p *provider.Provider) e
 		}
 	}
 	if len(before.Models) > 0 && len(next.Models) == 0 && len(next.Delisted) > 0 && d.view.Mode == "selected" {
-		save = func() error { return saveWaitingPicks(before, next) }
+		save = func() error { return saveWaitingPicks(before, next, editConnection) }
 	}
 	patch, err := d.preferencePatch(ctx, &next)
 	if err != nil {
@@ -301,16 +315,6 @@ func (d *providerModelDraft) commit(ctx context.Context, p *provider.Provider) e
 			return errors.New(i18n.T("保存后的模型范围与预览不一致，请重新打开供应商核对"))
 		}
 	}
-	d.markSeen(p.ID)
-	if len(next.Models) > 0 && !slices.Equal(next.Models, before.Models) {
-		manual := next
-		if len(d.included) > 0 {
-			manual.Models = slices.DeleteFunc(slices.Clone(next.Models), func(id string) bool { return d.included[id] })
-		}
-		if _, err := provider.JoinPicks(manual, &before); err != nil {
-			return fmt.Errorf(i18n.T("模型已保存，未能同步客户端自选，%w"), err)
-		}
-	}
 	return nil
 }
 
@@ -330,7 +334,7 @@ func (d *providerModelDraft) afterAdd(ctx context.Context, id string, submitted 
 	if err != nil {
 		return err
 	}
-	err = d.withMemory(p, true, func() error {
+	return d.withMemory(p, true, func() error {
 		return patch.save(func() error {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -338,8 +342,47 @@ func (d *providerModelDraft) afterAdd(ctx context.Context, id string, submitted 
 			return d.partitions.publish(p.ID, func() error { return nil })
 		})
 	})
-	if err == nil {
-		d.markSeen(p.ID)
+}
+
+func modelFetchNote(count int, change *provider.ListChange, names []string) string {
+	parts := []string{i18n.F("已读取 %d 个模型", count)}
+	if len(names) > 0 {
+		label := strings.Join(names[:min(3, len(names))], ", ")
+		if len(names) > 3 {
+			label += " " + i18n.F("另有 %d 个", len(names)-3)
+		}
+		parts = append(parts, i18n.T("新发现")+" "+label)
+	} else if change != nil {
+		if len(change.Added) > 0 {
+			parts = append(parts, i18n.F("新增 %d 个模型", len(change.Added)))
+		} else if len(change.Removed) == 0 {
+			parts = append(parts, i18n.T("与上次相同"))
+		}
 	}
-	return err
+	if change != nil && len(change.Removed) > 0 {
+		parts = append(parts, i18n.F("减少 %d 个模型", len(change.Removed)))
+	}
+	return strings.Join(parts, " · ")
+}
+
+func (d *providerModelDraft) fetchNote() string {
+	var change *provider.ListChange
+	if base := d.base.modelState; base != nil && !base.listedAt.IsZero() {
+		change = &provider.ListChange{Added: d.added, Removed: d.missing}
+	}
+	added := modelIDSet(d.added)
+	if change == nil {
+		added = nil
+	}
+	var names []string
+	for _, m := range d.view.AllModels {
+		if added[m.ID] {
+			names = append(names, d.view.chipLabel(m))
+		}
+	}
+	note := modelFetchNote(len(d.fetched), change, names)
+	if plan := d.partitions; plan != nil && plan.unread > 0 {
+		note += " · " + i18n.F("%d/%d 把密钥未读，已保留上次的模型。", plan.unread, plan.keys)
+	}
+	return note
 }

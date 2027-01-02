@@ -205,8 +205,8 @@ func TestProviderSearchTransitions(t *testing.T) {
 	if !tt.Focused("模型查找") || d.modelQuery != "one" || tt.HasText("提供 two") {
 		t.Error("model navigation lost the explicit query", tt.Texts())
 	}
-	clickModelControl(t, tt, "模型筛选")
-	clickModelControl(t, tt, "选择模型筛选 off")
+	clickModelControl(t, tt, "分类")
+	clickModelControl(t, tt, "免费模型")
 	if !tt.HasText("没有匹配的模型") {
 		t.Fatal("missing filtered empty state")
 	}
@@ -224,13 +224,15 @@ func TestProviderSearchTransitions(t *testing.T) {
 	if !tt.HasText("提供 one") || !tt.HasText("提供 two") || tt.HasText("匹配 0 个") {
 		t.Fatal("reset did not restore all models")
 	}
-	clickModelControl(t, tt, "仅看已选模型")
+	clickModelControl(t, tt, "分类")
+	clickModelControl(t, tt, "免费模型")
 	tt.Key(ui.Cmd, ui.KeyF)
 	tt.Frame()
-	if !tt.Focused("模型查找") || tt.HasText("匹配 1 个") || !tt.HasText("提供 two") {
-		t.Fatal("shortcut left a stale filter or result count")
+	if !tt.Focused("模型查找") || !tt.HasText("匹配 0 个") || tt.HasText("提供 one") || tt.HasText("提供 two") {
+		t.Fatal("shortcut changed the active filter", tt.Texts())
 	}
-	clickModelControl(t, tt, "仅看已选模型")
+	clickModelControl(t, tt, "分类")
+	clickModelControl(t, tt, "支持推理")
 	clickModelControl(t, tt, "选择 beta")
 	if !tt.HasText("提供 two") {
 		t.Fatal("model filter crossed providers")

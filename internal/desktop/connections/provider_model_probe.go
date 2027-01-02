@@ -75,7 +75,7 @@ func (e modelEditor) probeMenu(menu *ui.Menu, id string) {
 		}
 	}
 	if o.served > 0 && e.creating == nil {
-		item := menu.Item(i18n.T("核对实际回答模型")).Disabled(busy || e.pending() || !p.Allowed[id])
+		item := menu.Item(i18n.T("核对实际回答模型")).Disabled(busy || !p.Allowed[id])
 		if item.Chosen() {
 			e.checkServed(id)
 		}

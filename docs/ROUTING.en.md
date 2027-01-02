@@ -59,7 +59,9 @@ Existing conversations can still request a hidden model by ID. To restrict acces
 
 Under **设置 → 模型与路由**, search by name, provider, or model ID to find models for each task. **视觉模型** (Vision model) describes images when the main model cannot read them. **图像生成模型** (Image generation model) creates images. Codex’s built-in drawing tool has a separate model selection under **Agents → Codex → 高级设置**.
 
-Under **供应商 → 可用模型**, right-click a model and choose **模型设置**. Set **图片输入** (Image input) directly, choose the **推理等级** (Reasoning levels) clients see under **协议与能力**, or open **补充模型能力** to add levels the provider supports. If the context menu offers **模型用途** (Model purpose), check that the provider supports the API before choosing image generation, video generation, text to speech, or speech to text. Choose **自动识别** to clear the override. Click **应用到草稿** and then **保存** under **可用模型**.
+Under **供应商 → 可用模型**, right-click a model and choose **模型设置**. Adjust **图片输入** (Image input) and add any missing levels the provider accepts under **支持的推理等级** (Supported reasoning levels). Then use **协议与能力 → 推理等级** to choose which levels clients can request. Click **保存** in **模型设置**.
+
+Some providers also offer **模型用途** (Model purpose) in the context menu. Check that the provider supports the API before choosing image generation, video generation, text to speech, or speech to text. Choose **自动识别** to clear the override.
 
 ### Configure web search
 
@@ -157,7 +159,7 @@ Limit a rule by client (**仅限 Agent**), time (**限定时段**), or project (
 
 You can also expand **条件路由** in **编辑路由组** to add or adjust rules. **应用到草稿** returns to the editor. Click **保存** to apply the rules and member changes together. Intent conditions require a classifier. Classification sends message content to the selected model and may incur charges.
 
-Choosing reasoning effort per turn sends conversation content to the decision model and may incur extra charges. For a group, enable **由分类模型按轮选择推理强度** under **条件路由**. For requests to an individual model, open **协议与能力 → 按轮选择推理强度**, select a decision model or group, apply the change to the draft, and save. When the client requests reasoning, the original model still answers. If the decision fails, the client’s settings apply. To stop decision requests for that model, choose **恢复跟随客户端** and save.
+Choosing reasoning effort per turn sends conversation content to the decision model and may incur extra charges. For a group, enable **由分类模型按轮选择推理强度** under **条件路由**. For requests to an individual model, open **协议与能力 → 按轮选择推理强度**, select a decision model or group, and save. When the client requests reasoning, the original model still answers. If the decision fails, the client’s settings apply. To stop decision requests for that model, choose **恢复跟随客户端** and save.
 
 ## Set fallback models
 

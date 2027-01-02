@@ -26,6 +26,14 @@ func TestProviderModelFiltersAndBatch(t *testing.T) {
 		Allowed: map[string]bool{"manual": true, "auto-a": true, "auto-b": true, "fixed": true},
 		matched: map[string]bool{"auto-a": true, "auto-b": true},
 		noAPI:   map[string]bool{"hidden": true}, accountAdded: map[string]bool{"fixed": true},
+		fresh: map[string]bool{"more": true, "manual": true},
+		free:  map[string]bool{"auto-a": true, "hidden": true, "more": true},
+		modelState: &modelState{
+			latest:       map[string]bool{"more": true, "fixed": true},
+			reasoning:    map[string]bool{"manual": true, "fixed": true},
+			presentation: map[string]modelPresentation{"manual": {images: true}, "fixed": {images: true}},
+			images:       map[string]bool{"example/fixed": false, "example/more": true},
+		},
 	}
 	for _, id := range []string{"manual", "auto-a", "auto-b", "fixed", "hidden", "more"} {
 		m := widgets.Item{ID: id, Name: id}
@@ -35,15 +43,16 @@ func TestProviderModelFiltersAndBatch(t *testing.T) {
 		}
 	}
 	for _, test := range []struct{ filter, query, want string }{
-		{"", "example/auto-b", "auto-b"}, {"on", "AUTO", "auto-a,auto-b"}, {"off", "", "hidden,more"},
-		{"match", "a", "auto-a,auto-b"}, {"noAPI", "", "hidden"}, {"added", "", "fixed"},
+		{"", "example/auto-b", "auto-b"}, {"free", "AUTO", "auto-a"}, {"free", "", "auto-a,hidden,more"},
+		{"latest", "", "fixed,more"}, {"fresh,free,latest", "", "more"}, {"images", "", "manual,more"},
+		{"reasoning,images", "", "manual"}, {"reasoning,free", "", ""},
 	} {
 		shown := p.modelsIn(test.query, test.filter)
 		if got := strings.Join(modelIDs(shown), ","); got != test.want {
 			t.Errorf("%s/%s got %s, want %s", test.filter, test.query, got, test.want)
 		}
 	}
-	v := modelList{filter: "off"}
+	v := modelList{filter: "free"}
 	rows := v.rows(p, "m")
 	if len(rows) != 1 || &rows[0] != &v.rows(p, "m")[0] {
 		t.Fatal("repeated frames rebuilt the filtered rows")
@@ -55,10 +64,20 @@ func TestProviderModelFiltersAndBatch(t *testing.T) {
 		t.Fatal("a catalog reload kept old rows")
 	}
 	batch := p.modelBatch(p.AllModels)
-	if !slices.Equal(batch.enable, []string{"more"}) || batch.missing != 1 || batch.fixed != 3 ||
-		!slices.Equal(batch.disable, []string{"manual"}) || len(batch.test) != 4 {
+	if !slices.Equal(batch.enable, []string{"more"}) || !slices.Equal(batch.disable, []string{"manual"}) ||
+		!slices.Equal(batch.test, []string{"manual", "auto-a", "auto-b", "fixed"}) {
 		t.Fatalf("wrong targets: %+v", batch)
 	}
+	for _, id := range []string{"auto-a", "auto-b", "fixed", "hidden"} {
+		if !p.fixedModel(id) {
+			t.Errorf("model %q was editable despite its rule, key or missing API", id)
+		}
+	}
+	usageOnly := ProviderInfo{Mode: "none", accountAdded: p.accountAdded}
+	if got := usageOnly.modelBatch([]widgets.Item{{ID: "fixed"}, {ID: "more"}}); !slices.Equal(got.enable, []string{"more"}) {
+		t.Fatalf("batch count included a model managed by its key: %+v", got)
+	}
+	p.modelState = nil // use synthetic picks for the editing assertions
 	enabled := newProviderModelDraft(p)
 	enabled.toggle(batch.enable, true)
 	ids, rules := enabled.view.picks, enabled.view.patterns
@@ -116,9 +135,6 @@ func previewAndCommitModels(t *testing.T, d *Manager, p ProviderInfo) {
 		t.Fatal("ordinary fetch required an extra confirmation")
 	}
 	s.Opened()
-	if err := edit.draft.save(t.Context()); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func TestProviderModelBatchCommit(t *testing.T) {
@@ -146,11 +162,8 @@ func TestProviderModelBatchCommit(t *testing.T) {
 	if err := edit.addInput(); err != nil {
 		t.Fatal(err)
 	}
-	if read().Allowed["x"] {
-		t.Fatal("a draft wrote the active selection")
-	}
-	if err := edit.draft.save(t.Context()); err != nil {
-		t.Fatal(err)
+	if !read().Allowed["x"] || h.sheet != nil {
+		t.Fatal("adding IDs did not save directly")
 	}
 	p := read()
 	if !slices.Equal(p.picks, []string{"manual", "x", "y"}) || !p.Allowed["auto-a"] || d.modelQuery != "" {
@@ -161,7 +174,7 @@ func TestProviderModelBatchCommit(t *testing.T) {
 	if err := edit.addInput(); err == nil || !slices.Equal(read().picks, p.picks) {
 		t.Fatal("duplicate gateway ID accepted")
 	}
-	d.confirmModelBatch(p, []string{"extra"}, true, 0)
+	d.confirmModelBatch(p, []string{"extra"}, true)
 	pending := h.sheet
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -177,20 +190,21 @@ func TestProviderModelBatchCommit(t *testing.T) {
 	if !slices.Equal(modelIDs(p.filterModels("近 7 天新增", false)), []string{"new-arrival"}) {
 		t.Fatal("refresh did not mark the new vendor model", p.AllModels)
 	}
-	d.confirmModelBatch(p, p.modelBatch(p.modelsIn("", "off")).enable, true, 0)
+	d.confirmModelBatch(p, p.modelBatch(p.AllModels).enable, true)
 	applyModelSheet(t, h.sheet)
 	p = read()
 	if !p.Allowed["extra"] || !p.Allowed["new-arrival"] || len(p.patterns) != 1 {
 		t.Fatal("batch enable did not preserve automatic matching")
 	}
-	d.confirmModelBatch(p, []string{"auto-a", "x"}, false, 0)
+	d.confirmModelBatch(p, []string{"auto-a", "x"}, false)
 	applyModelSheet(t, h.sheet)
 	p = read()
 	if !p.Allowed["auto-a"] || p.Allowed["x"] || !p.Allowed["auto-b"] || !p.Allowed["y"] || len(p.patterns) != 1 {
 		t.Fatal("batch exclusion removed a matching rule", p.picks, p.patterns)
 	}
 	edit = modelEditFixture(&d, p)
-	if err := edit.draft.replace(nil, nil); err != nil {
+	edit.draft.toggle(p.picks, false)
+	if err := edit.draft.setRules(nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := edit.draft.save(t.Context()); err != nil {
@@ -250,11 +264,10 @@ func TestModelPurposeAndCodexImages(t *testing.T) {
 		e := mountedModelEditor(&d, read())
 		e.editModelKind(m.ID)
 		clickModelControl(t, modelSheetTester(h.sheet), "用途 "+option.Name)
-		h.sheet.SubmitLocal()
 		if settings.Ref().ModelKinds[ref] == option.Value {
 			t.Fatal("a purpose change was saved before the provider")
 		}
-		commitDraft(t, e.draft)
+		applyModelSheet(t, h.sheet)
 		if got := settings.Ref().ModelKinds[ref]; got != option.Value {
 			t.Fatalf("kind %q, want %q", got, option.Value)
 		}
@@ -331,8 +344,7 @@ func TestProviderModelSettings(t *testing.T) {
 	tt = modelSheetTester(h.sheet)
 	clickModelControl(t, tt, "图片输入 "+m.ID)
 	clickModelControl(t, tt, "选择图片输入 on")
-	h.sheet.SubmitLocal()
-	commitDraft(t, e.draft)
+	applyModelSheet(t, h.sheet)
 	if enabled, ok := provider.ImageOverride(p.ID, m.ID); !ok || !enabled {
 		t.Fatal("image override missing")
 	}
@@ -344,12 +356,11 @@ func TestProviderModelSettings(t *testing.T) {
 	tt = modelSheetTester(h.sheet)
 	clickModelControl(t, tt, "图片输入 "+m.ID)
 	clickModelControl(t, tt, "选择图片输入 ")
-	h.sheet.SubmitLocal()
-	commitDraft(t, e.draft)
+	applyModelSheet(t, h.sheet)
 	if _, ok := provider.ImageOverride(p.ID, m.ID); ok {
 		t.Fatal("image override survived reset")
 	}
-	d.modelReasoning(read(), m)
+	mountedModelEditor(&d, read()).editDraftEffort(m.ID, false)
 	tt = modelSheetTester(h.sheet)
 	clickModelControl(t, tt, "推理等级 自选")
 	if _, err := h.sheet.Apply(t.Context()); err == nil {
@@ -362,7 +373,7 @@ func TestProviderModelSettings(t *testing.T) {
 		t.Fatal("chosen reasoning levels missing")
 	}
 	for _, mode := range []string{"禁用", "自动"} {
-		d.modelReasoning(read(), m)
+		mountedModelEditor(&d, read()).editDraftEffort(m.ID, false)
 		clickModelControl(t, modelSheetTester(h.sheet), "推理等级 "+mode)
 		applyModelSheet(t, h.sheet)
 		if provider.Reasonless(p.ID, m.ID) != (mode == "禁用") || len(settings.Ref().ModelEfforts[ref]) != 0 {
@@ -432,7 +443,7 @@ func TestProviderModelChecks(t *testing.T) {
 		t.Fatal("a stale batch sent a test request", err)
 	}
 	p = read()
-	d.confirmModelBatch(p, []string{"ok"}, false, 0)
+	d.confirmModelBatch(p, []string{"ok"}, false)
 	live, err := provider.Find(p.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -512,9 +523,9 @@ func TestProviderModelLayout(t *testing.T) {
 					tt.SetScale(2)
 				}
 				for _, row := range [][]string{
-					{"模型查找", "清除模型搜索", "拉取模型", "模型批量操作"},
-					{"模型范围", "仅看已选模型", "模型筛选"},
-					{"提供 model-0000"}, {"模型 ID", "添加模型", "自动匹配条件"},
+					{"模型查找", "拉取模型", "模型批量操作"},
+					{"清除模型搜索", "分类"},
+					{"提供 model-0000"}, {"模型 ID", "添加模型", "模型设置"},
 				} {
 					var right float32
 					for _, label := range row {
@@ -525,25 +536,31 @@ func TestProviderModelLayout(t *testing.T) {
 						right = r.X + r.W
 					}
 				}
+				field, _ := tt.Find("模型查找")
+				for _, label := range []string{"清除模型搜索", "分类"} {
+					r, _ := tt.Find(label)
+					if r.X < field.X+60 || r.X+r.W > field.X+field.W || r.Y < field.Y || r.Y+r.H > field.Y+field.H {
+						t.Fatalf("control %s outside search field or covering its text: %+v in %+v", label, r, field)
+					}
+				}
 				clickModelControl(t, tt, "模型批量操作")
-				clickModelControl(t, tt, "启用筛选结果 (50)")
-				if got := len(d.modelPanels[p.ID].draft.view.Models); got != 550 || len(p.Models) != 500 {
-					t.Fatalf("expected a draft with 50 new picks, got %d", got)
+				if !tt.HasText("启用筛选结果 (50)") || !tt.HasText("停用筛选结果 (50)") {
+					t.Fatal("batch menu does not match the model search", tt.Texts())
 				}
-				clickModelControl(t, tt, "取消模型修改")
-				clickModelControl(t, tt, "模型筛选")
-				clickModelControl(t, tt, "选择模型筛选 off")
-				if _, found := tt.Find("提供 model-0000"); found {
-					t.Fatal("unselected filter kept a selected model")
-				}
-				clickModelControl(t, tt, "仅看已选模型")
-				if _, found := tt.Find("提供 model-0001"); found {
-					t.Fatal("selection filter kept an unselected row")
+				tt.Key(0, ui.KeyEscape)
+				clickModelControl(t, tt, "分类")
+				clickModelControl(t, tt, "近 7 天新增")
+				if _, found := tt.Find("提供 model-0000"); found || !tt.HasText("没有匹配的模型") {
+					t.Fatal("category did not apply")
 				}
 				d.focusModels = true
 				tt.Frame()
-				if _, found := tt.Find("提供 model-0001"); !found {
-					t.Fatal("model search focus did not clear the filter")
+				if _, found := tt.Find("提供 model-0000"); found || !tt.Focused("模型查找") {
+					t.Fatal("focusing search should leave the active category in place")
+				}
+				clickModelControl(t, tt, "清除筛选")
+				if _, found := tt.Find("提供 model-0000"); !found || d.modelQuery != "model-00" {
+					t.Fatal("clearing categories should retain the search")
 				}
 				clickModelControl(t, tt, "模型操作 model-0000")
 				if !tt.HasText("模型 ID 映射") {
@@ -565,23 +582,44 @@ func TestProviderModelLayout(t *testing.T) {
 }
 
 func TestProviderModelWorkingOnly(t *testing.T) {
-	p := ProviderInfo{ID: "test", Mode: "selected", Allowed: map[string]bool{}, matched: modelIDSet([]string{"rule"}), accountAdded: modelIDSet([]string{"account"})}
-	for _, id := range []string{"bad", "good", "skipped", "key", "unknown", "rule", "account"} {
-		p.Allowed[id] = true
-		p.Models = append(p.Models, widgets.Item{ID: id, Name: id})
+	widgets.LoadDesign()
+	picks := []string{"bad", "good", "skipped", "queued", "key", "unknown"}
+	read, _ := seedDraftList(t, picks, []string{"rule-*"}, append(slices.Clone(picks), "rule-1", "off")...)
+	live, err := provider.Find(read().ID)
+	if err != nil {
+		t.Fatal(err)
 	}
-	p.AllModels = p.Models
-	p.picks = modelIDs(p.Models[:5])
-	panel := (&Manager{}).modelPanel(p)
-	panel.recordTests([]modelCheck{{id: "bad", failed: true}, {id: "good", failed: true}, {id: "skipped", skipped: true, failed: true}, {id: "key", key: widgets.NamedValue{Value: "one"}, failed: true}, {id: "rule", failed: true}, {id: "account", failed: true}})
-	panel.recordTests([]modelCheck{{id: "good"}})
-	ids := panel.failedPicks()
-	if len(ids) != 1 || ids[0] != "bad" {
-		t.Fatal("not a model-wide failure", ids)
+	live.AccountAdded = map[string][]string{provider.KeyID(live.Key): {"account"}}
+	if err := provider.Save(*live); err != nil {
+		t.Fatal(err)
 	}
-	panel.draft.toggle(ids, false)
-	if !panel.pending() || panel.draft.view.Allowed["bad"] || len(panel.draft.view.Models) != 6 || len(p.Models) != 7 {
-		t.Fatal("working only altered unrelated models")
+	p := read()
+	h := &providerEditorHost{t: t}
+	d := Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context(), ContentWidth: 820}}
+	panel := d.modelPanel(p)
+	panel.recordTests([]modelCheck{{id: "good", failed: true}, {id: "key", key: widgets.NamedValue{Value: "one"}, failed: true}})
+	results := modelSheetTester(d.modelCheckResults(p, []modelCheck{
+		{id: "bad", failed: true}, {id: "good"}, {id: "skipped", skipped: true, failed: true},
+		{id: "queued", queued: true}, {id: "rule-1", failed: true}, {id: "account", failed: true}, {id: "off", failed: true},
+	}))
+	if panel.tests["good"].failed || panel.tests["key"].failed || panel.tests["skipped"].failed || !panel.tests["bad"].failed {
+		t.Fatal("unexpected per-model test results", panel.tests)
+	}
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(widgets.WindowTheme)
+		ui.Column(c).Fill().Children(func() { d.providerModels(c, p) })
+	}, 600, 480)
+	clickModelControl(t, tt, "模型批量操作")
+	if !tt.HasText("清除测试结果") || tt.HasText("只选可用") || tt.HasText("停用失败模型") {
+		t.Error("failed models must only be disabled from the results sheet", tt.Texts())
+	}
+	clickModelControl(t, results, "停用失败模型 (1)")
+	if h.sheet == nil || h.sheet.Title != "停用 1 个模型" || h.sheet.Submit != "停用" || !modelSheetTester(h.sheet).HasText("bad") || !read().Allowed["bad"] {
+		t.Fatal("a failed model must be reviewed before disabling")
+	}
+	applyModelSheet(t, h.sheet)
+	if got := read(); !slices.Equal(got.picks, picks[1:]) || !got.Allowed["account"] || !got.Allowed["rule-1"] || got.Allowed["off"] {
+		t.Fatal("disabling failed models altered unrelated picks", got.picks, got.Allowed)
 	}
 }
 
@@ -598,9 +636,8 @@ func TestProviderModelStopRequiresExplicitChoice(t *testing.T) {
 		t.Fatal("empty selection stopped a provider", err)
 	}
 	edit.draft.mode("listed")
-	edit.draft.toggle(modelIDs(p.Models), false)
 	h.sheet = nil
-	edit.commit()
+	edit.toggleModels(modelIDs(p.Models), false)
 	if h.sheet == nil || h.sheet.Title != "仅看用量" || len(read().Models) != 2 {
 		t.Fatal("cleared models before review")
 	}

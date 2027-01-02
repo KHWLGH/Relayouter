@@ -5,10 +5,48 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/testenv"
 )
+
+func TestProviderSingleMakerCatalog(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
+	p := ProviderInfo{ID: "sample", Mode: "selected", Allowed: map[string]bool{"gpt-2": true, "gpt-4": true}}
+	for _, id := range []string{"gpt-1", "gpt-2", "gpt-3", "gpt-4"} {
+		m := widgets.Item{ID: id, Name: id}
+		p.AllModels = append(p.AllModels, m)
+		if p.Allowed[id] {
+			p.Models = append(p.Models, m)
+		}
+	}
+	p.picks = modelIDs(p.Models)
+	d := Manager{Runtime: &core.Runtime{Ctx: t.Context()}}
+	e := modelEditFixture(&d, p)
+	e.width = 680
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(widgets.WindowTheme)
+		ui.Column(c).Fill().Children(func() { e.view(c) })
+	}, 680, 320)
+	var top, edge float32
+	for i, id := range []string{"gpt-2", "gpt-4", "gpt-1", "gpt-3"} {
+		r, ok := tt.Find("提供 " + id)
+		if !ok || r.X < edge || i > 0 && r.Y != top {
+			t.Errorf("one maker should pack into one row, selected first: %s %+v", id, r)
+		}
+		top, edge = r.Y, r.X+r.W
+	}
+	if tt.HasText("展开或折叠") || tt.HasText("全选") || tt.HasText("取消本组") {
+		t.Errorf("unexpected controls for one maker: %v", tt.Texts())
+	}
+	clickModelControl(t, tt, "模型批量操作")
+	if !tt.HasText("启用全部 (2)") || !tt.HasText("停用全部 (2)") {
+		t.Fatal("batch menu must still reach the complete catalog", tt.Texts())
+	}
+}
 
 func TestProviderChipNamesAndMenu(t *testing.T) {
 	testenv.IsolateAccounts(t)
@@ -34,7 +72,13 @@ func TestProviderChipNamesAndMenu(t *testing.T) {
 	for _, scale := range []float32{1, 1.25, 1.5, 2} {
 		tt.SetScale(scale)
 		tt.Frame()
+		if _, ok := tt.Find("922K"); ok {
+			t.Errorf("scale %g: repeated context sizes should only appear on hover", scale)
+		}
 		for _, id := range names {
+			if a, ok := tt.AccessByRole(ui.RoleButton, "提供 "+id); !ok || !strings.Contains(a.Description, "922K 上下文") {
+				t.Fatalf("missing context size on %s", id)
+			}
 			chip, ok := tt.Find("提供 " + id)
 			action, okAction := tt.Find("模型操作 " + id)
 			label, okLabel := tt.Find(id)
@@ -70,7 +114,9 @@ func TestProviderPreferencesWorkspace(t *testing.T) {
 			widgets.Rule(c)
 			ui.Column(c).FillWidth().PaddingTop(20).PaddingBottom(28).Children(func() { s.Body(c) })
 			widgets.Rule(c)
-			widgets.Row(c, 66).Justify(ui.End).Children(func() { widgets.Button(c, s.Submit, true, s.SubmitLocal) })
+			widgets.Row(c, 66).Justify(ui.End).Children(func() {
+				widgets.Button(c, widgets.Fallback(s.Submit, "保存"), true, func() { applyModelSheet(t, s) })
+			})
 		})
 	}, 920, 810)
 	changeModelField(t, tt, "模型别名 "+one, "Astra Pro")
@@ -100,13 +146,15 @@ func TestProviderPreferencesWorkspace(t *testing.T) {
 		t.Fatal("modified filter did not keep just the edited models")
 	}
 	clickModelControl(t, tt, "已修改")
-	clickModelControl(t, tt, "模型备注 "+one)
+	clickModelControl(t, tt, "模型操作 "+one)
+	clickModelControl(t, tt, "模型参数")
+	clickModelControl(t, tt, "模型备注")
 	if host.sheet == s {
 		t.Fatal("no direct link to model parameters")
 	}
 	changeModelField(t, modelSheetTester(host.sheet), "编辑模型备注", "nested")
 	host.sheet.SubmitLocal()
-	if host.sheet != s || e.pending() {
+	if host.sheet != s || read().contexts[one] != 0 || provider.ModelNote(e.info.ID, one) != "" {
 		t.Fatal("a nested change bypassed the parent")
 	}
 	tt.SetSize(560, 420)
@@ -120,16 +168,12 @@ func TestProviderPreferencesWorkspace(t *testing.T) {
 		t.Fatal("compact model switch failed")
 	}
 	clickModelControl(t, tt, "上一个模型")
-	s.SubmitLocal()
-	if s.Issue != "" {
-		t.Fatal(s.Issue)
-	}
-	a, b := e.draft.view.preferences[one].after, e.draft.view.preferences[two].after
-	if a.window != 128000 || a.output != 16000 || a.name != "Astra Pro" || a.note != "nested" || b.output != 8000 || b.window != 0 || read().contexts[one] != 0 {
-		t.Fatal("wrong staged changes")
-	}
-	commitDraft(t, e.draft)
-	if p := read(); p.contexts[one] != 128000 || p.outputs[p.ID+"/"+one] != 16000 || p.outputs[p.ID+"/"+two] != 8000 {
+	applyModelSheet(t, s)
+	p := read()
+	if p.contexts[one] != 128000 || p.contexts[two] != 0 || p.outputs[p.ID+"/"+one] != 16000 || p.outputs[p.ID+"/"+two] != 8000 {
 		t.Fatal("published limits differ")
+	}
+	if settings.Ref().ModelNames[p.ID+"/"+one] != "Astra Pro" || provider.ModelNote(p.ID, one) != "nested" {
+		t.Fatal("saving limits lost the nested note or alias")
 	}
 }

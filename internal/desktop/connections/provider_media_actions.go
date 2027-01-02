@@ -25,23 +25,12 @@ func (e modelEditor) canEditKind() bool {
 }
 
 func (e modelEditor) editModelKind(id string) {
-	draft, revision := e.draft, e.draft.revision
-	panel := e.modelPanels[e.info.ID]
-	e.kindSheet(id, draft.view.media.currentKind(id), e.form, func(next string) error {
-		if draft != e.draft || revision != draft.revision || panel != nil && panel != e.modelPanels[e.info.ID] ||
-			!e.canEditKind() || !slices.ContainsFunc(draft.view.AllModels, func(m widgets.Item) bool { return m.ID == id }) {
-			return core.ErrChanged
-		}
-		draft.view.media.marksKinds = true
-		draft.view.media.setKind(id, next)
-		draft.revision++
-		return nil
-	})
+	e.kindSheet(id, e.draft.view.media.currentKind(id), e.form, nil)
 }
 
 func (e modelEditor) kindSheet(id, initial string, parent *core.Sheet, apply func(string) error) {
 	kind := initial
-	s := &core.Sheet{Title: "模型用途", Submit: "应用到草稿", Back: true, Transient: true}
+	s := &core.Sheet{Title: "模型用途", Submit: "完成", Back: true, Transient: true}
 	s.Dirty = func() bool { return kind != initial }
 	s.Body = func(c *ui.Context) {
 		widgets.RawKeyValue(c, i18n.T("模型"), id)
@@ -60,14 +49,30 @@ func (e modelEditor) kindSheet(id, initial string, parent *core.Sheet, apply fun
 		}
 		widgets.Paragraph(c, "请确认供应商支持对应接口。图像生成用于出图，读取图片请单独设置「图片输入」。")
 	}
-	s.SubmitLocal = func() {
-		if s.Dirty() {
-			if err := apply(kind); err != nil {
-				s.Issue = core.ErrorText(err)
-				return
+	if apply == nil {
+		editable := e.canEditKind()
+		e.applyModelSheet(s, func(next *providerModelDraft) error {
+			if !s.Dirty() {
+				return nil
 			}
+			if !editable || !slices.ContainsFunc(next.view.AllModels, func(m widgets.Item) bool { return m.ID == id }) {
+				return core.ErrChanged
+			}
+			next.view.media.marksKinds = true
+			next.view.media.setKind(id, kind)
+			next.revision++
+			return nil
+		})
+	} else {
+		s.SubmitLocal = func() {
+			if s.Dirty() {
+				if err := apply(kind); err != nil {
+					s.Issue = core.ErrorText(err)
+					return
+				}
+			}
+			e.Host.PromptSheet(parent)
 		}
-		e.Host.PromptSheet(parent)
 	}
 	e.Host.PromptSheet(s)
 }

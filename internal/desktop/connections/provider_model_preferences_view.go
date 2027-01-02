@@ -76,7 +76,6 @@ type modelPreferenceView struct {
 	shown                            []*preferenceRow
 	selected                         int
 	rail                             ui.ListState
-	capabilities                     *preferenceRow
 	previewID, previewAlias, preview string
 }
 
@@ -200,10 +199,6 @@ func (v *modelPreferenceView) refreshModified(c *ui.Context) {
 }
 
 func (v *modelPreferenceView) body(c *ui.Context) {
-	if v.capabilities != nil {
-		v.capabilities.editCapabilities(c, func() { v.capabilities = nil })
-		return
-	}
 	v.refreshModified(c)
 	v.editing = nil
 	v.filter()
@@ -238,6 +233,9 @@ func (v *modelPreferenceView) body(c *ui.Context) {
 			widgets.Rule(detail)
 			widgets.ScrollPage(detail, "model-details-"+r.model.ID, func() {
 				v.fields(detail, r)
+				if !v.info.away[r.model.ID] {
+					r.editCapabilities(detail)
+				}
 				if v.editor != nil {
 					v.options(detail, r)
 				}
@@ -253,13 +251,6 @@ func (v *modelPreferenceView) header(c *ui.Context, r *preferenceRow) {
 		if r.changed() {
 			widgets.Label(c, "未保存", 12, widgets.Body).MaxWidthPercent(20)
 		}
-		if r.canEditCapabilities() {
-			w, _ := c.Size()
-			compact := w < 600 || widgets.LabelWidth(c, "补充模型能力") > 126
-			identityAction(c, compact, "Advanced", "补充模型能力", func() {
-				v.capabilities = r
-			}).Label(i18n.T("补充模型能力") + " " + id).Disabled(v.info.away[id])
-		}
 		if v.editor != nil {
 			e := *v.editor
 			e.optionParent, e.optionRow = v.sheet, r
@@ -269,6 +260,7 @@ func (v *modelPreferenceView) header(c *ui.Context, r *preferenceRow) {
 		widgets.Quick(c, "refresh", "撤销模型设置", func() {
 			r.value = r.saved
 			r.limits = [2]modelLimitInput{}
+			r.reenabled = false
 			if v.modified {
 				v.shown = nil
 			}
@@ -326,7 +318,7 @@ func (v *modelPreferenceView) fields(c *ui.Context, r *preferenceRow) {
 	preferencePair(c, "请求协议", "图片输入", func(label string) {
 		current, opts := &r.value.api, v.protocols
 		if label == "图片输入" {
-			current, opts = &r.value.images, []widgets.NamedValue{{Name: "自动"}, {Name: "允许", Value: "on"}, {Name: "禁用", Value: "off"}}
+			current, opts = &r.value.images, []widgets.NamedValue{{Name: r.automaticImages()}, {Name: "允许", Value: "on"}, {Name: "禁用", Value: "off"}}
 		}
 		title := widgets.Fallback(widgets.NameOf(opts, *current), *current)
 		widgets.PickValue(c, label, "switch", title, *current, opts, func(next string) { *current = next }).Label(i18n.T(label) + " " + id).FillWidth().Disabled(len(opts) <= 1 && *current == "")
@@ -409,7 +401,7 @@ func (v *modelPreferenceView) options(c *ui.Context, r *preferenceRow) {
 	}
 	if e.creating == nil {
 		mapping := option{title: "模型 ID 映射", value: cmp.Or(r.capabilities.original, id)}
-		if !e.pending() && !v.sheet.Dirty() {
+		if !v.sheet.Dirty() {
 			mapping.open = func() { e.modelMapping(e.draft.base, r.model) }
 		} else {
 			mapping.value = i18n.T("请先保存或取消模型修改")

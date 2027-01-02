@@ -1,7 +1,5 @@
 {
   "模型 %s 需要使用 Responses 协议才能启用「持续」": ["Model %s requires the Responses API for Persistent mode.","模型 %s 需要使用 Responses 協定才能啟用「持續」","モデル %s で持続モードを有効にするには Responses API が必要です。","Modell %s benötigt für den Modus „Ausdauernd“ die Responses-API.","모델 %s에서 지속 모드를 사용하려면 Responses API가 필요합니다."],
-  "补充模型能力": ["Model capabilities","補充模型能力","モデル機能の補足","Modellfunktionen","모델 기능 추가"],
-  "返回模型设置": ["Back to model settings","返回模型設定","モデル設定に戻る","Zurück zu den Modelleinstellungen","모델 설정으로 돌아가기"],
   "沿用供应商列表": ["Use provider list","沿用供應商清單","プロバイダーの一覧を使う","Anbieterliste verwenden","공급자 목록 사용"],
   "支持快速模式": ["Supports Fast mode","支援快速模式","高速モードに対応","Unterstützt den Schnellmodus","빠른 모드 지원"],
   "保存自定义等级后将重新启用推理。": ["Saving custom levels will re-enable reasoning.","儲存自訂等級後將重新啟用推理。","カスタムレベルを保存すると推論が再び有効になります。","Beim Speichern eigener Stufen wird der Denkmodus wieder aktiviert.","사용자 지정 단계를 저장하면 추론이 다시 활성화됩니다."],

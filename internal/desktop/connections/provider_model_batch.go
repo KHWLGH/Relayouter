@@ -43,24 +43,25 @@ func (p ProviderInfo) validateModelIDs(ids []string, mappings map[string]string)
 
 type modelBatch struct {
 	enable, disable, test []string
-	missing, fixed        int
+}
+
+func (p ProviderInfo) fixedModel(id string) bool {
+	return p.accountAdded[id] || p.matched[id] || p.noAPI[id] || p.away[id]
 }
 
 func (p ProviderInfo) modelBatch(shown []widgets.Item) modelBatch {
 	var batch modelBatch
 	picked := modelIDSet(p.picks)
 	for _, m := range shown {
-		switch {
-		case p.Allowed[m.ID]:
+		if p.Allowed[m.ID] {
 			batch.test = append(batch.test, m.ID)
-			if p.accountAdded[m.ID] || p.matched[m.ID] {
-				batch.fixed++
-			} else {
-				batch.disable = append(batch.disable, m.ID)
-			}
-		case p.noAPI[m.ID] || p.away[m.ID]:
-			batch.missing++
-		case !picked[m.ID]:
+		}
+		if p.fixedModel(m.ID) {
+			continue
+		}
+		if p.Allowed[m.ID] {
+			batch.disable = append(batch.disable, m.ID)
+		} else if !picked[m.ID] {
 			batch.enable = append(batch.enable, m.ID)
 		}
 	}
@@ -75,12 +76,12 @@ func modelReviewList(c *ui.Context, ids []string) {
 	}).FillWidth().PaddingRight(widgets.ScrollGutter).Height(float32(min(len(ids), 5) * 30))
 }
 
-func (d *Manager) confirmModelBatch(p ProviderInfo, targets []string, enable bool, skipped int) {
+func (d *Manager) confirmModelBatch(p ProviderInfo, targets []string, enable bool) {
 	draft := newProviderModelDraft(p)
 	draft.toggle(targets, enable)
-	verb, reason := "停用", "账号或密钥单独添加"
+	verb := "停用"
 	if enable {
-		verb, reason = "启用", "缺少对应 API 地址"
+		verb = "启用"
 	}
 	d.Host.PromptSheet(&core.Sheet{
 		Title: i18n.F("%s %d 个模型", i18n.T(verb), len(targets)), Submit: verb,
@@ -89,15 +90,7 @@ func (d *Manager) confirmModelBatch(p ProviderInfo, targets []string, enable boo
 			if len(p.patterns) > 0 {
 				widgets.Paragraph(c, "保存后继续按现有条件自动匹配新模型。")
 			}
-			if draft.view.Mode == "none" {
-				widgets.Paragraph(c, "停用后将切换到「仅看用量」，所有模型停止提供。")
-			}
-			if enable && p.Mode == "none" && len(p.accountAdded) > 0 {
-				widgets.Paragraph(c, "退出「仅看用量」后，账号或密钥单独添加的模型也会恢复提供。")
-			}
-			if skipped > 0 {
-				widgets.Paragraph(c, i18n.F("跳过 %d 个%s的模型。", skipped, i18n.T(reason)))
-			}
+			p.explainPolicyChange(c, draft.view.Mode)
 			modelReviewList(c, targets)
 		},
 		Apply: func(ctx context.Context) (string, error) {

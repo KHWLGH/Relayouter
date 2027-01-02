@@ -35,36 +35,28 @@ func TestProviderDraftNarrowBatchControls(t *testing.T) {
 				c.SetTheme(widgets.WindowTheme)
 				ui.Column(c).Fill().Children(func() { e.view(c) })
 			}, size[0], size[1])
-			for _, label := range []string{"模型范围", "模型筛选", "拉取模型", "模型批量操作", "模型 ID", "添加模型", "取消模型修改", "保存模型修改"} {
+			for _, label := range []string{"分类", "拉取模型", "模型批量操作", "模型 ID", "添加模型", "模型设置"} {
 				r, ok := tt.Find(i18n.T(label))
 				if !ok || r.W < 12 || r.X < 0 || r.X+r.W > e.width || r.Y+r.H > float32(size[1]) {
 					t.Errorf("%s %dx%d %q out of bounds %+v", lang, size[0], size[1], label, r)
+				}
+			}
+			for _, label := range []string{"模型范围", "模型筛选", "取消模型修改", "保存模型修改", "在客户端列表中"} {
+				if _, ok := tt.Find(i18n.T(label)); ok {
+					t.Errorf("unexpected control %s in %s", label, lang)
 				}
 			}
 		}
 	}
 }
 
-func TestProviderDraftParkedInputAcrossProviders(t *testing.T) {
+func TestModelInputDoesNotFollowProvider(t *testing.T) {
 	read, _ := seedDraftList(t, nil, nil, "a", "b")
 	d := Manager{}
 	p := d.modelPanel(read())
-	p.chooseMode("selected")
 	p.input = "unsubmitted"
-	p.chooseMode("listed")
-	if d.PendingProviderModels() || p.inputToCommit() != "" {
-		t.Fatal("hidden input became a pending change")
-	}
-	d.modelPanel(ProviderInfo{ID: "other", Mode: "listed"})
-	info := read()
-	info.modelState = new(modelState)
-	back := d.modelPanel(info)
-	if back.source != info.modelState || back.inputToCommit() != "" {
-		t.Fatal("pending input pinned stale data or changed the active mode")
-	}
-	back.chooseMode("selected")
-	if back.input != "unsubmitted" {
-		t.Fatal("lost unsubmitted ID when switching providers")
+	if d.modelPanel(ProviderInfo{ID: "other", Mode: "listed"}).input != "" || d.modelPanel(read()).input != "" || read().Allowed["unsubmitted"] {
+		t.Fatal("unsubmitted input leaked into another panel or the saved selection")
 	}
 }
 
@@ -92,127 +84,49 @@ func TestModifiedFilterUpdatesAfterEditing(t *testing.T) {
 	}
 }
 
-func TestProviderDraftExplicitScopeWins(t *testing.T) {
+func TestLastModelReviewPreservesExistingConfiguration(t *testing.T) {
 	read, _ := seedDraftList(t, []string{"a"}, nil, "a", "b")
-	widgets.LoadDesign()
-	h := &providerEditorHost{t: t}
-	mgr := Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}
-	e := mountedModelEditor(&mgr, read())
-	e.input = "pending"
-	e.chooseMode("listed")
-	if e.input != "" || e.inputToCommit() != "" {
-		t.Fatal("scope switch implicitly accepted an ID")
-	}
-	e.chooseMode("selected")
-	if e.input != "pending" {
-		t.Fatal("pending input was lost on return to picks")
-	}
-	e.chooseMode("none")
-	e.commit()
-	if h.sheet == nil || h.sheet.Title != "仅看用量" {
-		t.Fatal("missing confirmation")
-	}
-	applyModelSheet(t, h.sheet)
-	if p := read(); p.Mode != "none" || len(p.Models) != 0 {
-		t.Fatal(p.Mode, p.Models)
-	}
-}
-
-func TestProviderDraftClearAllAndRestore(t *testing.T) {
-	read, set := seedDraftList(t, []string{"a", "b"}, []string{"pat-*"}, "a", "b", "pat-x")
-	set("a", "pat-x")
-	draft, err := newProviderModelDraft(read()).preview(t.Context(), nil)
-	if err != nil {
+	id := read().ID
+	p := savedSelection(t, id)
+	p.AutoInclude = []string{"new-*"}
+	if err := provider.Save(*p); err != nil {
 		t.Fatal(err)
 	}
-	commitDraft(t, draft)
-	p := read()
-	if !p.away["b"] {
-		t.Fatal("expected a waiting model")
-	}
-	widgets.LoadDesign()
 	h := &providerEditorHost{t: t}
 	d := Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}
-	e := mountedModelEditor(&d, p)
-	e.width = 600
-	*e.search = "a"
-	tt := ui.NewTester(func(c *ui.Context) {
-		c.SetTheme(widgets.WindowTheme)
-		ui.Column(c).Fill().Children(func() { e.view(c) })
-	}, 600, 560)
-	clickModelControl(t, tt, "模型批量操作")
-	clickModelControl(t, tt, "清空全部自选")
-	if h.sheet != nil || e.draft.hasSelection() || e.draft.view.Mode != "none" || !read().Allowed["a"] {
-		t.Fatal("clear incomplete or saved outside draft")
+	e := mountedModelEditor(&d, read())
+	e.input = "pending"
+	e.toggleModels([]string{"a"}, false)
+	if h.sheet == nil || h.sheet.Title != "仅看用量" || !e.draft.view.Allowed["a"] || !read().Allowed["a"] || len(savedSelection(t, id).AutoInclude) == 0 {
+		t.Fatal("last selection changed before confirmation")
 	}
-	commitDraft(t, e.draft)
-	p = read()
-	if p.Mode != "none" || len(p.Models)+len(p.away) > 0 {
-		t.Fatal(p.Mode, p.Models, p.away)
-	}
-	draft = newProviderModelDraft(p)
-	draft.restorePrevious()
-	commitDraft(t, draft)
-	p = read()
-	if !p.Allowed["a"] || !p.matched["pat-x"] || !p.away["b"] {
-		t.Fatal("clear was not fully reversible", p.picks, p.patterns, p.away)
+	applyModelSheet(t, h.sheet)
+	if p := savedSelection(t, id); !p.NoModels || len(p.AutoInclude)+len(p.Models) > 0 || len(read().Models) > 0 {
+		t.Fatal("usage-only would expose defaults or auto-add future models")
 	}
 }
 
-func TestProviderDraftClickThenRestore(t *testing.T) {
-	read, _ := seedDraftList(t, []string{"a", "manual"}, []string{"pat-*"}, "a", "b", "pat-one", "pat-two")
-	d := newProviderModelDraft(read())
-	d.mode("listed")
-	commitDraft(t, d)
-	d = newProviderModelDraft(read())
-	d.toggle([]string{"pat-one"}, true)
-	commitDraft(t, d)
-	p := read()
-	if !slices.Equal(p.picks, []string{"pat-one"}) || len(p.patterns) != 0 || p.Allowed["manual"] || p.Allowed["pat-two"] {
-		t.Fatal(p.picks, p.patterns)
+func TestSelectionKeepsRulesAndWaitingModels(t *testing.T) {
+	read, set := seedDraftList(t, []string{"a", "b"}, []string{"pat-*"}, "a", "b", "pat-x")
+	set("a", "pat-x")
+	h := &providerEditorHost{t: t}
+	d := Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}
+	e := mountedModelEditor(&d, read())
+	e.fetch()
+	if h.sheet.Opened != nil || !read().Allowed["b"] {
+		t.Fatal("lost live model without review")
 	}
-	d = newProviderModelDraft(p)
-	d.restorePrevious()
-	commitDraft(t, d)
-	if p = read(); !p.Allowed["a"] || !p.Allowed["manual"] || !p.matched["pat-two"] || p.Allowed["b"] {
-		t.Fatal(p.picks, p.patterns)
+	applyModelSheet(t, h.sheet)
+	h.sheet = nil
+	e = mountedModelEditor(&d, read())
+	e.toggleModels([]string{"a", "pat-x"}, false)
+	if p := read(); h.sheet != nil || p.Allowed["a"] || !p.away["b"] || !p.matched["pat-x"] || !p.Allowed["pat-x"] {
+		t.Fatal("lost rules or waiting picks", p.picks, p.patterns, p.away)
 	}
-}
-
-func TestProviderDraftPreviousLastPickDiscontinued(t *testing.T) {
-	read, set := seedDraftList(t, []string{"a"}, nil, "a", "b")
-	d := newProviderModelDraft(read())
-	d.mode("listed")
-	commitDraft(t, d)
-	d = newProviderModelDraft(read())
-	if err := d.addInput("manual"); err != nil {
-		t.Fatal(err)
-	}
-	commitDraft(t, d)
-	set("b")
-	d, err := newProviderModelDraft(read()).preview(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	commitDraft(t, d)
-	d = newProviderModelDraft(read())
-	d.restorePrevious()
-	if !d.view.away["a"] || len(d.view.Models) > 0 {
-		t.Fatal("wrong restored preview", d.view.Models)
-	}
-	commitDraft(t, d)
-	got := read()
-	if len(got.Models) > 0 || !got.away["a"] || got.Mode != "selected" {
-		t.Fatal("implicitly exposed defaults", got.Models, got.Mode)
-	}
-	set("a", "b")
-	d, err = newProviderModelDraft(got).preview(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	commitDraft(t, d)
-	if got = read(); !slices.Equal(got.picks, []string{"a"}) || got.Allowed["b"] {
-		t.Fatal(got.picks, got.Models)
+	set("a", "b", "pat-x")
+	previewAndCommitModels(t, &d, read())
+	if p := read(); !p.Allowed["b"] || p.Allowed["a"] || !p.Allowed["pat-x"] {
+		t.Fatal("wrong picks after relisting", p.Models)
 	}
 }
 
@@ -324,7 +238,7 @@ func TestProviderDraftNewProviderConcurrentOverride(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d.toggle([]string{"a"}, true)
+	d.toggle([]string{"b"}, false)
 	row := preferenceRows(d.view, &settings.Settings{}, "a")
 	row[0].value.name = "draft"
 	row[0].value.output = 4096

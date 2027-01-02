@@ -144,7 +144,8 @@ func (edit preferenceChange) validateOptions(p *provider.Provider, id string) er
 	}
 	if a.tier != b.tier && b.tier != "" {
 		tier, err := provider.CleanModelTier(b.tier)
-		if err != nil || tier != b.tier || !provider.CanFast(*p, id) || tier == "ultrafast" && !provider.CanUltra(*p, id) {
+		canFast := b.fast && provider.FastOfferable(*p) || provider.CanFast(*p, id)
+		if err != nil || tier != b.tier || !canFast || tier == "ultrafast" && !provider.CanUltra(*p, id) {
 			return core.ErrChanged
 		}
 	}
