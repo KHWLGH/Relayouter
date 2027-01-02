@@ -214,10 +214,16 @@ func TestProviderCatalogMediaEntry(t *testing.T) {
 			if !tt.HasText("模型范围 · 仅看用量") {
 				t.Fatal("missing current mode", tt.Texts())
 			}
-			_, footer := tt.Find("非聊天模型")
-			_, empty := tt.Find("非聊天模型 (1)")
-			if footer != chat || empty == chat {
-				t.Fatalf("chat=%t, creating=%t: expected one media entry, got %v", chat, creating, tt.Texts())
+			const label = "非聊天模型 (1)"
+			if _, footer := tt.Find("非聊天模型"); footer || tt.HasText(label) == chat {
+				t.Fatalf("chat=%t, creating=%t: only media-only providers need a direct button, got %v", chat, creating, tt.Texts())
+			}
+			if chat {
+				clickModelControl(t, tt, "模型批量操作")
+			}
+			clickModelControl(t, tt, label)
+			if h.sheet == nil || h.sheet.Title != "非聊天模型" {
+				t.Fatal("media controls failed to open")
 			}
 		}
 	}

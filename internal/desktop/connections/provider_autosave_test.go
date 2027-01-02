@@ -3,13 +3,17 @@ package connections
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
+	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
 
 func queuedEditor(t *testing.T, p ProviderInfo) (modelEditor, *queuedModelHost) {
@@ -65,6 +69,192 @@ func TestAutosaveReversingToggleKeepsDefault(t *testing.T) {
 	d, err := newProviderModelDraft(read()).preview(t.Context(), nil)
 	if err != nil || !d.view.Allowed["new-id"] {
 		t.Fatal("vendor additions must still follow the default", err)
+	}
+}
+
+func TestAutosaveDefaultSurvivesNavigationAndManualAdd(t *testing.T) {
+	var ids []string
+	for i := range 30 {
+		ids = append(ids, fmt.Sprintf("model-%02d", i))
+	}
+	for _, tc := range []string{"switch", "typed", "typed-switch", "imported"} {
+		t.Run(tc, func(t *testing.T) {
+			var picks []string
+			if tc == "imported" {
+				picks = ids[:24]
+			}
+			read, set := seedDraftList(t, picks, nil, ids...)
+			before := read()
+			e, h := queuedEditor(t, before)
+			id := ids[1]
+			typed := tc == "typed" || tc == "typed-switch"
+			if typed {
+				id, e.input = "custom", "custom"
+				if err := e.addInput(); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				e.toggleModels([]string{id}, false)
+			}
+			h.drain()
+			if tc != "typed" {
+				e.resetProviderDetail("other")
+				e.resetProviderDetail(before.ID)
+				p := read() // a fresh catalog, not the original modelState pointer
+				e.Providers.Data.Sources[p.ID] = p
+				e.providerModelPanel, e.info = e.modelPanel(p), p
+			}
+			e.toggleModels([]string{id}, !typed)
+			h.drain()
+			got := read()
+			if got.Mode != before.Mode || !maps.Equal(got.Allowed, before.Allowed) || got.hand["custom"] != typed {
+				t.Errorf("reversing the same edit changed policy or hand history: %s -> %s %v", before.Mode, got.Mode, got.hand)
+			}
+			set(append([]string{"new-first"}, ids...)...)
+			next, err := newProviderModelDraft(got).preview(t.Context(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if next.view.Allowed["new-first"] != (tc != "imported") {
+				t.Fatal("refresh changed whether vendor additions are followed")
+			}
+		})
+	}
+}
+
+func TestAutosaveLateReversalAndHandHistory(t *testing.T) {
+	read, _ := seedDraftList(t, []string{"a"}, nil, "a", "b", "c")
+	optIntoModelPicks(t)
+	e, h := queuedEditor(t, read())
+	e.toggleModels([]string{"b"}, true)
+	h.afterWrite = func() {
+		e.toggleModels([]string{"b"}, false)
+		e.input = "custom"
+		if err := e.addInput(); err != nil {
+			t.Fatal(err)
+		}
+		e.toggleModels([]string{"custom"}, false)
+		e.toggleModels([]string{"c"}, true)
+		e.resetProviderDetail("other")
+	}
+	h.drain()
+	got := read()
+	if !slices.Equal(got.picks, []string{"a", "c"}) || !got.hand["custom"] {
+		t.Errorf("lost edits after the first write: picks %v hand %v", got.picks, got.hand)
+	}
+	if linked := settings.Load().PickedModels["linked"]; !slices.Equal(linked, []string{"keep", got.ID + "/c"}) {
+		t.Fatal("client should only receive the final additions", linked)
+	}
+}
+
+func TestAutosaveConflictAfterSwitch(t *testing.T) {
+	read, _ := seedDraftList(t, []string{"a"}, nil, "a", "b", "c")
+	e, h := queuedEditor(t, read())
+	e.toggleModels([]string{"b"}, true)
+	h.afterWrite = func() {
+		e.toggleModels([]string{"c"}, true)
+		e.input = "custom"
+		if err := e.addInput(); err != nil {
+			t.Fatal(err)
+		}
+		e.resetProviderDetail("other")
+		p := savedSelection(t, e.info.ID)
+		p.Match = []string{"outside-*"}
+		if err := provider.SavePicks(*p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := h.finish(); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.finish(); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("expected conflict", err)
+	}
+	got := read()
+	if !slices.Equal(got.picks, []string{"a", "b"}) || !slices.Equal(got.patterns, []string{"outside-*"}) {
+		t.Fatal("overwrote external configuration", got.picks, got.patterns)
+	}
+	e.resetProviderDetail(got.ID)
+	e.providerModelPanel, e.info = e.modelPanel(got), got
+	if e.input != "custom" || e.draft.view.Allowed["c"] {
+		t.Fatal("lost failed input or showed an unsaved model as enabled", e.input)
+	}
+	tt := failedSelectionView(e)
+	if !strings.Contains(strings.Join(tt.Texts(), " "), "+c") || tt.HasText("重试") {
+		t.Fatal("missing failed clicks or offered stale retry over external changes", tt.Texts())
+	}
+	clickModelControl(t, tt, "关闭错误提示")
+	if h.finish != nil || e.input != "custom" {
+		t.Fatal("dismissing a failure saved stale changes or lost input")
+	}
+}
+
+func failedSelectionView(e modelEditor) *ui.Tester {
+	widgets.LoadDesign()
+	e.width = 480
+	return ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(widgets.WindowTheme)
+		ui.Column(c).Fill().Children(func() { e.view(c) })
+	}, 480, 360)
+}
+
+func TestAutosaveTransientFailureRetry(t *testing.T) {
+	read, _ := seedDraftList(t, []string{"a"}, nil, "a", "b")
+	e, h := queuedEditor(t, read())
+	e.toggleModels([]string{"b"}, true)
+	e.input = "custom"
+	if err := e.addInput(); err != nil {
+		t.Fatal(err)
+	}
+	e.resetProviderDetail("other")
+	// A transient write failure with no change to the original catalog.
+	h.fail = errors.New("disk full")
+	if err := h.finish(); err == nil {
+		t.Fatal("expected failed save")
+	}
+	e.providerModelPanel = e.modelPanel(e.info)
+	tt := failedSelectionView(e)
+	clickModelControl(t, tt, "重试")
+	h.drain()
+	if got := read(); !got.Allowed["custom"] || !got.Allowed["b"] || e.input != "" {
+		t.Fatal("retry lost either the click or the manual addition", got.picks, e.input)
+	}
+}
+
+func TestAutosaveRetryKeepsNewerInput(t *testing.T) {
+	read, _ := seedDraftList(t, []string{"a"}, nil, "a")
+	e, h := queuedEditor(t, read())
+	e.input = "submitted"
+	if err := e.addInput(); err != nil {
+		t.Fatal(err)
+	}
+	e.input = "still-typing"
+	h.fail = errors.New("disk full")
+	if err := h.finish(); err == nil {
+		t.Fatal("expected failed save")
+	}
+	clickModelControl(t, failedSelectionView(e), "重试")
+	h.drain()
+	if got := read(); !got.Allowed["submitted"] || got.Allowed["still-typing"] || e.input != "still-typing" {
+		t.Fatal("retry changed newer input", got.picks, e.input)
+	}
+}
+
+func TestAutosaveReopenWhilePending(t *testing.T) {
+	read, _ := seedDraftList(t, []string{"a"}, nil, "a", "b", "c")
+	e, h := queuedEditor(t, read())
+	e.toggleModels([]string{"b"}, true)
+	e.resetProviderDetail("other")
+	e.resetProviderDetail(e.info.ID)
+	e.providerModelPanel = e.modelPanel(e.info)
+	e.busy = true
+	if e.selectionBusy() || !e.draft.view.Allowed["b"] {
+		t.Error("reopened panel lost pending selections or disabled the next click")
+	}
+	e.toggleModels([]string{"c"}, true)
+	h.drain()
+	if got := read(); !slices.Equal(got.picks, []string{"a", "b", "c"}) {
+		t.Fatal("lost click on return", got.picks)
 	}
 }
 

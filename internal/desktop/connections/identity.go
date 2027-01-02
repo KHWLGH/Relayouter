@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/i18n"
+	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
 func identityBar(c *ui.Context, id, icon, name, subtitle string, actions func()) {
@@ -71,43 +72,42 @@ func providerText(c *ui.Context, text string, size float32, weight int, color ui
 
 func (d *Manager) providerControls(c *ui.Context, p ProviderInfo) {
 	busy := d.Saving || d.Providers.Busy
-	width := d.DetailWidth()
 	d.Host.PluginActions(c, "provider", p.ID, p.Name)
-	button := func(icon, verb, title string, run func()) {
-		if width < 350 || icon == "mask" {
-			widgets.Quick(c, icon, title, run).Disabled(busy)
-			return
-		}
-		if width < 410 {
-			icon = ""
-		}
-		widgets.Tip(c, widgets.IconButton(c, icon, verb, false, run).Label(i18n.T(title)), title).Disabled(busy)
+	edit := func() { d.editAddresses(p.ID) }
+	if d.DetailWidth() < 350 {
+		widgets.Quick(c, "edit", "编辑配置", edit).Disabled(busy)
+	} else {
+		widgets.Tip(c, widgets.IconButton(c, "edit", "编辑", false, edit).Label(i18n.T("编辑配置")), "编辑配置").Disabled(busy)
 	}
-	button("edit", "编辑", "编辑配置", func() { d.editAddresses(p.ID) })
-	if p.login == "" {
-		widgets.MoreMenu(c, "供应商更多操作", func(m *ui.Menu) {
-			if m.Item(i18n.T("复制供应商")).Chosen() {
+	widgets.MoreMenu(c.Key(p.ID), "供应商更多操作", func(m *ui.Menu) {
+		if m.Item(i18n.T("供应商请求记录")).Chosen() {
+			d.Host.Requests(stats.Query{Period: d.Query.Period, Provider: p.ID})
+		}
+		if !p.off || p.offUntil != nil {
+			m.Submenu(i18n.T("临时停用供应商"), d.pauseMenu(p.Name, func(pause time.Duration) error {
+				return p.setEnabled(false, pause)
+			})).Disabled(busy)
+		}
+		if p.login == "" {
+			if m.Item(i18n.T("复制供应商")).Disabled(busy).Chosen() {
 				d.copyProvider(p)
 			}
-			if m.Item(i18n.T("修改供应商 ID")).Chosen() {
+			if m.Item(i18n.T("修改供应商 ID")).Disabled(busy).Chosen() {
 				d.renameProvider(p)
 			}
-			m.Separator()
-			if m.Item(i18n.T("删除供应商")).Chosen() {
-				d.confirmProviderDelete(p)
-			}
-		}).Disabled(busy)
-	} else {
-		button("mask", "隐藏", "隐藏订阅供应商", func() { d.confirmProviderDelete(p) })
-	}
+		}
+		m.Separator()
+		remove := "删除供应商"
+		if p.login != "" {
+			remove = "隐藏订阅供应商"
+		}
+		if m.Item(i18n.T(remove)).Disabled(busy).Chosen() {
+			d.confirmProviderDelete(p)
+		}
+	})
 	tip := widgets.SwitchText(!p.off) + "供应商"
 	if p.offUntil != nil {
 		tip = pauseStatus(p.offUntil) + "，点击提前启用"
-	}
-	if !p.off || p.offUntil != nil {
-		widgets.Quick(c.Key(p.ID), "clock", "临时停用供应商", nil).Disabled(busy).PopoverMenuButton(d.pauseMenu(p.Name, func(pause time.Duration) error {
-			return p.setEnabled(false, pause)
-		}))
 	}
 	enabled := !p.off
 	widgets.Tip(c, widgets.Switch(c.Key("供应商开关"), &enabled).Label(i18n.T("启用供应商")), tip).Disabled(busy).OnChange(func() {

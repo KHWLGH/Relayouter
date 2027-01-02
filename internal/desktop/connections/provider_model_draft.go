@@ -590,12 +590,12 @@ func (d *providerModelDraft) save(ctx context.Context) error {
 	if err := d.persist(ctx, false); err != nil {
 		return err
 	}
-	return d.joinNewPicks(d.base)
+	return joinModelPicks(d.base.ID, d.newPicks(d.base))
 }
 
 // JoinPicks appends to client settings. Pass only new, explicit picks,
 // excluding even the IDs Magpie inferred from a previous select-all.
-func (d *providerModelDraft) joinNewPicks(before ProviderInfo) error {
+func (d *providerModelDraft) newPicks(before ProviderInfo) []string {
 	if d.view.Mode != "selected" || slices.Equal(before.picks, d.selection.Picks) {
 		return nil
 	}
@@ -605,14 +605,18 @@ func (d *providerModelDraft) joinNewPicks(before ProviderInfo) error {
 		// its matches. Neither came from an explicit user click.
 		maps.Copy(had, d.view.modelState.offered)
 	}
-	p := provider.Provider{ID: before.ID}
+	var added []string
 	for _, id := range d.selection.Picks {
 		if !had[id] && !before.Allowed[id] && d.view.Allowed[id] && !d.included[id] && !d.view.accountAdded[id] {
-			p.Models = append(p.Models, id)
+			added = append(added, id)
 		}
 	}
-	if len(p.Models) != 0 {
-		if _, err := provider.JoinPicks(p, nil); err != nil {
+	return added
+}
+
+func joinModelPicks(id string, added []string) error {
+	if len(added) != 0 {
+		if _, err := provider.JoinPicks(provider.Provider{ID: id, Models: added}, nil); err != nil {
 			return fmt.Errorf(i18n.T("模型已保存，未能同步客户端自选，%w"), err)
 		}
 	}

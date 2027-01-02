@@ -111,13 +111,20 @@ func TestConnectionPageLayout(t *testing.T) {
 					}
 					continue
 				}
-				checkRow("插件操作", "编辑配置", "隐藏订阅供应商", "临时停用供应商", "启用供应商")
+				checkRow("插件操作", "编辑配置", "供应商更多操作", "启用供应商")
 				checkRow("查找订阅账号", "显示账号", "账号额度", "登录账号")
 				if d.DetailWidth() < parallelModelsWidth {
-					checkRow("订阅账号", "可用模型", "测试模型", "供应商请求记录")
+					checkRow("订阅账号", "可用模型", "测试模型")
 				} else {
-					checkRow("订阅账号", "测试模型", "供应商请求记录", "可用模型")
+					checkRow("订阅账号", "可用模型", "测试模型", "展开模型列表")
 					checkRow("模型查找", "拉取模型", "模型批量操作")
+				}
+				if tt.HasText("供应商请求记录") || tt.HasText("临时停用供应商") || tt.HasText("隐藏订阅供应商") {
+					t.Fatal("secondary provider actions should be in the menu")
+				}
+				clickModelControl(t, tt, "供应商更多操作")
+				if !tt.HasText("临时停用供应商") || !tt.HasText("隐藏订阅供应商") || tt.HasText("删除供应商") {
+					t.Fatal("wrong actions for subscription", tt.Texts())
 				}
 				clickModelControl(t, tt, "供应商请求记录")
 				if d.Host.(*connectionPageHost).query.Provider != "alpha" {

@@ -15,6 +15,7 @@ type queuedModelHost struct {
 	*providerEditorHost
 	finish     func() error
 	afterWrite func()
+	fail       error
 	writes     int
 }
 
@@ -25,7 +26,11 @@ func (h *queuedModelHost) WriteProviderModels(apply func() error, done func(bool
 	h.writes++
 	h.finish = func() error {
 		h.finish = nil
-		err := apply()
+		err := h.fail
+		h.fail = nil
+		if err == nil {
+			err = apply()
+		}
 		if h.afterWrite != nil {
 			f := h.afterWrite
 			h.afterWrite = nil

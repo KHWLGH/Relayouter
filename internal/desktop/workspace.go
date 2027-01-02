@@ -347,8 +347,11 @@ func (d *desktop) ChangeAfter(message string, apply func() error, after func()) 
 // writer also makes normal shutdown wait for the last queued change.
 func (d *desktop) WriteProviderModels(apply func() error, done func(bool)) {
 	d.writeChange("", apply, func(ok bool) {
-		d.InvalidateRelated()
 		done(ok)
+		if ok && d.Saving {
+			return // the next snapshot or client sync is already running
+		}
+		d.InvalidateRelated()
 		if !ok || d.Section != "03-Providers" {
 			d.FetchSection(true)
 		}
@@ -367,7 +370,7 @@ func (d *desktop) writeChange(message string, apply func() error, done func(bool
 			return
 		}
 		d.Win.Update(func() {
-			d.finishSave(err)
+			d.Saving = false
 			d.WriteStarted = time.Time{}
 			if err != nil {
 				d.ReportError(err)
@@ -375,6 +378,9 @@ func (d *desktop) writeChange(message string, apply func() error, done func(bool
 				d.SavedNotice(message)
 			}
 			done(err == nil)
+			// A completion may enqueue another write. Keep the original
+			// quit request until the entire queue has drained or a save fails.
+			d.resumeQuit(err)
 		})
 	}()
 }

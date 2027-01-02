@@ -3,8 +3,10 @@ package connections
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -15,10 +17,13 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
-// A click changes the same set as the corresponding one-item batch. Only
-// this panel may accept more clicks while its own write is in progress.
+// Selections share a serial writer. A save for another provider can
+// accept queued clicks, while an unrelated configuration write cannot.
 func (e modelEditor) selectionBusy() bool {
-	return e.busy && e.writing == nil
+	if e.creating != nil {
+		return e.busy
+	}
+	return (e.busy || e.Runtime != nil && e.Saving) && len(e.modelQueue) == 0
 }
 
 func (e modelEditor) toggleModels(ids []string, on bool) {
@@ -28,26 +33,41 @@ func (e modelEditor) toggleModels(ids []string, on bool) {
 	next := e.draft.clone()
 	next.toggle(ids, on)
 	if next.revision != e.draft.revision {
-		e.restoreDefaults(next)
 		e.changeSelection(next, nil)
 	}
 }
 
-// Keep the default offer for this visit only. Undoing a click must also
-// undo the switch to manual picks, even if the earlier write completed.
-func (e modelEditor) restoreDefaults(d *providerModelDraft) {
-	if e.creating != nil {
+// Only a change we made from Magpie's default offer is reversible. Never
+// infer this from an imported selection that happens to cover the same IDs.
+type modelDefault struct {
+	offered map[string]bool
+	memory  modelMemory
+	last    *modelState
+}
+
+func (m *Manager) restoreDefaults(d *providerModelDraft) {
+	id, st := d.base.ID, d.base.modelState
+	if st == nil {
 		return
 	}
+	def := m.modelDefaults[id]
 	if d.base.Mode == "listed" {
-		e.defaults = d.base.modelState
+		if m.modelDefaults == nil {
+			m.modelDefaults = make(map[string]modelDefault)
+		}
+		def = modelDefault{st.offered, st.memory, st}
+		m.modelDefaults[id] = def
+	} else if last := def.last; last == nil || d.base.Mode != "selected" ||
+		last != st && (last.target != st.target || !last.stored.equal(st.stored) || !last.memory.equal(st.memory) ||
+			!slices.Equal(last.available, st.available) || !slices.Equal(last.from, st.from)) {
+		delete(m.modelDefaults, id)
+		return
 	}
-	if e.defaults == nil || !maps.Equal(d.view.Allowed, e.defaults.offered) ||
-		!maps.Equal(d.view.modelState.vendor, e.defaults.vendor) || len(d.view.patterns) > 0 {
+	if d.view.Mode != "selected" || len(d.view.patterns) != 0 || !maps.Equal(d.view.Allowed, def.offered) {
 		return
 	}
 	d.view.Mode, d.view.picks = "listed", nil
-	d.selection = e.defaults.memory
+	d.selection = def.memory
 	d.selection.Hand = slices.Sorted(maps.Keys(d.view.hand))
 }
 
@@ -79,14 +99,16 @@ func (p ProviderInfo) explainPolicyChange(c *ui.Context, mode string) {
 	}
 }
 
-func (e modelEditor) changeSelection(next *providerModelDraft, added func()) {
+func (e modelEditor) changeSelection(next *providerModelDraft, added *modelInput) {
 	if e.creating != nil {
 		e.draft = next
-		if added != nil {
-			added()
+		added.complete(e.providerModelPanel, e.search)
+		if added != nil && e.form != nil {
+			e.form.Issue = ""
 		}
 		return
 	}
+	e.restoreDefaults(next)
 	before := e.draft.view
 	if before.changesPolicy(next.view.Mode) {
 		title, verb := "转为手动选择", "保存"
@@ -111,9 +133,7 @@ func (e modelEditor) changeSelection(next *providerModelDraft, added func()) {
 		}
 		s.Apply = func(ctx context.Context) (string, error) { return "", next.save(ctx) }
 		s.Success = func(string) {
-			if added != nil {
-				added()
-			}
+			added.complete(e.providerModelPanel, e.search)
 			e.Tell("已更新可用模型")
 		}
 		e.Host.PromptSheet(s)
@@ -121,10 +141,14 @@ func (e modelEditor) changeSelection(next *providerModelDraft, added func()) {
 	}
 	e.draft = next
 	if added != nil {
-		e.afterAdd = added
+		e.submitted = added
 	}
 	if e.writing == nil {
-		e.writeSelection(next.base)
+		e.writing = make(chan *providerModelDraft, 1)
+		e.modelQueue = append(e.modelQueue, e.providerModelPanel)
+		if len(e.modelQueue) == 1 {
+			e.writeSelection(next.base)
+		}
 	} else {
 		// Only the UI thread sends. Keep the newest immutable snapshot.
 		select {
@@ -135,115 +159,182 @@ func (e modelEditor) changeSelection(next *providerModelDraft, added func()) {
 	}
 }
 
-// Coalesce clicks before writing either provider or client settings. This
-// also keeps normal shutdown inside the shared writer's save barrier.
-func (e modelEditor) writeSelection(origin ProviderInfo) {
-	sent := e.draft
-	updates := make(chan *providerModelDraft, 1)
-	e.writing = updates
+// The queue and panels belong to the UI thread. Only immutable snapshots
+// cross to the writer, including clicks received during the quiet period.
+func (d *Manager) writeSelection(origin ProviderInfo) {
+	panel := d.modelQueue[0]
+	sent, updates := panel.draft, panel.writing
 	var saved ProviderInfo
-	e.Host.WriteProviderModels(func() error {
+	var added []string
+	var saveErr error
+	d.Host.WriteProviderModels(func() error {
 		const quiet = 160 * time.Millisecond
 		timer := time.NewTimer(quiet)
 		defer timer.Stop()
-	collect:
 		for {
 			select {
 			case sent = <-updates:
 				timer.Reset(quiet)
-			case <-e.Ctx.Done():
-				return e.Ctx.Err()
+			case <-d.Ctx.Done():
+				return d.Ctx.Err()
 			case <-timer.C:
-				break collect
+				saved, added, saveErr = sent.saveSelection(d.Ctx, origin)
+				if saveErr != nil {
+					return fmt.Errorf("%s · %w", sent.base.Name, saveErr)
+				}
+				return nil
 			}
 		}
-		if err := sent.persist(e.Ctx, true); err != nil {
-			return err
-		}
-		p, err := sent.base.requestTarget()
-		if err != nil {
-			return err
-		}
-		if len(updates) == 0 {
-			if err := sent.joinNewPicks(origin); err != nil {
-				return err
-			}
-		}
-		cfg, err := settings.RefChecked()
-		if err != nil {
-			return err
-		}
-		saved = sent.base
-		saved.readModels(p, cfg, provider.KeptListing(*p))
-		saved.hiddenBy = agentModelFilters(cfg).hiddenBy(saved)
-		if saved.Mode != sent.view.Mode || !maps.Equal(saved.Allowed, sent.view.Allowed) || !slices.Equal(saved.patterns, sent.view.patterns) || saved.modelState.target != sent.base.modelState.target {
-			return core.ErrChanged
-		}
-		return nil
 	}, func(ok bool) {
-		e.writing = nil
 		if !ok {
-			e.draft = newProviderModelDraft(sent.base)
-			e.afterAdd = nil
-			if e.activeModels == e.providerModelPanel && e.input == "" {
-				e.activeModels = nil
-			}
+			d.failedSelection(panel, saveErr)
+			d.nextSelection()
 			return
 		}
-		cat := e.Providers.Data
-		if cat != nil && cat.Sources[saved.ID].modelState == sent.base.modelState {
-			updated := *cat
-			updated.Sources = maps.Clone(cat.Sources)
-			updated.Sources[saved.ID] = saved
-			e.Providers.Data = &updated
-		}
-		latest := e.draft
-		e.source = saved.modelState
-		e.draft = newProviderModelDraft(saved)
-		if latest != sent {
-			if err := e.draft.replay(sent, latest); err != nil {
-				e.afterAdd = nil
-				e.issue(err)
-				return
-			}
-			e.restoreDefaults(e.draft)
-			e.writeSelection(origin)
-			return
-		}
-		if e.afterAdd != nil {
-			e.afterAdd()
-			e.afterAdd = nil
-		}
-		if e.Providers.Busy || e.Providers.Data != nil && e.Providers.Data.Sources[saved.ID].modelState != saved.modelState {
-			e.Host.FetchSection(true)
+		// Magpie appends client picks. Wait until the UI has acknowledged
+		// the last snapshot so a pending undo never leaks into client lists.
+		if len(added) > 0 && panel.draft == sent {
+			d.Host.WriteProviderModels(func() error {
+				err := joinModelPicks(saved.ID, added)
+				saved.hiddenBy = agentModelFilters(settings.Ref()).hiddenBy(saved)
+				return err
+			}, func(bool) { d.savedSelection(sent, saved, saved) })
+		} else {
+			d.savedSelection(sent, saved, origin)
 		}
 	})
 }
 
-// Only direct toggles and typed IDs can arrive during disk I/O. Replay
-// their difference on the read-back state so unrelated history survives.
-func (d *providerModelDraft) replay(sent, latest *providerModelDraft) error {
-	var enable, disable, typed []string
-	for _, m := range sent.view.Models {
-		if !latest.view.Allowed[m.ID] {
-			disable = append(disable, m.ID)
+func (s *providerModelDraft) saveSelection(ctx context.Context, origin ProviderInfo) (ProviderInfo, []string, error) {
+	if err := s.persist(ctx, true); err != nil {
+		return ProviderInfo{}, nil, err
+	}
+	p, err := s.base.requestTarget()
+	if err != nil {
+		return ProviderInfo{}, nil, err
+	}
+	cfg, err := settings.RefChecked()
+	if err != nil {
+		return ProviderInfo{}, nil, err
+	}
+	saved := s.base
+	saved.readModels(p, cfg, provider.KeptListing(*p))
+	if saved.Mode != s.view.Mode || !maps.Equal(saved.Allowed, s.view.Allowed) || !slices.Equal(saved.patterns, s.view.patterns) || saved.modelState.target != s.base.modelState.target {
+		return ProviderInfo{}, nil, core.ErrChanged
+	}
+	var added []string
+	if len(cfg.PicksJoin) > 0 {
+		added = s.newPicks(origin)
+	}
+	if len(added) == 0 {
+		saved.hiddenBy = agentModelFilters(cfg).hiddenBy(saved)
+	}
+	return saved, added, nil
+}
+
+func (d *Manager) savedSelection(sent *providerModelDraft, saved, origin ProviderInfo) {
+	panel := d.modelQueue[0]
+	id := saved.ID
+	if def, ok := d.modelDefaults[id]; ok {
+		def.last = saved.modelState
+		d.modelDefaults[id] = def
+	}
+	cat := d.Providers.Data
+	if cat != nil && cat.Sources[id].modelState == sent.base.modelState {
+		updated := *cat
+		updated.Sources = maps.Clone(cat.Sources)
+		updated.Sources[id] = saved
+		d.Providers.Data = &updated
+	}
+	fresh := newProviderModelDraft(saved)
+	if latest := panel.draft; latest != sent {
+		// The newer snapshot already includes all earlier edits, including
+		// unselected hand entries. Move only its baseline to the verified save.
+		next := latest.clone()
+		next.base, next.initial = saved, fresh.initial
+		panel.draft = next
+		panel.writing = make(chan *providerModelDraft, 1)
+		d.writeSelection(origin)
+		return
+	}
+	panel.draft = fresh
+	if saved.Mode == "listed" {
+		delete(d.modelDefaults, id)
+	}
+	delete(d.modelFailures, id)
+	if d.activeModels == panel {
+		panel.submitted.complete(panel, &d.modelQuery)
+	} else {
+		panel.submitted.complete(panel, nil)
+	}
+	panel.submitted = nil
+	if d.Providers.Busy || d.Providers.Data != nil && d.Providers.Data.Sources[id].modelState != saved.modelState {
+		d.Host.FetchSection(true)
+	}
+	d.nextSelection()
+}
+
+func (d *Manager) nextSelection() {
+	d.modelQueue[0].writing = nil
+	d.modelQueue = slices.Delete(d.modelQueue, 0, 1)
+	if len(d.modelQueue) > 0 {
+		d.writeSelection(d.modelQueue[0].draft.base)
+	}
+}
+
+type modelFailure struct {
+	draft                  *providerModelDraft
+	input, changes, reason string
+	submitted              *modelInput
+}
+
+func (d *Manager) failedSelection(panel *providerModelPanel, err error) {
+	if d.modelFailures == nil {
+		d.modelFailures = make(map[string]modelFailure)
+	}
+	next := panel.draft
+	base := next.base
+	var changes []string
+	for _, m := range next.view.Models {
+		if !base.Allowed[m.ID] {
+			changes = append(changes, "+"+m.ID)
 		}
 	}
-	for _, m := range latest.view.Models {
-		if latest.view.hand[m.ID] && !sent.view.hand[m.ID] {
-			typed = append(typed, m.ID)
-		} else if !sent.view.Allowed[m.ID] {
-			enable = append(enable, m.ID)
+	for _, m := range base.Models {
+		if !next.view.Allowed[m.ID] {
+			changes = append(changes, "−"+m.ID)
 		}
 	}
-	if len(typed) > 0 {
-		if err := d.add(typed); err != nil {
-			return err
-		}
+	d.modelFailures[base.ID] = modelFailure{
+		draft: next, input: panel.input, submitted: panel.submitted,
+		changes: strings.Join(changes, "  "), reason: core.ErrorText(err),
 	}
-	d.toggle(enable, true)
-	d.toggle(disable, false)
-	return nil
+	d.filteredCatalog = nil
+	panel.draft = newProviderModelDraft(base)
+	panel.submitted = nil
+	if d.activeModels == panel && panel.input == "" {
+		d.activeModels = nil
+	}
+}
+
+// Failed changes remain visible beside the real selection. A retry still
+// validates the original target and revision on disk before writing.
+func (e modelEditor) showModelFailure(c *ui.Context, f modelFailure) {
+	base := f.draft.base
+	message := i18n.T("未保存") + "  " + f.changes
+	widgets.Row(c, 30).Gap(5).Children(func() {
+		widgets.Icon(c, "alert", 15, widgets.Ink)
+		widgets.RawTip(c, widgets.Flex(widgets.RawLabel(c, message, 12, widgets.Ink)).TruncateMiddle(), message+"\n"+f.reason)
+		if base.Mode == e.info.Mode && base.sameModelState(e.info) && maps.Equal(base.Allowed, e.info.Allowed) {
+			widgets.Quick(c, "refresh", "重试", func() {
+				e.changeSelection(f.draft.clone(), f.submitted)
+			}).Disabled(e.busy)
+		}
+		widgets.Quick(c, "close", "关闭错误提示", func() {
+			delete(e.modelFailures, base.ID)
+			e.filteredCatalog = nil
+		})
+	})
 }
 
 // An editor for an existing provider submits one validated change. Only a

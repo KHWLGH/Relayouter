@@ -235,6 +235,14 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 		if query != d.lastProviderSearch || cat != d.filteredCatalog {
 			d.lastProviderSearch, d.filteredCatalog = query, cat
 			d.filteredProviders = cat.filterProviders(query)
+			if len(d.modelFailures) != 0 {
+				d.filteredProviders = slices.Clone(d.filteredProviders)
+				for i, item := range d.filteredProviders {
+					if _, failed := d.modelFailures[item.ID]; failed {
+						d.filteredProviders[i].Note = "未保存"
+					}
+				}
+			}
 		}
 		return d.filteredProviders
 	}, nil, func(id string) {
@@ -262,7 +270,7 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 			credentials = "订阅账号"
 		}
 		counts := &p
-		if panel := d.activeModels; panel != nil && panel.writing != nil && panel.draft.base.ID == p.ID {
+		if panel := d.pendingModels(id); panel != nil {
 			counts = &panel.draft.view
 		}
 		modelCount := i18n.F("已启用 %d / %d", len(counts.Models), len(counts.AllModels))
@@ -273,8 +281,6 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 					widgets.Row(c, 39).Gap(7).Children(func() {
 						widgets.Icon(c, "网关密钥", 16, widgets.Ink)
 						widgets.Heading(c, credentials)
-						ui.Spacer(c)
-						d.providerRequests(c, p)
 					})
 					widgets.Rule(c)
 					d.credentials(c, p, credentials)
@@ -285,6 +291,7 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 						widgets.Icon(c, "model", 16, widgets.Ink)
 						widgets.RawTip(c, widgets.Heading(c, "可用模型"), modelCount)
 						ui.Spacer(c)
+						d.providerTestButton(c, p)
 						widgets.Quick(c, "collapse", "展开模型列表", func() { d.modelsExpanded = true; d.ProviderTab = "可用模型" })
 					})
 					widgets.Rule(c)
@@ -304,7 +311,7 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 			})
 			widgets.RawTip(c, tab, modelCount)
 			ui.Spacer(c)
-			d.providerRequests(c, p)
+			d.providerTestButton(c, p)
 			if d.DetailWidth() >= parallelModelsWidth {
 				widgets.Quick(c, "expand", "恢复双栏", func() { d.modelsExpanded = false })
 			}
@@ -329,29 +336,12 @@ func providerTab(c *ui.Context, name string, active bool, choose func()) ui.Elem
 	})
 }
 
-func (d *Manager) providerRequests(c *ui.Context, p ProviderInfo) {
+func (d *Manager) providerTestButton(c *ui.Context, p ProviderInfo) {
 	test := func() { d.testProviderModels(p, nil) }
-	requests := func() {
-		d.Host.Requests(stats.Query{Period: d.Query.Period, Provider: p.ID})
-	}
-	models := p.Models
-	disabled := d.Saving || d.Providers.Busy || !p.Ready || len(models) == 0
-	width := d.credentialWidth()
+	disabled := d.Saving || d.Providers.Busy || !p.Ready || len(p.Models) == 0
 	widgets.Tip(c, widgets.TextAction(c, "测试模型", test).Height(28).Gap(5), "选择模型和密钥发送测试请求").Disabled(disabled).Children(func() {
-		if width >= 388 {
-			widgets.Icon(c, "test", 15, widgets.Body)
-		}
+		widgets.Icon(c, "test", 15, widgets.Body)
 		widgets.Label(c, "测试模型", 13, widgets.Ink)
-	})
-	widgets.Tip(c, widgets.TextAction(c, "供应商请求记录", requests).Height(28).Gap(5), "查看此供应商的请求记录").Children(func() {
-		if width >= 388 {
-			widgets.Icon(c, "02-Requests", 15, widgets.Body)
-		}
-		if width < 340 {
-			widgets.Label(c, "请求", 13, widgets.Ink)
-		} else {
-			widgets.Label(c, "请求记录", 13, widgets.Ink)
-		}
 	})
 }
 

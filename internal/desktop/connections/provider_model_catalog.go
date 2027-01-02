@@ -31,6 +31,9 @@ func (l *modelList) categories(menu *ui.Menu) {
 
 func (e modelEditor) view(c *ui.Context) {
 	p := e.draft.view
+	if failed, ok := e.modelFailures[p.ID]; ok && e.creating == nil && e.writing == nil {
+		e.showModelFailure(c, failed)
+	}
 	if e.chips.revision != e.draft.revision || e.chips.draft != e.draft {
 		e.list.source = nil
 	}
@@ -108,14 +111,15 @@ func (e modelEditor) view(c *ui.Context) {
 				}
 			}
 		}
-		compact := e.width < 415
-		widgets.Flex(providerInput(c, "模型 ID", "添加模型 ID…", &e.input)).Height(29).Disabled(e.selectionBusy()).OnSubmit(add)
-		identityAction(c, compact, "plus", "添加", add).Label(i18n.T("添加模型")).Disabled(e.selectionBusy() || strings.TrimSpace(e.input) == "")
-		if len(p.AllModels) > 0 && e.mediaCount() > 0 {
-			identityAction(c, e.width < 575, "media", "非聊天模型", e.editMedia).Disabled(e.busy)
-		}
+		widgets.Flex(ui.Row(c)).Height(30).Children(func() {
+			field := providerInput(c, "模型 ID", "添加模型 ID…", &e.input).FillWidth().Height(30).Disabled(e.selectionBusy()).OnSubmit(add)
+			if strings.TrimSpace(e.input) != "" {
+				field.PaddingRight(32)
+				widgets.Quick(c, "plus", "添加模型", add).Absolute().Top(1).Right(1).Disabled(e.selectionBusy())
+			}
+		})
 		if len(p.Models)+len(p.preferences) > 0 {
-			identityAction(c, e.width < 490, "Advanced", "模型设置", func() { e.editModelPreferences("") }).Disabled(e.busy)
+			identityAction(c, e.width < 280+widgets.LabelWidth(c, "模型设置"), "Advanced", "模型设置", func() { e.editModelPreferences("") }).Disabled(e.busy)
 		}
 	})
 }

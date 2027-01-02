@@ -60,6 +60,9 @@ type Manager struct {
 	detailProvider            string
 	modelQuery, mediaQuery    string
 	activeModels              *providerModelPanel
+	modelQueue                []*providerModelPanel
+	modelDefaults             map[string]modelDefault
+	modelFailures             map[string]modelFailure
 	visibility                visibilitySearch
 	accountQuery, accountJump string
 	focusModels               bool

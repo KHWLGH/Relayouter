@@ -28,7 +28,7 @@ func TestPageLanguages(t *testing.T) {
 			targets            []string
 		}{
 			{"agents", "Agents", "", []string{"快捷切换", "模型列表", "上下文与压缩", "高级设置", "配置预览"}},
-			{"providers", "03-Providers", "", []string{"测试模型", "请求记录"}},
+			{"providers", "03-Providers", "", []string{"可用模型", "测试模型"}},
 			{"groups", "03-Providers", "路由组", []string{"从模板新建", "智能新建", "智能编辑"}},
 			{"gateway", "Gateway", "", []string{"接入示例"}},
 			{"keys", "Gateway", "网关密钥", nil},

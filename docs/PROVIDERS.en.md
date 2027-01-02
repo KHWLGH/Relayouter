@@ -65,7 +65,11 @@ Select a service in **供应商列表** and open **可用模型** (Available mod
 
 1. Click **拉取模型** to refresh the list. For standard API providers, **模型列表变更** (Model list changes) lets you review a refresh that would remove enabled models or change your selection policy. Subscription accounts and plugins use Magpie’s built-in refresh and update directly. Relayouter keeps a record of your picks if the provider temporarily delists them.
 2. Press `Ctrl+F` to search by name, alias, or ID. Click the funnel icon in the search box to open **分类** (Filters). Choose any combination of **每系最新** (Latest in each family), **免费模型** (Free), **近 7 天新增** (New in the last 7 days), **支持图片** (Image input), and **支持推理** (Reasoning). Models must match all selected filters. Searches and filters leave your settings unchanged. Pressing `Ctrl+F` keeps the current filters.
-3. A check mark indicates an enabled model. Click a model to enable or disable it. Relayouter saves rapid changes together. When you start customizing the default list, other enabled models stay enabled. If you restore the original selection while viewing that list, Relayouter continues to follow the provider’s defaults. To add unlisted models, enter one or more IDs at the bottom and press `Enter`.
+3. A check mark indicates an enabled model. Click a model to enable or disable it. To add unlisted models, enter one or more IDs at the bottom and press `Enter` or click **＋** inside the field.
+
+Relayouter saves rapid changes together. You can switch providers immediately. When you quit normally, Relayouter waits for pending saves to finish. If a provider is marked **未保存** (Unsaved), open **可用模型** to see which changes failed. You can retry if the configuration is unchanged. If another window changed it, select the models again from the updated list.
+
+When you customize the default list, other enabled models stay enabled. During the same session, restoring the original selection makes Relayouter follow the provider’s defaults again, provided the list and settings are otherwise unchanged. This also works after switching to another provider and back.
 
 ![Two enabled models with check marks and a funnel icon at the right of the search box for filtering](screenshots/models.png)
 
@@ -100,7 +104,7 @@ Right-click a model and choose **模型设置** to edit it individually. To edit
 
 **重置单模型设置** clears the current model’s overrides while keeping its ID mapping, task, and selection. Changing **模型 ID 映射** also moves references. Save or discard other edits before opening this command from **协议与能力** or a model’s context menu. Choose another ID if the destination already has settings. If a warning reports a partial migration, check the active ID and the affected lists before retrying.
 
-In **非聊天模型** (Non-chat models), browse or search by task, including image and video generation, embeddings, reranking, audio, and decisions. Uncheck a model and save to hide it from the corresponding picker. Where supported, right-click a model and select **模型用途** to change its task. Providers with a compatible Decisions endpoint also offer **添加决策模型 ID** to add models.
+Open **… → 非聊天模型** (Non-chat models) beside the model search box to browse or search by task, including image and video generation, embeddings, reranking, audio, and decisions. If the provider only offers non-chat models, the list shows a shortcut. Uncheck a model and save to hide it from the corresponding picker. Where supported, right-click a model and select **模型用途** to change its task. Providers with a compatible Decisions endpoint also offer **添加决策模型 ID** to add models.
 
 To add an enabled model to a new or existing custom routing group, right-click it and choose **添加到路由组**. Decision models are excluded. Review the members and save the group to apply the change.
 
@@ -129,7 +133,7 @@ Under **供应商 → 上游密钥** (Provider keys), open **更多** to test or
 
 **逐把测试** calls the provider with each enabled key. **测试匹配** tests only enabled keys in the filtered results.
 
-Right-click a key and choose **临时停用** to pause it for 1, 4, 12, or 24 hours. Pausing the preferred key makes the next enabled key the preferred one. The original key becomes a fallback when the pause ends. If only one key is enabled, enable another first or use the clock beside the provider to pause the entire provider.
+Right-click a key and choose **临时停用** to pause it for 1, 4, 12, or 24 hours. Pausing the preferred key makes the next enabled key the preferred one. The original key becomes a fallback when the pause ends. If only one key is enabled, enable another first or choose **… → 临时停用供应商** beside the provider’s name to pause the entire provider. Choose **供应商请求记录** in the same menu to view requests for this provider.
 
 Under **路由与权限 → 可用 Agent**, assign a key or subscription to a client. Select **跟随路由策略** to resume automatic selection. For manually connected apps, set the account scope on the [gateway key](GATEWAY.en.md#restrict-access).
 

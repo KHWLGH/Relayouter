@@ -121,7 +121,7 @@ func TestProviderModelKeyScope(t *testing.T) {
 	}
 	ids := modelIDs(p.Models)
 	tt = ui.NewTester(func(c *ui.Context) {
-		widgets.Row(c, 42).Children(func() { d.providerRequests(c, p) })
+		widgets.Row(c, 42).Children(func() { d.providerTestButton(c, p) })
 	}, 458, 44)
 	clickModelControl(t, tt, "测试模型")
 	tt = modelSheetTester(h.sheet)

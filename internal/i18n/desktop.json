@@ -4519,7 +4519,6 @@
   "查看检查结果": ["View audit results","檢視檢查結果","検査結果を確認する","Prüfergebnisse ansehen","검사 결과 확인"],
   "查看模型回复": ["View model responses","檢視模型回覆","モデルの返答を確認する","Modellantwort ansehen","모델 응답 확인"],
   "查看模型请求": ["View model requests","檢視模型請求","モデルリクエストを確認","Modellanfragen anzeigen","모델 요청 보기"],
-  "查看此供应商的请求记录": ["View request records for this provider","檢視此供應商的請求紀錄","そのプロバイダーのリクエスト記録を確認する","Anfragen des Anbieters anzeigen","해당 공급자의 요청 기록 확인"],
   "查看此密钥的请求，共": ["View requests for this key. Total:","檢視此金鑰的請求，共","そのキーのリクエストを確認（合計）","Anfragen dieses Schlüssels anzeigen, insgesamt","이 API 키에 대한 요청을 참조하십시오."],
   "查看此账号的请求": ["View requests for this account","檢視此帳號的請求","そのアカウントのリクエストを確認する","Anfrage dieses Kontos anzeigen","해당 계정의 요청 확인"],
   "查看每次请求的选路和响应": ["View routing and response for each request","檢視每次請求的選路和回應","各リクエストのルーティングと応答を確認する","Routing und Antwort für jede Anfrage anzeigen","각 요청의 라우팅 및 응답 확인"],

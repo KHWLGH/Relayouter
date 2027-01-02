@@ -28,9 +28,7 @@ type providerModelPanel struct {
 	input, query string
 	open         bool
 	writing      chan *providerModelDraft
-	afterAdd     func()
-	defaults     *modelState
-	source       *modelState
+	submitted    *modelInput
 	list         modelList
 	chips        modelChips
 	tests        map[string]modelCheck
@@ -40,18 +38,33 @@ func (p *providerModelPanel) pending() bool {
 	return strings.TrimSpace(p.input) != "" || p.draft.dirty()
 }
 
+func (d *Manager) pendingModels(id string) *providerModelPanel {
+	for _, pending := range d.modelQueue {
+		if pending.draft.base.ID == id {
+			return pending
+		}
+	}
+	return nil
+}
+
 func (d *Manager) modelPanel(info ProviderInfo) *providerModelPanel {
+	if pending := d.pendingModels(info.ID); pending != nil {
+		d.activeModels = pending
+		return pending
+	}
 	old := d.activeModels
 	if old != nil && old.draft.base.ID == info.ID {
-		if old.writing != nil || old.source == info.modelState && old.draft.base.Mode == info.Mode && len(old.draft.base.AllModels) == len(info.AllModels) {
+		if base := old.draft.base; base.modelState == info.modelState && base.Mode == info.Mode && len(base.AllModels) == len(info.AllModels) {
 			return old
 		}
 	} else {
 		old = nil
 	}
-	panel := &providerModelPanel{draft: newProviderModelDraft(info), source: info.modelState}
+	panel := &providerModelPanel{draft: newProviderModelDraft(info)}
 	if old != nil {
 		panel.list.filter, panel.input = old.list.filter, old.input
+	} else if failure, ok := d.modelFailures[info.ID]; ok {
+		panel.input = failure.input
 	}
 	d.activeModels = panel
 	return panel
@@ -150,23 +163,28 @@ func (d *providerModelDraft) addInput(input string) error {
 	return d.add(ids)
 }
 
+// Remember the submitted text separately from the editable field. A retry
+// can complete on another panel after the user has started typing again.
+type modelInput struct{ text, query, filter string }
+
+func (a *modelInput) complete(panel *providerModelPanel, search *string) {
+	if a == nil {
+		return
+	}
+	if panel.input == a.text {
+		panel.input = ""
+	}
+	if search != nil && *search == a.query && panel.list.filter == a.filter {
+		*search, panel.list.filter = "", ""
+	}
+}
+
 func (e modelEditor) addInput() error {
 	next := e.draft.clone()
 	if err := next.addInput(e.input); err != nil {
 		return err
 	}
-	input, query, filter := e.input, *e.search, e.list.filter
-	e.changeSelection(next, func() {
-		if e.input == input {
-			e.input = ""
-		}
-		if *e.search == query && e.list.filter == filter && (e.creating != nil || e.activeModels == e.providerModelPanel) {
-			*e.search, e.list.filter = "", ""
-		}
-		if e.form != nil {
-			e.form.Issue = ""
-		}
-	})
+	e.changeSelection(next, &modelInput{e.input, *e.search, e.list.filter})
 	return nil
 }
 

@@ -31,6 +31,11 @@ func (e modelEditor) batchMenu(menu *ui.Menu, shown []widgets.Item) {
 		e.tests = nil
 	}
 	menu.Separator()
+	if len(p.AllModels) > 0 {
+		if n := e.mediaCount(); n > 0 && menu.Item(i18n.F("非聊天模型 (%d)", n)).Chosen() {
+			e.editMedia()
+		}
+	}
 	if menu.Item(i18n.T("匹配规则")).Chosen() {
 		e.batchEdit()
 	}

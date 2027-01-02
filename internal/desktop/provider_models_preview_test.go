@@ -31,7 +31,7 @@ func TestProviderModelWorkspace(t *testing.T) {
 		tt.Frame()
 		name := fmt.Sprintf("provider-models-%dx%d", size[0], size[1])
 		saveUIPreview(t, tt, name)
-		for _, label := range []string{"提供 gpt-6.3-astra", "提供 gpt-6-luna", "分类", "添加模型", "模型批量操作"} {
+		for _, label := range []string{"提供 gpt-6.3-astra", "提供 gpt-6-luna", "分类", "模型 ID", "模型批量操作"} {
 			r, ok := tt.Find(label)
 			if !ok || r.Y+r.H > float32(size[1]) || r.X+r.W > float32(size[0]) {
 				t.Errorf("%s: %s out of view %+v", name, label, r)
@@ -43,7 +43,7 @@ func TestProviderModelWorkspace(t *testing.T) {
 			filter.X < search.Bounds.X || filter.X+filter.W > search.Bounds.X+search.Bounds.W {
 			t.Errorf("%s: expected a filter icon inside the search field, got %q %+v %+v", name, search.Placeholder, search.Bounds, filter)
 		}
-		for _, label := range []string{"2 / 4", "0 / 2", "展开或折叠 OpenAI", "全选 OpenAI", "取消本组 OpenAI"} {
+		for _, label := range []string{"2 / 4", "0 / 2", "展开或折叠 OpenAI", "全选 OpenAI", "取消本组 OpenAI", "添加模型", "临时停用供应商", "供应商请求记录"} {
 			if _, found := tt.Find(label); found {
 				t.Errorf("%s: unexpected single-maker control %q", name, label)
 			}

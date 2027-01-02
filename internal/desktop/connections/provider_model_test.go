@@ -525,7 +525,7 @@ func TestProviderModelLayout(t *testing.T) {
 				for _, row := range [][]string{
 					{"模型查找", "拉取模型", "模型批量操作"},
 					{"清除模型搜索", "分类"},
-					{"提供 model-0000"}, {"模型 ID", "添加模型", "模型设置"},
+					{"提供 model-0000"}, {"模型 ID", "模型设置"},
 				} {
 					var right float32
 					for _, label := range row {

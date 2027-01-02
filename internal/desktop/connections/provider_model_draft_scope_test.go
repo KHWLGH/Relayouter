@@ -35,17 +35,52 @@ func TestProviderDraftNarrowBatchControls(t *testing.T) {
 				c.SetTheme(widgets.WindowTheme)
 				ui.Column(c).Fill().Children(func() { e.view(c) })
 			}, size[0], size[1])
-			for _, label := range []string{"分类", "拉取模型", "模型批量操作", "模型 ID", "添加模型", "模型设置"} {
+			for _, label := range []string{"分类", "拉取模型", "模型批量操作", "模型 ID", "模型设置"} {
 				r, ok := tt.Find(i18n.T(label))
 				if !ok || r.W < 12 || r.X < 0 || r.X+r.W > e.width || r.Y+r.H > float32(size[1]) {
 					t.Errorf("%s %dx%d %q out of bounds %+v", lang, size[0], size[1], label, r)
 				}
 			}
-			for _, label := range []string{"模型范围", "模型筛选", "取消模型修改", "保存模型修改", "在客户端列表中"} {
+			for _, label := range []string{"添加模型", "模型范围", "模型筛选", "取消模型修改", "保存模型修改", "在客户端列表中"} {
 				if _, ok := tt.Find(i18n.T(label)); ok {
 					t.Errorf("unexpected control %s in %s", label, lang)
 				}
 			}
+			clickModelControl(t, tt, i18n.T("模型 ID"))
+			tt.Type("custom")
+			tt.Frame()
+			field, _ := tt.Find(i18n.T("模型 ID"))
+			plus, ok := tt.Find(i18n.T("添加模型"))
+			if !ok || plus.X < field.X+60 || plus.X+plus.W > field.X+field.W || plus.Y < field.Y || plus.Y+plus.H > field.Y+field.H {
+				t.Errorf("%s %dx%d: add button %+v outside field %+v", lang, size[0], size[1], plus, field)
+			}
+		}
+	}
+}
+
+func TestProviderInlineModelAdd(t *testing.T) {
+	read, _ := seedDraftList(t, []string{"a"}, nil, "a", "b")
+	widgets.LoadDesign()
+	e, h := queuedEditor(t, read())
+	e.width = 296
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(widgets.WindowTheme)
+		ui.Column(c).Fill().Children(func() { e.view(c) })
+	}, 296, 280)
+	for _, id := range []string{"plus", "enter"} {
+		clickModelControl(t, tt, "模型 ID")
+		tt.Type(id)
+		tt.Frame()
+		if id == "plus" {
+			clickModelControl(t, tt, "添加模型")
+		} else {
+			tt.Key(0, ui.KeyEnter)
+			tt.Frame()
+		}
+		h.drain()
+		tt.Frame()
+		if !read().Allowed[id] || e.input != "" || tt.HasText("添加模型") {
+			t.Fatal("manual model was not added or input did not reset", id, tt.Texts())
 		}
 	}
 }

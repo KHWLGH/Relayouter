@@ -55,7 +55,7 @@ func TestProviderIdentityActions(t *testing.T) {
 		if err := tt.Click("供应商更多操作"); err != nil {
 			t.Fatal(err)
 		}
-		for _, op := range []string{"复制供应商", "修改供应商 ID", "删除供应商"} {
+		for _, op := range []string{"供应商请求记录", "临时停用供应商", "复制供应商", "修改供应商 ID", "删除供应商"} {
 			if !tt.HasText(op) {
 				t.Fatal("missing action", op, tt.Texts())
 			}

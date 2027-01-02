@@ -1240,10 +1240,12 @@ func TestConnectionShortcuts(t *testing.T) {
 		if showModels != (width >= 1280) || !tt.HasText("添加密钥") {
 			t.Fatalf("width %d detail %v models %v credentials %v", width, d.DetailWidth(), showModels, tt.HasText("添加密钥"))
 		}
+		clickOn(t, tt, "供应商更多操作")
 		clickOn(t, tt, "临时停用供应商")
 		if !tt.HasText("停用 1 小时") || !tt.HasText("停用 24 小时") {
 			t.Fatalf("width %d: provider pause menu missing", width)
 		}
+		tt.Key(0, ui.KeyEscape)
 		tt.Key(0, ui.KeyEscape)
 		tt.Key(ui.Cmd, ui.KeyF)
 		models := d.Providers.Data.Sources["openai"].Models

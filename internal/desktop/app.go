@@ -313,7 +313,11 @@ func (d *desktop) deferQuit() bool {
 
 func (d *desktop) finishSave(err error) {
 	d.Saving = false
-	if !d.quitAfterSave {
+	d.resumeQuit(err)
+}
+
+func (d *desktop) resumeQuit(err error) {
+	if !d.quitAfterSave || err == nil && d.Saving {
 		return
 	}
 	d.quitAfterSave = false

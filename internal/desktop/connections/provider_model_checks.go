@@ -450,7 +450,7 @@ func (d *Manager) modelResults(p ProviderInfo, checks []modelCheck, draft *draft
 			if panel == nil && p.modelState != nil && len(options) == 1 && d.Providers.Data != nil && d.Providers.Data.Sources[p.ID].modelState == p.modelState {
 				panel = d.modelPanel(p)
 			}
-			if panel != nil && panel.source == p.modelState {
+			if panel != nil && panel.draft.base.modelState == p.modelState {
 				panel.recordTests(checks)
 			}
 			reported = true
