@@ -21,6 +21,23 @@ func (t ModelTier) next() (tier, action string) {
 	return "", "关闭加速"
 }
 
+// Notice is used by both the permanent speed control and each lightning
+// button. Decreasing the tier never requires a price confirmation.
+func (t ModelTier) Notice(tier string) string {
+	switch {
+	case tier == "" || tier == "priority" && t.Fast || tier == "ultrafast" && t.Ultra:
+		return ""
+	case t.Extra:
+		return i18n.T("Anthropic 会将加速请求计入额外用量。")
+	case tier == "ultrafast":
+		return i18n.T("极速可能产生额外费用。不支持极速的账号将使用快速模式。")
+	case t.Own:
+		return i18n.T("仅在供应商支持时使用快速模式，可能产生额外费用。")
+	default:
+		return i18n.T("加速可能产生额外费用。")
+	}
+}
+
 type tierRequest struct {
 	at         int
 	value, key string
@@ -91,15 +108,7 @@ func (p *ModelPicker) tierConfirmation(c *ui.Context, v ModelView, r *tierReques
 			v.SaveTier(r.at, value)
 		}
 	}
-	notice := "加速可能产生额外费用。"
-	switch {
-	case r.tier.Extra:
-		notice = "Anthropic 会将加速请求计入额外用量。"
-	case next == "ultrafast":
-		notice = "极速可能产生额外费用。不支持极速的账号将使用快速模式。"
-	case r.tier.Own:
-		notice = "仅在供应商支持时使用快速模式，可能产生额外费用。"
-	}
+	notice := r.tier.Notice(next)
 	panel := ui.Column(c.Key("model-tier-confirm")).FillWidth().Gap(5).PaddingX(6)
 	if v.Height > 0 {
 		panel.Height(v.Height - 1)
@@ -113,7 +122,7 @@ func (p *ModelPicker) tierConfirmation(c *ui.Context, v ModelView, r *tierReques
 			RawTip(c, Flex(RawLabel(c, r.tier.Agent, 13, Body)).TextAlign(ui.End).TruncateMiddle(), r.tier.Agent)
 		})
 		RawTip(c, RawLabel(c, r.key, 13, Ink).FillWidth().FontWeight(600).TruncateMiddle(), r.key)
-		ui.Text(c, i18n.T(notice)).FillWidth().Font(c.Theme().Font).FontSize(13).TextColor(Body)
+		ui.Text(c, notice).FillWidth().Font(c.Theme().Font).FontSize(13).TextColor(Body)
 		Row(c, 38).Gap(6).Children(func() {
 			if r.tier.Fast {
 				Button(c, "关闭加速", false, func() { request("") }).Disabled(v.Blocked)

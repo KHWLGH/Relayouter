@@ -1,0 +1,7 @@
+{
+  "聊天模型": ["Chat models","聊天模型","チャットモデル","Chatmodelle","채팅 모델"],
+  "网关模型类型": ["Gateway model type","閘道模型類型","ゲートウェイのモデルの種類","Modelltyp des Gateways","게이트웨이 모델 유형"],
+  "复制匹配的模型 ID": ["Copy matching model IDs","複製符合條件的模型 ID","一致するモデル ID をコピー","Passende Modell-IDs kopieren","일치하는 모델 ID 복사"],
+  "复制接口路径": ["Copy endpoint path","複製端點路徑","エンドポイントのパスをコピー","Endpunktpfad kopieren","엔드포인트 경로 복사"],
+  "这里选择提供给 Agent 的推理等级。要调整模型支持的等级，请打开「补充模型能力」。": ["Choose which reasoning levels agents see. To change the levels the model supports, open Model capabilities.","在這裡選擇提供給 Agent 的推理等級。若要調整模型支援的等級，請開啟「補充模型能力」。","ここではエージェントに表示する推論レベルを選びます。モデルが対応するレベルは「モデル機能を補足」で変更できます。","Wählen Sie die für Agenten sichtbaren Denkstufen. Die unterstützten Stufen ändern Sie unter „Modellfunktionen“.","에이전트에 표시할 추론 단계를 선택합니다. 지원 단계를 변경하려면 모델 기능 보완을 여세요."]
+}

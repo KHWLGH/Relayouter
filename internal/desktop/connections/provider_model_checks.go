@@ -63,6 +63,11 @@ func (d *Manager) testProviderModels(p ProviderInfo, ids []string) {
 		}
 	}
 	pick := ""
+	// Magpie tests the batch on every enabled key. The matrix size is
+	// shown before any request, and "Automatic" remains available.
+	if len(ids) > 1 && len(keys) > 1 && p.login == "" {
+		pick = "*"
+	}
 	title := "测试模型"
 	if len(ids) > 1 {
 		title = fmt.Sprintf("测试 %d 个已选模型", len(ids))
@@ -210,6 +215,8 @@ func (p ProviderInfo) checkModelsOn(ctx context.Context, ids []string, pick stri
 			return nil, core.ErrChanged
 		}
 		switch {
+		case p.media.skipChatTest(id):
+			skip(id, "已跳过非聊天模型，请在「非聊天模型」中查看可用的测试")
 		case live.DecidesModel(id) && pick != "":
 			// System One is dispatched before the runtime reads TestOn.
 			skip(id, "已跳过，决策接口不支持指定密钥")

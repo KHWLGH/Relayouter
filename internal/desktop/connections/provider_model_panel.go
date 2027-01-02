@@ -77,6 +77,8 @@ func (d *Manager) modelPanel(info ProviderInfo) *providerModelPanel {
 }
 
 type modelEditor struct {
+	optionParent *core.Sheet
+	optionRow    *preferenceRow
 	*Manager
 	*providerModelPanel
 	info     ProviderInfo
@@ -163,7 +165,7 @@ func (e modelEditor) view(c *ui.Context) {
 		} else {
 			widgets.Button(c, "取消", false, discard).Label(i18n.T("取消模型修改")).Disabled(e.busy)
 		}
-		widgets.Button(c, "保存", true, e.commit).Label(i18n.T("保存模型修改")).Disabled(e.busy || e.draft.emptySelection() || strings.TrimSpace(e.input) != "")
+		widgets.Button(c, "保存", true, e.commit).Label(i18n.T("保存模型修改")).Disabled(e.busy || e.draft.emptySelection() && strings.TrimSpace(e.input) == "")
 	}
 	modes := modelModes
 	if len(p.free) == 0 && p.Mode != "free" {
@@ -331,9 +333,9 @@ func (e modelEditor) view(c *ui.Context) {
 	})
 }
 
-func (e modelEditor) addInput() error {
-	p := e.draft.view
-	ids := widgets.SplitList(e.input)
+func (d *providerModelDraft) addInput(input string) error {
+	p := d.view
+	ids := widgets.SplitList(input)
 	for i, value := range ids {
 		if id, ok := strings.CutPrefix(value, p.ID+"/"); ok && p.ID != "" {
 			known := func(s string) bool {
@@ -344,7 +346,11 @@ func (e modelEditor) addInput() error {
 			}
 		}
 	}
-	if err := e.draft.add(ids); err != nil {
+	return d.add(ids)
+}
+
+func (e modelEditor) addInput() error {
+	if err := e.draft.addInput(e.input); err != nil {
 		return err
 	}
 	e.input, *e.search, e.list.filter = "", "", ""
@@ -363,9 +369,21 @@ func (e modelEditor) issue(err error) {
 }
 
 func (e modelEditor) commit() {
+	if strings.TrimSpace(e.input) != "" {
+		if err := e.addInput(); err != nil {
+			e.issue(err)
+			return
+		}
+	}
 	snapshot := e.draft.clone()
 	rev := e.draft.revision
 	done := func() {
+		for _, change := range snapshot.view.preferences {
+			if change.before.price != change.after.price {
+				e.Host.RepriceUsage()
+				break
+			}
+		}
 		if e.modelPanels[e.info.ID] == e.providerModelPanel && e.draft.revision == rev {
 			delete(e.modelPanels, e.info.ID)
 		}

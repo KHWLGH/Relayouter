@@ -15,6 +15,8 @@ Open **设置 → 备份与恢复** (Backup and restore) and click **立即备�
 
 A local snapshot restores all the settings it contains. Find it by date in **快照记录** and click **预览与恢复** to see the settings and any plugins to install. When you click **恢复此快照**, Relayouter saves a copy of the current settings first so you can roll back from **快照记录**. It skips sign-ins the current passphrase cannot unlock.
 
+Local snapshots and encrypted backups include saved model selections. When importing an encrypted backup, select **供应商与路由组** for saved picks and matching rules, and **偏好设置** for offline model lists, favorites, and recent models. Restoring replaces matching entries and the local favorites and recent lists when present in the backup. Older backups without these records leave local selections intact. Save pending edits before migrating because backups exclude unsaved drafts.
+
 ### Move to another computer
 
 1. On the old computer, choose **导出加密备份**. Select **包含供应商、网关等密钥** to include provider and gateway keys. Usage history and transferable sign-ins have separate checkboxes. Set a passphrase and save the file.

@@ -79,6 +79,9 @@ func effortSlider(c *ui.Context, id string, field widgets.Item, options []widget
 		to := int(s.at)
 		if !disabled && !s.cancel && to >= 0 && to <= last && to != current {
 			s.focus = true
+			// The catalog (including the optimistic preview), not a lingering
+			// pointer position, owns the next frame after a failed save.
+			s.at = float64(current)
 			choose(stops[to].Value)
 		}
 	}

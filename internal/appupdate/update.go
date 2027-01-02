@@ -10,8 +10,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
-	"github.com/yetone/magpie/internal/backup"
 	"github.com/yetone/magpie/internal/netproxy"
+	"github.com/yetone/magpie/relayouter/internal/modelbackup"
 	"golang.org/x/mod/semver"
 )
 
@@ -96,7 +96,7 @@ func Install(ctx context.Context, up *mygo.Update, progress func(int64, int64)) 
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
-	if _, err := backup.AutoNow("Relayouter " + mygo.App.Version()); err != nil {
+	if _, err := modelbackup.AutoNow("Relayouter " + mygo.App.Version()); err != nil {
 		return "", errors.New("升级前快照创建失败，请检查备份设置和目录权限")
 	}
 	if ctx.Err() != nil {

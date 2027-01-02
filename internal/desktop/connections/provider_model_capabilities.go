@@ -170,20 +170,18 @@ func patchCapabilities(cfg *settings.Settings, ref string, old, next modelOverri
 			setModelFlag(&cfg.ModelFastOffered, ref, next.fast)
 		}
 	}
-	if old.levels != next.levels {
+	if old.levels != next.levels || old.off != next.off || old.efforts != next.efforts {
 		// As in Magpie, explicitly supplying levels re-enables reasoning.
 		// Check and restore these coupled values together, leaving the
 		// separately configured subset of levels and model speed intact.
-		if strings.Join(cfg.ModelEffortOverrides[ref], ",") != old.levels || cfg.ModelReasonless[ref] != old.off {
+		if strings.Join(cfg.ModelEffortOverrides[ref], ",") != old.levels || strings.Join(cfg.ModelEfforts[ref], ",") != old.efforts || cfg.ModelReasonless[ref] != old.off {
 			return core.ErrChanged
 		}
-		if next.levels == "" {
-			delete(cfg.ModelEffortOverrides, ref)
-		} else {
-			if cfg.ModelEffortOverrides == nil {
-				cfg.ModelEffortOverrides = make(map[string][]string)
-			}
-			cfg.ModelEffortOverrides[ref] = strings.Split(next.levels, ",")
+		if old.efforts != next.efforts {
+			setOption(&cfg.ModelEfforts, ref, strings.Split(next.efforts, ","), next.efforts == "")
+		}
+		if next.levels != old.levels {
+			setOption(&cfg.ModelEffortOverrides, ref, strings.Split(next.levels, ","), next.levels == "")
 		}
 		if old.off != next.off {
 			setModelFlag(&cfg.ModelReasonless, ref, next.off)

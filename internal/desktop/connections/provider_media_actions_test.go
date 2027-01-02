@@ -244,3 +244,31 @@ func TestProviderMediaSingleTest(t *testing.T) {
 		t.Fatal("unexpected number of test requests", count.Load())
 	}
 }
+
+func TestProviderMediaGroupMenu(t *testing.T) {
+	const id = "gpt-image-1"
+	read := modelFixture(t, "http://127.0.0.1:1", nil, nil)
+	p, err := provider.Find(read().ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.SaveLive(p.ID, p.Chat, []catalog.Model{{ID: id, Draws: true}}); err != nil {
+		t.Fatal(err)
+	}
+	widgets.LoadDesign()
+	h := &providerEditorHost{t: t}
+	d := &Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}
+	d.Providers.Data, err = ReadProviders(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := mountedModelEditor(d, read())
+	e.editMedia()
+	tt := modelSheetTester(h.sheet)
+	clickModelControl(t, tt, "模型操作 "+id)
+	clickModelControl(t, tt, "添加到路由组")
+	clickModelControl(t, tt, "新建路由组")
+	if h.sheet.Title != "新建路由组" || !h.sheet.Dirty() || e.pending() {
+		t.Fatal("media routing group was not opened as its own draft", h.sheet.Title)
+	}
+}

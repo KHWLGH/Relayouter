@@ -136,8 +136,6 @@ func TestProviderModelKeyScope(t *testing.T) {
 	}
 	d.testProviderModels(p, ids)
 	tt = modelSheetTester(h.sheet)
-	clickModelControl(t, tt, "测试密钥")
-	clickModelControl(t, tt, "选择测试密钥 *")
 	if !tt.HasText("2 × 2 = 4 组") {
 		t.Fatal("batch lost part of the selection")
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/i18n"
+	"github.com/yetone/magpie/relayouter/internal/modelbackup"
 )
 
 var backupTypes = []mygo.FileFilter{{Name: "Magpie 加密备份", Extensions: []string{backup.Ext}}}
@@ -184,7 +185,7 @@ func (d *Editor) exportBackup() {
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
-		data, err := backup.Seal(b, password)
+		data, err := modelbackup.Seal(b, password)
 		if err != nil {
 			return "", err
 		}
@@ -224,14 +225,14 @@ func (d *Editor) importBackup() {
 		if err != nil {
 			return "", err
 		}
-		bundle, err := backup.Open(file, pass)
+		bundle, records, err := modelbackup.Open(file, pass)
 		if errors.Is(err, backup.ErrPassphrase) {
 			return "", errors.New("口令不匹配或备份文件已被修改")
 		}
 		if err != nil {
 			return "", errors.New("无法读取备份，请检查文件完整性和版本")
 		}
-		preview = d.backupImportSheet(filepath.Base(paths[0]), bundle)
+		preview = d.modelBackupImportSheet(filepath.Base(paths[0]), bundle, records)
 		return "", ctx.Err()
 	}, Success: func(string) {
 		if preview != nil {

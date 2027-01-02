@@ -466,6 +466,7 @@ func (d *Manager) OpenProviderField(id, tab, field string) {
 		v := newProviderEditor(p)
 		v.tab = tab
 		v.target = fieldTarget{name: field}
+		var preview connectionModelPreview
 		form := &core.Sheet{Title: "编辑供应商", Width: 580, Back: true, Dirty: v.dirty}
 		form.Body = func(c *ui.Context) {
 			if p.Account != nil {
@@ -479,6 +480,7 @@ func (d *Manager) OpenProviderField(id, tab, field string) {
 			}
 			v.basicFields(c, form)
 			d.keysLink(c, v.keysURL())
+			preview.row(c, d, form, v)
 			d.providerDetect(c, form, v)
 			d.providerIconField(c, form, v)
 			v.maskingField(c)

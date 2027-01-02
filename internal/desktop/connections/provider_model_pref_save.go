@@ -65,6 +65,12 @@ func (d *providerModelDraft) preferencePatch(ctx context.Context, p *provider.Pr
 	}
 	// Resolve against the proposed picks, including models entered by hand.
 	available := p.Available()
+	if d.fetched != nil {
+		available = slices.Clone(catalog.Chat(d.fetched))
+		for i := range available {
+			available[i].ID = p.ListedModelID(available[i].ID)
+		}
+	}
 	served := make(map[string]bool, len(available))
 	imageInputs := make(map[string]bool)
 	for _, m := range available {
@@ -80,6 +86,15 @@ func (d *providerModelDraft) preferencePatch(ctx context.Context, p *provider.Pr
 	for id, edit := range d.view.preferences {
 		if !served[id] {
 			return nil, core.ErrChanged
+		}
+		if err := edit.checkProxyRevision(p, cfg, id); err != nil {
+			return nil, err
+		}
+		if err := validateAssociation(p, id, edit.before, edit.after); err != nil {
+			return nil, err
+		}
+		if err := edit.validateOptions(p, id); err != nil {
+			return nil, err
 		}
 		if err := edit.validateCapabilities(p, id); err != nil {
 			return nil, err
@@ -99,8 +114,11 @@ func (d *providerModelDraft) preferencePatch(ctx context.Context, p *provider.Pr
 	}
 	if len(kinds) != 0 {
 		all, _ := catalog.LiveAll(p.ID)
+		if d.fetched != nil {
+			all = d.fetched
+		}
 		for _, m := range all {
-			served[m.ID] = true
+			served[p.ListedModelID(m.ID)] = true
 		}
 		for id, change := range kinds {
 			if change.Kind == nil || *change.Kind != "" && (!p.MarksKinds() || !served[id]) {
@@ -138,6 +156,7 @@ func (patch modelPreferencePatch) write(undo bool) error {
 	err := settings.Edit(func(cfg *settings.Settings) error {
 		// Use private copies even on a failed edit. No caller holding an
 		// earlier settings snapshot should see a partial change.
+		cloneOptions(cfg)
 		cfg.ModelNames = maps.Clone(cfg.ModelNames)
 		cfg.ModelAPIs = maps.Clone(cfg.ModelAPIs)
 		cfg.ModelKinds = maps.Clone(cfg.ModelKinds)
@@ -157,6 +176,9 @@ func (patch modelPreferencePatch) write(undo bool) error {
 				conflict = err
 			}
 			if err := setModelField(&cfg.ModelKinds, ref, old.kind, next.kind); err != nil {
+				conflict = err
+			}
+			if err := patchOptions(cfg, ref, old, next); err != nil {
 				conflict = err
 			}
 			if err := patchCapabilities(cfg, ref, old, next); err != nil {

@@ -101,6 +101,7 @@ func (p *ModelPicker) foldRow(c *ui.Context, height float32) {
 		tip = m.Account + "\n" + tip
 	}
 	btn := RawTip(c, Action(c, "same-account", p.toggleFold).Label(label).FillWidth().Height(height).Gap(6).PaddingX(5).KeepFocus(), tip)
+	p.hover(btn, p.fold.at)
 	if p.Cursor == p.fold.at {
 		btn.Background(SelectedFill).Border(1, Line)
 	}

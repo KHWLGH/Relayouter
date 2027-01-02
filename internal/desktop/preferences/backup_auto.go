@@ -19,6 +19,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/i18n"
+	"github.com/yetone/magpie/relayouter/internal/modelbackup"
 )
 
 // Register this loop with gateway.WhileServing so only the process holding
@@ -41,7 +42,7 @@ func RunAutoBackup(ctx context.Context) {
 				return
 			}
 			timer.Reset(10 * time.Minute)
-			_, err := backup.AutoTick(time.Now(), "Relayouter")
+			_, err := modelbackup.AutoTick(time.Now(), "Relayouter")
 			autoBackupFailed.Store(err != nil)
 		}
 	}
@@ -158,7 +159,7 @@ func (p *Editor) openFolder(dir string) {
 
 func (p *backupPage) backupNow() {
 	p.Host.ChangeAfter("已创建本机快照", func() error {
-		if _, err := backup.AutoNow("Relayouter"); err != nil {
+		if _, err := modelbackup.AutoNow("Relayouter"); err != nil {
 			if cfg, loadErr := backup.LoadAuto(); loadErr == nil && cfg.SignIns && settings.AccountDiscoveryOff() {
 				return errors.New("订阅账号发现已关闭，请开启该功能或在备份设置中关闭登录状态备份")
 			}

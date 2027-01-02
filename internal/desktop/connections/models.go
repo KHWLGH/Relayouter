@@ -404,49 +404,7 @@ func (e modelEditor) providerModelMenu(menu *ui.Menu, m widgets.Item) {
 	})
 
 	menu.Separator()
-	menu.Submenu(i18n.T("协议与能力"), func(options *ui.Menu) {
-		if options.Item(i18n.T("模型 API 协议")).Chosen() {
-			e.editModelPreferences(m.ID)
-		}
-		if options.Item(i18n.T("图片输入")).Chosen() {
-			e.editModelPreferences(m.ID)
-		}
-		if e.canEditKind() && m.ID != "*" && options.Item(i18n.T("模型用途")).Chosen() {
-			e.editModelKind(m.ID)
-		}
-		if options.Item(i18n.T("推理等级")).Chosen() {
-			d.modelReasoning(p, m)
-		}
-		if options.Item(i18n.T("按轮选择推理强度")).Disabled(m.ID == "*").Chosen() {
-			d.modelEffortBy(p, m)
-		}
-		if options.Item(i18n.T("上下文窗口")).Chosen() {
-			d.modelLimit(p, m, false)
-		}
-		if options.Item(i18n.T("最大输出")).Chosen() {
-			d.modelLimit(p, m, true)
-		}
-	}).Disabled(busy || !on)
-	if menu.Item(i18n.T("单模型价格")).Disabled(busy || m.ID == "*").Chosen() {
-		d.modelPrice(p, m)
-	}
-	if menu.Item(i18n.T("模型代理")).Disabled(busy || m.ID == "*").Chosen() {
-		d.OpenModelProxy(p, m)
-	}
-	menu.Submenu(i18n.T("模型参数"), func(options *ui.Menu) {
-		if options.Item(i18n.T("系统提示词")).Chosen() {
-			d.modelText(p, m, false)
-		}
-		if p.login == "" && options.Item(i18n.T("模型请求头")).Chosen() {
-			d.modelHeaders(p, m)
-		}
-		if options.Item(i18n.T("服务速度")).Chosen() {
-			d.modelSpeed(p, m)
-		}
-		if options.Item(i18n.T("模型备注")).Chosen() {
-			d.modelText(p, m, true)
-		}
-	}).Disabled(busy || !on || m.ID == "*")
+	e.draftOptionsMenu(menu, m)
 	menu.Separator()
 	if d.Providers.Data != nil {
 		if !d.DisabledPages.Groups {
@@ -505,4 +463,58 @@ func (d *Manager) modelLimit(p ProviderInfo, m widgets.Item, output bool) {
 		}
 		return provider.SetContext(*live, m.ID, n)
 	})
+}
+
+func (e modelEditor) draftOptionsMenu(menu *ui.Menu, m widgets.Item) {
+	p := e.draft.view
+	busy := e.busy || p.away[m.ID] || m.ID == "*"
+	menu.Submenu(i18n.T("协议与能力"), func(options *ui.Menu) {
+		if e.optionRow == nil {
+			if options.Item(i18n.T("模型 API 协议")).Chosen() {
+				e.editModelPreferences(m.ID)
+			}
+			if options.Item(i18n.T("图片输入")).Chosen() {
+				e.editModelPreferences(m.ID)
+			}
+			if e.canEditKind() && m.ID != "*" && options.Item(i18n.T("模型用途")).Chosen() {
+				e.editModelKind(m.ID)
+			}
+		}
+		if options.Item(i18n.T("模型关联")).Chosen() {
+			e.editAssociation(m.ID)
+		}
+		if options.Item(i18n.T("推理等级")).Chosen() {
+			e.editDraftEffort(m.ID, false)
+		}
+		if options.Item(i18n.T("按轮选择推理强度")).Disabled(m.ID == "*").Chosen() {
+			e.editDraftEffort(m.ID, true)
+		}
+		if options.Item(i18n.T("上下文窗口")).Chosen() {
+			e.editDraftLimit(m.ID, false)
+		}
+		if options.Item(i18n.T("最大输出")).Chosen() {
+			e.editDraftLimit(m.ID, true)
+		}
+	}).Disabled(busy)
+	if menu.Item(i18n.T("单模型价格")).Disabled(busy).Chosen() {
+		e.editDraftPrice(m.ID)
+	}
+	if menu.Item(i18n.T("模型代理")).Disabled(busy).Chosen() {
+		e.editDraftProxy(m.ID)
+	}
+	menu.Submenu(i18n.T("模型参数"), func(options *ui.Menu) {
+		for _, title := range []string{"系统提示词", "模型请求头", "服务速度", "模型备注"} {
+			if title == "模型请求头" && p.login != "" {
+				continue
+			}
+			if options.Item(i18n.T(title)).Chosen() {
+				e.draftOption(m.ID, title, parameterEditor(title))
+			}
+		}
+		options.Separator()
+		if options.Item(i18n.T("重置单模型设置")).Chosen() {
+			e.resetDraftOptions(m.ID)
+		}
+	}).Disabled(busy)
+
 }

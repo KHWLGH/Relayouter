@@ -37,11 +37,23 @@ func (e modelEditor) batchMenu(menu *ui.Menu, shown []widgets.Item) {
 			e.tests = nil
 		}
 	}
+	if e.draft.selection.Previous != nil && menu.Item(i18n.T("切换到上次自选")).Chosen() {
+		e.draft.restorePrevious()
+	}
 	if menu.Item(i18n.T("批量编辑模型")).Chosen() {
 		e.batchEdit()
 	}
 	if e.form == nil {
 		menu.Separator()
+		if len(p.preferences) > 0 && menu.Item(i18n.T("核对外部修改")).Disabled(e.busy).Chosen() {
+			e.reviewDraftOptions()
+		}
+		if !p.refreshOnly && p.modelState != nil && !p.modelState.listedAt.IsZero() && menu.Item(i18n.T("忘记已拉取列表")).Disabled(e.pending() || e.busy).Chosen() {
+			e.Host.PromptSheet(&core.Sheet{Title: "忘记已拉取列表", Submit: "忘记", Body: func(c *ui.Context) {
+				widgets.RawKeyValue(c, i18n.T("供应商"), p.Name)
+				widgets.Paragraph(c, "仅移除这家供应商的拉取缓存。自选、匹配规则和单模型设置都会保留。可用模型可能变为内置列表，或需要重新拉取。")
+			}, Apply: func(ctx context.Context) (string, error) { return "", p.forgetFetched(ctx) }, Success: func(string) { delete(e.modelPanels, p.ID); e.Tell("已移除模型列表缓存") }})
+		}
 		if menu.Item(i18n.F("测试已选模型 (%d)", len(batch.test))).Disabled(!e.info.Ready || len(batch.test) == 0 || e.pending()).Chosen() {
 			e.testProviderModels(e.info, batch.test)
 		}
@@ -112,11 +124,19 @@ func (e modelEditor) batchEdit() {
 // Testing a draft must never publish it to the gateway. Keep the creation
 // form on the sheet stack while the cancellable request is in flight.
 func (e modelEditor) testDraft(id string) {
+	e.testDraftAs(id, "")
+}
+
+func (e modelEditor) testDraftAs(id, client string) {
 	var proposed *provider.Provider
 	if e.creating != nil {
 		p, err := e.creating.proposedProvider(false)
 		if err != nil {
 			e.issue(err)
+			return
+		}
+		if e.draft.fetched != nil && e.draft.newTarget != modelTargetDigest(&p) {
+			e.issue(core.ErrChanged)
 			return
 		}
 		p.ID = ""
@@ -133,12 +153,29 @@ func (e modelEditor) testDraft(id string) {
 	if !slices.Contains(ids, id) {
 		ids = append(ids, id)
 	}
-	e.Host.PromptSheet(&core.Sheet{Title: "测试模型", Submit: "发送测试", Back: true, Transient: true, Body: func(c *ui.Context) {
-		widgets.PickModel(c, "测试目标模型", "model", id, id, widgets.Values(ids), func(v string) { id = v }).FillWidth()
+	title := "测试模型"
+	for _, mode := range modelProbeClients {
+		if mode.id == client {
+			title = mode.label
+		}
+	}
+	e.Host.PromptSheet(&core.Sheet{Title: title, Submit: "发送测试", Back: true, Transient: true, Body: func(c *ui.Context) {
+		if client == "" {
+			widgets.PickModel(c, "测试目标模型", "model", id, id, widgets.Values(ids), func(v string) { id = v }).FillWidth()
+		} else {
+			widgets.RawKeyValue(c, i18n.T("模型"), id)
+			widgets.Paragraph(c, "测试将使用该客户端的请求格式和网关记录的客户端请求头。")
+		}
 		widgets.Paragraph(c, "测试会发送实际请求，可能产生用量费用。关闭面板可取消。")
 	}, SubmitLocal: func() {
-		selected, base := id, e.draft.base
-		e.Host.Prepare("测试模型", func(ctx context.Context) (*core.Sheet, error) {
+		selected, base, view := id, e.draft.base, e.draft.view
+		if e.draft.view.media.skipChatTest(selected) || base.media.skipChatTest(selected) {
+			e.Host.PromptSheet(&core.Sheet{Title: "测试模型", Back: true, Transient: true, Body: func(c *ui.Context) {
+				widgets.Paragraph(c, "已跳过非聊天模型，请在「非聊天模型」中查看可用的测试")
+			}})
+			return
+		}
+		e.Host.Prepare(title, func(ctx context.Context) (*core.Sheet, error) {
 			p := proposed
 			if p == nil {
 				var err error
@@ -147,10 +184,12 @@ func (e modelEditor) testDraft(id string) {
 					return nil, err
 				}
 			}
-			if provider.DisabledPattern()(p.ID, selected) != "" || p.ModelTest() != "" || p.DecidesModel(selected) && !p.AsksDecideModels() {
+			p = view.probeTarget(p, selected)
+			if provider.DisabledPattern()(p.ID, selected) != "" || p.ModelTest() != "" ||
+				p.DecidesModel(selected) && (!p.AsksDecideModels() || client != "") || p.TestsAs(client) != "" {
 				return nil, fmt.Errorf("此供应商不支持逐个模型发送测试请求")
 			}
-			run, cancel := context.WithTimeout(ctx, 40*time.Second)
+			run, cancel := context.WithTimeout(provider.TestAs(ctx, client), 40*time.Second)
 			defer cancel()
 			result, err := probeModelGroup(run, p, []widgets.NamedValue{{}}, []string{selected})
 			if err != nil {
@@ -158,7 +197,7 @@ func (e modelEditor) testDraft(id string) {
 			}
 			recorded := false
 			return &core.Sheet{Title: "模型测试结果", Back: true, Body: func(c *ui.Context) {
-				if !recorded && e.creating == nil && e.modelPanels[base.ID] == e.providerModelPanel {
+				if !recorded && client == "" && e.creating == nil && e.modelPanels[base.ID] == e.providerModelPanel {
 					e.recordTests(result)
 					recorded = true
 				}

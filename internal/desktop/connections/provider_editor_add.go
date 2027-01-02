@@ -17,7 +17,11 @@ func (v *providerEditor) addProvider(ctx context.Context) (string, string, error
 	if err := ctx.Err(); err != nil {
 		return "", "", err
 	}
-	p, err := v.proposedProvider(true)
+	draft, err := v.submittedDraft()
+	if err != nil {
+		return "", "", err
+	}
+	p, err := v.providerWithDraft(true, draft)
 	if err != nil {
 		return "", "", err
 	}
@@ -34,10 +38,6 @@ func (v *providerEditor) addProvider(ctx context.Context) (string, string, error
 	// Add may have chosen a free ID. From this point a retry would create
 	// a second provider, so report any incomplete work on the saved one.
 	note := addedProviderNotice(ctx, id, &p)
-	draft := newProviderModelDraft(ProviderInfo{})
-	if v.modelPanel != nil {
-		draft = v.modelPanel.draft
-	}
 	if err := draft.afterAdd(ctx, id, &p); err != nil {
 		if len(draft.view.preferences) != 0 || draft.view.media.hasKindEdits() {
 			note += i18n.T("，模型设置未完全同步，请打开已添加的供应商核对")
@@ -51,6 +51,30 @@ func (v *providerEditor) addProvider(ctx context.Context) (string, string, error
 // Preview uses the same validated endpoints, headers, proxy and key list as
 // Save, without writing an icon, registering a provider or contacting a host.
 func (v *providerEditor) proposedProvider(save bool) (provider.Provider, error) {
+	var draft *providerModelDraft
+	if save {
+		var err error
+		if draft, err = v.submittedDraft(); err != nil {
+			return provider.Provider{}, err
+		}
+	}
+	return v.providerWithDraft(save, draft)
+}
+
+func (v *providerEditor) submittedDraft() (*providerModelDraft, error) {
+	if v.modelPanel == nil {
+		return newProviderModelDraft(ProviderInfo{}), nil
+	}
+	draft := v.modelPanel.draft.clone()
+	if input := strings.TrimSpace(v.modelPanel.input); input != "" {
+		if err := draft.addInput(input); err != nil {
+			return nil, err
+		}
+	}
+	return draft, nil
+}
+
+func (v *providerEditor) providerWithDraft(save bool, draft *providerModelDraft) (provider.Provider, error) {
 	p := *v.before
 	p.ID = strings.TrimSpace(v.id)
 	keys := provider.SplitKeys(v.key)
@@ -66,14 +90,9 @@ func (v *providerEditor) proposedProvider(save bool) (provider.Provider, error) 
 	if err := v.applyForm(&p, save); err != nil {
 		return p, err
 	}
-	if v.modelPanel != nil {
-		if save && strings.TrimSpace(v.modelPanel.input) != "" {
-			return p, errors.New("请先添加或清空输入的模型 ID")
-		}
-		if save && v.modelPanel.draft.dirty() {
-			if err := v.modelPanel.draft.applyNew(&p); err != nil {
-				return p, err
-			}
+	if save && draft != nil && draft.dirty() {
+		if err := draft.applyNew(&p); err != nil {
+			return p, err
 		}
 	}
 	return p, nil

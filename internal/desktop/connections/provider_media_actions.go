@@ -82,6 +82,21 @@ func (v *mediaSheet) testable(kind string) bool {
 	return false
 }
 
+// TestModels does not consult ModelKinds when selecting an endpoint.
+// The opposite is also possible: a hand-entered image ID in a chat list
+// can generate a billable image. Require an explicit media test for both.
+func (m providerMedia) skipChatTest(id string) bool {
+	if mediaOutput(m.currentKind(id)) || catalog.ImagesAPI(id) || catalog.FilmsID(id) || catalog.ServesOf(id) != "" {
+		return true
+	}
+	for kind := range m.groups {
+		if kind != gateway.KindDecision && m.has(kind, id) {
+			return true
+		}
+	}
+	return false
+}
+
 func (v *mediaSheet) test(key mediaKey, kind string) {
 	e := v.editor
 	if _, pending := v.kinds[key.id]; pending && kind == provider.KindImage && !catalog.ImagesAPI(key.id) {

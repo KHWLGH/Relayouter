@@ -29,13 +29,18 @@ func modelProtocolOptions(live *provider.Provider) []widgets.NamedValue {
 }
 
 type modelOverrides struct {
-	name, api, images, kind string
-	levels                  string // Ordered override, kept separate from the Agent-facing subset.
-	fast, off               bool
+	proxyGuard                                       [32]byte
+	name, api, images, kind                          string
+	sameAs, upstream, price, proxy, efforts, decider string
+	headers, note, prompt, tier                      string
+	window, output                                   int
+	levels                                           string // Ordered override, kept separate from the Agent-facing subset.
+	fast, off                                        bool
 }
 
 func readOverrides(cfg *settings.Settings, ref string) modelOverrides {
 	v := modelOverrides{name: cfg.ModelNames[ref], api: cfg.ModelAPIs[ref]}
+	v.readOptions(cfg, ref)
 	v.levels = strings.Join(cfg.ModelEffortOverrides[ref], ",")
 	v.fast, v.off = cfg.ModelFastOffered[ref], cfg.ModelReasonless[ref]
 	if images, set := cfg.ModelImages[ref]; set {
@@ -93,7 +98,7 @@ func (e modelEditor) editModelPreferences(id string) {
 			return nil, core.ErrChanged
 		}
 		prepareCapabilities(live, draft.fetched, rows)
-		s := modelPreferenceSheet(p, rows, modelProtocolOptions(live))
+		s := modelPreferenceSheet(p, rows, modelProtocolOptions(live), e)
 		s.SubmitLocal = func() {
 			if e.draft != draft || rev != draft.revision ||
 				e.form == nil && e.modelPanels[e.info.ID] != e.providerModelPanel ||
@@ -122,6 +127,7 @@ func preferenceRows(p ProviderInfo, cfg *settings.Settings, id string) []prefere
 			return
 		}
 		saved := readOverrides(cfg, p.ID+"/"+m.ID)
+		saved.window = p.contexts[m.ID]
 		value := saved
 		if edit, ok := p.preferences[m.ID]; ok {
 			saved, value = edit.before, edit.after
@@ -158,7 +164,12 @@ func (d *providerModelDraft) stagePreferences(rows []preferenceRow) {
 		if r.value.name != r.saved.name {
 			r.value.name = strings.Join(strings.Fields(r.value.name), " ")
 		}
-		r.value.off = r.saved.off && (r.value.levels == "" || r.value.levels == r.saved.levels)
+		if r.value.levels != "" && r.value.levels != r.initial.levels {
+			r.value.off = false
+		}
+		if r.value.proxy == r.saved.proxy {
+			r.value.proxyGuard = [32]byte{}
+		}
 		if r.value == r.saved {
 			delete(changes, r.model.ID)
 		} else {
@@ -169,7 +180,7 @@ func (d *providerModelDraft) stagePreferences(rows []preferenceRow) {
 	d.revision++
 }
 
-func modelPreferenceSheet(p ProviderInfo, rows []preferenceRow, protocols []widgets.NamedValue) *core.Sheet {
+func modelPreferenceSheet(p ProviderInfo, rows []preferenceRow, protocols []widgets.NamedValue, editors ...modelEditor) *core.Sheet {
 	images := []widgets.NamedValue{{Name: "自动"}, {Name: "允许", Value: "on"}, {Name: "禁用", Value: "off"}}
 	s := &core.Sheet{Title: "模型设置", Width: 680, Submit: "应用到草稿", Back: true, Transient: true}
 	s.Dirty = func() bool {
@@ -225,6 +236,9 @@ func modelPreferenceSheet(p ProviderInfo, rows []preferenceRow, protocols []widg
 		}
 		width, h := c.Size()
 		w := min(width, s.Width) - 110
+		if len(editors) > 0 {
+			w -= 36
+		}
 		if hasCapabilities {
 			w -= 36
 		}
@@ -239,6 +253,9 @@ func modelPreferenceSheet(p ProviderInfo, rows []preferenceRow, protocols []widg
 				ui.Box(c).Width(28)
 			}
 			ui.Box(c).Width(28)
+			if len(editors) > 0 {
+				ui.Box(c).Width(28)
+			}
 		})
 		widgets.Rule(c)
 		ui.List(c.Key("model-preferences"), &scroll, len(shown), func(i int) {
@@ -268,6 +285,11 @@ func modelPreferenceSheet(p ProviderInfo, rows []preferenceRow, protocols []widg
 					} else {
 						ui.Box(row).Width(28)
 					}
+				}
+				if len(editors) > 0 {
+					e := editors[0]
+					e.optionParent, e.optionRow = s, r
+					widgets.Action(row, i18n.T("模型操作")+" "+r.model.ID, nil).Size(28, 28).Children(func() { widgets.RawLabel(row, "•••", 11, widgets.Body) }).Disabled(s.Working || p.away[r.model.ID]).PopoverMenuButton(func(menu *ui.Menu) { e.draftOptionsMenu(menu, r.model) })
 				}
 				widgets.Quick(row, "refresh", "撤销模型设置", func() { r.value = r.saved }).Label(i18n.T("撤销模型设置") + " " + r.model.ID).Width(28).Disabled(s.Working || r.value == r.saved)
 			})

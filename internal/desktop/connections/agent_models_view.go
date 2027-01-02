@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/i18n"
@@ -32,7 +32,8 @@ func (v agentModelView) change(edit func(*agentModelList)) {
 	}
 	l := v.agentModelList
 	next := &agentModelList{
-		id: l.id, client: l.client, path: l.path, original: l.original, only: l.only,
+		id: l.id, client: l.client, path: l.path, agentListSnapshot: l.agentListSnapshot, only: l.only,
+		joined: l.joined, native: l.native,
 		models: slices.Clone(l.models), order: slices.Clone(l.order), selected: l.selected,
 	}
 	edit(next)
@@ -60,24 +61,26 @@ func (v agentModelView) selectRows(indices []int, on bool) {
 	})
 }
 
-func (v agentModelView) setting(current func(*agentModelList) bool, set func(string, bool) error) {
+func (v agentModelView) setting(refresh bool, change func(*settings.Settings)) {
 	l, ctx := v.agentModelList, v.d.Ctx
 	v.d.Host.Change("已更新模型列表", func() error {
 		live, err := l.live(ctx)
 		if err != nil {
 			return err
 		}
-		if current(live) != current(l) {
+		if live.ownHidden != l.ownHidden {
 			return core.ErrChanged
 		}
-		return set(l.id, !current(l))
+		return l.editSettings(ctx, refresh, change)
 	})
 }
 
 const autoJoinLabel = "自动加入在供应商中勾选的模型"
 
 func (v agentModelView) toggleJoin() {
-	v.setting(func(l *agentModelList) bool { return l.joins }, provider.SetPicksJoin)
+	v.setting(false, func(s *settings.Settings) {
+		s.PicksJoin = setListFlag(s.PicksJoin, v.id, !v.joins)
+	})
 }
 
 func (v agentModelView) settingsMenu(menu *ui.Menu, showJoin bool) {
@@ -86,10 +89,15 @@ func (v agentModelView) settingsMenu(menu *ui.Menu, showJoin bool) {
 		v.toggleJoin()
 	}
 	if v.own && menu.Item(i18n.T("显示自带模型")).Checked(!v.ownHidden).Chosen() {
-		v.setting(func(l *agentModelList) bool { return l.ownHidden }, provider.SetOwnModelsHidden)
+		v.setting(true, func(s *settings.Settings) {
+			s.OwnModelsHidden = setListFlag(s.OwnModelsHidden, v.id, !v.ownHidden)
+			s.OwnModelsShown = setListFlag(s.OwnModelsShown, v.id, v.id == "codex" && v.ownHidden)
+		})
 	}
 	if v.id == "claude" && menu.Item(i18n.T("显示自带模型系列")).Checked(!v.tiersHidden).Chosen() {
-		v.setting(func(l *agentModelList) bool { return l.tiersHidden }, provider.SetPickerTiersHidden)
+		v.setting(true, func(s *settings.Settings) {
+			s.PickerTiersHidden = setListFlag(s.PickerTiersHidden, v.id, !v.tiersHidden)
+		})
 	}
 }
 

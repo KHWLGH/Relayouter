@@ -31,6 +31,7 @@ type agentModel struct {
 	// Remember its original pick even if a global hide or filter masks it.
 	kept, prior, selected, locked, inUse bool
 	scope                                string
+	names                                []string
 }
 
 func (m agentModel) shown() bool { return m.selected && !m.locked }
@@ -48,14 +49,15 @@ type omittedProvider struct {
 }
 
 type agentModelList struct {
-	id, client, path                         string
-	original                                 provider.ModelList
-	only, own, ownHidden, joins, tiersHidden bool
-	menuLimit                                int
-	models                                   []agentModel
-	selected                                 int
-	order                                    []int
-	moved, reset                             bool
+	agentListSnapshot
+	id, client, path     string
+	joined, native       bool
+	only, own, ownHidden bool
+	menuLimit            int
+	models               []agentModel
+	selected             int
+	order                []int
+	moved, reset         bool
 
 	query, mode, by, section string
 	focusRow, confirm        string
@@ -84,11 +86,10 @@ func readAgentModelsFor(ctx context.Context, a AgentInfo) (*agentModelList, erro
 		return nil, err
 	}
 	defer provider.Hold()()
-	id := a.listID
-	current := provider.ModelListOf(id)
-	list := &agentModelList{id: id, client: a.ID, path: a.path, original: current, only: current.Only,
-		joins: provider.PicksJoin(id), ownHidden: provider.OwnModelsLeftOut(id),
-		tiersHidden: provider.PickerTiersHidden(id), folded: map[string]bool{}}
+	id := strings.ToLower(strings.TrimSpace(a.listID))
+	snapshot := agentListAt(cfg, id)
+	list := &agentModelList{id: id, client: a.ID, path: a.path, agentListSnapshot: snapshot, only: snapshot.original.Only,
+		joined: a.joined, native: a.native, ownHidden: provider.OwnModelsLeftOut(id), folded: map[string]bool{}}
 	var values []map[string]string
 	if a.ID != "" {
 		live, err := a.liveAgent()
@@ -131,6 +132,9 @@ func readAgentModelsFor(ctx context.Context, a AgentInfo) (*agentModelList, erro
 		m.window = e.Context
 		m.kept, m.prior, m.locked = i >= n, !off(e.ID), global[e.ID]
 		m.selected = m.prior && !m.kept
+		if m.kept {
+			m.names = e.Names()
+		}
 		owner := ""
 		m.scope = e.Group
 		if e.Group == "" {
@@ -153,7 +157,7 @@ func readAgentModelsFor(ctx context.Context, a AgentInfo) (*agentModelList, erro
 					m.makerIcon = agent.ModelIcon(e.Name)
 				}
 				m.maker = modelMakerName(m.makerIcon)
-				if m.maker != "" && !m.server && len(current.Order) == 0 {
+				if m.maker != "" && !m.server && len(list.original.Order) == 0 {
 					m.version = modelVersion(m.Name, e.Model)
 				}
 			}
@@ -377,30 +381,31 @@ func (l *agentModelList) selectMatching(on bool) {
 func (l *agentModelList) nextList() provider.ModelList {
 	next := l.original
 	widen := map[string]bool{}
-	for _, m := range l.models {
-		if m.kept && m.selected {
-			widen[m.scope] = true
-		}
-	}
-	if len(widen) > 0 && next.Visible != nil {
+	if next.Visible != nil {
 		names := slices.Clone(*next.Visible)
-		remaining := false
 		for _, m := range l.models {
-			if !m.kept {
-				continue
-			}
-			if !widen[m.scope] {
-				remaining = true
-				continue
-			}
-			if !slices.Contains(names, m.scope) {
+			if m.kept && m.selected && !slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, m.scope) }) {
 				names = append(names, m.scope)
 			}
 		}
-		if remaining {
-			next.Visible = &names
-		} else {
+		if len(names) > len(*next.Visible) {
+			// A source's ID may also name another provider's family or a
+			// routing group. Use the same aliases and case folding as Shows.
 			next.Visible = nil
+			for _, m := range l.models {
+				if !m.kept {
+					continue
+				}
+				for _, name := range m.names {
+					if slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, name) }) {
+						widen[m.ID] = true
+						break
+					}
+				}
+				if !widen[m.ID] {
+					next.Visible = &names
+				}
+			}
 		}
 	}
 	var ids []string
@@ -408,8 +413,10 @@ func (l *agentModelList) nextList() provider.ModelList {
 	for _, m := range l.models {
 		listed[m.ID] = true
 		on := m.selected
-		if m.locked || m.kept && !widen[m.scope] {
+		if m.locked || m.kept && !widen[m.ID] {
 			on = m.prior
+		} else if m.kept && m.inUse {
+			on = true
 		}
 		if on == l.only {
 			ids = append(ids, m.ID)
@@ -449,17 +456,17 @@ func (l *agentModelList) nextList() provider.ModelList {
 }
 
 func (l *agentModelList) live(ctx context.Context) (*agentModelList, error) {
-	now, err := readAgentModelsFor(ctx, AgentInfo{ID: l.client, listID: l.id, path: l.path})
+	now, err := readAgentModelsFor(ctx, AgentInfo{ID: l.client, listID: l.id, path: l.path, joined: l.joined, native: l.native})
 	if err != nil {
 		return nil, err
 	}
-	if !reflect.DeepEqual(now.original, l.original) || len(now.models) != len(l.models) {
+	if !reflect.DeepEqual(now.agentListSnapshot, l.agentListSnapshot) || len(now.models) != len(l.models) {
 		return nil, core.ErrChanged
 	}
 	for i, m := range l.models {
 		live := now.models[i]
 		if live.ID != m.ID || live.kept != m.kept || live.scope != m.scope || live.locked != m.locked ||
-			live.inUse != m.inUse || live.fixed() && live.selected != m.selected {
+			!slices.Equal(live.names, m.names) || live.inUse != m.inUse || live.fixed() && live.selected != m.selected {
 			return nil, core.ErrChanged
 		}
 	}
@@ -467,15 +474,61 @@ func (l *agentModelList) live(ctx context.Context) (*agentModelList, error) {
 }
 
 func (l *agentModelList) save(ctx context.Context) (string, error) {
+	return "", l.saveWithSnapshot(ctx, nil)
+}
+
+func (l *agentModelList) saveWithSnapshot(ctx context.Context, after *agentListSnapshot) error {
 	if _, err := l.live(ctx); err != nil {
-		return "", err
+		return err
 	}
 	next := l.nextList()
 	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	return "", l.saveList(ctx, next, func(value provider.ModelList) error {
-		_, err := provider.SetModelLists(map[string]provider.ModelList{l.id: value})
 		return err
+	}
+	return l.saveList(ctx, next, func(value provider.ModelList) error {
+		slices.Sort(value.Picked)
+		slices.Sort(value.Hidden)
+		value.Picked = slices.Compact(value.Picked)
+		value.Hidden = slices.Compact(value.Hidden)
+		return l.writeList(ctx, value, after)
 	})
+}
+
+// RestorePickerGroup only changes this agent's list. Rebuilding the list
+// here excludes unavailable groups and ones this agent may no longer use.
+func (a AgentInfo) RestorePickerGroup(ref string) error {
+	_, err := a.RestorePickerGroupWithUndo(ref)
+	return err
+}
+
+// The picker can still fail to save the model after restoring a group.
+// Roll back only the list fields changed here, never a newer edit.
+func (a AgentInfo) RestorePickerGroupWithUndo(ref string) (func() error, error) {
+	if _, err := a.checkedConnection(); err != nil {
+		return nil, err
+	}
+	ctx := context.Background()
+	l, err := readAgentModelsFor(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	for i := range l.models {
+		m := &l.models[i]
+		if m.ID == ref && m.provider == "" && m.scope != "" && !m.locked && !m.shown() {
+			l.selectModel(m, true)
+			var after agentListSnapshot
+			if err := l.saveWithSnapshot(ctx, &after); err != nil {
+				return nil, err
+			}
+			old := l.original
+			expected := &agentModelList{id: l.id, agentListSnapshot: after}
+			return func() error {
+				if _, err := a.checkedConnection(); err != nil {
+					return err
+				}
+				return expected.writeList(ctx, old, nil)
+			}, nil
+		}
+	}
+	return nil, core.ErrChanged
 }

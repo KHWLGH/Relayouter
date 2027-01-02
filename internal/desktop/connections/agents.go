@@ -438,6 +438,12 @@ func (d *Manager) applyChoice(a AgentInfo, f widgets.Item, value string) {
 	if d.Saving || d.Agents.Busy || f.Note == value {
 		return
 	}
+	if warning := a.ChoiceWarning(f, value); warning != "" {
+		d.Host.PromptSheet(core.Confirmation("确认切换模型", warning, "切换模型", func() error {
+			return a.SaveChoice(f, value)
+		}))
+		return
+	}
 	d.Host.Change("已更新 "+a.Name+" 的"+f.Name, d.PrepareAgentChoice(a, f, value))
 }
 

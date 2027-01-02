@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/i18n"
@@ -50,29 +51,59 @@ func (v gatewayModelView) batchMenu(menu *ui.Menu) {
 func (v gatewayModelView) view(c *ui.Context) {
 	l := v.globalAgentModels
 	width := v.d.ContentWidth
-	narrow := width < 535
+	withKinds := len(l.kinds) > 2
+	mediaOnly := l.kind != "" && l.kind != gatewayChat || len(l.models) > 0 && l.models[0].kind != ""
+	narrow := width < 535 || withKinds && width < 685
+	if mediaOnly {
+		narrow = withKinds && width < 460
+	}
 	count := func() {
-		text := i18n.F("显示 %d / %d", len(l.models)-l.hidden, len(l.models))
+		if l.kind != "" || l.query != "" || l.mode != "" || mediaOnly {
+			widgets.RawLabel(c, i18n.F("匹配 %d 个", len(l.copyIDs)), 12, widgets.Body)
+			return
+		}
+		text := i18n.F("显示 %d / %d", l.shown, l.total)
 		widgets.Tip(c, widgets.RawLabel(c, text, 12, widgets.Body), "隐藏后仍可按模型 ID 请求")
+	}
+	filters := func(room float32) {
+		if withKinds {
+			kindWidth := min(148, width*.37)
+			widgets.SelectValue(c, "网关模型类型", l.kind, l.kinds, func(kind string) {
+				l.kind, l.exact = kind, false
+				if kind != "" && kind != gatewayChat {
+					l.mode = ""
+				}
+				l.filter()
+			}).Width(kindWidth)
+			room -= kindWidth + 6
+		}
+		if mediaOnly {
+			return
+		}
+		choose := func(mode string) { l.mode = mode; l.filter() }
+		if widgets.FitsChoices(c, gatewayListModes, room) {
+			widgets.ChoiceBar(c, "全局操作", l.mode, gatewayListModes, false, choose)
+		} else {
+			widgets.SelectValue(c, "全局操作", l.mode, gatewayListModes, choose).Width(min(128, width*.29))
+		}
 	}
 	widgets.Row(c, 42).Gap(6).Children(func() {
 		reset := func() { l.exact = false; l.filter() }
 		visibilityField(c, "搜索全局模型", "清除全局模型搜索", "搜索模型、供应商或 Agent", &l.query, &l.focus, reset)
-		choose := func(mode string) { l.mode = mode; l.filter() }
-		if widgets.FitsChoices(c, gatewayListModes, width-310) {
-			widgets.ChoiceBar(c, "全局操作", l.mode, gatewayListModes, false, choose)
-		} else {
-			widgets.SelectValue(c, "全局操作", l.mode, gatewayListModes, choose).Width(min(128, width*.30))
-		}
 		if !narrow {
+			filters(width - 372)
 			count()
 		}
-		widgets.Button(c, "批量", false, nil).Label(i18n.T("模型批量操作")).PopoverMenuButton(v.batchMenu).Disabled(v.busy || len(l.filtered) == 0)
+		widgets.Quick(c, "copy", "复制匹配的模型 ID", func() { v.d.CopyText(strings.Join(l.copyIDs, "\n")) }).Disabled(len(l.copyIDs) == 0)
+		if !mediaOnly {
+			widgets.Button(c, "批量", false, nil).Label(i18n.T("模型批量操作")).PopoverMenuButton(v.batchMenu).Disabled(v.busy || len(l.filtered) == 0 || l.models[l.filtered[0]].kind != "")
+		}
 	})
 	if narrow {
-		widgets.Row(c, 24).Gap(8).Children(func() {
+		widgets.Row(c, 36).Gap(5).Children(func() {
+			filters(width - 103)
+			widgets.Flex(ui.Row(c))
 			count()
-			widgets.Tip(c, widgets.Flex(widgets.Label(c, "隐藏后仍可按模型 ID 请求", 12, widgets.Body)).TextAlign(ui.End), "解除全局隐藏后，各 Agent 仍按自己的模型列表和供应商授权显示。")
 		})
 	}
 	widgets.Rule(c)
@@ -83,9 +114,10 @@ func (v gatewayModelView) view(c *ui.Context) {
 	l.rows.Key = func(i int) any {
 		id := l.display[i]
 		if id < 0 {
-			return "provider:" + l.models[l.sections[-id-1].first].provider
+			return "section:" + l.models[l.sections[-id-1].first].sectionKey()
 		}
-		return l.models[id].ID
+		m := l.models[id]
+		return m.kind + ":" + m.ID
 	}
 	l.rows.KeepOffset = true
 	widgets.List(c.Key("gateway-models"), &l.rows, len(l.display), func(index int) {
@@ -105,30 +137,50 @@ func (v gatewayModelView) section(c *ui.Context, g gatewayModelSection) {
 	if m.group != "" {
 		name = "路由组"
 	}
-	var row ui.Element
-	if l.query == "" {
-		row = widgets.Action(c, i18n.T("展开或折叠")+" "+name, func() {
-			l.folded[m.provider] = !l.folded[m.provider]
-			l.rebuild()
-		}).FillWidth().Height(29)
-	} else {
-		row = widgets.Row(c, 29)
+	if m.kind != "" {
+		name = m.title
 	}
-	row.PaddingX(7).Gap(6).Background(widgets.Soft).Children(func() {
-		if l.query == "" {
-			icon := widgets.DownIcon
-			if l.folded[m.provider] {
-				icon = foldedModelIcon
-			}
-			ui.Icon(c, icon).Size(13, 13).TextColor(widgets.Body)
-		}
-		if m.group != "" {
-			widgets.Icon(c, "路由组", 16, widgets.Body)
+	key := m.sectionKey()
+	c = c.Key(key)
+	widgets.Row(c, 30).PaddingX(7).Gap(6).Background(widgets.Soft).Children(func() {
+		var row ui.Element
+		if l.canFold(m) {
+			row = widgets.Action(c, i18n.T("展开或折叠")+" "+name, func() {
+				l.folded[key] = !l.folded[key]
+				l.rebuild()
+			}).Height(29)
 		} else {
-			widgets.Brand(c, m.provider, m.icon, 16)
+			row = ui.Row(c).Height(29).AlignItems(ui.Center)
 		}
-		widgets.Flex(widgets.Label(c, name, 13, widgets.Ink)).FontWeight(600).TruncateMiddle()
-		widgets.RawLabel(c, fmt.Sprintf("%d / %d", g.shown, g.size), 12, widgets.Body)
+		widgets.Flex(row).Gap(6).Children(func() {
+			if l.canFold(m) {
+				icon := widgets.DownIcon
+				if l.folded[key] {
+					icon = foldedModelIcon
+				}
+				ui.Icon(c, icon).Size(13, 13).TextColor(widgets.Body)
+			}
+			if m.kind != "" {
+				widgets.Flex(widgets.RawLabel(c, i18n.T(name)+" ("+widgets.Number(g.size)+")", 13, widgets.Ink)).FontWeight(600).TruncateMiddle()
+				return
+			}
+			if m.group != "" {
+				widgets.Icon(c, "路由组", 16, widgets.Body)
+			} else {
+				widgets.Brand(c, m.provider, m.icon, 16)
+			}
+			widgets.Flex(widgets.Label(c, name, 13, widgets.Ink)).FontWeight(600).TruncateMiddle()
+			widgets.RawLabel(c, fmt.Sprintf("%d / %d", g.shown, g.size), 12, widgets.Body)
+		})
+		if m.kind != "" {
+			path := gateway.MediaPaths[m.kind]
+			label := "POST " + path
+			if v.d.ContentWidth < 400 {
+				label = path
+			}
+			widgets.RawTip(c, widgets.RawLabel(c, label, 12, widgets.Body).MaxWidthPercent(58).TruncateMiddle(), "POST "+path)
+			widgets.Quick(c, "copy", "复制接口路径", func() { v.d.CopyText(path) }).Label(i18n.T("复制接口路径") + " " + path)
+		}
 	})
 }
 
@@ -175,7 +227,11 @@ func (v gatewayModelView) row(c *ui.Context, i int, m globalAgentModel) {
 		if m.group != "" {
 			d.OpenRouteGroup(m.group)
 		} else {
-			d.OpenProviderModel(m.provider, m.model)
+			model := m.model
+			if m.kind != "" {
+				model = ""
+			}
+			d.OpenProviderModel(m.provider, model)
 		}
 	}
 	width := d.ContentWidth
@@ -184,13 +240,34 @@ func (v gatewayModelView) row(c *ui.Context, i int, m globalAgentModel) {
 	if compact {
 		h = 44
 	}
-	widgets.Row(c.Key(m.ID), h).Gap(6).PaddingRight(5).Children(func() {
+	widgets.Row(c.Key(m.kind+":"+m.ID), h).Gap(6).PaddingRight(5).Children(func() {
 		label := "查看模型 " + m.ID
 		if m.group != "" {
 			label = "查看路由组 " + m.ID
 		}
 		widgets.RawTip(c, widgets.Flex(widgets.TextAction(c, label, open)).Height(h-2).Gap(8).Disabled(m.group != "" && d.DisabledPages.Groups), m.details()).Children(func() {
 			color := widgets.Ink
+			if m.kind != "" {
+				if m.group != "" {
+					widgets.Icon(c, "路由组", 16, widgets.Body)
+				} else {
+					widgets.Brand(c, m.provider, m.icon, 16)
+				}
+				note := i18n.T(m.Note)
+				if m.Name != m.model && m.Name != m.ID {
+					note = m.Name + " · " + note
+				}
+				if compact {
+					widgets.Flex(ui.Column(c)).Gap(2).Children(func() {
+						widgets.RawLabel(c, m.ID, 13, color).FontWeight(600).TruncateMiddle()
+						widgets.RawLabel(c, note, 12, widgets.Body).TruncateMiddle()
+					})
+				} else {
+					widgets.Flex(widgets.RawLabel(c, m.ID, 13, color)).FontWeight(600).TruncateMiddle()
+					widgets.RawLabel(c, note, 12, widgets.Body).MaxWidthPercent(38).TruncateMiddle()
+				}
+				return
+			}
 			if !m.listed() {
 				color = widgets.Body
 			}
@@ -246,6 +323,9 @@ func (v gatewayModelView) row(c *ui.Context, i int, m globalAgentModel) {
 		widgets.Quick(c, "copy", "复制网关模型 ID", func() { d.CopyText(m.ID) }).Label(i18n.T("复制网关模型 ID") + " " + m.ID)
 		if m.group != "" {
 			widgets.Quick(c, "next", "编辑路由组", open).Width(36).Disabled(d.DisabledPages.Groups)
+			return
+		}
+		if m.kind != "" {
 			return
 		}
 		on := m.listed()

@@ -46,14 +46,7 @@ func TestProviderModelProxy(t *testing.T) {
 		t.Helper()
 		p = read()
 		m := p.modelsIn(model, "")[0]
-		tt := ui.NewTester(func(c *ui.Context) {
-			c.SetTheme(widgets.WindowTheme)
-			ui.Column(c).Fill().PaddingX(16).PaddingTop(300).Children(func() {
-				showTestChip(c, &d, p, m, 528)
-			})
-		}, 560, 540)
-		clickModelControl(t, tt, "模型操作 "+model)
-		clickModelControl(t, tt, "模型代理")
+		d.OpenModelProxy(p, m)
 		form := modelSheetTester(h.sheet)
 		if form.HasText("private-") || form.HasText(".invalid") || strings.Contains(m.Note, ".invalid") {
 			t.Fatal("proxy address or credential in a form or catalog label")

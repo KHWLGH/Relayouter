@@ -171,13 +171,25 @@ func (m providerMedia) refreshed(p *provider.Provider, fetched []catalog.Model) 
 		m.baseKinds = nil
 	}
 	m.autoKinds = originalKinds(fetched)
+	// A vendor may still list a manually classified model as chat. Its
+	// override lives under the local ID, even though ListAll returned
+	// the vendor ID. Resolve mappings once, including for a reset to Auto.
+	local := make(map[string]string)
+	if p.ID != "" {
+		for alias, original := range p.ModelIDs() {
+			local[original] = alias
+			if native := m.autoKinds[original]; native != "" {
+				m.autoKinds[alias] = native
+			}
+		}
+	}
 	for _, model := range fetched {
 		if model.Decides && decisions {
 			add(gateway.KindDecision, model.ID, model.Name)
 		}
 		id := model.ID
-		if p.ID != "" && (model.Films || model.Serves == provider.KindSpeech || model.Serves == provider.KindTranscription) {
-			id = p.ListedModelID(id)
+		if alias := local[id]; alias != "" && (model.Films || model.Serves == provider.KindSpeech || model.Serves == provider.KindTranscription || mediaOutput(m.baseKinds[alias])) {
+			id = alias
 		}
 		kind := model.Serves
 		switch {

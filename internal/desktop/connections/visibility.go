@@ -152,12 +152,11 @@ func (d *Manager) gatewayModelPanel(c *ui.Context, g *GatewayView) {
 	panel.Children(func() {
 		core.ShowData(d.Host.Reload, c, &v.data, func(c *ui.Context, l *globalAgentModels) {
 			if old := v.last; old != nil && old != l {
-				l.query, l.mode, l.rows, l.folded, l.exact = old.query, old.mode, old.rows, old.folded, old.exact
-				l.rebuild()
+				l.retainFilter(old)
 			}
 			v.last = l
 			if d.visibility.jump && d.visibility.agent == "" {
-				l.query, l.mode = d.visibility.query, ""
+				l.query, l.mode, l.kind = d.visibility.query, "", ""
 				l.exact = l.query != ""
 				d.visibility.jump = false
 				l.filter()

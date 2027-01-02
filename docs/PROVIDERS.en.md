@@ -64,20 +64,28 @@ Press `Ctrl+K` in the main window and search for **代理管理** to configure a
 Select a service in **供应商列表** and open **可用模型** (Available models). This controls which models the provider offers to the gateway. To change a client’s main model, use **Agents → 快捷切换** or the [tray](ROUTING.en.md#switch-models-from-the-tray).
 
 1. Click **拉取模型**, review new and temporarily delisted models, and choose **应用到草稿**. Subscriptions, plugins, and similar sources ask for confirmation before refreshing the local cache directly.
-2. Press `Ctrl+F` to search by name or ID. A dashed outline indicates a default model. Click one to switch to **仅所选** (Selected only). Check marks indicate your picks. Select all models from a vendor, or enter one or more IDs at the bottom and press `Enter`.
-3. Check the count and click **保存**. Your draft survives switching providers or pages. Click **取消** to discard it. Some providers fetch the list again when you save. If another window has changed the configuration, review those changes first.
+2. Press `Ctrl+F` to search by name or ID. A dashed outline indicates a default model. Click one to switch to **仅所选** (Selected only). Check marks indicate your picks. Select all models from a vendor, or enter one or more IDs at the bottom and press `Enter` or click **保存** directly.
+3. Check the count and click **保存**. Your draft survives switching providers or pages. Click **取消** to discard it. Some providers fetch the list again when you save. If the result differs from the preview, fetch the list again and review your picks. Models you unchecked stay unchecked across refreshes.
+
+If another window has edited per-model settings, review the affected models under **批量 → 核对外部修改**. Click **应用到草稿** to use the saved values for conflicting settings while keeping the rest of your edits and the list preview. Review the result before saving.
 
 ![Two of four OpenAI models selected, with an unsaved indicator on the left and Cancel and Save at bottom right](screenshots/models.png)
 
 When you reopen a long custom list, your picks and newly discovered models appear first. Click **显示其余模型** to reveal the rest, or search the full list directly. Click a vendor heading to collapse or expand its models. In wide windows, **展开模型列表** hides the key or account pane until you click **恢复双栏**.
 
-**供应商列表** uses the provider’s default selection. **每系最新** selects the newest model in each family. **仅免费** selects free models, and **仅看用量** stops serving models. If this would turn off every active model, Relayouter asks for confirmation when you save. Return to **仅所选** to restore saved IDs and rules. Edit IDs and patterns such as `gpt-*` separately under **匹配规则**. Relayouter keeps a recovery record for temporarily delisted picks.
+When editing an existing provider, **预览模型列表** queries the address and headers currently in the form using enabled keys. If the address has changed, verify the destination before allowing the request. This preview leaves your connection, cache, and picks intact. To clear the cached list, choose **批量 → 忘记已拉取列表** under **可用模型**. Your picks, rules, and per-model settings are preserved.
+
+**供应商列表** uses the provider’s default selection. **每系最新** selects the newest model in each family. **仅免费** selects free models, and **仅看用量** stops serving models. If this would turn off every active model, Relayouter asks for confirmation when you save. Return to **仅所选** to restore saved IDs and rules. Entering a new ID while using a default selection keeps the models currently offered. To retrieve an earlier custom selection, choose **批量 → 切换到上次自选**. Edit IDs and patterns such as `gpt-*` separately under **匹配规则**. Relayouter keeps a recovery record for temporarily delisted picks.
 
 Open **模型设置** (Model settings) to edit selected models together, or right-click one model to edit its alias, image input permissions, and request protocol where available. Click **应用到草稿** to include these edits when you save your model selection. Before saving, use **撤销模型设置** on the right to revert a single row. If a model disappears after a refresh, you can undo that row’s edits and keep the rest of the draft.
 
+Click **•••** on a row to edit reasoning levels, context and output limits, prices, proxy settings, and request options. Use **协议与能力 → 模型关联** to link an equivalent model or choose an upstream provider for an OpenRouter model. **模型参数 → 重置单模型设置** clears the row’s overrides while keeping the ID mapping, task, and selection. Apply your changes to the draft, then save in **可用模型**.
+
+Changing **模型 ID 映射** also moves references. Save or discard other edits before opening this command from a model’s context menu. Choose another ID if the destination already has settings. If a warning reports a partial migration, check the active ID and the affected lists before retrying.
+
 If the provider omits supported reasoning levels, open **补充模型能力** (Model capabilities) on the model’s row. Select the levels the provider accepts, or use **沿用供应商列表** to restore the listed levels. Only check **支持快速模式** if the provider supports Fast. Existing speed preferences may take effect again and incur extra charges.
 
-In **非聊天模型** (Non-chat models), browse or search by task, including image and video generation, embeddings, reranking, audio, and decisions. Uncheck a model to hide it from the corresponding picker. Where supported, right-click a model and select **模型用途** to change its task. Providers with a compatible Decisions endpoint also offer **添加决策模型 ID** to add models. Click **应用到草稿**, then save in **可用模型**.
+In **非聊天模型** (Non-chat models), browse or search by task, including image and video generation, embeddings, reranking, audio, and decisions. Uncheck a model to hide it from the corresponding picker. Where supported, right-click a model and select **模型用途** to change its task. You can also add saved, enabled models to routing groups from this menu, except for decision models. Providers with a compatible Decisions endpoint also offer **添加决策模型 ID** to add models. Click **应用到草稿**, then save in **可用模型**.
 
 To add a saved, enabled model to a new or existing custom routing group, right-click it and choose **添加到路由组**. Review the members and save the group to apply the change.
 
@@ -85,7 +93,9 @@ Under **在客户端列表中**, show all models, hide group members, or list on
 
 Right-click a model or open **… → 复制**. **复制模型 ID** copies the provider’s ID. **复制网关模型 ID** includes the provider prefix. If a gateway key has restrictions, use an ID from [the list returned for that key](GATEWAY.en.md#list-available-models).
 
-Tests send real requests and may incur charges. Click **测试模型** to choose a target, or use **批量** to test selected models. If several keys or accounts are available, choose one or test each in turn and filter the results by key or account. In **非聊天模型**, right-click a supported image, embedding, or reranking model and select **测试此模型**. An image test requests one generated image. If the image endpoint does not support the model, Magpie may retry through the chat endpoint.
+Tests send real requests and may incur charges. Click **测试模型** to choose a target, or use **批量** to test selected models. A batch with multiple models tests each enabled key by default. Check the number of requests before confirming, or switch to **自动选择** or a single key. You can also test accounts individually and filter the results. Where supported, right-click a model and select **模拟 Codex 测试** or **模拟 Claude Code 测试** to use that client’s request format and the client headers recorded by the gateway. With the built-in gateway running, some accounts support **核对实际回答模型** to check which model replied.
+
+In **非聊天模型**, right-click a supported image, embedding, or reranking model and select **测试此模型**. An image test requests one generated image. If the image endpoint does not support the model, Magpie may retry through the chat endpoint.
 
 After testing with **自动选择** (Automatic), hover over a model to see its result. **只选可用** unchecks models whose latest test failed in the draft. Untested, skipped, or queued models stay selected, as do models added by rules or individual accounts. Tests targeting specific keys or accounts leave the model selection unchanged.
 

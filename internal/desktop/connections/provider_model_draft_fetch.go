@@ -6,9 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/yetone/magpie/internal/catalog"
@@ -74,6 +72,7 @@ func discoverModels(ctx context.Context, p *provider.Provider) ([]catalog.Model,
 		return p.ListAll(ctx)
 	}
 	var all []catalog.Model
+	members := map[string][]string{}
 	for _, k := range keys {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -83,9 +82,16 @@ func discoverModels(ctx context.Context, p *provider.Provider) ([]catalog.Model,
 		if err != nil {
 			return nil, err
 		}
+		for _, m := range ms {
+			members[m.ID] = append(members[m.ID], provider.KeyID(k.Key))
+		}
 		all = append(all, ms...)
 	}
-	return catalog.Unique(all), nil
+	all = catalog.Unique(all)
+	for i := range all {
+		all[i].Keys = distinctRefs(members[all[i].ID])
+	}
+	return all, nil
 }
 
 func (d *providerModelDraft) preview(ctx context.Context, newProvider *provider.Provider) (*providerModelDraft, error) {
@@ -152,13 +158,13 @@ func (d *providerModelDraft) preview(ctx context.Context, newProvider *provider.
 		}
 	}
 	next.view.Mode, next.view.listing = d.view.Mode, d.view.listing
-	next.compare()
+	next.compare(d)
 	return next, ctx.Err()
 }
 
 // Always compare to the last saved list, not to another uncommitted
 // preview. In particular an ID dropped and then listed again stays picked.
-func (d *providerModelDraft) compare() {
+func (d *providerModelDraft) compare(previous *providerModelDraft) {
 	var old map[string]bool
 	if s := d.base.modelState; s != nil {
 		old = s.vendor
@@ -186,14 +192,21 @@ func (d *providerModelDraft) compare() {
 		shown := modelIDSet(d.view.picks)
 		explicit := modelIDSet(st.stored.Picks)
 		for _, id := range d.added {
-			if shown[id] && !explicit[id] {
+			if shown[id] && !explicit[id] && !d.excluded[id] {
 				picks = append(picks, id)
 				d.included[id] = true
 			}
 		}
 	}
 	for _, id := range d.selection.Picks {
-		if old[id] && !st.vendor[id] && !hand[id] && !d.view.accountAdded[id] {
+		if previous.included[id] && !old[id] && !hand[id] && !slices.Contains(d.initial.Away, id) {
+			if !st.vendor[id] {
+				continue
+			}
+			d.included[id] = true
+		}
+		listedBefore := old[id] || previous.fetched != nil && previous.view.modelState.vendor[id]
+		if listedBefore && !st.vendor[id] && !hand[id] && !d.view.accountAdded[id] {
 			away = append(away, id)
 		} else {
 			picks = append(picks, id)
@@ -217,7 +230,7 @@ func (d *providerModelDraft) compare() {
 	if len(st.auto) > 0 && d.view.Mode != "none" {
 		var take []string
 		for _, id := range d.added {
-			if !d.view.Allowed[id] && slices.ContainsFunc(st.auto, func(rule string) bool { return provider.PatternMatches(rule, id) }) {
+			if !d.excluded[id] && !d.view.Allowed[id] && slices.ContainsFunc(st.auto, func(rule string) bool { return provider.PatternMatches(rule, id) }) {
 				take = append(take, id)
 				d.included[id] = true
 			}
@@ -228,157 +241,64 @@ func (d *providerModelDraft) compare() {
 	}
 }
 
-// The plain single-base API path can keep the preview exactly as returned,
-// including media and retrieval models. Magpie owns endpoint partitions,
-// multiple-key permissions, automatic selections and the Delisted lifecycle.
-// Delegate these refreshes to it and compare the result before merging edits.
-func (d *providerModelDraft) keepList(ctx context.Context, p *provider.Provider) error {
-	if d.fetched == nil {
-		return nil
-	}
-	base := strings.TrimSpace(p.ModelsURL)
-	if base == "" {
-		for _, api := range p.Speaks() {
-			b := p.Base(api)
-			if base != "" && b != base {
-				base = ""
-				break
-			}
-			base = b
-		}
-	}
-	simple := base != "" && p.Preset == "" && !p.Decides() && !p.IsRemoteMagpie() && len(p.KeysOn()) <= 1 &&
-		len(p.Delisted) == 0 && len(d.selection.Away) == 0
-	if simple {
-		missing := modelIDSet(d.missing)
-		for _, id := range p.Models {
-			if missing[id] {
-				simple = false
-				break
-			}
-		}
-	}
-	if simple {
-		return catalog.SaveLive(p.ID, base, d.fetched)
-	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	// Refresh only the list and move unavailable picks to Delisted.
-	// AutoInclude is already in the preview. Letting it run here, before
-	// checking for a changed list, can rewrite Models from Exposed and
-	// drop unavailable picks or freeze a Match rule into explicit IDs.
-	refresh := *p
-	refresh.AutoInclude = nil
-	ms, dropped, _, err := refresh.RefetchTaking(ctx)
-	if err != nil {
-		return err
-	}
-	live, err := provider.Find(p.ID)
-	if err != nil {
-		return err
-	}
-	if !refreshPreservedPicks(p, live, dropped) {
-		return core.ErrChanged
-	}
-	ids := func(list []catalog.Model) map[string]bool {
-		out := make(map[string]bool, len(list))
-		for _, m := range list {
-			out[m.ID] = true
-		}
-		return out
-	}
-	if !maps.Equal(ids(ms), ids(catalog.Chat(d.fetched))) {
-		return errors.New("供应商列表已更新，与预览不一致，请重新检查选择")
-	}
-	// Later checks compare to the expected post-refresh state.
-	p.Models, p.Delisted, p.DelistedAt = live.Models, live.Delisted, live.DelistedAt
-	return nil
-}
-
-// Magpie moves dropped IDs from Models to Delisted, and appends restored
-// IDs in their previous Delisted order. Reject every other change, including
-// an edit to an unrelated manual ID while the network request was in flight.
-func refreshPreservedPicks(before, live *provider.Provider, dropped []string) bool {
-	if !slices.Equal(live.ByHand, before.ByHand) || !slices.Equal(live.Match, before.Match) ||
-		!slices.Equal(live.AutoInclude, before.AutoInclude) || !slices.Equal(live.PickedFrom, before.PickedFrom) ||
-		live.NoModels != before.NoModels || live.BestInFamily != before.BestInFamily || live.FreeOnly != before.FreeOnly {
-		return false
-	}
-	if len(dropped)+len(before.Delisted) == 0 {
-		return slices.Equal(live.Models, before.Models) && len(live.Delisted) == 0
-	}
-	remove := modelIDSet(dropped)
-	picks := slices.DeleteFunc(slices.Clone(before.Models), func(id string) bool { return remove[id] })
-	now := map[string]bool{}
-	for _, m := range live.Available() {
-		now[m.ID] = true
-	}
-	var away []string
-	for _, id := range before.Delisted {
-		if now[id] {
-			picks = append(picks, id)
-		} else {
-			away = append(away, id)
-		}
-	}
-	away = append(away, dropped...)
-	return slices.Equal(live.Models, distinctRefs(picks)) && slices.Equal(live.Delisted, distinctRefs(away))
-}
-
 func (d *providerModelDraft) commit(ctx context.Context, p *provider.Provider) error {
 	if err := d.checkPreferenceTargets(p); err != nil {
 		return err
 	}
-	before := *p
+	plan, err := d.publication(ctx, p)
+	if err != nil {
+		return err
+	}
 	if d.fetched != nil {
-		refreshed := *p
-		if err := d.keepList(ctx, &refreshed); err != nil {
-			return err
-		}
-		live, err := d.base.requestTarget()
+		// A key, a rule or picks may have changed while rechecking.
+		p, err = d.base.currentModels(ctx)
 		if err != nil {
 			return err
 		}
-		// Only the launch of the refresh may account for changes here.
-		// Another editor's new rule, credentials or visibility must win.
-		if !slices.Equal(live.Models, refreshed.Models) || !slices.Equal(live.ByHand, before.ByHand) ||
-			!slices.Equal(live.Delisted, refreshed.Delisted) || !live.DelistedAt.Equal(refreshed.DelistedAt) ||
-			!slices.Equal(live.PickedFrom, before.PickedFrom) || !maps.Equal(live.ModelIDs(), before.ModelIDs()) ||
-			live.NoModels != before.NoModels || live.BestInFamily != before.BestInFamily || live.FreeOnly != before.FreeOnly ||
-			!slices.Equal(live.Match, before.Match) || !slices.Equal(live.AutoInclude, before.AutoInclude) ||
-			!slices.EqualFunc(live.KeyList(), before.KeyList(), sameKey) ||
-			live.Unlisted != before.Unlisted || live.HideGrouped != before.HideGrouped {
-			return core.ErrChanged
+		if st := d.base.modelState; st != nil {
+			if stamp, _ := p.Listed(); !stamp.Equal(st.listedAt) {
+				return core.ErrChanged
+			}
 		}
-		p = live
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	next := *p
+	before, next := *p, *p
+	keys := plan.mergeKeyModels(&next)
+	windows, err := d.applyWindows(&next)
+	if err != nil {
+		return err
+	}
 	save := func() error { return provider.SavePicks(next) }
-	if d.view.Mode == d.base.Mode && d.initial.equal(d.selection) && len(d.included) == 0 {
-		// A listing-only change or a plain refresh must not stamp today's
-		// list over PickedFrom. Leave newly listed models to the engine.
-		if d.view.listing == d.base.listing && !d.view.media.changedListing() {
-			patch, err := d.preferencePatch(ctx, p)
-			if err != nil {
+	if d.view.Mode == d.base.Mode && d.initial.equal(d.selection) && len(d.included) == 0 && len(d.excluded) == 0 {
+		// Never stamp PickedFrom for a listing or preference-only change.
+		if !keys && !windows && d.view.listing == d.base.listing && !d.view.media.changedListing() {
+			save = func() error { return nil }
+		} else {
+			if err := d.applyListing(&next); err != nil {
 				return err
 			}
-			return patch.save(func() error { return nil })
+			save = func() error { return provider.Save(next) }
 		}
-		if err := d.applyListing(&next); err != nil {
-			return err
-		}
-		save = func() error { return provider.Save(next) }
 	} else if err := d.apply(&next); err != nil {
 		return err
+	}
+	if len(before.Models) > 0 && len(next.Models) == 0 && len(next.Delisted) > 0 && d.view.Mode == "selected" {
+		save = func() error { return saveWaitingPicks(before, next) }
 	}
 	patch, err := d.preferencePatch(ctx, &next)
 	if err != nil {
 		return err
 	}
-	if err := d.withMemory(p, false, func() error { return patch.save(save) }); err != nil {
+	if err := d.withMemory(p, false, func() error {
+		return patch.save(func() error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			return plan.publish(p.ID, save)
+		})
+	}); err != nil {
 		return err
 	}
 	if len(next.Models) > 0 && !slices.Equal(next.Models, before.Models) {
@@ -411,11 +331,12 @@ func (d *providerModelDraft) afterAdd(ctx context.Context, id string, submitted 
 		return err
 	}
 	// addedProviderNotice already handles multi-key fetches.
+	var plan *modelPublication
 	if d.fetched != nil && len(p.KeysOn()) <= 1 {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := d.keepList(ctx, p); err != nil {
+		if plan, err = d.publication(ctx, p); err != nil {
 			return err
 		}
 	}
@@ -423,5 +344,5 @@ func (d *providerModelDraft) afterAdd(ctx context.Context, id string, submitted 
 	if err != nil {
 		return err
 	}
-	return patch.save(func() error { return nil })
+	return patch.save(func() error { return plan.publish(p.ID, func() error { return nil }) })
 }

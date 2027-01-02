@@ -14,12 +14,14 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type agentSetting struct {
 	name, value string
 	hint        string
 	confirm     string
+	warning     func(string) string
 	options     []widgets.NamedValue
 	model       *agent.Option
 	write       func(string) error
@@ -69,7 +71,14 @@ func (d *Manager) agentSetting(c *ui.Context, a AgentInfo, field agentSetting) {
 			return
 		}
 		choose := func(next string) {
-			d.Host.Change("已更新 "+a.Name+" 的"+field.name, func() error { return field.write(next) })
+			apply := func() error { return field.write(next) }
+			if field.warning != nil {
+				if text := field.warning(next); text != "" {
+					d.Host.PromptSheet(core.Confirmation(field.name, text, "确认开启", apply))
+					return
+				}
+			}
+			d.Host.Change("已更新 "+a.Name+" 的"+field.name, apply)
 		}
 		if field.model != nil || slices.ContainsFunc(field.options, func(o widgets.NamedValue) bool {
 			return provider.IsGroupRef(o.Value) || strings.Contains(o.Value, "/") && strings.Contains(field.name, "模型")
@@ -100,19 +109,15 @@ func (d *Manager) agentSpeed(c *ui.Context, a AgentInfo) {
 	} else if o.Fast {
 		current = "priority"
 	}
-	d.agentSetting(c, a, agentSetting{name: "主模型加速", value: current, options: speeds, hint: "快速模式可能产生额外费用", write: func(next string) error {
-		live, err := a.checkedConnection()
-		if err != nil {
-			return err
-		}
-		if _, err := settings.RefChecked(); err != nil {
-			return err
-		}
-		if live.Field(f.ID) == nil || provider.IsFastPick(o.FastFor, o.Ref) != o.Fast || provider.IsUltraPick(o.FastFor, o.Ref) != o.Ultra {
-			return core.ErrChanged
-		}
-		return provider.SetFastTier(o.FastFor, o.Ref, next)
-	}})
+	d.agentSetting(c, a, agentSetting{name: "主模型加速", value: current, options: speeds, hint: a.speedCaption(*o),
+		warning: func(next string) string {
+			if notice := a.modelTier(*o).Notice(next); notice != "" {
+				return a.Name + " · " + o.Ref + " · " + i18n.T(widgets.NameOf(speeds, next)) + "\n" + notice
+			}
+			return ""
+		},
+		write: func(next string) error { return a.SaveModelTier(f, *o, next) },
+	})
 }
 
 type agentAdvancedView struct {

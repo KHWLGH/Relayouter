@@ -1,8 +1,10 @@
 package connections
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,14 +23,18 @@ import (
 // entries here too so unchecking an unlisted ID is not the same as deleting
 // it. Credentials, endpoints, and runtime model lists are never serialized.
 type modelMemory struct {
-	Picks []string  `json:"picks,omitempty"`
-	Rules []string  `json:"match,omitempty"`
-	Hand  []string  `json:"manual,omitempty"`
-	Away  []string  `json:"delisted,omitempty"`
-	Since time.Time `json:"delistedAt,omitzero"`
+	Previous *modelMemory `json:"previous,omitempty"`
+	Picks    []string     `json:"picks,omitempty"`
+	Rules    []string     `json:"match,omitempty"`
+	Hand     []string     `json:"manual,omitempty"`
+	Away     []string     `json:"delisted,omitempty"`
+	Since    time.Time    `json:"delistedAt,omitzero"`
 }
 
 func (m modelMemory) equal(other modelMemory) bool {
+	if (m.Previous == nil) != (other.Previous == nil) || m.Previous != nil && !m.Previous.equal(*other.Previous) {
+		return false
+	}
 	return slices.Equal(m.Picks, other.Picks) && slices.Equal(m.Rules, other.Rules) &&
 		slices.Equal(m.Hand, other.Hand) && slices.Equal(m.Away, other.Away) && m.Since.Equal(other.Since)
 }
@@ -40,8 +46,15 @@ type modelMemories map[string]modelMemory
 func readModelMemories() (modelMemories, error) {
 	data, err := filememo.ReadNow("relayouter.model-memory", memoryPath(), func(raw []byte) (modelMemories, error) {
 		var entries modelMemories
-		err := json.Unmarshal(raw, &entries)
-		return entries, err
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&entries); err != nil {
+			return nil, err
+		}
+		if decoder.Decode(new(any)) != io.EOF {
+			return nil, errors.New("invalid model memory")
+		}
+		return entries, nil
 	})
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -94,9 +107,6 @@ func (d *providerModelDraft) withMemory(p *provider.Provider, adding bool, save 
 		before = st.memory
 	}
 	next := d.memory()
-	if !adding && before.equal(next) {
-		return save()
-	}
 	unlock, ok := filelock.Lock(memoryPath()+".lock", time.Second)
 	if !ok {
 		return core.ErrChanged
@@ -109,8 +119,23 @@ func (d *providerModelDraft) withMemory(p *provider.Provider, adding bool, save 
 	if !adding && !before.equal(mm.remembered(p)) {
 		return core.ErrChanged
 	}
-	if adding && mm.remembered(p).equal(next) {
+	if !adding {
+		// The preview or an API validation may have taken seconds. Check
+		// the stored options again under the same lock as other windows.
+		current, err := provider.Find(p.ID)
+		if err != nil {
+			return err
+		}
+		if !sameProviderForSave(current, p) {
+			return core.ErrChanged
+		}
+	}
+	if mm.remembered(p).equal(next) {
 		return save()
+	}
+	old, err := os.ReadFile(memoryPath())
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	write := func(m modelMemory) error {
 		updated := make(modelMemories, len(mm)+1)
@@ -134,10 +159,26 @@ func (d *providerModelDraft) withMemory(p *provider.Provider, adding bool, save 
 		return err
 	}
 	if err := save(); err != nil {
-		if restore := write(before); restore != nil {
+		var restore error
+		if old == nil {
+			restore = os.Remove(memoryPath())
+		} else {
+			restore = edit.WritePrivate(memoryPath(), old)
+		}
+		filememo.Look(memoryPath())
+		if restore != nil {
 			return errors.Join(err, restore)
 		}
 		return err
 	}
 	return nil
+}
+
+func sameProviderForSave(a, b *provider.Provider) bool {
+	left, err := json.Marshal(a)
+	if err != nil {
+		return false
+	}
+	right, err := json.Marshal(b)
+	return err == nil && bytes.Equal(left, right)
 }

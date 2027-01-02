@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"time"
 
+	"github.com/yetone/magpie/internal/filelock"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/steady"
 )
@@ -25,8 +27,16 @@ var modelHistory struct {
 	current *modelPreferences
 }
 
-func modelPreferencesPath() string {
+func ModelPreferencesPath() string {
 	return filepath.Join(settings.Dir(), "relayouter-model-picker.json")
+}
+
+// InvalidateModelPreferences drops the snapshot after a profile restore
+// or a migration that rewrites model references outside the picker.
+func InvalidateModelPreferences() {
+	modelHistory.Lock()
+	defer modelHistory.Unlock()
+	modelHistory.path, modelHistory.current = "", nil
 }
 
 func readModelPreferences(path string) (*modelPreferences, error) {
@@ -60,6 +70,14 @@ func editModelPreferences(path, key string, favorite bool) error {
 	if key == "" {
 		return nil
 	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	unlock, ok := filelock.Lock(path+".lock", time.Second)
+	if !ok {
+		return errors.New("模型收藏和最近使用记录正在更新，请稍后重试")
+	}
+	defer unlock()
 	modelHistory.Lock()
 	defer modelHistory.Unlock()
 	// Reread on edits, never replace an unreadable preferences file.
@@ -84,9 +102,6 @@ func editModelPreferences(path, key string, favorite bool) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
-	}
 	if err := steady.WriteFile(path, b, 0600); err != nil {
 		return err
 	}
@@ -97,5 +112,5 @@ func editModelPreferences(path, key string, favorite bool) error {
 // RememberModel is called after a successful write. Failing to save local
 // history must never report the agent change itself as failed.
 func RememberModel(key string) {
-	_ = editModelPreferences(modelPreferencesPath(), key, false)
+	_ = editModelPreferences(ModelPreferencesPath(), key, false)
 }

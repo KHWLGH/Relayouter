@@ -30,6 +30,7 @@ type AgentCatalog struct {
 type AgentInfo struct {
 	ID, Name, Icon string
 	Connected      bool
+	native, joined bool
 	Hidden         bool
 	path, listID   string
 	through        string
@@ -42,6 +43,10 @@ type AgentInfo struct {
 	Choices        map[string][]widgets.NamedValue
 	Options        map[string][]agent.Option
 	pickerNotes    []pickerNote
+	pickerGroups   []provider.UnservedGroup
+	restoreGroup   string
+	modelTiers     map[string]string
+	codexTier      string
 	providerNotes  [][]pickerNote
 	modelLoads     map[string]any
 	customFields   map[string]bool
@@ -96,6 +101,7 @@ func ReadAgents(ctx context.Context) (*AgentCatalog, error) {
 	}
 	shown, hidden := settings.Arrange(*current, detected, func(a *agent.Agent) string { return a.ID })
 	notes := make(map[string][]pickerNote)
+	groups := make(map[string][]provider.UnservedGroup)
 	var providerHintsByID []providerHints
 	if len(detected) > 0 {
 		providerHintsByID = readProviderHints(current)
@@ -107,6 +113,8 @@ func ReadAgents(ctx context.Context) (*AgentCatalog, error) {
 		}
 		info := AgentInfo{
 			ID: a.ID, Name: a.Name, Icon: a.Icon, path: a.Path, listID: a.ListsFor(), Connected: a.Wired(), Hidden: i >= len(shown),
+			native: a.Native != nil, joined: a.Joined != nil && a.Joined(),
+			modelTiers: current.ModelTiers, codexTier: current.CodexServiceTier,
 			noNames: a.NoNames, listsModels: a.ListsModels, modelLoads: loads,
 			Choices: map[string][]widgets.NamedValue{}, Options: map[string][]agent.Option{},
 		}
@@ -156,9 +164,11 @@ func ReadAgents(ctx context.Context) (*AgentCatalog, error) {
 		}
 		if info.listsModels || slices.ContainsFunc(info.Fields, func(f widgets.Item) bool { return f.ID == "model" }) {
 			if _, ok := notes[info.listID]; !ok {
-				notes[info.listID] = readPickerNotes(info.listID, current)
+				groups[info.listID] = provider.UnservedGroups(info.listID)
+				notes[info.listID] = readPickerNotes(info.listID, current, groups[info.listID])
 			}
 			info.pickerNotes = notes[info.listID]
+			info.pickerGroups = groups[info.listID]
 			barred := provider.BarredFor(info.listID)
 			for _, h := range providerHintsByID {
 				if !slices.Contains(barred, h.id) {
@@ -230,7 +240,9 @@ func (a AgentInfo) SaveChoice(field widgets.Item, value string) error {
 	if err := saveAgentChoice(live, a, field, value); err != nil {
 		return err
 	}
-	if option := a.selectedOption(widgets.Item{ID: field.ID, Note: value}); option != nil && a.ModelField(field) {
+	if a.restoreGroup != "" {
+		widgets.RememberModel(a.restoreGroup)
+	} else if option := a.selectedOption(widgets.Item{ID: field.ID, Note: value}); option != nil && a.ModelField(field) {
 		widgets.RememberModel(a.modelKey(*option))
 	}
 	return nil
@@ -241,7 +253,8 @@ func (a AgentInfo) liveAgent() (*agent.Agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	if live.ID != a.ID || live.Path != a.path || live.ListsFor() != a.listID || !live.Detected() {
+	if live.ID != a.ID || live.Path != a.path || live.ListsFor() != a.listID || !live.Detected() ||
+		a.joined != (live.Joined != nil && live.Joined()) || a.native != (live.Native != nil) {
 		return nil, core.ErrChanged
 	}
 	return live, nil
@@ -258,6 +271,9 @@ func saveAgentChoice(updated *agent.Agent, a AgentInfo, f widgets.Item, value st
 	}
 	if cur[f.ID] != f.Note {
 		return core.ErrChanged
+	}
+	if a.restoreGroup != "" {
+		return a.restoreAndPickGroup(f, value)
 	}
 	if value != "" && a.typedModel == value && a.customFields[f.ID] && acceptsTypedModel(*field) {
 		return pickTypedModel(updated, *field, value)
@@ -279,7 +295,7 @@ func saveAgentChoice(updated *agent.Agent, a AgentInfo, f widgets.Item, value st
 		if option.Ref != old.Ref || option.Direct != old.Direct || option.Via != old.Via {
 			return core.ErrChanged
 		}
-		return updated.Pick(f.ID, value)
+		return pickWithRecovery(updated, *field, option, cur)
 	}
 	return core.ErrChanged
 }

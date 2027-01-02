@@ -317,12 +317,13 @@ func (e modelEditor) chip(c *ui.Context, chip chipModel) {
 	}
 	menu := func(menu *ui.Menu) {
 		if menu.Item(i18n.T("测试此模型")).Disabled(e.busy || p.away[id] || p.noAPI[id]).Chosen() {
-			if e.creating == nil && e.draft.base.Allowed[id] {
+			if e.creating == nil && !e.pending() && e.draft.base.Allowed[id] {
 				e.testProviderModels(e.draft.base, []string{id})
 			} else {
 				e.testDraft(id)
 			}
 		}
+		e.probeMenu(menu, id)
 		if menu.Item(i18n.T("模型设置")).Disabled(e.busy || id == "*" || p.away[id]).Chosen() {
 			e.editModelPreferences(id)
 		}
@@ -330,13 +331,11 @@ func (e modelEditor) chip(c *ui.Context, chip chipModel) {
 			e.editModelKind(id)
 		}
 		if e.creating != nil {
+			e.draftOptionsMenu(menu, m)
 			if menu.Item(i18n.T("复制模型 ID")).Chosen() {
 				e.CopyText(id)
 			}
 		} else {
-			if e.pending() {
-				menu.Item(i18n.T("请先保存或取消模型修改")).Disabled(true)
-			}
 			e.providerModelMenu(menu, m)
 		}
 		if p.hand[id] || p.away[id] {

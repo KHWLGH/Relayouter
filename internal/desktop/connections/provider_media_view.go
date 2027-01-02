@@ -229,6 +229,13 @@ func (v *mediaSheet) chip(c *ui.Context, key mediaKey, chip mediaChip, kind stri
 		if menu.Item(i18n.T("复制模型 ID")).Chosen() {
 			v.editor.CopyText(key.id)
 		}
+		if e := v.editor; kind != gateway.KindDecision && e.creating == nil && e.Providers.Data != nil && !e.DisabledPages.Groups {
+			// A group editor saves immediately. Keep an unfinished media
+			// sheet or provider draft intact until the model is published.
+			menu.Submenu(i18n.T("添加到路由组"), func(groups *ui.Menu) {
+				e.modelGroupMenu(groups, e.info.ID+"/"+key.id)
+			}).Disabled(e.busy || e.pending() || v.sheet.Dirty() || !on)
+		}
 		if v.marksKinds && mediaOutput(kind) && menu.Item(i18n.T("模型用途")).Chosen() {
 			v.editor.kindSheet(key.id, v.currentKind(key.id), v.sheet, func(next string) error {
 				v.setKind(key.id, next)

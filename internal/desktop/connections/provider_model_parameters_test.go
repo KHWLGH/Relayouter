@@ -130,7 +130,7 @@ func TestProviderModelParametersMenu(t *testing.T) {
 	clickModelControl(t, tt, "模型操作 custom")
 	clickModelControl(t, tt, "模型参数")
 	clickModelControl(t, tt, "系统提示词")
-	if h.sheet == nil || h.sheet.Apply == nil || h.sheet.Title != "系统提示词" {
+	if h.sheet == nil || h.sheet.SubmitLocal == nil || h.sheet.Title != "系统提示词" {
 		t.Fatal("model row did not open the parameter editor")
 	}
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/i18n"
+	"github.com/yetone/magpie/relayouter/internal/modelbackup"
 )
 
 type backupPart struct {
@@ -86,6 +87,10 @@ func backupParts(b backup.Bundle, parts *backup.Parts) []backupPart {
 }
 
 func (d *Editor) backupImportSheet(name string, bundle backup.Bundle) *core.Sheet {
+	return d.modelBackupImportSheet(name, bundle, modelbackup.Records{})
+}
+
+func (d *Editor) modelBackupImportSheet(name string, bundle backup.Bundle, records modelbackup.Records) *core.Sheet {
 	accountsOff := settings.AccountDiscoveryOff()
 	parts := backup.Parts{KeepKeysHere: true}
 	rows := backupParts(bundle, &parts)
@@ -103,6 +108,9 @@ func (d *Editor) backupImportSheet(name string, bundle backup.Bundle) *core.Shee
 	return &core.Sheet{Title: "加密备份预览", Submit: "确认恢复所选内容", Body: func(c *ui.Context) {
 		widgets.KeyValue(c, "文件", name)
 		widgets.KeyValue(c, "创建时间", bundle.Created.Local().Format(time.DateTime))
+		if !records.Empty() {
+			widgets.Paragraph(c, "供应商备份含暂存的自选和规则。偏好设置可恢复离线模型列表、收藏和最近使用。")
+		}
 		if hasKeys {
 			widgets.Paragraph(c, "备份包含密钥，所选类别中的密钥可能覆盖本机值。")
 		}
@@ -155,7 +163,16 @@ func (d *Editor) backupImportSheet(name string, bundle backup.Bundle) *core.Shee
 				selected.Plugins = append(selected.Plugins, spec)
 			}
 		}
+		if !records.Empty() {
+			if _, err := modelbackup.Read(); err != nil {
+				return "", err
+			}
+		}
 		r, err := backup.Restore(b, selected)
+		if err == nil && !records.Empty() {
+			err = records.Restore(selected)
+			widgets.InvalidateModelPreferences()
+		}
 		return restoreReport(r, err, ""), nil
 	}, Success: d.showRestoreReport}
 }
@@ -184,6 +201,10 @@ func (p *backupPage) previewAuto(dir string, selected backup.AutoBackup) {
 		var file struct{ Bundle backup.Bundle }
 		if json.Unmarshal(data, &file) != nil {
 			return nil, errors.New("无法读取备份内容")
+		}
+		records, err := modelbackup.Snapshot(data)
+		if err != nil {
+			return nil, err
 		}
 		digest := sha256.Sum256(data)
 		rows := backupParts(file.Bundle, &backup.Parts{})
@@ -226,7 +247,8 @@ func (p *backupPage) previewAuto(dir string, selected backup.AutoBackup) {
 			if err := ctx.Err(); err != nil {
 				return "", err
 			}
-			r, before, err := backup.AutoRestore(selected.Name, "Relayouter")
+			r, before, err := modelbackup.AutoRestore(dir, selected.Name, "Relayouter", records)
+			widgets.InvalidateModelPreferences()
 			if err != nil && before.Name == "" {
 				return "", errors.New("无法校验快照或保存恢复前副本，请检查配置和目录权限")
 			}

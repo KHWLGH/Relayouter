@@ -46,9 +46,13 @@ If the Gemini SDK adds `/v1beta`, stop at the port. Interactions clients use `/v
 
 ## Manage the gateway model list
 
-**网关 → 模型列表** controls gateway model visibility across clients. Click a section heading to collapse or expand it. Hover over a model name to see its capabilities. Search by name, model ID, provider, or agent. A search for a member model or its provider also finds the routing groups it belongs to.
+In **网关 → 模型列表**, search by name, model ID, provider, or agent. A member model or its provider also matches the routing groups it belongs to. Click a section heading to collapse or expand it. Hover over a model name to see its capabilities.
 
-Use the switch next to a model to change its visibility. Under **批量** (Batch), hide matching models, hide only matching group members, or restore matches. Models in use are protected. Click a group name to edit its display settings.
+Copy one full ID from its row, or use the toolbar’s copy button to copy all matching IDs, including matches in collapsed sections. Each distinct ID appears on its own line. To check which models an app can use, [query the list with its key](#list-available-models).
+
+When several model types are available, filter them under **全部类型** (All types). Image, video, embedding, reranking, speech, and decision models are grouped by endpoint. Use the copy button beside a heading to copy the request path, such as `/v1/embeddings`. Manage these listings under **非聊天模型** (Non-chat models) on the provider.
+
+The switch beside a chat model controls its visibility across agents. Under **批量** (Batch), hide matching models, hide only matching group members, or restore matches. Models in use stay visible. Click a routing group’s name to edit it.
 
 ![Gateway list grouped by provider, showing full IDs, clients using each model, and global visibility switches](screenshots/gateway-models.png)
 
@@ -88,7 +92,7 @@ For apps that only read the default list, select the regular key under **网关 
 
 Under **网关状态 → 接入示例**, choose the protocol your app uses and a model you just listed. Click **复制示例** and run it in the same PowerShell window. Requests consume quota.
 
-For Ollama, send a message in the app. System One uses `/v1/systemone` for tasks such as classification and requires a decision model or group.
+For Ollama, send a message in the app. For classification and similar tasks, choose a decision model or group. The System One example under **接入示例** uses `/v1/systemone`. Apps that use OpenAI Decisions call `/v1/decisions`.
 
 | Result | What to check |
 | --- | --- |

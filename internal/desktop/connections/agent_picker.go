@@ -70,7 +70,7 @@ func readProviderHints(cfg *settings.Settings) []providerHints {
 
 // Build explanations on the catalog reader. CatalogFor's hidden slice also
 // contains entries barred by OnlyAgents; those must never become search hints.
-func readPickerNotes(id string, cfg *settings.Settings) []pickerNote {
+func readPickerNotes(id string, cfg *settings.Settings, groups []provider.UnservedGroup) []pickerNote {
 	var out []pickerNote
 	global, barred := provider.AgentsOff(), provider.KeptFrom(id)
 	_, hidden := provider.CatalogFor(id)
@@ -90,7 +90,7 @@ func readPickerNotes(id string, cfg *settings.Settings) []pickerNote {
 		}
 		out = append(out, pickerNote{entry.ID, entry.Shown(cfg), "仅通过路由组显示", "供应商"})
 	}
-	for _, g := range provider.UnservedGroups(id) {
+	for _, g := range groups {
 		if g.Why == "" || g.Pickable() || g.Why == provider.WhyGroupKept || g.Why == provider.WhyGroupAgentCant {
 			continue
 		}
@@ -197,13 +197,14 @@ func (a AgentInfo) modelOption(f widgets.Item, o agent.Option, i int, inline boo
 	if inline {
 		row.Label = i18n.T("使用模型") + " " + full
 	}
+	row.Reset = o.Value == "" || o.Value == provider.CodexSubagentLead
 	if o.Ref != "" && !agentGroup(&o) {
 		row.Same = o.Same
 		if o.Same {
 			row.Account = strings.TrimSuffix(o.Note, " · via magpie")
 		}
 		if o.FastFor != "" {
-			row.Tier = widgets.ModelTier{Agent: widgets.MagpieCaption(widgets.Fallback(a.Name, o.FastFor)), Scope: o.FastFor, Fast: o.Fast, Ultra: o.Ultra, UltraOK: o.UltraOK, Own: o.OwnFast, Extra: o.FastExtra}
+			row.Tier = a.modelTier(o)
 		}
 	}
 	switch {
@@ -216,6 +217,9 @@ func (a AgentInfo) modelOption(f widgets.Item, o agent.Option, i int, inline boo
 	case o.Direct != "" && !o.Via:
 		row.Group, row.GroupName = widgets.ModelDirect, i18n.T("直连")
 		row.Source = widgets.MagpieCaption(o.Direct) + " · " + row.GroupName
+		if o.Group != "" {
+			row.Group, row.GroupName = widgets.ModelDirect+"/"+o.Group, widgets.MagpieCaption(o.Group)
+		}
 	case o.Via:
 		row.Group, row.GroupName = widgets.Fallback(o.Group, "@via"), widgets.Fallback(o.Group, i18n.T("网关"))
 		row.Source = widgets.Fallback(o.Direct, o.Group) + " · " + i18n.T("网关")
@@ -223,11 +227,11 @@ func (a AgentInfo) modelOption(f widgets.Item, o agent.Option, i int, inline boo
 		row.Group, row.GroupName = widgets.ModelDirect, i18n.T("直连")
 		row.Source = widgets.Fallback(o.Group, widgets.MagpieCaption(a.Name)) + " · " + row.GroupName
 	}
-	switch row.Group {
-	case "": // reset and follow-the-lead actions
-	case widgets.ModelRoutes:
+	switch {
+	case row.Group == "": // reset and follow-the-lead actions
+	case row.Group == widgets.ModelRoutes:
 		row.Order = 1
-	case widgets.ModelDirect:
+	case strings.HasPrefix(row.Group, widgets.ModelDirect):
 		row.Order = 3
 	default:
 		row.Order = 2
@@ -263,7 +267,7 @@ func (a AgentInfo) modelOption(f widgets.Item, o agent.Option, i int, inline boo
 		info = append(info, o.Tag)
 	}
 	if o.FastFor != "" {
-		info = append(info, i18n.T("快速模式可能产生额外费用"))
+		info = append(info, a.speedCaption(o), i18n.T("快速模式可能产生额外费用"))
 	}
 	if n := a.loadText(o.Ref); n != "" {
 		info = append(info, i18n.T("模型负载")+" "+n)
@@ -317,19 +321,23 @@ func distinguishModels(rows []widgets.ModelOption) {
 // catalog changes is important for both open windows and stale-write checks.
 type AgentPicker struct {
 	widgets.ModelPicker
-	snapshot     *AgentCatalog
-	locale       string
-	revision     int64
-	hasPage      bool
-	listHidden   bool
-	missingQuery string
-	missingNote  pickerNote
+	snapshot                  *AgentCatalog
+	agentID, fieldID, current string
+	locale                    string
+	revision                  int64
+	hasPage                   bool
+	listHidden                bool
+	missingQuery              string
+	missingNote               pickerNote
+	offered                   map[string]bool
 }
 
 func (p *AgentPicker) BindAgent(catalog *AgentCatalog, a AgentInfo, f widgets.Item, inline bool, page *stats.Page) {
-	if p.snapshot == catalog && p.Rows != nil && p.locale == i18n.Lang() && p.hasPage == (page != nil) && (page == nil || page.Revision == p.revision) {
+	if p.snapshot == catalog && p.Rows != nil && p.agentID == a.ID && p.fieldID == f.ID && p.current == f.Note &&
+		p.locale == i18n.Lang() && p.hasPage == (page != nil) && (page == nil || page.Revision == p.revision) {
 		return
 	}
+	p.agentID, p.fieldID, p.current = a.ID, f.ID, f.Note
 	p.snapshot, p.locale, p.hasPage = catalog, i18n.Lang(), page != nil
 	p.missingQuery, p.missingNote = "", pickerNote{}
 	speeds := map[string]*stats.Metrics{}
@@ -343,11 +351,13 @@ func (p *AgentPicker) BindAgent(catalog *AgentCatalog, a AgentInfo, f widgets.It
 		}
 	}
 	options := a.Options[f.ID]
+	p.offered = make(map[string]bool, len(options))
 	// If hiding all gateway entries left only defaults and direct models,
 	// expose the list even before the user types an exact missing ID.
 	p.listHidden = f.ID == "model" && len(options) > 0 && slices.ContainsFunc(a.pickerNotes, func(n pickerNote) bool { return n.page == "模型列表" })
 	rows := make([]widgets.ModelOption, len(options))
 	for i, o := range options {
+		p.offered[o.Value] = true
 		if o.Ref != "" {
 			p.listHidden = false
 		}
@@ -368,8 +378,37 @@ func (p *AgentPicker) BindAgent(catalog *AgentCatalog, a AgentInfo, f widgets.It
 		}
 		rows[i] = row
 	}
+	for _, row := range a.missingGroups(f, inline) {
+		p.offered[row.Value] = true
+		rows = append(rows, row)
+	}
 	distinguishModels(rows)
 	p.Bind(rows, f.Note)
+}
+
+// TypedAction remains a separate, explicit action even with fuzzy matches.
+// A hidden or removed model ID cannot be smuggled back in as a custom value.
+func (p *AgentPicker) TypedAction(a AgentInfo, f widgets.Item, typed func(AgentInfo, agent.Option)) func(string) func() {
+	if !a.customFields[f.ID] {
+		return nil
+	}
+	return func(q string) func() {
+		if !validTypedModel(q) || p.offered[q] {
+			return nil
+		}
+		if p.missingQuery != q {
+			p.missingQuery = q
+			p.missingNote, _ = a.missingModel(strings.Fields(strings.ToLower(q)))
+		}
+		if p.missingNote.ref == q {
+			return nil
+		}
+		return func() {
+			p.Open = false
+			a.typedModel = q
+			typed(a, agent.Option{Value: q})
+		}
+	}
 }
 
 func (p *AgentPicker) ModelListShortcut(open func(page, ref string)) func() {
@@ -426,9 +465,15 @@ func (d *Manager) modelView(p *AgentPicker, a AgentInfo, f widgets.Item, inline 
 		option := a.Options[f.ID][i]
 		d.Host.Change("已更新模型加速", func() error { return a.SaveModelTier(f, option, tier) })
 	}
+	choose := func(next AgentInfo, opt agent.Option) {
+		if !v.Blocked && d.Agents.Data == catalog {
+			d.applyChoice(next, f, opt.Value)
+		}
+	}
+	v.Typed = p.TypedAction(a, f, choose)
 	v.Choose = func(i int) {
-		if !v.Blocked && d.Agents.Data == catalog && i < len(p.Rows) && p.Rows[i].Value != f.Note {
-			d.applyChoice(a, f, p.Rows[i].Value)
+		if next, opt, ok := p.Choice(a, f, i); ok {
+			choose(next, opt)
 		}
 	}
 	v.Empty = func(c *ui.Context, q string) {

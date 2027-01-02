@@ -9,7 +9,45 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
+
+func (a AgentInfo) modelTier(o agent.Option) widgets.ModelTier {
+	return widgets.ModelTier{Agent: widgets.MagpieCaption(widgets.Fallback(a.Name, o.FastFor)), Scope: o.FastFor,
+		Fast: o.Fast, Ultra: o.Ultra, UltraOK: o.UltraOK, Own: o.OwnFast, Extra: o.FastExtra}
+}
+
+// Match Magpie's speedNow. Removing an Agent override can leave the model
+// accelerated by its own preference or Codex's service tier.
+func (a AgentInfo) speedCaption(o agent.Option) string {
+	tier, source := "", ""
+	if o.Fast {
+		tier, source = "priority", "Agent 设置"
+		if o.Ultra {
+			tier = "ultrafast"
+		}
+	} else if own := a.modelTiers[o.Ref]; own == "priority" || own == "ultrafast" {
+		tier, source = own, "模型设置"
+	}
+	if a.listID == "codex" {
+		switch {
+		case a.codexTier == "ultrafast" && o.UltraOK && tier != "ultrafast":
+			tier, source = "ultrafast", "Codex 服务等级"
+		case tier == "" && (a.codexTier == "priority" || a.codexTier == "ultrafast"):
+			tier, source = "priority", "Codex 服务等级"
+		case tier == "" && a.codexTier == "":
+			return i18n.T("跟随 Codex 请求")
+		}
+	}
+	if tier == "" {
+		return i18n.T("常规速度")
+	}
+	label := "快速"
+	if tier == "ultrafast" {
+		label = "极速"
+	}
+	return i18n.T(label) + " · " + i18n.T(source)
+}
 
 // SaveModelTier changes just this Agent's gateway preference. The option may
 // belong to a different model than the one currently selected for the field.

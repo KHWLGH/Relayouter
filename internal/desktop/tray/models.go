@@ -25,10 +25,19 @@ type Switcher struct {
 	cursor           int
 	list             ui.ListState
 	picker           connections.AgentPicker
+	warning          *choiceWarning
 	source           *connections.AgentCatalog
 	visible          []int
 	message          string
 	until            time.Time
+}
+
+type choiceWarning struct {
+	source *connections.AgentCatalog
+	a      connections.AgentInfo
+	field  widgets.Item
+	choice agent.Option
+	text   string
 }
 
 func (s *Switcher) Open() bool { return s.all || s.agentID != "" }
@@ -333,6 +342,10 @@ type SaveTier func(connections.AgentInfo, widgets.Item, agent.Option, string)
 
 func (s *Switcher) Navigate(c *ui.Context) {
 	if s.Open() && c.Shortcut(0, ui.KeyEscape) {
+		if s.warning != nil {
+			s.warning, s.picker.Focus = nil, true
+			return
+		}
 		if !s.picker.CancelTier() {
 			s.back()
 		}
@@ -381,7 +394,27 @@ func (s *Switcher) ViewWithModels(c *ui.Context, catalog *connections.AgentCatal
 	widgets.Rule(c)
 	s.fields(c, a, field)
 	if a.ModelField(field) {
+		if request := s.warning; request != nil {
+			if request.source != catalog || request.a.ID != a.ID || request.field.ID != field.ID {
+				s.warning, s.picker.Focus = nil, true
+			} else {
+				s.confirmChoice(c, request, blocked, save)
+				return
+			}
+		}
 		s.picker.BindAgent(catalog, a, field, false, page)
+		choose := func(next connections.AgentInfo, option agent.Option) {
+			if blocked != "" || s.agentID != a.ID || s.fieldID != field.ID {
+				return
+			}
+			if option.Value == field.Note {
+				s.back()
+			} else if text := next.ChoiceWarning(field, option.Value); text != "" {
+				s.warning = &choiceWarning{catalog, next, field, option, text}
+			} else {
+				save(next, field, option)
+			}
+		}
 		var saveTier func(int, string)
 		if changeTier != nil {
 			saveTier = func(i int, tier string) {
@@ -396,18 +429,14 @@ func (s *Switcher) ViewWithModels(c *ui.Context, catalog *connections.AgentCatal
 			SearchName: "查找 Agent 模型", EscReturns: true,
 			ManageList: s.picker.ModelListShortcut(help),
 			SaveTier:   saveTier,
+			Typed:      s.picker.TypedAction(a, field, choose),
 			Choose: func(i int) {
-				if blocked != "" || i >= len(options) {
-					return
+				if next, opt, ok := s.picker.Choice(a, field, i); ok {
+					choose(next, opt)
 				}
-				if options[i].Value == field.Note {
-					s.back()
-					return
-				}
-				save(a, field, options[i])
 			},
 			Empty: func(c *ui.Context, query string) {
-				s.picker.EmptyModelView(c, a, field, query, blocked != "", help, func(next connections.AgentInfo, option agent.Option) { save(next, field, option) })
+				s.picker.EmptyModelView(c, a, field, query, blocked != "", help, choose)
 			},
 		})
 		s.visible = s.picker.Visible
@@ -462,6 +491,23 @@ func (s *Switcher) ViewWithModels(c *ui.Context, catalog *connections.AgentCatal
 		}).PaddingRight(widgets.ScrollGutter).Height(float32(min(8, len(options))) * 36).FillWidth()
 	}
 	s.footer(c, blocked, a, field)
+}
+
+func (s *Switcher) confirmChoice(c *ui.Context, request *choiceWarning, blocked string, save SaveChoice) {
+	ui.Column(c.Key("tray-confirm-choice")).FillWidth().Padding(6).Gap(8).Children(func() {
+		widgets.Heading(c, "确认切换模型")
+		widgets.RawParagraph(c, request.text)
+		widgets.Row(c, 38).Gap(6).Children(func() {
+			ui.Spacer(c)
+			widgets.Button(c, "取消", false, func() { s.warning, s.picker.Focus = nil, true })
+			widgets.Button(c, "切换模型", true, func() {
+				if blocked == "" && s.warning == request {
+					s.warning = nil
+					save(request.a, request.field, request.choice)
+				}
+			}).Disabled(blocked != "")
+		})
+	})
 }
 
 func (s *Switcher) footer(c *ui.Context, blocked string, a connections.AgentInfo, field widgets.Item) {

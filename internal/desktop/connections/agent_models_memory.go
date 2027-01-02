@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"time"
 
@@ -27,6 +28,13 @@ type offlineModels struct {
 func offlineModelsFile() string { return filepath.Join(settings.Dir(), "relayouter-agent-lists.json") }
 
 func (l *agentModelList) saveList(ctx context.Context, next provider.ModelList, apply func(provider.ModelList) error) error {
+	cfg, err := settings.RefChecked()
+	if err != nil {
+		return err
+	}
+	if !reflect.DeepEqual(l.agentListSnapshot, agentListAt(cfg, l.id)) {
+		return core.ErrChanged
+	}
 	if next.Only == l.original.Only {
 		return apply(next)
 	}
@@ -39,10 +47,6 @@ func (l *agentModelList) saveList(ctx context.Context, next provider.ModelList, 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if !provider.ModelListsHeld(map[string]provider.ModelList{l.id: l.original}) {
-		return core.ErrChanged
-	}
-
 	records := map[string]offlineModels{}
 	before, err := os.ReadFile(path)
 	if err == nil {
@@ -77,7 +81,7 @@ func (l *agentModelList) saveList(ctx context.Context, next provider.ModelList, 
 		next.Picked = append(next.Picked, keep.Picked...)
 	} else {
 		keep.Picked = missing(l.original.Picked)
-		keep.Hidden = missing(prev.Hidden)
+		keep.Hidden = missing(slices.Concat(prev.Hidden, l.dormantHidden))
 		next.Hidden = append(next.Hidden, keep.Hidden...)
 	}
 	if slices.Equal(prev.Hidden, keep.Hidden) && slices.Equal(prev.Picked, keep.Picked) {

@@ -20,6 +20,8 @@ import (
 // The provider catalog is a read-only UI projection. Keep credentials and
 // private endpoints out of it, including during a fetch on the add form.
 type modelState struct {
+	target       endpointDigest
+	tests        modelProbeOptions
 	memory       modelMemory
 	stored       modelMemory
 	memoryErr    error
@@ -49,6 +51,10 @@ func (p *ProviderInfo) attachModelState(s *provider.Provider, cfg *settings.Sett
 		available: make([]string, 0, len(available)),
 		free:      make(map[string]bool),
 	}
+	if s.Account == nil {
+		st.target = modelTargetDigest(s)
+	}
+	st.tests = modelProbeOptionsFor(s, available)
 	st.memory, st.memoryErr = readModelMemory(s)
 	p.modelState = st
 	if s.ID != "" {
@@ -130,7 +136,7 @@ func (p ProviderInfo) sameModelState(other ProviderInfo) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return p.media.sameBase(other.media) && p.listing == other.listing && a.stored.equal(b.stored) &&
+	return a.target == b.target && p.media.sameBase(other.media) && p.listing == other.listing && a.stored.equal(b.stored) &&
 		a.memory.equal(b.memory) && slices.Equal(a.auto, b.auto) &&
 		slices.Equal(a.from, b.from) && maps.Equal(a.originals, b.originals) && maps.Equal(a.vendor, b.vendor)
 }
@@ -146,6 +152,7 @@ type providerModelDraft struct {
 	fetched        []catalog.Model
 	newTarget      endpointDigest
 	included       map[string]bool
+	excluded       map[string]bool // user exclusions survive a second preview
 }
 
 func newProviderModelDraft(p ProviderInfo) *providerModelDraft {
@@ -158,6 +165,7 @@ func newProviderModelDraft(p ProviderInfo) *providerModelDraft {
 		if p.Mode == "selected" || len(s.stored.Picks)+len(s.stored.Rules) > 0 || len(s.stored.Away) > 0 {
 			d.selection = s.stored
 			d.selection.Picks = p.picks
+			d.selection.Previous = s.memory.Previous
 		}
 	} else {
 		d.selection.Picks, d.selection.Rules = p.picks, p.patterns
@@ -192,6 +200,8 @@ func newProviderModelDraft(p ProviderInfo) *providerModelDraft {
 
 func (d *providerModelDraft) clone() *providerModelDraft {
 	next := *d
+	next.excluded = maps.Clone(d.excluded)
+	next.included = maps.Clone(d.included)
 	next.view.preferences = maps.Clone(d.view.preferences)
 	next.view.media = d.view.media.clone()
 	return &next
@@ -367,8 +377,50 @@ func (d *providerModelDraft) toggle(ids []string, on bool) {
 	if !changed {
 		return
 	}
+	d.trackPicks(sel.Picks)
 	d.selection = sel
 	d.selected()
+}
+
+func (d *providerModelDraft) trackPicks(next []string) {
+	if d.fetched == nil {
+		return
+	}
+	was, now := modelIDSet(d.selection.Picks), modelIDSet(next)
+	if d.excluded == nil {
+		d.excluded = map[string]bool{}
+	}
+	for id := range was {
+		if !now[id] {
+			d.excluded[id] = true
+			delete(d.included, id)
+		}
+	}
+	for id := range now {
+		if !was[id] {
+			delete(d.excluded, id)
+		}
+	}
+}
+
+func (d *providerModelDraft) restorePrevious() {
+	if prev := d.selection.Previous; prev != nil {
+		current := d.selection
+		current.Previous = nil
+		// Rotate through earlier sets without modifying a shared snapshot.
+		// This also lets the user come back to the current set.
+		head := *prev
+		tail := &head
+		for tail.Previous != nil {
+			copy := *tail.Previous
+			tail.Previous = &copy
+			tail = &copy
+		}
+		tail.Previous = &current
+		d.selection = head
+		d.included, d.excluded = nil, nil
+		d.selected()
+	}
 }
 
 func (d *providerModelDraft) selected() {
@@ -384,8 +436,16 @@ func (d *providerModelDraft) add(ids []string) error {
 		return errors.New("请填写模型 ID")
 	}
 	picks := slices.Clone(d.selection.Picks)
-	if d.view.Mode != "selected" && len(picks)+len(d.selection.Rules)+len(d.selection.Away) == 0 {
-		picks = modelIDs(d.view.Models)
+	fromDefaults := d.view.Mode != "selected"
+	if fromDefaults {
+		// A typed ID appends to the current offer. Park the old custom
+		// list separately so adding it cannot re-enable hidden models.
+		picks = nil
+		for _, m := range d.view.Models {
+			if !d.view.accountAdded[m.ID] {
+				picks = append(picks, m.ID)
+			}
+		}
 	}
 	before := len(picks)
 	seen := modelIDSet(picks)
@@ -406,7 +466,18 @@ func (d *providerModelDraft) add(ids []string) error {
 	if len(picks) == before && len(retyped) == 0 {
 		return errors.New("所填模型均已选择")
 	}
+	old := d.selection
+	if fromDefaults {
+		d.selection.Rules = nil
+		d.selection.Away = nil
+		d.selection.Since = time.Time{}
+		if len(old.Picks)+len(old.Rules)+len(old.Away) > 0 {
+			prev := old
+			d.selection.Previous = &prev
+		}
+	}
 	if err := d.replace(picks, d.selection.Rules); err != nil {
+		d.selection = old
 		return err
 	}
 	if len(retyped) > 0 {
@@ -438,6 +509,7 @@ func (d *providerModelDraft) replace(ids, patterns []string) error {
 		}
 	}
 	d.selection.Hand = slices.Sorted(maps.Keys(hand))
+	d.trackPicks(ids)
 	d.selection.Picks, d.selection.Rules = ids, clean
 	chosen := modelIDSet(ids)
 	d.selection.Away = slices.DeleteFunc(slices.Clone(d.selection.Away), func(id string) bool { return chosen[id] })
@@ -449,6 +521,7 @@ func (d *providerModelDraft) remove(id string) {
 	without := func(ids []string) []string {
 		return slices.DeleteFunc(slices.Clone(ids), func(m string) bool { return m == id })
 	}
+	d.trackPicks(without(d.selection.Picks))
 	d.selection.Picks = without(d.selection.Picks)
 	d.selection.Hand = without(d.selection.Hand)
 	d.selection.Away = without(d.selection.Away)
@@ -464,6 +537,9 @@ func (d *providerModelDraft) applyNew(p *provider.Provider) error {
 		return core.ErrChanged
 	}
 	if err := d.checkPreferenceTargets(p); err != nil {
+		return err
+	}
+	if _, err := d.applyWindows(p); err != nil {
 		return err
 	}
 	return d.apply(p)

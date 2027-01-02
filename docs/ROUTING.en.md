@@ -6,7 +6,16 @@ Assign a model or a routing group to each client. Changes to a group’s members
 
 ## Switch models from the tray
 
-By default, left-clicking the tray icon opens the quick panel. Select a client, then press `Ctrl+F` under **主模型** (Main model) to search by name, ID, provider, or group. Separate keywords with spaces. Use the arrow keys and press `Enter` to apply. Some clients load changes on restart or when you start a new conversation.
+By default, left-clicking the tray icon opens the quick panel with up to three clients. Click **全部** (All) or press `Ctrl+K` for the full list. In the main window, press `Ctrl+K` and search for **切换模型** (Switch models). Reorder or hide clients in **Agents → 排序与显示**.
+
+Select a client, then press `Ctrl+F` under **主模型** (Main model) to search by name, ID, provider, or group. Separate keywords with spaces. **Agents → 快捷切换** uses the same picker. Wide windows show it on the right.
+
+| Model picker action | Shortcut |
+| --- | --- |
+| Move up or down, wrapping at either end | `↑`, `↓` or `Ctrl+P`, `Ctrl+N` |
+| Move by page or jump to the first or last row | `Page Up`, `Page Down` or `Home`, `End` |
+| Choose the highlighted entry or expand a collapsed row | `Enter` |
+| Cancel a confirmation or go back in the tray | `Esc` |
 
 Exact names and IDs appear first. Typing `gpt63` also finds IDs containing `gpt-6.3`. An alias and its dated version from the same source may share one entry. Search for the full ID to find a specific version.
 
@@ -14,27 +23,29 @@ Exact names and IDs appear first. Typing `gpt63` also finds IDs containing `gpt-
 
 The source below each model name distinguishes identical names. The checked DeepSeek Flash entry uses the gateway. The **直连** (Direct) entry connects to the provider directly. Click the star to save a favorite. Use the left rail to browse favorites, recent models, direct connections, providers, or routing groups. **最近使用** keeps up to 20 models you successfully switched to.
 
-**Agents → 快捷切换** uses the same picker. Wide windows show the main model list on the right. Gateway options using the client’s signed-in account may appear under **同一账号的网关模型**. Expand the row or search for a model directly. If a search has no results, follow the hints to check the provider, gateway, or client model list.
+Gateway options using the client’s signed-in account may appear under **同一账号的网关模型**. Expand the row or search directly. If a search has no results, follow the hints to check the provider, gateway, or client model list. You can confirm a switch to restore a group hidden from this client. If a group is off or has no available members, resolve that under **路由组** first.
 
-The lightning button appears beside gateway models that support faster service. Extra charges may apply. Read the confirmation before enabling **快速** (Fast) or **极速** (Ultra). This setting applies only to that model in the current client and leaves the main model selection unchanged.
+Choosing a gateway model can connect the client automatically. A default model, direct connection, or manually entered ID may disconnect it. Review the confirmation before switching. To restore the client’s original settings, cancel and choose **断开接入** (Disconnect). For fields that accept custom IDs, click **使用输入的模型 ID** to use what you typed. `Enter` acts on the highlighted row.
 
-Reasoning effort options depend on the selected model. Drag the **推理强度** slider and release it to save, or use the arrow keys to move one step at a time. Model and reasoning changes appear immediately. If the write fails, the panel returns to the saved configuration. Check **最近请求** to see which source handled the latest request.
+Extra charges may apply for faster service. Use the lightning button beside a gateway model to enable **快速** (Fast) or **极速** (Ultra) for this client without changing its main model. When you clear this preference, the model’s own setting or the Codex service tier may still apply.
 
-The tray home screen lists up to three clients. Click **全部** (All) or press `Ctrl+K` in the tray panel for the full list. In the main window, press `Ctrl+K` and search for **切换模型** (Switch models). Reorder or hide clients in **Agents → 排序与显示**.
+Reasoning effort options depend on the model. Drag the **推理强度** slider and release it to save. Use the arrows for single steps or `Home` and `End` to jump to either end. Some clients load changes on restart or when you start a new conversation. Check **最近请求** to see which source handled the latest request.
+
+The panel shows your selection immediately. Relayouter rechecks the client configuration and available choices before saving and reloads the actual settings if the write fails. If the switch fails after automatic connection and the configuration has changed again, Relayouter keeps the connection and prompts you to check it. Press `Ctrl+R` in the tray to rescan clients.
 
 ### Customize the model list
 
 In **Agents**, select a client and open **模型列表**. Group entries by provider or model vendor and check the models and groups to display. In narrow windows, use **…** to change the grouping. The checkbox next to a group controls its members. In **已显示** (Visible), unchecked rows stay in view temporarily so you can undo the change.
 
-During a search, **全部隐藏** (Hide all) and **全部显示** (Show all) affect only matches. Click again within five seconds to confirm. Models in use are protected. Clear the search and switch to **排序** to drag visible models into order, or focus a row and press `Alt+↑` or `Alt+↓`.
+During a search, **全部隐藏** (Hide all) and **全部显示** (Show all) affect only matches. Click again within five seconds to confirm. Check a model marked **未列出** (Unlisted) to include it in this client’s list. Models in use are protected. Clear the search and switch to **排序** to drag visible models into order, or focus a row and press `Alt+↑` or `Alt+↓`.
 
-Changes save automatically and update the tray picker and the client’s `/v1/models` response. Configuration directories and WSL instances of the same client share this list.
+Changes save automatically and update the tray picker and the client’s `/v1/models` response. Configuration directories and WSL instances of the same client share this list. Switching selection modes preserves choices for temporarily offline models. If another window changed the list, refresh and try again.
 
 Turn on **只显示我勾选的模型** (Show only my selections) to require an explicit choice for new models. To include models you subsequently select by hand at the provider, turn on **自动加入在供应商中勾选的模型**. In narrower windows, look under **…** in the upper right.
 
 ![Codex model list grouped by provider, with labels for models in use and models hidden globally](screenshots/agent-model-list.png)
 
-Click **全局隐藏** beside a model to open the [gateway model list](GATEWAY.en.md#manage-the-gateway-model-list). Restoring global visibility preserves each client’s own hidden models.
+Click **全局隐藏** beside a model to open the [gateway model list](GATEWAY.en.md#manage-the-gateway-model-list). Restoring global visibility preserves each client’s own hidden models. When a provider hides grouped models, a member can still appear separately for a client that cannot see the corresponding group.
 
 Existing conversations can still request a hidden model by ID. To restrict access, use **可用 Agent** on the provider or [gateway key permissions](GATEWAY.en.md#restrict-access).
 
@@ -46,7 +57,7 @@ Existing conversations can still request a hidden model by ID. To restrict acces
 
 Under **设置 → 模型与路由**, search by name, provider, or model ID to find models for each task. **视觉模型** (Vision model) describes images when the main model cannot read them. **图像生成模型** (Image generation model) creates images. Codex’s built-in drawing tool has a separate model selection under **Agents → Codex → 高级设置**.
 
-If the provider omits a model’s capabilities, open **… → 协议与能力** on an enabled model to set **图片输入** (Image input). For providers that support manual overrides, **模型用途** (Model purpose) lets you specify image generation, video generation, text to speech, or speech to text. Check that the upstream service supports the corresponding API. Choose **自动识别** to clear the override.
+On a provider model, open **… → 协议与能力** to set **图片输入** (Image input) and choose which **推理等级** (Reasoning levels) clients see. To add levels the provider supports, open **模型设置 → 补充模型能力**. If **模型用途** (Model purpose) is available, check that the provider supports the API before choosing image generation, video generation, text to speech, or speech to text. Choose **自动识别** to clear the override. Click **应用到草稿** and then **保存** under **可用模型**.
 
 ### Configure web search
 
@@ -144,7 +155,7 @@ Limit a rule by client (**仅限 Agent**), time (**限定时段**), or project (
 
 You can also expand **条件路由** in **编辑路由组** to add or adjust rules. **应用到草稿** returns to the editor. Click **保存** to apply the rules and member changes together. Intent conditions require a classifier. Classification sends message content to the selected model and may incur charges.
 
-Under **条件路由**, enable **由分类模型按轮选择推理强度** to let the classifier choose reasoning effort per turn. For direct model requests, use **协议与能力 → 按轮选择推理强度** on that model. When the client requests reasoning, the decision model receives conversation content and the original model answers. If the decision fails, the client’s settings apply.
+Choosing reasoning effort per turn sends conversation content to the decision model and may incur extra charges. For a group, enable **由分类模型按轮选择推理强度** under **条件路由**. For requests to an individual model, open **协议与能力 → 按轮选择推理强度**, select a decision model or group, apply the change to the draft, and save. When the client requests reasoning, the original model still answers. If the decision fails, the client’s settings apply. To stop decision requests for that model, choose **恢复跟随客户端** and save.
 
 ## Set fallback models
 
