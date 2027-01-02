@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/access"
@@ -67,9 +68,17 @@ func (d *Manager) agentSetting(c *ui.Context, a AgentInfo, field agentSetting) {
 			widgets.Tip(c, widgets.Flex(widgets.Label(c, field.value, 13, widgets.Ink)), field.value)
 			return
 		}
-		widgets.Flex(d.agentSelect(c, field.name, field.value, field.options, field.model, func(next string) {
+		choose := func(next string) {
 			d.Host.Change("已更新 "+a.Name+" 的"+field.name, func() error { return field.write(next) })
-		})).Disabled(d.Saving || d.Agents.Busy)
+		}
+		if field.model != nil || slices.ContainsFunc(field.options, func(o widgets.NamedValue) bool {
+			return provider.IsGroupRef(o.Value) || strings.Contains(o.Value, "/") && strings.Contains(field.name, "模型")
+		}) {
+			title := widgets.Fallback(widgets.NameOf(field.options, field.value), "默认")
+			widgets.Flex(widgets.PickModel(c, field.name, "model", title, field.value, field.options, choose)).Disabled(d.Saving || d.Agents.Busy)
+		} else {
+			widgets.Flex(d.agentSelect(c, field.name, field.value, field.options, field.model, choose)).Disabled(d.Saving || d.Agents.Busy)
+		}
 	})
 	if field.hint != "" {
 		providerHint(c, field.hint)
@@ -91,7 +100,7 @@ func (d *Manager) agentSpeed(c *ui.Context, a AgentInfo) {
 	} else if o.Fast {
 		current = "priority"
 	}
-	d.agentSetting(c, a, agentSetting{name: "主模型加速", value: current, options: speeds, write: func(next string) error {
+	d.agentSetting(c, a, agentSetting{name: "主模型加速", value: current, options: speeds, hint: "快速模式可能产生额外费用", write: func(next string) error {
 		live, err := a.checkedConnection()
 		if err != nil {
 			return err
@@ -205,11 +214,6 @@ func (a AgentInfo) readAdvanced(ctx context.Context) (*[]agentSetting, error) {
 		modes := append([]widgets.NamedValue{{Name: "跟随全局（" + current + "）"}}, widgets.ModelNameFormats...)
 		rows = append(rows, agentPreference("模型名称格式", modes, func() string { return provider.AgentSuffix(kind) },
 			func(v string) error { return provider.SetAgentSuffix(kind, v) }))
-	}
-	if provider.OwnModelsLeftOut(kind) || live.OwnModels(live.Values()) {
-		rows = append(rows, agentPreference("显示自带模型", agentOnOff,
-			func() string { return strconv.FormatBool(!provider.OwnModelsLeftOut(kind)) },
-			func(v string) error { return provider.SetOwnModelsHidden(kind, v == "false") }))
 	}
 	if m := a.maintenance(); m.task != nil {
 		rows = append(rows, m.setting(a))

@@ -40,8 +40,8 @@ func orderedFallbacks(c *ui.Context, title, primary string, more *[]string, choi
 	}
 	widgets.Row(c, 48).Gap(12).Children(func() {
 		widgets.Heading(c, title)
-		widgets.Flex(widgets.PickValue(c, "添加"+title, "plus", "按顺序尝试，点击添加", "", options, func(id string) {
-			*more = append(slices.Clone(*more), id)
+		widgets.Flex(widgets.PickModels(c, "添加"+title, "plus", "按顺序尝试，点击添加", options, func(ids []string) {
+			*more = append(slices.Clone(*more), ids...)
 		})).Disabled(len(options) == 0)
 	})
 	previous, number := -1, 0

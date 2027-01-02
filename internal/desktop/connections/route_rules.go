@@ -239,7 +239,7 @@ func ruleSheet(g provider.Group, members []string, index int, stage func([]provi
 			ui.Spacer(c)
 			widgets.Label(c, "满足所有条件时生效", 13, widgets.Body)
 		})
-		widgets.SelectValue(c, "使用成员", rule.Use, choices, func(id string) {
+		widgets.PickModel(c, "使用成员", "model", rule.Use, rule.Use, choices, func(id string) {
 			// Deduplicate only on the submitted copy. Changing the primary
 			// and then changing it back must restore its exact backup order.
 			rule.Use = id

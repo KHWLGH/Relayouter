@@ -263,7 +263,9 @@ func (d *desktop) trayView(c *ui.Context) {
 				})
 			}
 			if d.trayModels.Open() && d.Agents.Data != nil {
-				d.trayModels.View(c, d.Agents.Data, d.switchBlocked(), d.switchAgent, manage)
+				d.trayModels.ViewWithModels(c, d.Agents.Data, d.switchBlocked(), d.switchAgent, manage, d.trayToday.Data, func(page, ref string) {
+					d.fromTray(func() { d.OpenModelNote(agentID, page, ref) })()
+				})
 				return
 			}
 			widgets.Row(c, 40).Gap(6).Children(func() {

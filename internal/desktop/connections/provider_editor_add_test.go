@@ -16,6 +16,14 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/testenv"
 )
 
+func stageProviderModels(t *testing.T, v *providerEditor, ids ...string) {
+	t.Helper()
+	v.modelPanel = &providerModelPanel{draft: newProviderModelDraft(ProviderInfo{ID: v.id})}
+	if err := v.modelPanel.draft.add(ids); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestProviderOptionsAddPartialResults(t *testing.T) {
 	testenv.IsolateAccounts(t)
 	var calls atomic.Int32
@@ -47,7 +55,8 @@ func TestProviderOptionsAddPartialResults(t *testing.T) {
 	v := newProviderEditor(&provider.Provider{})
 	v.adding, v.name, v.id = true, p.Name, p.ID
 	v.field("chat").text = p.Chat + "/chat/completions"
-	v.modelIDs, v.key = "manual-model", "synthetic-good, synthetic-bad"
+	v.key = "synthetic-good, synthetic-bad"
+	stageProviderModels(t, v, "manual-model")
 	id, notice, err := v.addProvider(t.Context())
 	if err != nil || id == p.ID || !strings.Contains(notice, "读取 1 个模型") || !strings.Contains(notice, "1/2 把密钥未读") ||
 		strings.Contains(notice, "synthetic") || calls.Load() != 2 {
@@ -63,7 +72,7 @@ func TestProviderOptionsAddPartialResults(t *testing.T) {
 		!slices.Equal(picks["static-agent"], []string{"old/kept"}) || picks["other-agent"] != nil {
 		t.Fatal("explicit models were not joined to precisely the opted-in agent")
 	}
-	v.key, v.modelIDs = "synthetic-bad-1,synthetic-bad-2", ""
+	v.key, v.modelPanel = "synthetic-bad-1,synthetic-bad-2", nil
 	id, notice, err = v.addProvider(t.Context())
 	if err != nil || !strings.Contains(notice, "2/2 把密钥未读") || !strings.Contains(notice, "重新拉取") ||
 		strings.Contains(notice, "synthetic") || len(savedProviderOptions(t, id).Keys) != 1 {

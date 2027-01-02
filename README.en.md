@@ -63,7 +63,7 @@ Relayouter supports Windows x64 and ARM64. The interface can follow your system 
 
 Run `*-setup.exe` to install the app, or extract `*-portable.zip` and open `Relayouter.exe`.
 
-In **供应商** (Providers), add an API key, sign in to a subscription, or connect a local model server. Enable a model and select it for your client in **Agents**. The [quick start](docs/USAGE.en.md) shows how to connect and verify your first request.
+In **供应商** (Providers), add an API key, sign in to a subscription, or connect a local model server. Save the models you want to offer, then choose a main model for each client in **Agents → 快捷切换** (Quick switch). The [quick start](docs/USAGE.en.md) shows how to connect and verify your first request.
 
 Apps and scripts that accept a custom API URL can also [connect to the gateway manually](docs/GATEWAY.en.md).
 

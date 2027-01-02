@@ -178,6 +178,10 @@ func TestStorageImport(t *testing.T) {
 	source := s.Dir(Shared)
 	const config = `{"updateHook":"legacy","otel":{"enabled":true},"noUsageStats":false,"custom":123}`
 	put(t, source, "settings.json", config)
+	modelFiles := []string{"relayouter-agent-lists.json", "relayouter-models.json", "relayouter-model-picker.json"}
+	for _, name := range modelFiles {
+		put(t, source, name, `{"sample":{}}`)
+	}
 	put(t, source, "providers.json", `{"providers":[{"name":"example"}]}`)
 	put(t, source, "icons/vendor.png", "asset")
 	put(t, source, "library/skills/a/SKILL.md", "sample")
@@ -195,7 +199,7 @@ func TestStorageImport(t *testing.T) {
 		t.Fatal(err)
 	}
 	n, _ := p.Total()
-	if n != 6 || p.Skipped != 2 {
+	if n != 6+len(modelFiles) || p.Skipped != 2 {
 		t.Fatalf("selected=%d skipped=%d groups=%+v", n, p.Skipped, p.Groups)
 	}
 	for i, g := range p.Groups {
@@ -218,7 +222,7 @@ func TestStorageImport(t *testing.T) {
 	if after.Active != Shared || after.Pending == "" || contents(t, source, "settings.json") != config {
 		t.Fatal("original changed")
 	}
-	for _, name := range []string{"providers.json", "icons/vendor.png", "library/skills/a/SKILL.md", "plugins/node_modules/demo/index.js", "relayouter-plugin-permissions.json", "usage.jsonl"} {
+	for _, name := range append(modelFiles, "providers.json", "icons/vendor.png", "library/skills/a/SKILL.md", "plugins/node_modules/demo/index.js", "relayouter-plugin-permissions.json", "usage.jsonl") {
 		if contents(t, to, name) != contents(t, source, name) {
 			t.Fatal(name)
 		}

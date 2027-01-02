@@ -29,11 +29,11 @@ var groups = []struct {
 	optional           bool
 }{
 	{"供应商、路由和密钥",
-		"providers.json caller-keys.json account-groups.json key-rates.json relay-prices.json maker-prices.json account-reorders.json account-ref.key oidc-rules.json",
+		"providers.json caller-keys.json account-groups.json key-rates.json relay-prices.json maker-prices.json account-reorders.json account-ref.key oidc-rules.json relayouter-models.json",
 		"icons mtls", false},
 	{routingGroup, "turn-rules.json affinity.json", "", true},
 	{"设置与配置方案",
-		"settings.json profiles.json plugins.yml redact.key models.json claude-desktop.model claude-desktop.tiers.json relayouter-update-proxy.dat",
+		"settings.json profiles.json plugins.yml redact.key models.json claude-desktop.model claude-desktop.tiers.json relayouter-update-proxy.dat relayouter-model-picker.json relayouter-agent-lists.json",
 		"masking", false},
 	{"资源库、作品与记忆",
 		"library.json memory.json mcp-hub-servers.json mcp-seen.json mcp-signins.json bili-plugins.json bili-saved.json relayouter-resource-sources-v1.json",

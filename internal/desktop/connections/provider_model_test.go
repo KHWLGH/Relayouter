@@ -55,17 +55,21 @@ func TestProviderModelFiltersAndBatch(t *testing.T) {
 		t.Fatal("a catalog reload kept old rows")
 	}
 	batch := p.modelBatch(p.AllModels)
-	if !slices.Equal(batch.enable, []string{"more"}) || batch.missing != 1 || batch.fixed != 1 ||
-		!slices.Equal(batch.disable, []string{"manual", "auto-a", "auto-b"}) || len(batch.test) != 4 {
+	if !slices.Equal(batch.enable, []string{"more"}) || batch.missing != 1 || batch.fixed != 3 ||
+		!slices.Equal(batch.disable, []string{"manual"}) || len(batch.test) != 4 {
 		t.Fatalf("wrong targets: %+v", batch)
 	}
-	ids, rules := p.toggleModels(batch.enable, true)
+	enabled := newProviderModelDraft(p)
+	enabled.toggle(batch.enable, true)
+	ids, rules := enabled.view.picks, enabled.view.patterns
 	if !slices.Equal(ids, []string{"manual", "hidden", "more"}) || !slices.Equal(rules, p.patterns) {
 		t.Fatal("enabling lost explicit IDs or rules", ids, rules)
 	}
-	ids, rules = p.toggleModels([]string{"auto-a", "manual", "fixed"}, false)
-	if !slices.Equal(ids, []string{"hidden", "auto-b", "fixed"}) || len(rules) != 0 {
-		t.Fatal("disabling a rule match lost hidden picks or fixed models", ids, rules)
+	disabled := newProviderModelDraft(p)
+	disabled.toggle([]string{"auto-a", "manual", "fixed"}, false)
+	ids, rules = disabled.view.picks, disabled.view.patterns
+	if !slices.Equal(ids, []string{"hidden"}) || !slices.Equal(rules, p.patterns) {
+		t.Fatal("disabling a rule match lost hidden picks or rules", ids, rules)
 	}
 }
 
@@ -99,6 +103,24 @@ func applyModelSheet(t *testing.T, s *core.Sheet) string {
 	return got
 }
 
+func modelEditFixture(d *Manager, p ProviderInfo) modelEditor {
+	return modelEditor{Manager: d, info: p, providerModelPanel: &providerModelPanel{draft: newProviderModelDraft(p)}, search: &d.modelQuery}
+}
+
+func previewAndCommitModels(t *testing.T, d *Manager, p ProviderInfo) {
+	t.Helper()
+	edit := modelEditFixture(d, p)
+	edit.fetch()
+	s := d.Host.(*providerEditorHost).sheet
+	if s.SubmitLocal == nil || s.Submit != "应用到草稿" {
+		t.Fatal("missing preview")
+	}
+	s.SubmitLocal()
+	if err := edit.draft.save(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestProviderModelBatchCommit(t *testing.T) {
 	var refreshed atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -118,19 +140,26 @@ func TestProviderModelBatchCommit(t *testing.T) {
 	read := modelFixture(t, server.URL, []string{"manual"}, []string{"auto-*"})
 	h := &providerEditorHost{t: t}
 	d := Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}
-	d.refetchModels(read())
-	applyModelSheet(t, h.sheet)
-	d.modelQuery = "x，y, x\nmanual"
-	d.addModel(read())
-	applyModelSheet(t, h.sheet)
+	previewAndCommitModels(t, &d, read())
+	edit := modelEditFixture(&d, read())
+	edit.input = "x，y, x\nmanual"
+	if err := edit.addInput(); err != nil {
+		t.Fatal(err)
+	}
+	if read().Allowed["x"] {
+		t.Fatal("a draft wrote the active selection")
+	}
+	if err := edit.draft.save(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	p := read()
 	if !slices.Equal(p.picks, []string{"manual", "x", "y"}) || !p.Allowed["auto-a"] || d.modelQuery != "" {
-		t.Fatal("multi-ID addition lost the selection or search", p.picks, p.patterns)
+		t.Fatal("multi-ID addition lost selection or search", p.picks, p.patterns)
 	}
-	d.modelQuery = p.ID + "/manual"
-	d.addModel(p)
-	if _, err := h.sheet.Apply(t.Context()); err == nil || !slices.Equal(read().picks, p.picks) {
-		t.Fatal("searching by gateway ID saved a duplicate upstream model")
+	edit = modelEditFixture(&d, p)
+	edit.input = p.ID + "/manual"
+	if err := edit.addInput(); err == nil || !slices.Equal(read().picks, p.picks) {
+		t.Fatal("duplicate gateway ID accepted")
 	}
 	d.confirmModelBatch(p, []string{"extra"}, true, 0)
 	pending := h.sheet
@@ -140,8 +169,7 @@ func TestProviderModelBatchCommit(t *testing.T) {
 		t.Fatal("cancelled batch wrote a selection", err)
 	}
 	refreshed.Store(true)
-	d.refetchModels(p)
-	applyModelSheet(t, h.sheet)
+	previewAndCommitModels(t, &d, p)
 	if _, err := pending.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
 		t.Fatal("a changed vendor list did not invalidate the confirmation", err)
 	}
@@ -158,11 +186,16 @@ func TestProviderModelBatchCommit(t *testing.T) {
 	d.confirmModelBatch(p, []string{"auto-a", "x"}, false, 0)
 	applyModelSheet(t, h.sheet)
 	p = read()
-	if p.Allowed["auto-a"] || p.Allowed["x"] || !p.Allowed["auto-b"] || !p.Allowed["y"] || len(p.patterns) != 0 {
-		t.Fatal("batch exclusion did not freeze only the remaining matches", p.picks)
+	if !p.Allowed["auto-a"] || p.Allowed["x"] || !p.Allowed["auto-b"] || !p.Allowed["y"] || len(p.patterns) != 1 {
+		t.Fatal("batch exclusion removed a matching rule", p.picks, p.patterns)
 	}
-	d.confirmModelBatch(p, modelIDs(p.Models), false, 0)
-	applyModelSheet(t, h.sheet)
+	edit = modelEditFixture(&d, p)
+	if err := edit.draft.replace(nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := edit.draft.save(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	if got := read(); got.Mode != "none" || len(got.Models) != 0 {
 		t.Fatal("removing the last selection exposed the vendor list")
 	}
@@ -272,9 +305,9 @@ func TestProviderModelSettings(t *testing.T) {
 	if len(mapped) != 1 || mapped[0].ID != "after" || settings.Ref().ModelIDs[p.ID+"/after"] != "before" {
 		t.Fatal("original model ID was not searchable after mapping", p.AllModels)
 	}
-	d.modelQuery = "before"
-	d.addModel(p)
-	if _, err := h.sheet.Apply(t.Context()); err == nil {
+	edit := modelEditFixture(&d, p)
+	edit.input = "before"
+	if err := edit.addInput(); err == nil {
 		t.Fatal("the original ID was added a second time beside its mapping")
 	}
 	d.modelMapping(p, mapped[0])
@@ -401,28 +434,26 @@ func TestProviderModelChecks(t *testing.T) {
 	}
 }
 
+func showTestChip(c *ui.Context, d *Manager, p ProviderInfo, m widgets.Item, width float32) {
+	modelEditFixture(d, p).chip(c, chipModel{item: m, label: m.Name, width: width})
+}
+
 func TestProviderModelNarrowRow(t *testing.T) {
 	testenv.IsolateAccounts(t)
 	widgets.LoadDesign()
 	d := Manager{Runtime: &core.Runtime{Ctx: t.Context()}}
 	m := widgets.Item{ID: "vendor/" + strings.Repeat("long-model-", 14) + "202612", Note: "128k 上下文"}
 	m.Name = m.ID
-	p := ProviderInfo{ID: "local", Ready: true, Allowed: map[string]bool{m.ID: true}}
+	p := ProviderInfo{ID: "local", Ready: true, Mode: "selected", AllModels: []widgets.Item{m}, Allowed: map[string]bool{m.ID: true}}
+	edit := modelEditFixture(&d, p)
+	edit.width = 296
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(widgets.WindowTheme)
-		ui.Column(c).Fill().Children(func() {
-			d.providerModelRow(c, p, m, 296)
-		})
-	}, 296, 110)
-	row, ok := tt.Find("复制模型 " + m.ID)
-	if !ok || row.W < 160 || row.H > 80 {
-		t.Fatalf("long model ID pushed actions out of the viewport: %+v", row)
-	}
-	m.Name = "长上下文"
-	p.accountAdded = map[string]bool{m.ID: true}
-	tt.Frame()
-	if _, ok := tt.Find(m.ID); !ok || !tt.HasText(m.Name) || !tt.HasText("由账号或密钥单独添加") {
-		t.Fatal("a fixed model must show both its alias and its upstream ID")
+		ui.Column(c).Fill().Children(func() { edit.renderChips(c, edit.draft.view.AllModels) })
+	}, 296, 280)
+	row, ok := tt.AccessByRole(ui.RoleButton, "提供 "+m.ID)
+	if !ok || row.Bounds.W > 296 || row.Bounds.H > 40 || !strings.Contains(row.Description, m.ID) {
+		t.Fatal("long ID missing or clipped", row)
 	}
 	clickModelControl(t, tt, "模型操作 "+m.ID)
 	if !tt.HasText("查看模型请求") {
@@ -468,13 +499,10 @@ func TestProviderModelLayout(t *testing.T) {
 				if dark {
 					tt.SetScale(2)
 				}
-				if r, ok := tt.Find("添加"); !ok || r.W < 24 {
-					t.Fatalf("search hid the add action label: %+v", r)
-				}
 				for _, row := range [][]string{
-					{"模型查找", "清除模型搜索", "拉取模型", "模型批量操作", "添加模型"},
-					{"模型范围", "模型筛选", "仅看已选模型"},
-					{"提供 model-0000", "复制模型 model-0000", "测试此模型", "模型操作 model-0000"},
+					{"模型查找", "清除模型搜索", "拉取模型", "模型批量操作"},
+					{"模型范围", "仅看已选模型", "模型筛选"},
+					{"提供 model-0000"}, {"模型 ID", "添加模型", "自动匹配条件"},
 				} {
 					var right float32
 					for _, label := range row {
@@ -487,9 +515,10 @@ func TestProviderModelLayout(t *testing.T) {
 				}
 				clickModelControl(t, tt, "模型批量操作")
 				clickModelControl(t, tt, "启用筛选结果 (50)")
-				if h.sheet == nil || h.sheet.Title != "启用 50 个模型" {
-					t.Fatal("filtered batch confirmation missing")
+				if got := len(d.modelPanels[p.ID].draft.view.Models); got != 550 || len(p.Models) != 500 {
+					t.Fatalf("expected a draft with 50 new picks, got %d", got)
 				}
+				clickModelControl(t, tt, "取消模型修改")
 				clickModelControl(t, tt, "模型筛选")
 				clickModelControl(t, tt, "选择模型筛选 off")
 				if _, found := tt.Find("提供 model-0000"); found {
@@ -517,5 +546,50 @@ func TestProviderModelLayout(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestProviderModelWorkingOnly(t *testing.T) {
+	p := ProviderInfo{ID: "test", Mode: "selected", Allowed: map[string]bool{}, matched: modelIDSet([]string{"rule"}), accountAdded: modelIDSet([]string{"account"})}
+	for _, id := range []string{"bad", "good", "skipped", "key", "unknown", "rule", "account"} {
+		p.Allowed[id] = true
+		p.Models = append(p.Models, widgets.Item{ID: id, Name: id})
+	}
+	p.AllModels = p.Models
+	p.picks = modelIDs(p.Models[:5])
+	panel := (&Manager{}).modelPanel(p)
+	panel.recordTests([]modelCheck{{id: "bad", failed: true}, {id: "good", failed: true}, {id: "skipped", skipped: true, failed: true}, {id: "key", key: widgets.NamedValue{Value: "one"}, failed: true}, {id: "rule", failed: true}, {id: "account", failed: true}})
+	panel.recordTests([]modelCheck{{id: "good"}})
+	ids := panel.failedPicks()
+	if len(ids) != 1 || ids[0] != "bad" {
+		t.Fatal("not a model-wide failure", ids)
+	}
+	panel.draft.toggle(ids, false)
+	if !panel.pending() || panel.draft.view.Allowed["bad"] || len(panel.draft.view.Models) != 6 || len(p.Models) != 7 {
+		t.Fatal("working only altered unrelated models")
+	}
+}
+
+func TestProviderModelStopRequiresExplicitChoice(t *testing.T) {
+	server, _ := testDraftServer(t, "first", "second")
+	read := modelFixture(t, server.URL, nil, nil)
+	h := &providerEditorHost{t: t}
+	d := Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}
+	previewAndCommitModels(t, &d, read())
+	p := read()
+	edit := modelEditFixture(&d, p)
+	edit.draft.mode("selected")
+	if err := edit.draft.save(t.Context()); err == nil || len(read().Models) != 2 {
+		t.Fatal("empty selection stopped a provider", err)
+	}
+	edit.draft.mode("listed")
+	edit.draft.toggle(modelIDs(p.Models), false)
+	h.sheet = nil
+	edit.commit()
+	if h.sheet == nil || h.sheet.Title != "仅看用量" || len(read().Models) != 2 {
+		t.Fatal("cleared models before review")
+	}
+	if _, err := h.sheet.Apply(t.Context()); err != nil || read().Mode != "none" {
+		t.Fatal("explicit stop did not take effect", err)
 	}
 }

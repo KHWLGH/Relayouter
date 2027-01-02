@@ -214,7 +214,11 @@ func (e *fallbackEditor) view(c *ui.Context) {
 		widgets.ChoiceBar(c, "备用模型编辑", e.mode, modes, false, e.changeMode)
 		ui.Spacer(c)
 		if e.mode == "" {
-			widgets.PickValue(c, "添加备用模型", "plus", "添加模型或路由组", "", e.add, e.appendModel).
+			widgets.PickModels(c, "添加备用模型", "plus", "添加模型或路由组", e.add, func(ids []string) {
+				for _, id := range ids {
+					e.appendModel(id)
+				}
+			}).
 				Width(166).Disabled(len(e.add) == 0)
 		}
 	})

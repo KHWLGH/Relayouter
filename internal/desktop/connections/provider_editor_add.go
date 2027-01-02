@@ -10,26 +10,14 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
-	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
 
 func (v *providerEditor) addProvider(ctx context.Context) (string, string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", "", err
 	}
-	p := *v.before
-	p.ID, p.Models = strings.TrimSpace(v.id), widgets.SplitList(v.modelIDs)
-	keys := provider.SplitKeys(v.key)
-	if len(keys) > 0 {
-		if p.IsVertex() && len(keys) > 1 {
-			return "", "", errors.New("Vertex 仅支持一把 API Key")
-		}
-		p.Key = keys[0]
-		for _, key := range keys[1:] {
-			p.Keys = append(p.Keys, provider.KeyAccount{Key: key})
-		}
-	}
-	if err := v.apply(&p); err != nil {
+	p, err := v.proposedProvider(true)
+	if err != nil {
 		return "", "", err
 	}
 	keySettingsMu.Lock()
@@ -44,7 +32,46 @@ func (v *providerEditor) addProvider(ctx context.Context) (string, string, error
 	}
 	// Add may have chosen a free ID. From this point a retry would create
 	// a second provider, so report any incomplete work on the saved one.
-	return id, addedProviderNotice(ctx, id, &p), nil
+	note := addedProviderNotice(ctx, id, &p)
+	draft := newProviderModelDraft(ProviderInfo{})
+	if v.modelPanel != nil {
+		draft = v.modelPanel.draft
+	}
+	if err := draft.afterAdd(ctx, id, &p); err != nil {
+		note += "，模型列表未完全同步，请重新拉取"
+	}
+	return id, note, nil
+}
+
+// Preview uses the same validated endpoints, headers, proxy and key list as
+// Save, without writing an icon, registering a provider or contacting a host.
+func (v *providerEditor) proposedProvider(save bool) (provider.Provider, error) {
+	p := *v.before
+	p.ID = strings.TrimSpace(v.id)
+	keys := provider.SplitKeys(v.key)
+	if len(keys) > 0 {
+		if p.IsVertex() && len(keys) > 1 {
+			return p, errors.New("Vertex 仅支持一把 API Key")
+		}
+		p.Key = keys[0]
+		for _, key := range keys[1:] {
+			p.Keys = append(p.Keys, provider.KeyAccount{Key: key})
+		}
+	}
+	if err := v.applyForm(&p, save); err != nil {
+		return p, err
+	}
+	if v.modelPanel != nil {
+		if save && strings.TrimSpace(v.modelPanel.input) != "" {
+			return p, errors.New("请先添加或清空输入的模型 ID")
+		}
+		if save && v.modelPanel.draft.dirty() {
+			if err := v.modelPanel.draft.applyNew(&p); err != nil {
+				return p, err
+			}
+		}
+	}
+	return p, nil
 }
 
 func addedProviderNotice(ctx context.Context, id string, submitted *provider.Provider) string {

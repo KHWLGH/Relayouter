@@ -173,8 +173,8 @@ func (e *groupEditor) members(c *ui.Context, labelWidth float32, editEfforts fun
 	g, refs := &e.group, e.refs()
 	widgets.Row(c, 30).MarginTop(10).Gap(12).Children(func() {
 		widgets.Label(c, "添加成员", 14, widgets.Body).Width(labelWidth)
-		widgets.Flex(memberPicker(c, e.cat, g.ID, refs, func(ref string) {
-			e.setMembers(append(slices.Clone(refs), ref))
+		widgets.Flex(memberPicker(c, e.cat, g.ID, e.targets(), func(added []string) {
+			e.setMembers(append(slices.Clone(refs), added...))
 		}))
 	})
 	widgets.Row(c, 33).MarginTop(4).Children(func() {
@@ -253,7 +253,10 @@ func (e *groupEditor) members(c *ui.Context, labelWidth float32, editEfforts fun
 	}
 	if g.Routing == provider.Manual {
 		opts := append([]widgets.NamedValue{{Value: "", Name: "首个成员"}}, widgets.Values(e.targets())...)
-		widgets.NamedChoice(c, "指定成员", &g.Pick, opts)
+		widgets.Row(c, 38).Gap(8).Children(func() {
+			widgets.Label(c, "指定成员", 13, widgets.Body)
+			widgets.Flex(widgets.PickModel(c, "指定成员", "model", widgets.NameOf(opts, g.Pick), g.Pick, opts, func(id string) { g.Pick = id }))
+		})
 	}
 }
 

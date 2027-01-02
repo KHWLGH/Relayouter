@@ -44,6 +44,14 @@ If you can choose an authentication method, use Bearer for OpenAI, `x-api-key` f
 
 If the Gemini SDK adds `/v1beta`, stop at the port. Interactions clients use `/v1beta/interactions`. Ollama clients refresh their list at `/api/tags`. To use Ollama as a provider instead, see [Connect a local model](PROVIDERS.en.md#connect-a-local-model).
 
+## Manage the gateway model list
+
+**网关 → 模型列表** controls gateway model visibility across clients. Search by name, model ID, provider, or agent, then toggle visibility beside a model. Under **批量** (Batch), hide matching models, hide only matching group members, or restore matches. Models in use are protected. Click a group name to edit its display settings.
+
+![Gateway list grouped by provider, showing full IDs, clients using each model, and global visibility switches](screenshots/gateway-models.png)
+
+Provider settings and [each client’s model list](ROUTING.en.md#customize-the-model-list) still apply after you restore a model. A hidden model remains callable by ID. To prevent calls, [restrict access](#restrict-access).
+
 ## Check the connection
 
 ### List available models

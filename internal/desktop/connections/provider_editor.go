@@ -115,7 +115,8 @@ type providerEditor struct {
 	before            *provider.Provider
 	preset            *provider.PresetDef
 	name, id, key     string
-	modelIDs          string
+	probeIDs          []string // immutable selection on a protocol-detection request
+	modelPanel        *providerModelPanel
 	project, location string
 	workspace         string
 	server            string
@@ -203,6 +204,10 @@ func (v *providerEditor) draftURLs() endpoints {
 }
 
 func (v *providerEditor) apply(p *provider.Provider) error {
+	return v.applyForm(p, true)
+}
+
+func (v *providerEditor) applyForm(p *provider.Provider, saving bool) error {
 	next := *p
 	next.Unredacted = v.unredacted
 	if p.Account != nil {
@@ -213,7 +218,7 @@ func (v *providerEditor) apply(p *provider.Provider) error {
 		*p = next
 		return nil
 	}
-	if strings.TrimSpace(v.name) == "" {
+	if saving && strings.TrimSpace(v.name) == "" {
 		return errors.New("请填写显示名称")
 	}
 	next.Name, next.ListOff = strings.TrimSpace(v.name), v.listOff
@@ -266,8 +271,10 @@ func (v *providerEditor) apply(p *provider.Provider) error {
 	if err := v.options.apply(&next); err != nil {
 		return err
 	}
-	if err := v.icon.apply(&next); err != nil {
-		return err
+	if saving {
+		if err := v.icon.apply(&next); err != nil {
+			return err
+		}
 	}
 	*p = next
 	return nil
@@ -424,6 +431,7 @@ func (d *Manager) newProviderSheet(presets []provider.PresetDef, initial string)
 		})
 		v.basicFields(c, form)
 		d.keysLink(c, v.keysURL())
+		d.newProviderModels(c, form, v)
 		d.providerDetect(c, form, v)
 		d.providerIconField(c, form, v)
 		v.maskingField(c)

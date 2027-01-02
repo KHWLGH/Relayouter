@@ -63,7 +63,7 @@ Relayouter 通过 [MyGo](https://github.com/egoist/mygo) 在 GPU 上原生绘制
 
 安装版运行 `*-setup.exe`，便携版解压 `*-portable.zip` 后打开 `Relayouter.exe`。
 
-在「供应商」添加 API 密钥、登录订阅或连接本地服务，勾选模型后到「Agents」为客户端选择主模型。[快速上手](docs/USAGE.md)介绍了接入和验证步骤。
+在「供应商」添加 API 密钥、登录订阅或连接本地服务，选好可用模型并保存，再到「Agents → 快捷切换」为客户端选择主模型。[快速上手](docs/USAGE.md)介绍了接入和验证步骤。
 
 支持自定义 API 地址的应用和脚本也可以[手动连接网关](docs/GATEWAY.md)。
 

@@ -22,7 +22,7 @@ func TestProviderModelEffortMenu(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(widgets.WindowTheme)
 		ui.Column(c).Fill().PaddingX(16).PaddingTop(260).Children(func() {
-			d.providerModelRow(c, p, p.Models[0], 528)
+			showTestChip(c, &d, p, p.Models[0], 528)
 		})
 	}, 560, 420)
 	clickModelControl(t, tt, "模型操作 answer")

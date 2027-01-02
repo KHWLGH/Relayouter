@@ -220,9 +220,6 @@ func (v *providerEditor) moreAddresses(c *ui.Context, form *core.Sheet) {
 		widgets.SheetSwitch(c, "停用模型列表拉取", v.listOff, false, func(off bool) { v.listOff = off })
 		widgets.Rule(c)
 	}
-	if v.adding {
-		widgets.Area(c, "模型 ID   /   每行一个，留空使用默认列表", &v.modelIDs, 82)
-	}
 	if !v.adding {
 		providerHint(c, "更改地址后，原有密钥和请求头将用于新地址。")
 	}

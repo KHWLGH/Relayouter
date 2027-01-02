@@ -61,7 +61,7 @@ func (d *Manager) modelEffortBy(p ProviderInfo, m widgets.Item) {
 				widgets.Paragraph(c, blocked)
 			} else {
 				widgets.Label(c, "决策模型或路由组", 14, widgets.Ink).FontWeight(600).MarginTop(14)
-				widgets.PickValue(c, "推理决策模型", "model", widgets.Fallback(names[chosen], "原选择已不可用"), chosen, options, func(v string) { chosen = v }).FillWidth().MarginTop(6)
+				widgets.PickModel(c, "推理决策模型", "model", widgets.Fallback(names[chosen], "原选择已不可用"), chosen, options, func(v string) { chosen = v }).FillWidth().MarginTop(6)
 			}
 			if chosen != "" {
 				widgets.KeyValue(c, "当前选择", chosen)

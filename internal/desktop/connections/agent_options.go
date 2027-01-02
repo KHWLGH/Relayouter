@@ -107,7 +107,7 @@ func agentPicks(a *agent.Agent, f agent.Field, cur map[string]string) []agent.Op
 }
 
 func agentGroup(o *agent.Option) bool {
-	return o.Group == agent.RoutingGroups || strings.HasPrefix(o.Ref, provider.GroupPrefix)
+	return o.Group == agent.RoutingGroups || strings.HasPrefix(o.Ref, provider.GroupPrefix) || strings.HasPrefix(o.Ref, provider.AutoPrefix)
 }
 
 // Display labels commonly spell a catalog reference as "Provider / Model".
@@ -157,6 +157,40 @@ func (d *Manager) agentModelBrand(c *ui.Context, o *agent.Option, size float32) 
 type agentPickerKey struct {
 	name    string
 	catalog *AgentCatalog
+}
+
+func (d *Manager) agentModelSelect(c *ui.Context, a AgentInfo, f widgets.Item) ui.Element {
+	key := agentPickerKey{f.ID, d.Agents.Data}
+	option := a.selectedOption(f)
+	title := widgets.Fallback(widgets.NameOf(a.Choices[f.ID], f.Note), widgets.Fallback(f.Note, "默认"))
+	tip := i18n.T(f.Name) + "\n" + title
+	if option != nil && option.Ref != "" {
+		tip += "\n" + option.Ref
+	} else if option == nil && f.Note != "" {
+		tip += "\n" + i18n.T("当前模型不在列表中")
+	}
+	b := widgets.RawTip(c, ui.ButtonBase(c.Key(key)).Label(i18n.T(f.Name)).Cursor(ui.CursorPointer).Height(30).PaddingX(7).Gap(5).Radius(widgets.Tokens.Sizes.CornerRadius), tip)
+	p := ui.Local(b, "model-picker", func() AgentPicker { return AgentPicker{} })
+	b.OnClick(func() {
+		if p.Open {
+			p.Open = false
+			return
+		}
+		*p = AgentPicker{ModelPicker: widgets.ModelPicker{Open: true, Focus: true}}
+	})
+	b.Background(widgets.Soft)
+	if b.Hovered() || p.Open {
+		b.Background(widgets.Shade)
+	}
+	b.Children(func() {
+		d.agentModelBrand(c, option, 18)
+		widgets.Flex(widgets.Label(c, title, 13, widgets.Ink)).TruncateMiddle()
+		ui.Icon(c, widgets.DownIcon).Size(13, 13).Shrink(0).TextColor(widgets.Body)
+	})
+	if p.Open {
+		p.Popup(c, b, d.modelView(p, a, f, false), nil)
+	}
+	return b
 }
 
 func (d *Manager) agentSelect(c *ui.Context, name, current string, options []widgets.NamedValue, o *agent.Option, choose func(string)) ui.Element {

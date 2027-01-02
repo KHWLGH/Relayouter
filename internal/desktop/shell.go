@@ -678,6 +678,8 @@ func (d *desktop) overlays(c *ui.Context, h float32) {
 	}
 	if d.Dialog != nil {
 		d.renderDialog(c, h)
+	} else if d.discard == leaveApp {
+		d.discardDialog(c)
 	}
 	d.renderNotice(c)
 	if d.commands {

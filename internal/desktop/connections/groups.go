@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/agent"
@@ -105,10 +106,7 @@ func (d *Manager) groupView(c *ui.Context, cat *ProviderCatalog) {
 		follows := original.Template != ""
 		busy := d.Saving || d.Providers.Busy
 		ref := g.Ref()
-		assign := func() {
-			if !g.Disabled {
-				d.assignModel(c, ref)
-			}
+		pinAction := func() {
 			if stored {
 				pin := "置顶"
 				if g.Pinned {
@@ -122,7 +120,7 @@ func (d *Manager) groupView(c *ui.Context, cat *ProviderCatalog) {
 		narrow := d.ContentWidth < 735
 		widgets.RawTitleRow(c, widgets.Fallback(g.Name, id), ref, func() {
 			if !narrow {
-				assign()
+				pinAction()
 			}
 			widgets.Button(c, "编辑路由组", true, func() { d.EditGroup(id) }).Disabled(busy)
 			d.groupIdentityMenu(c, g, original, busy)
@@ -135,8 +133,8 @@ func (d *Manager) groupView(c *ui.Context, cat *ProviderCatalog) {
 		})
 		widgets.Rule(c)
 		widgets.ScrollPage(c, "group", func() {
-			if narrow && (!g.Disabled || stored) {
-				widgets.Row(c, 50).Gap(10).Children(assign)
+			if narrow && stored {
+				widgets.Row(c, 42).Gap(10).Children(pinAction)
 			}
 			widgets.Row(c, 46).Gap(8).Children(func() {
 				widgets.Button(c, "从模板新建", false, d.OpenGroupTemplates).Disabled(busy)
@@ -197,6 +195,9 @@ func (d *Manager) groupView(c *ui.Context, cat *ProviderCatalog) {
 				widgets.LinkRow(c, "路由预览", note, func() { d.previewGroup(original, id, true) })
 			}
 			d.groupRedaction(c, cat, g)
+			if g.Unlists {
+				widgets.KeyValue(c, "模型列表", "只列出路由组，隐藏成员模型")
+			}
 			if g.Note != "" {
 				widgets.Paragraph(c, g.Note)
 			}
@@ -207,9 +208,12 @@ func (d *Manager) groupView(c *ui.Context, cat *ProviderCatalog) {
 				widgets.Heading(c, "成员与优先级")
 				ui.Spacer(c)
 				if stored && !follows {
-					memberPicker(c, cat, g.ID, g.Members, func(ref string) {
+					memberPicker(c, cat, g.ID, g.Members, func(refs []string) {
+						if d.Saving || d.Providers.Busy || d.Providers.Data != cat {
+							return
+						}
 						next := original
-						next.Members = append(slices.Clone(original.Members), ref)
+						next.Members = append(slices.Clone(original.Members), refs...)
 						d.updateGroup(original, next, "已添加成员")
 					}).Width(min(250, d.ContentWidth-345)).MinWidth(0).Disabled(busy)
 				}
@@ -254,32 +258,83 @@ func (d *Manager) groupView(c *ui.Context, cat *ProviderCatalog) {
 	})
 }
 
-func memberPicker(c *ui.Context, cat *ProviderCatalog, id string, members []string, add func(string)) ui.Element {
-	return widgets.PickValue(c, "添加路由成员", "plus", "搜索模型或路由组", "", memberChoices(cat, id, members), add)
+type memberPickerState struct {
+	cat      *ProviderCatalog
+	id, lang string
+	members  []string
+	rows     []widgets.ModelOption
 }
 
-func memberChoices(cat *ProviderCatalog, id string, members []string) []widgets.NamedValue {
-	skip := map[string]bool{provider.GroupPrefix + id: true}
-	for _, ref := range members {
-		skip[ref] = true
+func memberPicker(c *ui.Context, cat *ProviderCatalog, id string, members []string, add func([]string)) ui.Element {
+	box := ui.Column(c.Key("member-picker")).MinWidth(0)
+	cached := ui.Local(box, "candidates", func() memberPickerState { return memberPickerState{} })
+	if cached.cat != cat || cached.id != id || cached.lang != i18n.Lang() || !slices.Equal(cached.members, members) {
+		*cached = memberPickerState{cat, id, i18n.Lang(), slices.Clone(members), memberRows(cat, id, members)}
 	}
-	var choices []string
-	for _, group := range cat.GroupItems {
-		ref := provider.GroupPrefix + group.ID
-		if !skip[ref] {
-			choices = append(choices, ref)
-		}
-	}
-	for _, e := range cat.Items {
-		p := cat.Sources[e.ID]
-		for _, model := range p.Models {
-			ref := p.ID + "/" + model.ID
-			if !skip[ref] {
-				choices = append(choices, ref)
+	return box.Children(func() {
+		widgets.PickModelRows(c.Key(cached.cat), "添加路由成员", "plus", "搜索模型或路由组", cached.rows, add).FillWidth().Disabled(len(cached.rows) == 0)
+	})
+}
+
+// Member choices come from the provider's served models, including models
+// hidden from client menus. Exclude ancestors before the user can make a
+// loop. Magpie also validates the full graph on Save (including raw IDs).
+func memberRows(cat *ProviderCatalog, id string, members []string) []widgets.ModelOption {
+	skip := modelIDSet(members)
+	parents := map[string][]string{}
+	for _, item := range cat.GroupItems {
+		g := cat.Groups[item.ID]
+		for _, member := range g.Members {
+			if child, ok := strings.CutPrefix(member, provider.GroupPrefix); ok {
+				parents[child] = append(parents[child], item.ID)
 			}
 		}
 	}
-	return widgets.Values(choices)
+	blocked := map[string]bool{}
+	var block func(string)
+	block = func(group string) {
+		if blocked[group] {
+			return
+		}
+		blocked[group] = true
+		for _, parent := range parents[group] {
+			block(parent)
+		}
+	}
+	block(id)
+	var rows []widgets.ModelOption
+	for _, item := range cat.GroupItems {
+		g := cat.Groups[item.ID]
+		ref := provider.GroupPrefix + item.ID
+		if blocked[item.ID] || skip[ref] || skip[g.Ref()] {
+			continue
+		}
+		rows = append(rows, widgets.ModelOption{Value: ref, Key: widgets.Fallback(g.Ref(), ref), Name: widgets.Fallback(item.Name, ref), Group: widgets.ModelRoutes, GroupName: i18n.T("路由组"), Source: ref, Badge: item.Note})
+	}
+	for _, item := range cat.Items {
+		p := cat.Sources[item.ID]
+		for _, m := range p.Models {
+			ref := p.ID + "/" + m.ID
+			if skip[ref] {
+				continue
+			}
+			badge := modelBadge(p, m)
+			if !p.Ready || p.off {
+				badge = i18n.T("不可用")
+			}
+			rows = append(rows, widgets.ModelOption{Value: ref, Key: ref, Name: widgets.Fallback(m.Name, m.ID), Group: p.ID, GroupName: p.Name, Icon: p.Icon, Source: ref, Badge: badge, Info: p.modelNote(m), Keywords: p.catalogNames[m.ID]})
+		}
+	}
+	return rows
+}
+
+func memberChoices(cat *ProviderCatalog, id string, members []string) []widgets.NamedValue {
+	rows := memberRows(cat, id, members)
+	opts := make([]widgets.NamedValue, len(rows))
+	for i, r := range rows {
+		opts[i] = widgets.NamedValue{Value: r.Value, Name: r.Value}
+	}
+	return opts
 }
 
 func (d *Manager) memberControls(c *ui.Context, g provider.Group, member string) {
@@ -470,6 +525,7 @@ func (d *Manager) groupForm(cat *ProviderCatalog, id string, redactNew bool, dra
 		if g.Routing == provider.Dynamic {
 			e.dynamicSettings(c)
 		}
+
 		e.poolHint(c)
 		e.members(c, labelWidth, func() { e.editEfforts(d, sheet) })
 		widgets.Row(c, 34).MarginTop(12).Gap(12).Children(func() {
@@ -477,6 +533,7 @@ func (d *Manager) groupForm(cat *ProviderCatalog, id string, redactNew bool, dra
 			widgets.Flex(providerInput(c, "备注", "选填", &g.Note))
 		})
 		e.rules(c, d)
+		widgets.SheetSwitch(c, "只列出路由组，隐藏成员模型", g.Unlists, false, func(on bool) { g.Unlists = on })
 		e.advanced(c)
 		widgets.SheetLink(c, "预览草稿路由", "本地试算，不保存", func() {
 			if proposed, err := e.proposal(); err == nil {

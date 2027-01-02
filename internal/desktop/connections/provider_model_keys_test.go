@@ -101,8 +101,9 @@ func TestProviderModelKeyScope(t *testing.T) {
 	d := Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(widgets.WindowTheme)
-		ui.Column(c).Fill().Children(func() { d.providerModelRow(c, p, p.Models[0], 458) })
+		ui.Column(c).Fill().Children(func() { showTestChip(c, &d, p, p.Models[0], 458) })
 	}, 458, 420)
+	clickModelControl(t, tt, "模型操作 "+p.Models[0].ID)
 	clickModelControl(t, tt, "测试此模型")
 	if h.sheet == nil || h.sheet.SubmitLocal == nil {
 		t.Fatal("missing key choice on a model")

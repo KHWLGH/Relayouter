@@ -48,10 +48,6 @@ func TestGroupIdentityLayout(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.Providers.Data = cat
-	d.Agents.Data = &AgentCatalog{
-		Agents:  map[string]AgentInfo{"one": {Name: "First"}, "two": {Name: "Second"}},
-		targets: map[string][]modelTarget{g.Ref(): {{agentID: "one", value: "a"}, {agentID: "two", value: "b"}}},
-	}
 	d.GroupMenu.Selected = g.ID
 	for _, size := range []struct {
 		w, h  int
@@ -75,7 +71,10 @@ func TestGroupIdentityLayout(t *testing.T) {
 			}
 			page := groupIdentityPage(d, size.w, size.h)
 			display(page)
-			check(page, "编辑路由组", "路由组更多操作", "启用路由组", "设为主模型 "+g.Ref(), "取消置顶")
+			check(page, "编辑路由组", "路由组更多操作", "启用路由组", "取消置顶")
+			if _, ok := page.Find("设为主模型 " + g.Ref()); ok {
+				t.Fatal("group page should not change an Agent model")
+			}
 			if err := page.Click("路由组更多操作"); err != nil {
 				t.Fatal(err)
 			}

@@ -9,7 +9,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/filememo"
-	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
@@ -45,6 +44,11 @@ type ProviderInfo struct {
 	picks, patterns                      []string
 	AllModels                            []widgets.Item
 	catalogNames                         map[string]string
+	makers                               map[string]string
+	hand, away, fresh, free              map[string]bool
+	listing                              string
+	refreshOnly                          bool
+	modelState                           *modelState
 	Allowed                              map[string]bool
 	matched, noAPI, accountAdded         map[string]bool
 	listsOff, privateHost                bool
@@ -96,7 +100,7 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 		if info.off {
 			status = "已停用"
 		} else if p.ServesNone() {
-			status = "仅统计"
+			status = "仅看用量"
 		} else if p.SignInNeeded() {
 			status = "需重新登录"
 		} else if !info.Ready {
@@ -186,7 +190,7 @@ func (d *Manager) selectAccount(id, user string) {
 func (d *Manager) resetProviderDetail(id string) {
 	d.detailProvider = id
 	d.modelQuery, d.accountQuery, d.accountJump = "", "", ""
-	d.modelList = modelList{}
+
 	d.focusModels = false
 }
 
@@ -221,7 +225,16 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 			d.lastProviderSearch, d.filteredCatalog = query, cat
 			d.filteredProviders = cat.filterProviders(query)
 		}
-		return d.filteredProviders
+		items := d.filteredProviders
+		if d.PendingProviderModels() {
+			items = slices.Clone(items)
+			for i := range items {
+				if p := d.modelPanels[items[i].ID]; p != nil && p.pending() {
+					items[i].Note = i18n.T("未保存") + "  " + items[i].Note
+				}
+			}
+		}
+		return items
 	}, nil, func(id string) {
 		p, ok := cat.Sources[id]
 		if !ok {
@@ -237,9 +250,6 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 			d.detailProvider = id
 		} else if d.detailProvider != id {
 			d.resetProviderDetail(id)
-		}
-		if d.focusModels {
-			d.modelList.filter = ""
 		}
 		if len(p.accounts) <= 4 {
 			d.accountQuery = ""
@@ -267,8 +277,12 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 					widgets.Row(c, 39).Gap(7).Children(func() {
 						widgets.Icon(c, "model", 16, widgets.Ink)
 						widgets.Heading(c, "可用模型")
-						if d.modelQuery != "" || d.modelList.filter != "" {
-							widgets.Label(c, fmt.Sprintf("匹配 %d 个", len(d.modelList.rows(p, d.modelQuery))), 13, widgets.Body)
+						panel := d.modelPanel(p)
+						if d.focusModels {
+							panel.list.filter = ""
+						}
+						if d.modelQuery != "" || panel.list.filter != "" {
+							widgets.Label(c, i18n.F("匹配 %d 个", len(panel.list.rows(panel.draft.view, d.modelQuery))), 13, widgets.Body)
 						}
 					})
 					widgets.Rule(c)
@@ -305,11 +319,24 @@ func providerTab(c *ui.Context, name string, active bool, choose func()) {
 }
 
 func (d *Manager) providerRequests(c *ui.Context, p ProviderInfo) {
-	test := func() { d.testProviderModels(p, nil) }
+	panel := d.modelPanels[p.ID]
+	useDraft := panel != nil && panel.pending()
+	test := func() {
+		if useDraft {
+			e := modelEditor{Manager: d, providerModelPanel: panel, info: p}
+			e.testDraft("")
+			return
+		}
+		d.testProviderModels(p, nil)
+	}
 	requests := func() {
 		d.Host.Requests(stats.Query{Period: d.Query.Period, Provider: p.ID})
 	}
-	disabled := d.Saving || d.Providers.Busy || !p.Ready || len(p.Models) == 0
+	models := p.Models
+	if useDraft {
+		models = panel.draft.view.Models
+	}
+	disabled := d.Saving || d.Providers.Busy || !p.Ready || len(models) == 0
 	width := d.credentialWidth()
 	widgets.Tip(c, widgets.TextAction(c, "测试模型", test).Height(28).Gap(5), "选择模型和密钥发送测试请求").Disabled(disabled).Children(func() {
 		if width >= 388 {
@@ -433,35 +460,6 @@ func (d *Manager) providerRouting(c *ui.Context, p ProviderInfo) {
 		d.providerRule(c, "网关密钥", "网关密钥授权", "", "选择可调用此供应商的网关密钥", func() { d.ProviderKeyAccess(p) })
 		d.providerRule(c, "switch", "代理管理", "供所有供应商使用", "管理命名代理和故障切换组", d.ManageProxies)
 	})
-}
-
-func (d *Manager) refetchModels(p ProviderInfo) {
-	d.Host.PromptSheet(&core.Sheet{Title: "重新拉取模型", Submit: "拉取", Body: func(c *ui.Context) {
-		widgets.Paragraph(c, "向 "+p.DisplayHost()+" 拉取最新模型列表。拉取后会更新本机缓存，并将已下架的自选模型移出列表。")
-	}, Apply: func(ctx context.Context) (string, error) {
-		live, err := p.requestTarget()
-		if err != nil {
-			return "", err
-		}
-		if live.ListsOff() {
-			return "", provider.ErrListOff
-		}
-		ctx, cancel := context.WithTimeout(plugin.UserRefresh(ctx), 30*time.Second)
-		defer cancel()
-		ctx, keys := provider.CountKeysRead(ctx)
-		ms, dropped, taken, err := live.RefetchTaking(ctx)
-		if err != nil {
-			return "", err
-		}
-		note := fmt.Sprintf("已读取 %d 个模型", len(ms))
-		if len(dropped)+len(taken) > 0 {
-			note += fmt.Sprintf("，新增自选 %d 个，移除 %d 个", len(taken), len(dropped))
-		}
-		if keys.Unread > 0 {
-			note += fmt.Sprintf("，%d 把密钥读取失败", keys.Unread)
-		}
-		return note, nil
-	}, Success: d.Tell})
 }
 
 func (p ProviderInfo) requestTarget() (*provider.Provider, error) {

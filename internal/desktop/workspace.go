@@ -192,6 +192,10 @@ func (d *desktop) workspaceActions(c *ui.Context) {
 				d.ProviderActions(c)
 			}
 		case "Gateway":
+			if d.Sub == "模型列表" {
+				widgets.IconButton(c, "03-Providers", "供应商与模型", false, func() { d.Visit("03-Providers", "") })
+				return
+			}
 			if d.Sub == "" {
 				widgets.IconButton(c, "details", "接入说明", false, d.ConnectGuide).Disabled(d.Gate.Data == nil)
 			}

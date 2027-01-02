@@ -155,16 +155,6 @@ func fixtureAt(now time.Time) *desktop {
 		d.Agents.Data.Quick = append(d.Agents.Data.Quick, a.ID)
 		d.Agents.Data.Items = append(d.Agents.Data.Items, widgets.Item{ID: agent, Name: agent, Note: p.Models[i].ID})
 		d.Agents.Data.Agents[a.ID] = a
-		var picks []agentpkg.Option
-		for _, model := range info.Models {
-			val := model.ID
-			if model.ID == source.models[0].ID {
-				val = a.Fields[0].Note
-			}
-			picks = append(picks, agentpkg.Option{Ref: pid + "/" + model.ID, Value: val})
-		}
-		picks = append(picks, agentpkg.Option{Ref: group.Ref(), Value: group.Ref()})
-		d.Agents.Data.AddTargets(a.ID, a.Fields[0], picks)
 		p.Agents = append(p.Agents, stats.Group{ID: agent, Metrics: p.Models[i].Metrics, Recent: recent})
 		p.Hours[agent] = [24]int{0, 0, 0, 0, 0, 0, 0, 3, 6, 12 + i, 3, 19, 10, 6 + i, 2, 7, 9, 2, 0}
 	}
@@ -866,18 +856,13 @@ func TestPreview(t *testing.T) {
 	render("edit-group", defaultWidth, defaultHeight)
 	d.Dialog = nil
 	d.ProviderTab = "可用模型"
-	// Keep the current model on Codex and show both clients for the other rows.
-	openCode := d.Agents.Data.Agents["OpenCode"]
-	var shared []agentpkg.Option
-	for _, model := range d.Providers.Data.Sources["openai"].Models[1:] {
-		ref := "openai/" + model.ID
-		shared = append(shared, agentpkg.Option{Ref: ref, Value: ref})
-	}
-	d.Agents.Data.AddTargets(openCode.ID, openCode.Fields[0], shared)
 	modelPreview := ui.NewTester(d.view, 840, defaultHeight)
-	clickOn(t, modelPreview, "设为主模型 "+shared[0].Ref)
-	saveUIPreview(t, modelPreview, "models")
+	for _, m := range d.Providers.Data.Sources["openai"].Models[:2] {
+		clickOn(t, modelPreview, "提供 "+m.ID)
+	}
+	render("models", 840, defaultHeight)
 	render("models-small", minWidth, minHeight)
+	d.DiscardProviderModels()
 	cat := d.Providers.Data
 	originalProvider := cat.Sources["openai"]
 	long := originalProvider

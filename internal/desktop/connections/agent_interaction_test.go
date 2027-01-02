@@ -1,9 +1,7 @@
 package connections
 
 import (
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/agent"
@@ -104,69 +102,4 @@ func TestAgentModelSearchReturnsToSelection(t *testing.T) {
 		t.Fatal("clear did not return focus to search", err)
 	}
 	check()
-}
-
-func TestAgentAssignmentLongNames(t *testing.T) {
-	widgets.LoadDesign()
-	const ref = "demo/first"
-	const name = "Claude Code (WSL Ubuntu, extended work profile)"
-	d := Manager{Runtime: &core.Runtime{}}
-	for _, mode := range []string{"available", "active", "multiple"} {
-		cat := &AgentCatalog{Agents: map[string]AgentInfo{"work": {ID: "work", Name: name, Connected: true}}}
-		field := widgets.Item{ID: "model"}
-		if mode != "available" {
-			field.Note = ref
-		}
-		cat.AddTargets("work", field, []agent.Option{{Value: ref, Ref: ref}})
-		if mode == "multiple" {
-			cat.Agents["other"] = AgentInfo{ID: "other", Name: "Other"}
-			cat.AddTargets("other", field, []agent.Option{{Value: ref, Ref: ref}})
-		}
-		d.Agents.Data = cat
-		tt := ui.NewTester(func(c *ui.Context) {
-			c.SetTheme(widgets.WindowTheme)
-			widgets.Row(c, 46).Gap(4).Children(func() {
-				widgets.Flex(widgets.Label(c, "Model", 14, widgets.Ink))
-				d.assignModel(c, ref)
-				widgets.Quick(c, "test", "测试此模型", func() {})
-			})
-		}, 296, 240)
-		button, ok := tt.Access("设为主模型 " + ref)
-		if !ok || button.Disabled != (mode == "active") || !strings.Contains(button.Description, name) {
-			t.Fatal(mode, "missing target or full description", button)
-		}
-		r := button.Bounds
-		if r.X < 90 || r.X+r.W > 296-28 {
-			t.Fatal(mode, "assignment crowded out the adjacent controls", r)
-		}
-		tt.Move(r.X+r.W/2, r.Y+r.H/2)
-		tt.Advance(widgets.TipDelay + time.Millisecond)
-		if tip, ok := tt.AccessByRole(ui.RoleTooltip, ""); !ok || !strings.Contains(tip.Name, name) {
-			t.Fatal(mode, "hover did not reveal the complete name", tt.Texts())
-		}
-		tt.SetSize(720, 300)
-		if wide, ok := tt.Find("设为主模型 " + ref); !ok || wide.W < r.W+70 {
-			t.Fatal(mode, "assignment did not grow with the row", r, wide)
-		}
-		if mode == "multiple" {
-			if err := tt.Click("设为主模型 " + ref); err != nil {
-				t.Fatal(err)
-			}
-			choice, ok := tt.Find("选择设为主模型 " + ref + " work")
-			if !ok {
-				t.Fatal("missing target in the menu")
-			}
-			tt.Move(choice.X+20, choice.Y+choice.H/2)
-			tt.Advance(widgets.TipDelay + time.Millisecond)
-			if tip, ok := tt.AccessByRole(ui.RoleTooltip, ""); !ok || !strings.Contains(tip.Name, name) {
-				t.Fatal("menu did not reveal full target name", tt.Texts())
-			}
-			reloaded := *cat
-			d.Agents.Data = &reloaded
-			tt.Frame()
-			if tt.HasText("选择设为主模型") {
-				t.Fatal("an old assignment menu survived a catalog refresh")
-			}
-		}
-	}
 }

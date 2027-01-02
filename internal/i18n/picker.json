@@ -1,0 +1,20 @@
+{
+  "当前 Agent 已隐藏": ["Hidden for this agent","目前的 Agent 已隱藏此模型","このエージェントでは非表示","Für diesen Agenten ausgeblendet","이 에이전트에서 숨김"],
+  "仅通过路由组显示": ["Listed only through routing groups","僅透過路由群組顯示","ルーティンググループ経由でのみ表示","Nur über Routing-Gruppen sichtbar","라우팅 그룹에서만 표시"],
+  "路由组暂无可用成员": ["No available members in this routing group","此路由群組目前沒有可用成員","このルーティンググループに利用可能なメンバーがありません","Keine verfügbaren Mitglieder in dieser Routing-Gruppe","이 라우팅 그룹에 사용할 수 있는 멤버가 없습니다"],
+  "路由组已停用": ["Routing group disabled","路由群組已停用","ルーティンググループは無効です","Routing-Gruppe deaktiviert","라우팅 그룹 사용 중지됨"],
+  "当前 Agent 无法使用该模型 ID": ["This agent cannot use that model ID","目前的 Agent 無法使用此模型 ID","このエージェントではこのモデル ID を使用できません","Dieser Agent kann diese Modell-ID nicht verwenden","이 에이전트는 해당 모델 ID를 사용할 수 없습니다"],
+  "模型负载": ["Model load","模型負載","モデル負荷","Modellauslastung","모델 부하"],
+  "供应商暂未列出此模型": ["Not currently listed by the provider","供應商目前未列出此模型","プロバイダーの一覧に現在含まれていません","Derzeit beim Anbieter nicht gelistet","공급자 목록에 현재 표시되지 않음"],
+  "供应商暂不可用": ["Provider unavailable","供應商暫時無法使用","プロバイダーを利用できません","Anbieter nicht verfügbar","공급자를 사용할 수 없음"],
+  "缺少模型所需的 API 地址": ["Missing API URL for this model","缺少此模型所需的 API 位址","このモデルに必要な API URL がありません","Die erforderliche API-URL fehlt","이 모델에 필요한 API 주소가 없습니다"],
+  "供应商未选用此模型": ["Not selected in the provider settings","供應商尚未選用此模型","プロバイダー設定で未選択","Beim Anbieter nicht ausgewählt","공급자 설정에서 선택되지 않음"],
+  "收藏模型": ["Favorites","收藏模型","お気に入り","Favoriten","즐겨찾기"],
+  "取消收藏": ["Remove from favorites","取消收藏","お気に入りから削除","Aus Favoriten entfernen","즐겨찾기에서 삭제"],
+  "最近使用": ["Recently used","最近使用","最近使用した項目","Zuletzt verwendet","최근 사용"],
+  "快速模式可能产生额外费用": ["Fast mode may incur extra charges.","快速模式可能產生額外費用","高速モードでは追加料金が発生する場合があります。","Der Schnellmodus kann zusätzliche Kosten verursachen.","빠른 모드에서는 추가 요금이 발생할 수 있습니다."],
+  "当前模型不在列表中": ["Current model is not listed","目前模型不在清單中","現在のモデルは一覧にありません","Aktuelles Modell ist nicht gelistet","현재 모델이 목록에 없습니다"],
+  "收藏保存失败": ["Could not save favorites","無法儲存收藏","お気に入りを保存できませんでした","Favoriten konnten nicht gespeichert werden","즐겨찾기를 저장할 수 없습니다"],
+  "使用输入的模型 ID": ["Use the entered model ID","使用輸入的模型 ID","入力したモデル ID を使用","Eingegebene Modell-ID verwenden","입력한 모델 ID 사용"],
+  "已选 %d 个": ["%d selected","已選 %d 個","%d 件を選択中","%d ausgewählt","%d개 선택됨"]
+}

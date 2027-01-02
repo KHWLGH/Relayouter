@@ -32,7 +32,10 @@ func (v *providerEditor) detectDraft() *providerEditor {
 	}
 	draft := &providerEditor{
 		before: v.before, preset: v.preset, tab: v.tab, id: v.id, name: v.name, adding: v.adding, baseAPI: v.baseAPI,
-		key: v.key, modelIDs: v.modelIDs, listOff: v.listOff, fields: slices.Clone(v.fields), options: v.options,
+		key: v.key, listOff: v.listOff, fields: slices.Clone(v.fields), options: v.options,
+	}
+	if v.modelPanel != nil {
+		draft.probeIDs = modelIDs(v.modelPanel.draft.view.Models)
 	}
 	draft.options.headers = clone(v.options.headers)
 	draft.options.body = clone(v.options.body)
@@ -40,9 +43,13 @@ func (v *providerEditor) detectDraft() *providerEditor {
 }
 
 func (v *providerEditor) matchesDetect(draft *providerEditor) bool {
+	var models []widgets.Item
+	if v.modelPanel != nil {
+		models = v.modelPanel.draft.view.Models
+	}
 	return v.canDetect() && v.before == draft.before && v.adding == draft.adding &&
 		v.name == draft.name && v.id == draft.id && v.baseAPI == draft.baseAPI && v.key == draft.key &&
-		v.modelIDs == draft.modelIDs && v.listOff == draft.listOff && slices.Equal(v.fields, draft.fields) &&
+		slices.EqualFunc(models, draft.probeIDs, func(m widgets.Item, id string) bool { return m.ID == id }) && v.listOff == draft.listOff && slices.Equal(v.fields, draft.fields) &&
 		reflect.DeepEqual(v.options, draft.options)
 }
 
@@ -210,7 +217,7 @@ func (v *providerEditor) detect(ctx context.Context, typed string, each bool) (d
 		return detectReport{}, errors.New("System One 每次只探测一个模型")
 	}
 	if len(ids) == 0 && !decide {
-		ids = widgets.SplitList(v.modelIDs)
+		ids = slices.Clone(v.probeIDs)
 		if len(ids) == 0 {
 			ids = v.before.Models
 		}

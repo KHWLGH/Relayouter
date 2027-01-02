@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/i18n"
@@ -31,6 +30,7 @@ func (d *Manager) OpenAgentField(id, tab, field string) {
 }
 
 func (d *Manager) AgentView(c *ui.Context, catalog *AgentCatalog) {
+	d.visibility.agentPanel, d.visibility.widePicker = false, false
 	if len(catalog.Items) == 0 {
 		widgets.EmptyPage(c).Children(func() {
 			widgets.EmptyScene(c, widgets.Platform, "尚未检测到本机 Agent")
@@ -45,7 +45,6 @@ func (d *Manager) AgentView(c *ui.Context, catalog *AgentCatalog) {
 				widgets.Button(c, "手动接入网关", false, d.ConnectGuide)
 				widgets.IconButton(c, "refresh", "重新检测", true, d.Host.Reload).Disabled(d.Agents.Busy)
 			})
-			widgets.IconButton(c, "model", "全局模型显隐", false, d.EditGlobalAgentModels).Disabled(d.Saving || d.Agents.Busy)
 		})
 		return
 	}
@@ -94,7 +93,6 @@ func (d *Manager) agentHeader(c *ui.Context, catalog *AgentCatalog, a AgentInfo)
 					d.Host.Change(widgets.MagpieCaption(a.Name)+" 已移到首位", a.moveFirst)
 				}).Disabled(busy)
 			}
-			identityAction(c, width < 510, "model", "模型列表", func() { d.editAgentModels(a) }).Disabled(busy)
 			wire := func() { d.wireAgent(a) }
 			if a.Connected {
 				const tip = "断开接入前预览配置恢复内容"
@@ -140,20 +138,25 @@ func (d *Manager) agentHeader(c *ui.Context, catalog *AgentCatalog, a AgentInfo)
 
 func (d *Manager) agentDetail(c *ui.Context, a AgentInfo) {
 	width := d.DetailWidth()
-	tabs := widgets.Row(c, 33).Gap(3)
+	tabs := ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(3).PaddingY(2)
 	tab := ui.Local(tabs, "详情", func() string { return "快捷切换" })
 	if d.requestedAgentTab != "" && d.agentMenu.Selected == a.ID {
 		*tab, d.requestedAgentTab = d.requestedAgentTab, ""
 	}
+	d.visibility.agentPanel = *tab == "模型列表"
 	tabs.Children(func() {
-		for _, name := range []string{"快捷切换", "上下文与压缩", "高级设置", "配置预览"} {
+		for _, name := range []string{"快捷切换", "模型列表", "上下文与压缩", "高级设置", "配置预览"} {
 			button := widgets.TabControl(c, name, name, *tab == name, func() { *tab = name; d.agentTarget = fieldTarget{} })
-			if width < 315 {
+			if width < 386 {
 				button.PaddingX(3)
 			}
 		}
 	})
 	widgets.Rule(c)
+	if *tab == "模型列表" {
+		d.agentModelPanel(c, a, width)
+		return
+	}
 	if *tab != "快捷切换" {
 		widgets.ScrollPage(c, *tab, func() {
 			switch *tab {
@@ -205,109 +208,21 @@ func (d *Manager) agentSettings(c *ui.Context, a AgentInfo, fields []widgets.Ite
 }
 
 func (d *Manager) agentModels(c *ui.Context, a AgentInfo, field widgets.Item) {
-	options := a.Choices[field.ID]
-	header := widgets.Row(c, 49).Gap(8)
-	d.agentTarget.reveal(c, field.Name, header)
-	menu := ui.Local(header, a.ID, func() core.Collection { return core.Collection{} })
-	header.Children(func() {
-		widgets.Icon(c, "model", 16, widgets.Body)
-		widgets.Heading(c, field.Name)
-		search := widgets.Flex(widgets.SearchField(c, "查找 Agent 模型", &menu.Search, fmt.Sprintf("搜索 %d 个模型", len(options)))).Label(i18n.T("查找 Agent 模型"))
-		if menu.FocusSearch {
-			menu.FocusSearch = false
-			search.Focus()
-		}
-		search.OnChange(func() {
-			menu.Lists.ScrollTo(0, ui.Start)
-			menu.Revealed = ""
-		})
-		if menu.Search != "" {
-			clear := func() {
-				menu.Search = ""
-				menu.FocusSearch = true
-				menu.Lists.ScrollTo(0, ui.Start)
-			}
-			search.OnShortcut(0, ui.KeyEscape, clear)
-			widgets.Quick(c, "close", "清除 Agent 模型搜索", clear)
-		}
-	})
-	optionAt := func(i int) *agent.Option {
-		choices := a.Options[field.ID]
-		if i < len(choices) && choices[i].Value == options[i].Value {
-			return &choices[i]
-		}
-		return a.selectedOption(widgets.Item{ID: field.ID, Note: options[i].Value})
+	d.visibility.widePicker = true
+	pane := widgets.Flex(ui.Column(c.Key(a.ID))).FillWidth().MinHeight(0)
+	d.agentTarget.reveal(c, field.Name, pane)
+	picker := ui.Local(pane, "picker", func() AgentPicker { return AgentPicker{} })
+	if d.visibility.focusPicker {
+		picker.Focus, d.visibility.focusPicker = true, false
 	}
-	var filtered []int
-	count := len(options)
-	if menu.Search != "" {
-		for i, entry := range options {
-			var ref string
-			if option := optionAt(i); option != nil {
-				ref = option.Ref
-			}
-			if widgets.Matches(menu.Search, entry.Value, entry.Name, ref) {
-				filtered = append(filtered, i)
-			}
+	pane.Children(func() {
+		view := d.modelView(picker, a, field, true)
+		view.Width = max(320, pane.Bounds().W)
+		view.SearchName, view.ClearName = "查找 Agent 模型", "清除 Agent 模型搜索"
+		if field.Note != "" && a.selectedOption(field) == nil {
+			widgets.Tip(c, widgets.Label(c, "当前模型不在列表中", 13, widgets.Body), field.Note)
 		}
-		count = len(filtered)
-	} else if menu.Revealed != field.Note {
-		current := slices.IndexFunc(options, func(o widgets.NamedValue) bool { return field.Note == o.Value })
-		menu.Lists.ScrollIntoView(max(0, current))
-		menu.Revealed = field.Note
-	}
-	if count == 0 {
-		widgets.Empty(c, "没有匹配的模型")
-		return
-	}
-	widgets.List(c.Key(menu.Search), &menu.Lists, count, func(i int) {
-		if filtered != nil {
-			i = filtered[i]
-		}
-		entry := options[i]
-		sub := entry.Value
-		o := optionAt(i)
-		var window string
-		if o != nil {
-			sub = widgets.Fallback(o.Ref, sub)
-			window = widgets.ContextWindow(o.Context)
-			if o.Direct != "" && !o.Via && !strings.HasPrefix(entry.Name, "直连 ") {
-				sub = agentRoute(entry.Value, o)
-			}
-		}
-		tip := entry.Name
-		if sub != "" && sub != entry.Name {
-			tip += "\n" + sub
-		}
-		if agentModelShowsRef(entry.Name, sub) {
-			sub = ""
-		}
-		active := entry.Value == field.Note
-		row := widgets.Tip(c, widgets.Action(c, "使用模型 "+entry.Name, func() {
-			if !active {
-				d.applyChoice(a, field, entry.Value)
-			}
-		}).FillWidth().Height(46).Gap(8).PaddingX(9), tip).Disabled(d.Saving || d.Agents.Busy)
-		if active {
-			row.Background(widgets.Shade)
-		}
-		row.Children(func() {
-			d.agentModelBrand(c, o, 23)
-			widgets.Flex(ui.Column(c)).Gap(2).Children(func() {
-				widgets.Label(c, entry.Name, 14, widgets.Ink).FontWeight(600).TruncateMiddle()
-				if sub != "" {
-					widgets.Label(c, sub, 12, widgets.Body).TruncateMiddle()
-				}
-			})
-			if window != "" {
-				widgets.Label(c, window, 12, widgets.Body)
-			}
-			if active {
-				widgets.Icon(c, "ok", 16, widgets.Ink)
-			} else if row.Hovered() {
-				widgets.Icon(c, "next", 15, widgets.Body)
-			}
-		})
+		picker.View(c, view)
 	})
 }
 
@@ -377,6 +292,11 @@ func (d *Manager) showUsage(c *ui.Context, id string, byAgent bool, width float3
 // Keep model and effort together even when the upstream fields are interleaved.
 // Codex's gateway override and its local default have different semantics.
 func (a AgentInfo) SettingsFields() (quick, advanced []widgets.Item) {
+	// Keep unsupported effort fields in the snapshot for stale-write
+	// checks. Only show them if there is a choice or a saved override.
+	visible := func(f widgets.Item) bool {
+		return f.Note != "" || len(a.Choices[f.ID]) > 0 || (f.ID != "effort" && !strings.HasSuffix(f.ID, "_effort"))
+	}
 	keys := []string{"model", "effort", "reasoning_effort", "subagent_model", "subagent", "subagent_effort", "small"}
 	switch a.listID {
 	case "codex":
@@ -388,14 +308,14 @@ func (a AgentInfo) SettingsFields() (quick, advanced []widgets.Item) {
 	}
 	for _, key := range keys {
 		for _, f := range a.Fields {
-			if f.ID == key {
+			if f.ID == key && visible(f) {
 				quick = append(quick, f)
 				break
 			}
 		}
 	}
 	for _, f := range a.Fields {
-		if slices.Contains(keys, f.ID) {
+		if slices.Contains(keys, f.ID) || !visible(f) {
 			continue
 		}
 		if len(quick) == 0 && len(a.Options[f.ID]) > 0 {
@@ -465,13 +385,17 @@ func agentFieldLabel(c *ui.Context, a AgentInfo, f widgets.Item, width float32) 
 
 func (d *Manager) agentFieldControl(c *ui.Context, a AgentInfo, f widgets.Item, available float32) {
 	options := a.Choices[f.ID]
+	busy := d.Saving || d.Agents.Busy
+	if a.ModelField(f) && a.hasPicker(f.ID) {
+		d.agentModelSelect(c, a, f).FillWidth().Disabled(busy)
+		return
+	}
 	if len(options) == 0 {
 		value := widgets.Fallback(f.Note, "暂无可选项")
 		widgets.Tip(c, widgets.Label(c, value, 14, widgets.Ink).TruncateMiddle(), value)
 		return
 	}
 	choose := func(value string) { d.applyChoice(a, f, value) }
-	busy := d.Saving || d.Agents.Busy
 	if f.ID != "model" && !strings.Contains(f.Name, "模型") && widgets.FitsChoices(c, options, available) {
 		widgets.ChoiceBar(c, f.Name, f.Note, options, busy, choose).AlignSelf(ui.Start)
 	} else {
@@ -482,78 +406,6 @@ func (d *Manager) agentFieldControl(c *ui.Context, a AgentInfo, f widgets.Item, 
 func (d *Manager) applyChoice(a AgentInfo, f widgets.Item, value string) {
 	d.Host.Change("已更新 "+a.Name+" 的"+f.Name, func() error {
 		return a.SaveChoice(f, value)
-	})
-}
-
-func (d *Manager) assignModel(c *ui.Context, ref string) {
-	cat := d.Agents.Data
-	if cat == nil || len(cat.targets[ref]) == 0 {
-		return
-	}
-	targets := cat.targets[ref]
-	busy := d.Saving || d.Agents.Busy || d.Providers.Busy
-	// Keep the adjacent model name readable in both split and full-width rows.
-	size := func(button ui.Element, title string) {
-		width, _ := c.MeasureText(0, ui.Span{Text: i18n.T(title), Size: 13, Font: c.Theme().Font})
-		button.Width(width + 44).MaxWidthPercent(40)
-	}
-	apply := func(t modelTarget) {
-		if d.Agents.Data == cat && !d.Saving && !d.Agents.Busy && !d.Providers.Busy && t.field.Note != t.value {
-			d.applyChoice(cat.Agents[t.agentID], t.field, t.value)
-		}
-	}
-	key := "设为主模型 " + ref
-	if len(targets) == 1 {
-		t := targets[0]
-		a := cat.Agents[t.agentID]
-		title := i18n.F("用于 %s", a.Name)
-		active := t.value == t.field.Note
-		if active {
-			title = a.Name
-		} else if !a.Connected {
-			title = i18n.F("接入 %s", a.Name)
-		}
-		button := widgets.Action(c, key, func() { apply(t) }).Height(28).Gap(5).PaddingX(6).Disabled(busy || active)
-		size(button, title)
-		widgets.Tip(c, button, title+"\n"+ref).Children(func() {
-			if active {
-				widgets.Icon(c, "ok", 14, widgets.Body)
-			} else {
-				widgets.Brand(c, a.ID, widgets.Fallback(d.Clients.Icons[a.ID], a.Icon), 16)
-			}
-			widgets.Flex(widgets.Label(c, title, 13, widgets.Ink)).TruncateMiddle()
-		})
-		return
-	}
-	options := make([]widgets.NamedValue, 0, len(targets))
-	var using []string
-	for _, target := range targets {
-		a := cat.Agents[target.agentID]
-		name := a.Name
-		if target.value == target.field.Note {
-			using = append(using, name)
-			name += "   ✓"
-		} else if !a.Connected {
-			name = i18n.F("%s（接入并使用）", name)
-		}
-		options = append(options, widgets.NamedValue{Value: target.agentID, Name: name})
-	}
-	title := "设为主模型"
-	if len(using) > 0 {
-		title = strings.Join(using, "、")
-	}
-	// The menu caches its options while open. Retire it on catalog replacement.
-	box := ui.Column(c.Key(agentPickerKey{key, cat})).Shrink(0)
-	size(box, title)
-	box.Children(func() {
-		widgets.PickValue(c, key, "Agents", title, "", options, func(id string) {
-			for _, t := range targets {
-				if t.agentID == id {
-					apply(t)
-					return
-				}
-			}
-		}).FillWidth().Disabled(busy)
 	})
 }
 

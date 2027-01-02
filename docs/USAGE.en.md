@@ -27,7 +27,7 @@ Choose a connection method under **供应商** (Providers). On first launch, **�
 
 ![Shortcuts for adding a provider, signing in, and restoring a backup](screenshots/first-connection.png)
 
-Select the service in **供应商** and check a model under **可用模型** (Available models). If the list is empty, click **拉取模型** (Fetch models). [More connection options](PROVIDERS.en.md)
+Open **可用模型** (Available models) for the service. If the list is empty, click **拉取模型** (Fetch models), review the changes, and select **应用到草稿** (Apply to draft). Some subscriptions prompt you to refresh the local cache directly. A dashed outline marks models offered by default. To choose a specific set, click the models you want. Click **保存** (Save) to apply your changes. [More connection options](PROVIDERS.en.md)
 
 ## Connect a client
 
@@ -40,7 +40,10 @@ Select the service in **供应商** and check a model under **可用模型** (Av
 3. Selecting a gateway model connects the client automatically. If **接入网关** (Connect to gateway) still appears at the top right, click it and confirm. Look for **已接入** (Connected) below the client name.
 4. Let active tasks finish, then reopen the client to load the new settings.
 
-![Claude Code connected to the gateway, with controls for the main model and reasoning effort](screenshots/agents.png)
+<picture>
+  <source media="(max-width: 680px)" srcset="screenshots/agents.png" />
+  <img src="screenshots/agents-wide.png" alt="Quick switch for Claude Code with reasoning effort controls and a main model picker that distinguishes direct and gateway connections" />
+</picture>
 
 ### Connect an app or script
 

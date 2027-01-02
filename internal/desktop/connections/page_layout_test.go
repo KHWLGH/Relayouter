@@ -40,7 +40,6 @@ func connectionPage(t *testing.T, section string) (*Manager, *ui.Tester) {
 		Options: map[string][]agent.Option{"model": options},
 	}
 	d.Agents.Data = &AgentCatalog{Items: []widgets.Item{{ID: a.ID, Name: a.Name}}, Agents: map[string]AgentInfo{a.ID: a}}
-	d.Agents.Data.AddTargets(a.ID, a.Fields[0], options)
 	cat := &ProviderCatalog{Sources: map[string]ProviderInfo{}}
 	for _, id := range []string{"alpha", "beta"} {
 		p := ProviderInfo{ID: id, Name: "Provider " + id, Host: id + ".test", login: id, Mode: "selected", Ready: true}
@@ -101,9 +100,15 @@ func TestConnectionPageLayout(t *testing.T) {
 					t.Fatalf("width %d left only %.1f for icon, name and state", width, plugin.X-left)
 				}
 				if section == "Agents" {
-					checkRow("插件操作", "移到 Agent 列表和托盘首位", "模型列表", "接入网关", "查看会话")
+					checkRow("插件操作", "移到 Agent 列表和托盘首位", "接入网关", "查看会话")
 					checkRow("技能", "MCP 服务", "指令集", "网关", "请求路由")
-					checkRow("快捷切换", "上下文与压缩", "高级设置", "配置预览")
+					checkRow("快捷切换", "模型列表", "上下文与压缩")
+					if d.DetailWidth() >= 380 {
+						checkRow("快捷切换", "模型列表", "上下文与压缩", "高级设置", "配置预览")
+					} else {
+						checkRow("高级设置")
+						checkRow("配置预览")
+					}
 					continue
 				}
 				checkRow("插件操作", "编辑配置", "隐藏订阅供应商", "临时停用供应商", "启用供应商")
@@ -112,7 +117,7 @@ func TestConnectionPageLayout(t *testing.T) {
 					checkRow("订阅账号", "可用模型", "测试模型", "供应商请求记录")
 				} else {
 					checkRow("订阅账号", "测试模型", "供应商请求记录", "可用模型")
-					checkRow("复制模型 one", "设为主模型 alpha/one", "查看模型请求", "测试此模型", "模型操作 one")
+					checkRow("模型查找", "拉取模型", "模型批量操作")
 				}
 				clickModelControl(t, tt, "供应商请求记录")
 				if d.Host.(*connectionPageHost).query.Provider != "alpha" {
@@ -120,15 +125,13 @@ func TestConnectionPageLayout(t *testing.T) {
 				}
 			}
 			if section == "03-Providers" {
-				// Only the first model has an Agent action before the shared buttons.
-				var copyButtons []float32
-				for _, item := range tt.AccessAll() {
-					if item.Name == "复制网关模型 ID" {
-						copyButtons = append(copyButtons, item.Bounds.X)
+				for _, id := range []string{"one", "two"} {
+					if _, ok := tt.Find("提供 " + id); !ok {
+						t.Fatal("missing provider chip", id, tt.Texts())
 					}
-				}
-				if len(copyButtons) != 2 || copyButtons[0] != copyButtons[1] {
-					t.Fatal("gateway copy moved between models with and without an Agent target", copyButtons)
+					if _, ok := tt.Find("设为主模型 alpha/" + id); ok {
+						t.Fatal("provider must not assign models")
+					}
 				}
 			}
 		})

@@ -196,38 +196,49 @@ func TestProviderEditorModelManagement(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	d.refetchModels(read())
-	apply()
+	previewAndCommitModels(t, &d, read())
 	info := read()
 	if !info.Allowed["manual"] || !info.matched["mini-12"] || info.Allowed["large"] {
 		t.Fatal("model list did not apply the saved pattern and manual pick")
 	}
-	d.editModels(info)
-	apply()
-	d.modelQuery = "large"
-	d.addModel(read())
-	apply()
-	if err := saveSelection(info, "selected", []string{"extra"}, nil); !errors.Is(err, core.ErrChanged) {
+	edit := modelEditFixture(&d, info)
+	edit.batchEdit()
+	h.sheet.SubmitLocal()
+	edit.input = "large"
+	if err := edit.addInput(); err != nil {
+		t.Fatal(err)
+	}
+	if err := edit.draft.save(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	stale := newProviderModelDraft(info)
+	if err := stale.add([]string{"extra"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := stale.save(t.Context()); !errors.Is(err, core.ErrChanged) {
 		t.Fatal("stale model edit was accepted")
 	}
 	info = read()
 	if !slices.Equal(info.patterns, p.Match) || !info.Allowed["large"] || !info.Allowed["mini-12"] {
 		t.Fatal("adding a model erased the match rule")
 	}
-	if err := saveSelection(info, "selected", nil, []string{"re:["}); err == nil {
+	draft := newProviderModelDraft(info)
+	if err := draft.replace(nil, []string{"re:["}); err == nil || draft.dirty() {
 		t.Fatal("invalid rule restored the default list")
 	}
-	ids, rules := info.toggleModel("manual", false)
-	if !slices.Equal(ids, []string{"large"}) || !slices.Equal(rules, p.Match) {
+	draft.toggle([]string{"manual"}, false)
+	if !slices.Equal(draft.view.picks, []string{"large"}) || !slices.Equal(draft.view.patterns, p.Match) {
 		t.Fatal("removing a manual ID lost the rule")
 	}
-	ids, rules = info.toggleModel("mini-12", false)
-	if len(rules) > 0 || !slices.Equal(ids, []string{"manual", "large"}) {
-		t.Fatal("removing a match did not retain other picks")
+	draft = newProviderModelDraft(info)
+	draft.toggle([]string{"mini-12"}, false)
+	if !slices.Equal(draft.view.patterns, p.Match) || !slices.Equal(draft.view.picks, []string{"manual", "large"}) {
+		t.Fatal("removing a match did not retain rules and other picks")
 	}
-	if err := saveSelection(info, "selected", ids, rules); err != nil {
+	if err := draft.replace(draft.view.picks, nil); err != nil {
 		t.Fatal(err)
 	}
+	commitDraft(t, draft)
 	if read().Allowed["mini-12"] {
 		t.Fatal("removed model was re-enabled")
 	}
@@ -275,9 +286,73 @@ func TestProviderEditorModelManagement(t *testing.T) {
 	}
 	row := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(widgets.WindowTheme)
-		d.providerModelRow(c, info, aliases[0], 360)
+		showTestChip(c, &d, info, aliases[0], 360)
 	}, 360, 48)
-	if !row.HasText("展示名称") || !row.HasText("large") {
+	if btn, ok := row.Access("提供 large"); !row.HasText("展示名称") || !ok || !strings.Contains(btn.Description, "large") {
 		t.Fatal("the alias hid the upstream model ID")
+	}
+}
+
+func TestProviderEditorModelPreviewBeforeAdd(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/models" || r.Header.Get("Authorization") != "Bearer synthetic-test" {
+			t.Error("unexpected preview target or key")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"data":[{"id":"gpt-sample"},{"id":"gpt-other"}]}`)
+	}))
+	defer server.Close()
+	v := newProviderEditor(&provider.Provider{})
+	v.adding, v.id, v.key = true, "draft-source", "synthetic-test"
+	v.field("chat").text = server.URL + "/v1"
+	host := &providerEditorHost{t: t}
+	d := &Manager{Runtime: &core.Runtime{Ctx: t.Context()}, Host: host}
+	form := &core.Sheet{Title: "添加供应商", Width: 580}
+	form.Body = func(c *ui.Context) { d.newProviderModels(c, form, v) }
+	tt := modelSheetTester(form)
+	clickModelControl(t, tt, "拉取模型")
+	if host.sheet == nil || host.sheet.Title != "模型列表变更" || v.modelPanel.pending() {
+		t.Fatal("preview replaced form or applied before confirmation", form.Issue)
+	}
+	host.sheet.SubmitLocal()
+	if host.sheet != form || !v.modelPanel.pending() {
+		t.Fatal("preview lost parent draft")
+	}
+	if _, err := provider.Find(v.id); err == nil {
+		t.Fatal("preview registered a real provider")
+	}
+	tt.Frame()
+	probe := v.detectDraft()
+	if len(probe.probeIDs) != 2 || !v.matchesDetect(probe) {
+		t.Fatal("detector missed fetched selection")
+	}
+	clickModelControl(t, tt, "提供 gpt-sample")
+	if v.matchesDetect(probe) || !slices.Equal(v.detectDraft().probeIDs, []string{"gpt-sample"}) {
+		t.Fatal("detection kept an outdated model")
+	}
+	clickModelControl(t, tt, "模型批量操作")
+	clickModelControl(t, tt, "批量编辑模型")
+	if host.sheet.Dirty() {
+		t.Fatal("untouched draft is dirty")
+	}
+	host.sheet.SubmitLocal()
+	if host.sheet != form || !slices.Equal(v.modelPanel.draft.selection.Picks, []string{"gpt-sample"}) {
+		t.Fatal("batch reopen lost picks")
+	}
+	v.name = "Demo"
+	v.key = "new-key"
+	if _, _, err := v.addProvider(t.Context()); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("saved a preview from a different key", err)
+	}
+	v.key = "synthetic-test"
+	id, notice, err := v.addProvider(t.Context())
+	if err != nil || strings.Contains(notice, "未完全同步") {
+		t.Fatal("add failed", err, notice)
+	}
+	got := savedProviderOptions(t, id)
+	if !slices.Equal(got.Models, []string{"gpt-sample"}) || len(got.Available()) != 2 {
+		t.Fatal("saved selection or fetched list lost", got.Models, got.Available())
 	}
 }

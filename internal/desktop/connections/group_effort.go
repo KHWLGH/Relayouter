@@ -72,7 +72,7 @@ func effortMappingSheet(ctx context.Context, refs []string, before provider.Grou
 		return !reflect.DeepEqual(g.EffortMaps, before.EffortMaps) || !maps.Equal(g.GroupEfforts, before.GroupEfforts)
 	}
 	return &core.Sheet{Title: "成员推理强度", Submit: "应用到草稿", Width: 510, Back: true, Dirty: dirty, SubmitLocal: func() { apply(g) }, Body: func(c *ui.Context) {
-		widgets.PickValue(c, "推理成员", "model", widgets.NameOf(options, active), active, options, func(id string) { active = id }).FillWidth()
+		widgets.PickModel(c, "推理成员", "model", widgets.NameOf(options, active), active, options, func(id string) { active = id }).FillWidth()
 		entry := entries[active]
 		ref := entry.ref
 		c = c.Key(active)

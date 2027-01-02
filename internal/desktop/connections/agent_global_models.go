@@ -3,7 +3,6 @@ package connections
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -14,43 +13,35 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
-	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type globalAgentModel struct {
 	widgets.Item
-	provider, icon, usedBy string
-	hidden                 bool
+	provider, icon, usedBy, group, model, window string
+	hidden, grouped, unlisted                    bool
 }
+
+func (m globalAgentModel) writable() bool {
+	return m.group == "" && m.usedBy == "" && (m.hidden || !m.unlisted)
+}
+func (m globalAgentModel) listed() bool { return !m.hidden && !m.unlisted }
 
 type globalAgentModels struct {
-	models    []globalAgentModel
-	hidden    int
-	restore   bool
-	query     string
-	focus     bool
-	selected  map[string]bool
-	filtered  []int
-	available int
-	rows      ui.ListState
+	models      []globalAgentModel
+	hidden      int
+	restore     bool
+	query, mode string
+	focus       bool
+	selected    map[string]bool
+	filtered    []int
+	rows        ui.ListState
 }
 
-// Match Magpie gui.usedBy: a catalog ID, a client-specific prefix on
-// that ID or the agent's own bare account model. Keep only the first
-// matching agent's name. Agent field values never go to the UI.
+// Match Magpie gui.usedBy. Read all fields, including subagent models,
+// but never retain field values in the view or send them to search.
 func (m *globalAgentModel) protect(a *agent.Agent, values map[string]string, owner, model string) {
-	if m.usedBy != "" || m.hidden {
-		return
-	}
-	for _, v := range values {
-		if v == "" {
-			continue
-		}
-		prefix, matches := strings.CutSuffix(v, m.ID)
-		if matches && (prefix == "" || strings.HasSuffix(prefix, "/")) || v == model && owner != "" && owner == a.ListsFor() {
-			m.usedBy = widgets.Fallback(a.Name, a.ID)
-			return
-		}
+	if m.usedBy == "" && !m.hidden && modelInUse(values, m.ID, model, owner, a.ListsFor()) {
+		m.usedBy = widgets.Fallback(a.Name, a.ID)
 	}
 }
 
@@ -81,57 +72,82 @@ func readGlobalAgentModels(ctx context.Context, detect detectAgents) (*globalAge
 		values[i] = a.Values()
 	}
 	off := provider.AgentsOff()
-	list := &globalAgentModels{selected: make(map[string]bool)}
+	list := &globalAgentModels{}
+	unlisted := map[string]bool{}
+	for _, e := range provider.Unlisted() {
+		unlisted[e.ID] = true
+	}
+	served := provider.Served()
+	groups := map[string]bool{}
+	for _, e := range served {
+		if e.Group != "" {
+			groups[provider.GroupPrefix+e.Group] = true
+		}
+	}
+	members := provider.MemberGroups()
 	seen := make(map[string]bool)
-	for _, e := range provider.Served() {
+	for _, e := range served {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if e.Group != "" || e.Provider == nil || e.ID == "" || seen[e.ID] || provider.IsGroupRef(e.ID) || strings.HasPrefix(e.ID, provider.AutoPrefix) {
+		if e.Provider == nil || e.ID == "" || seen[e.ID] {
 			continue
 		}
 		seen[e.ID] = true
-		m := globalAgentModel{Item: catalogItem(e), provider: e.Provider.ID, icon: e.Provider.Icon, hidden: off[e.ID]}
+		m := globalAgentModel{Item: catalogItem(e), window: widgets.ContextWindow(e.Context), group: e.Group}
 		m.Name = widgets.Fallback(e.Shown(cfg), m.Name)
 		owner := ""
-		if e.Provider.Account != nil {
-			owner = e.Provider.Account.Agent
+		if e.Group == "" {
+			if provider.IsGroupRef(e.ID) || strings.HasPrefix(e.ID, provider.AutoPrefix) {
+				continue
+			}
+			m.provider, m.icon, m.model = e.Provider.ID, e.Provider.Icon, e.Model
+			m.hidden, m.unlisted = off[e.ID], unlisted[e.ID]
+			if e.Provider.Account != nil {
+				owner = e.Provider.Account.Agent
+			}
+			if slices.ContainsFunc(members[e.ID], func(id string) bool { return groups[id] }) {
+				m.grouped = true
+			}
+		} else if strings.HasPrefix(e.ID, provider.AutoPrefix) {
+			m.Note = "自动路由组"
 		}
 		for i, a := range detected {
 			m.protect(a, values[i], owner, e.Model)
 		}
-		if m.hidden {
+		if !m.listed() {
 			list.hidden++
 		}
 		list.models = append(list.models, m)
 	}
-	list.restore = list.hidden != 0 && list.hidden == len(list.models)
+	list.rebuild()
 	return list, ctx.Err()
 }
 
 func (l *globalAgentModels) filter() {
-	l.filtered = l.filtered[:0]
-	l.available = 0
-	for i, m := range l.models {
-		if m.hidden == l.restore && widgets.Matches(l.query, m.Name, m.ID, m.Note, m.usedBy) {
-			l.filtered = append(l.filtered, i)
-			if m.usedBy == "" {
-				l.available++
-			}
-		}
-	}
+	l.rebuild()
 	l.rows.ScrollTo(0, ui.Start)
 }
+func (l *globalAgentModels) rebuild() {
+	l.filtered = l.filtered[:0]
+	for i, m := range l.models {
+		if (l.mode == "" || (l.mode == "shown") == m.listed()) && widgets.Matches(l.query, m.Name, m.ID, m.Note, m.usedBy, m.model, m.provider) {
+			l.filtered = append(l.filtered, i)
+		}
+	}
+}
 
-func (l *globalAgentModels) choose(m globalAgentModel, on bool) {
-	if m.usedBy != "" || m.hidden != l.restore {
-		return
+// Only change the matching, editable IDs. The fresh read in save rejects a
+// stale batch if another window changed picks, membership or active models.
+func (l *globalAgentModels) batch(indices []int, restore, grouped bool) *globalAgentModels {
+	next := &globalAgentModels{models: l.models, restore: restore, selected: map[string]bool{}}
+	for _, i := range indices {
+		m := l.models[i]
+		if m.writable() && m.hidden == restore && (!grouped || m.grouped) {
+			next.selected[m.ID] = true
+		}
 	}
-	if on {
-		l.selected[m.ID] = true
-	} else {
-		delete(l.selected, m.ID)
-	}
+	return next
 }
 
 func (l *globalAgentModels) save(ctx context.Context, detect detectAgents) (string, error) {
@@ -147,7 +163,7 @@ func (l *globalAgentModels) save(ctx context.Context, detect detectAgents) (stri
 	}
 	ids := make([]string, 0, len(l.selected))
 	for _, m := range latest.models {
-		if l.selected[m.ID] && m.hidden == l.restore && m.usedBy == "" {
+		if l.selected[m.ID] && m.hidden == l.restore && m.writable() {
 			ids = append(ids, m.ID)
 		}
 	}
@@ -157,119 +173,7 @@ func (l *globalAgentModels) save(ctx context.Context, detect detectAgents) (stri
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	// One batch per action. Preserve other agents' picks and off-catalog IDs.
 	return "", provider.SetAgentsOff(ids, !l.restore)
 }
 
-func (d *Manager) EditGlobalAgentModels() {
-	const title = "全局模型显隐"
-	d.Host.Prepare(title, func(ctx context.Context) (*core.Sheet, error) {
-		list, err := readGlobalAgentModels(ctx, agent.DetectedKnown)
-		if err != nil {
-			return nil, err
-		}
-		return list.sheet(agent.DetectedKnown), nil
-	})
-}
-
-func (l *globalAgentModels) sheet(detect detectAgents) *core.Sheet {
-	s := &core.Sheet{Title: "全局模型显隐", Width: 574, Back: true, Dirty: func() bool { return len(l.selected) != 0 }, Validate: func() string {
-		if len(l.selected) == 0 {
-			return "请选择模型"
-		}
-		return ""
-	}, Apply: func(ctx context.Context) (string, error) { return l.save(ctx, detect) }}
-	mode := ""
-	switchMode := func(next string) {
-		if len(l.selected) != 0 {
-			return
-		}
-		mode, l.restore = next, next == "restore"
-		s.Submit, s.Saved = "隐藏所选", "已对所有 Agent 隐藏所选模型"
-		if l.restore {
-			s.Submit, s.Saved = "恢复所选", "已解除所选模型的全局隐藏"
-		}
-		l.filter()
-	}
-	if l.restore {
-		mode = "restore"
-	}
-	switchMode(mode)
-	options := []widgets.NamedValue{{Name: "隐藏模型"}, {Name: "恢复显示", Value: "restore"}}
-	s.Body = func(c *ui.Context) {
-		widgets.Row(c, 35).Gap(8).Children(func() {
-			tabs := widgets.ChoiceBar(c, "全局操作", mode, options, len(l.selected) != 0, switchMode)
-			if len(l.selected) != 0 {
-				widgets.Tip(c, tabs, "清空选择后可以切换操作")
-			}
-			ui.Spacer(c)
-			widgets.Label(c, fmt.Sprintf("已隐藏 %d", l.hidden), 13, widgets.Body)
-		})
-		if l.restore {
-			providerHint(c, "解除全局隐藏后，各 Agent 仍按自己的模型列表和供应商授权显示。")
-		} else {
-			providerHint(c, "从所有 Agent 的模型列表中隐藏，保留按 ID 调用和路由组转发。正在使用的模型会保留。")
-		}
-		widgets.Row(c, 48).Gap(6).Children(func() {
-			search := widgets.Flex(widgets.SearchField(c, "搜索全局模型", &l.query, "搜索模型、供应商或 Agent")).Label(i18n.T("搜索全局模型"))
-			search.OnChange(l.filter)
-			if l.focus || c.Shortcut(ui.Cmd, ui.KeyF) {
-				l.focus = false
-				search.Focus()
-			}
-			if l.query != "" {
-				reset := func() { l.query = ""; l.filter(); l.focus = true }
-				search.OnShortcut(0, ui.KeyEscape, reset)
-				widgets.Quick(c, "close", "清除全局模型搜索", reset)
-			}
-		})
-		widgets.Row(c, 37).Gap(6).Children(func() {
-			widgets.Flex(widgets.Label(c, fmt.Sprintf("已选 %d 个，匹配 %d 个", len(l.selected), len(l.filtered)), 13, widgets.Ink)).FontWeight(600)
-			widgets.Tip(c, widgets.Button(c, "全选结果", false, func() {
-				for _, i := range l.filtered {
-					l.choose(l.models[i], true)
-				}
-			}).Disabled(l.available == 0), fmt.Sprintf("选中匹配结果中可操作的 %d 个模型", l.available))
-			widgets.Button(c, "清空", false, func() { clear(l.selected) }).Disabled(len(l.selected) == 0)
-		})
-		widgets.Rule(c)
-		if len(l.filtered) == 0 {
-			if l.query == "" && l.restore {
-				widgets.Empty(c, "没有全局隐藏的模型")
-			} else {
-				widgets.Empty(c, "没有匹配的模型")
-			}
-			return
-		}
-		_, height := c.Size()
-		ui.List(c.Key("全局模型"), &l.rows, len(l.filtered), func(i int) {
-			l.row(c, l.models[l.filtered[i]])
-		}).PaddingRight(widgets.ScrollGutter).FillWidth().Height(min(float32(len(l.filtered))*54, max(120, height-388)))
-	}
-	return s
-}
-
-func (l *globalAgentModels) row(c *ui.Context, m globalAgentModel) {
-	locked := m.usedBy != ""
-	widgets.Row(c.Key(m.ID), 53).Gap(7).PaddingX(2).Children(func() {
-		on := l.selected[m.ID]
-		ui.Checkbox(c.Key("选择"), &on, "").Disabled(locked).Label(i18n.T("选择全局模型") + " " + m.ID).OnChange(func() { l.choose(m, on) })
-		hint := m.Name + "\n" + m.ID + "\n" + m.Note
-		if locked {
-			hint += "\n" + m.usedBy + " 正在使用"
-		}
-		widgets.Tip(c, widgets.Flex(widgets.TextAction(c, "切换全局模型 "+m.ID, func() { l.choose(m, !on) })).Height(48).Gap(7).Disabled(locked), hint).Children(func() {
-			widgets.Brand(c, m.provider, m.icon, 21)
-			widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
-				widgets.RawLabel(c, m.Name, 14, widgets.Ink).FontWeight(600).TruncateMiddle()
-				widgets.RawLabel(c, m.ID, 12, widgets.Body).TruncateMiddle()
-			})
-			label := m.Note
-			if locked {
-				label = widgets.MagpieCaption(m.usedBy) + " 在用"
-			}
-			widgets.Label(c, label, 13, widgets.Body).MaxWidthPercent(38).TruncateMiddle()
-		})
-	})
-	widgets.Rule(c)
-}
+func (d *Manager) EditGlobalAgentModels() { d.OpenGatewayModels("") }

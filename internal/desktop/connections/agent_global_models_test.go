@@ -53,6 +53,7 @@ func TestGlobalAgentModelProtection(t *testing.T) {
 	}{
 		{"relay/vendor/gpt", "", true},
 		{"provider/magpie/relay/vendor/gpt", "", true},
+		{"provider/magpie/relay/vendor/gpt[1m]", "", true},
 		{"vendor/gpt", "codex", true},
 		{"vendor/gpt", "claude", false},
 		{"vendor/gpt", "", false},
@@ -70,58 +71,55 @@ func TestGlobalAgentModelProtection(t *testing.T) {
 
 func TestGlobalAgentModels(t *testing.T) {
 	detect, _ := globalAgentFixture(t)
-	open := func() (*globalAgentModels, *core.Sheet, *ui.Tester) {
+	h := &agentPageHost{}
+	d := &Manager{Runtime: &core.Runtime{Ctx: t.Context(), ContentWidth: 312}, Host: h}
+	open := func() (*globalAgentModels, *ui.Tester) {
 		t.Helper()
 		l, err := readGlobalAgentModels(t.Context(), detect)
 		if err != nil {
 			t.Fatal(err)
 		}
-		s := l.sheet(detect)
 		tt := ui.NewTester(func(c *ui.Context) {
 			c.SetTheme(widgets.WindowTheme)
-			ui.Column(c).Fill().Children(func() { s.Body(c) })
+			ui.Column(c).Fill().Children(func() { gatewayModelView{l, d, detect, false}.view(c) })
 		}, 312, 610)
-		return l, s, tt
+		return l, tt
 	}
-	l, s, tt := open()
-	if len(l.models) != 4 || l.hidden != 1 || s.Problem() == "" || !tt.HasText("Codex 在用") || strings.Contains(strings.Join(tt.Texts(), " "), "sensitive-test-token") {
-		t.Fatal("unexpected catalog, missing in-use label or leaked agent value")
+	l, tt := open()
+	if len(l.models) != 5 || l.hidden != 1 || !tt.HasText("Codex 在用") || strings.Contains(strings.Join(tt.Texts(), " "), "sensitive-test-token") {
+		t.Fatal("unexpected catalog, missing in-use label or leaked agent value", tt.Texts())
 	}
-	for _, name := range []string{"全局操作 恢复显示", "清空", "搜索全局模型", "切换全局模型 relay/fast"} {
+	for _, name := range []string{"查看路由组 group/routing", "模型批量操作", "搜索全局模型", "切换全局模型 relay/fast"} {
 		bounds, ok := tt.Find(name)
 		if !ok || bounds.X < 0 || bounds.X+bounds.W > 312 {
-			t.Fatalf("%s outside narrow sheet: %v", name, bounds)
+			t.Fatalf("%s outside narrow view: %v", name, bounds)
 		}
+	}
+	if _, ok := tt.Find("切换全局模型 group/routing"); ok {
+		t.Fatal("groups must not have a visibility switch")
 	}
 	tt.Key(ui.Cmd, ui.KeyF)
 	tt.Type("codex")
 	tt.Frame()
-	if l.available != 0 || len(l.filtered) != 1 {
+	if len(l.filtered) != 1 || len(l.batch(l.filtered, false, false).selected) != 0 {
 		t.Fatal("did not isolate protected model by agent name")
 	}
 	editorClick(t, tt, "清除全局模型搜索")
-	editorClick(t, tt, "全选结果")
-	if !maps.Equal(l.selected, map[string]bool{"relay/fast": true, "relay/fast-2": true}) {
+	if !maps.Equal(l.batch(l.filtered, false, false).selected, map[string]bool{"relay/fast": true, "relay/fast-2": true}) {
 		t.Fatal("bulk selection included group, globally hidden or in-use model")
 	}
-	checkFormDirty(t, s, true)
-	editorClick(t, tt, "清空")
-	checkFormDirty(t, s, false)
+	if !maps.Equal(l.batch(l.filtered, false, true).selected, map[string]bool{"relay/fast": true, "relay/fast-2": true}) {
+		t.Fatal("routing members missing")
+	}
 	tt.Key(ui.Cmd, ui.KeyF)
 	tt.Type("fast")
 	tt.Frame()
 	if len(l.filtered) != 2 {
 		t.Fatal("global search did not filter models")
 	}
-	editorClick(t, tt, "全选结果")
-	editorClick(t, tt, "清除全局模型搜索")
-	editorClick(t, tt, "切换全局模型 relay/fast-2")
-	if s.Problem() != "" || s.Submit != "隐藏所选" || provider.AgentsOff()["relay/fast"] {
-		t.Fatal("wrong submit state or saved before confirmation")
-	}
-	applyModelSheet(t, s)
-	if !maps.Equal(provider.AgentsOff(), map[string]bool{"relay/fast": true, "relay/quiet": true, "relay/offline": true}) {
-		t.Fatal("changed unrelated global hides")
+	editorClick(t, tt, "切换全局模型 relay/fast")
+	if h.err != nil || !maps.Equal(provider.AgentsOff(), map[string]bool{"relay/fast": true, "relay/quiet": true, "relay/offline": true}) {
+		t.Fatal("changed unrelated global hides", h.err, provider.AgentsOff())
 	}
 	for _, id := range []string{"codex", "claude"} {
 		if !provider.ModelOff(id)("relay/fast") || provider.ModelOff(id)("relay/fast-2") {
@@ -132,16 +130,23 @@ func TestGlobalAgentModels(t *testing.T) {
 		!slices.ContainsFunc(provider.Served(), func(e provider.Entry) bool { return e.Group == "routing" }) {
 		t.Fatal("global hide removed a served model or group")
 	}
-	l, s, tt = open()
-	editorClick(t, tt, "全局操作 恢复显示")
-	editorClick(t, tt, "切换全局模型 relay/fast")
-	if !l.restore || s.Submit != "恢复所选" || s.Problem() != "" {
-		t.Fatal("restore did not update sheet action")
+	l, tt = open()
+	l.mode = "hidden"
+	l.filter()
+	tt.Frame()
+	if len(l.filtered) != 2 {
+		t.Fatal("expected two hidden rows")
 	}
-	applyModelSheet(t, s)
-	if !provider.ModelOff("codex")("relay/fast") || provider.ModelOff("claude")("relay/fast") ||
+	editorClick(t, tt, "切换全局模型 relay/fast")
+	if h.err != nil || !provider.ModelOff("codex")("relay/fast") || provider.ModelOff("claude")("relay/fast") ||
 		!provider.AgentsOff()["relay/offline"] || !provider.AgentsOff()["relay/quiet"] {
-		t.Fatal("restoration dropped per-agent or offline choices")
+		t.Fatal("restoration dropped per-agent or offline choices", h.err)
+	}
+	_, tt = open()
+	editorClick(t, tt, "模型批量操作")
+	editorClick(t, tt, "隐藏匹配的路由组成员")
+	if h.err != nil || !maps.Equal(provider.AgentsOff(), map[string]bool{"relay/fast": true, "relay/fast-2": true, "relay/quiet": true, "relay/offline": true}) {
+		t.Fatal("group members not hidden in one batch", h.err, provider.AgentsOff())
 	}
 }
 
@@ -151,7 +156,7 @@ func TestGlobalAgentModelsRecheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l.selected["relay/fast"] = true
+	l.selected = map[string]bool{"relay/fast": true}
 	l.selected["relay/fast-2"] = true
 	*value = "relay/fast"
 	if _, err := l.save(t.Context(), detect); !errors.Is(err, core.ErrChanged) {

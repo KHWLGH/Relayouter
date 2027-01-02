@@ -27,6 +27,7 @@ var navigation = []entry{
 
 var gatewayTabs = []entry{
 	{"Gateway", "网关状态", "Gateway", ""},
+	{"Gateway", "模型列表", "Gateway models", "模型列表"},
 	{"Gateway", "网关密钥", "API Keys", "网关密钥"},
 	{"02-Requests", "请求路由", "Routing", "请求路由"},
 	{"02-Requests", "脱敏记录", "Masking", "脱敏记录"},
@@ -315,10 +316,10 @@ func (d *desktop) header(c *ui.Context, width float32) {
 			_, replacement := d.PluginReplacement("routing")
 			wrap = !d.Live && width < 730 || replacement && width < 562
 		}
-		if section == "Gateway" && wideLabels() {
-			wrap = wrap || width < 660 || !d.Live && d.Sub == "请求路由" && width < 870
+		if section == "Gateway" {
+			wrap = wrap || width < 615 || wideLabels() && (width < 790 || !d.Live && d.Sub == "请求路由" && width < 960)
 		}
-		widgets.Row(c, 46).Gap(6).Children(func() {
+		ui.Row(c).FillWidth().Wrap().Gap(6).PaddingY(9).AlignItems(ui.Center).Shrink(0).Children(func() {
 			for _, tab := range tabs {
 				if d.DisabledPages.Hides(tab.id, tab.sub) {
 					continue

@@ -85,16 +85,20 @@ func TestProviderControls(t *testing.T) {
 	if !updated.Keys[0].Active || updated.Keys[0].ID != two.ID || updated.Keys[1].On {
 		t.Fatal("switches did not persist")
 	}
-	if err := saveSelection(updated, "selected", []string{"two"}, nil); err != nil {
+	draft := newProviderModelDraft(updated)
+	if err := draft.replace([]string{"two"}, nil); err != nil {
 		t.Fatal(err)
 	}
+	commitDraft(t, draft)
 	updated = load()
 	if len(updated.picks) != 1 || updated.picks[0] != "two" {
 		t.Fatal("wrong model selection")
 	}
-	if err := saveSelection(updated, "selected", nil, nil); err != nil {
+	draft = newProviderModelDraft(updated)
+	if err := draft.replace(nil, nil); err != nil {
 		t.Fatal(err)
 	}
+	commitDraft(t, draft)
 	if load().Mode != "none" {
 		t.Fatal("empty selection must not expose all models")
 	}

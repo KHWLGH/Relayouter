@@ -93,7 +93,7 @@ func TestProviderDetectWholeEndpoints(t *testing.T) {
 		ids = append(ids, fmt.Sprintf("sample-%d", i))
 	}
 	ids = append(ids, "gemini-fixture")
-	v.modelIDs = strings.Join(ids, ",")
+	stageProviderModels(t, v, ids...)
 	draft := v.detectDraft()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -391,7 +391,8 @@ func TestProviderDetectPanel(t *testing.T) {
 	t.Cleanup(func() { widgets.Theme(false) })
 	d := &Manager{Runtime: &core.Runtime{Ctx: t.Context()}}
 	check := newProviderEditor(&provider.Provider{})
-	check.adding, check.modelIDs, check.field("chat").text = true, "first,second,first", base
+	check.adding, check.field("chat").text = true, base
+	stageProviderModels(t, check, "first", "second", "first")
 	report, err := check.detectDraft().detect(t.Context(), "", true)
 	if err != nil || len(report.models) != 2 ||
 		report.models[0].status[0] != "通过" || report.models[0].status[1] != "失败 400" ||
@@ -405,7 +406,8 @@ func TestProviderDetectPanel(t *testing.T) {
 		for _, dark := range []bool{false, true} {
 			widgets.Theme(dark)
 			v := newProviderEditor(&provider.Provider{})
-			v.adding, v.key, v.modelIDs = true, "synthetic-key", "first,second,first"
+			v.adding, v.key = true, "synthetic-key"
+			stageProviderModels(t, v, "first", "second", "first")
 			v.field("chat").text = base
 			form := &core.Sheet{}
 			width := min(float32(size.w), 580)

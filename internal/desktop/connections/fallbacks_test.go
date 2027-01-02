@@ -68,10 +68,14 @@ func TestProviderFallbacks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	click("添加备用模型")
 	for _, id := range []string{"spare/a", "group/pool"} {
-		click("添加备用模型")
 		click("选择添加备用模型 " + id)
 	}
+	if len(edit.order) != 1 {
+		t.Fatal("multi-select updated the model order before confirmation")
+	}
+	click("添加")
 	edit.appendModel("spare/a")
 	if len(edit.order) != 3 || edit.after != "spare/c" {
 		t.Fatalf("duplicated local or inherited route: %v, %q", edit.order, edit.after)

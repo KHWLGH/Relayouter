@@ -224,7 +224,7 @@ func (e *agentWindows) view(c *ui.Context) {
 		line(id, id)
 	}
 	if len(e.models) > 0 {
-		widgets.PickValue(c, "单独设置模型", "plus", "单独设置模型", "", e.models, func(id string) {
+		widgets.PickModel(c, "单独设置模型", "plus", "单独设置模型", "", e.models, func(id string) {
 			if _, found := e.values[id]; !found && id != "" {
 				e.ids = append(e.ids, id)
 				e.values[id] = e.values["*"]

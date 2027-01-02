@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/filememo"
@@ -19,38 +20,11 @@ type AgentCatalog struct {
 	Agents    map[string]AgentInfo
 	Quick     []string
 	supported []string
-	targets   map[string][]modelTarget
 	detected  []string
 	order     []string
 	hidden    []string
 	shown     []string
 	tools     agentTools
-}
-
-type modelTarget struct {
-	agentID, value string
-	field          widgets.Item
-}
-
-// Agent values may carry an agent-specific prefix. Ref is the catalog ID
-// Magpie supplies specifically for matching options across different agents.
-func (catalog *AgentCatalog) AddTargets(id string, field widgets.Item, options []agent.Option) {
-	if field.ID != "model" {
-		return
-	}
-	if catalog.targets == nil {
-		catalog.targets = make(map[string][]modelTarget)
-	}
-	for _, option := range options {
-		if option.Ref == "" || option.Value == "" {
-			continue
-		}
-		choices := catalog.targets[option.Ref]
-		if len(choices) > 0 && choices[len(choices)-1].agentID == id {
-			continue
-		}
-		catalog.targets[option.Ref] = append(choices, modelTarget{id, option.Value, field})
-	}
 }
 
 type AgentInfo struct {
@@ -67,6 +41,11 @@ type AgentInfo struct {
 	Fields         []widgets.Item
 	Choices        map[string][]widgets.NamedValue
 	Options        map[string][]agent.Option
+	pickerNotes    []pickerNote
+	providerNotes  [][]pickerNote
+	modelLoads     map[string]any
+	customFields   map[string]bool
+	typedModel     string
 }
 
 func (a AgentInfo) advancedNames(telemetry bool) []string {
@@ -116,13 +95,19 @@ func ReadAgents(ctx context.Context) (*AgentCatalog, error) {
 		out.detected = append(out.detected, a.ID)
 	}
 	shown, hidden := settings.Arrange(*current, detected, func(a *agent.Agent) string { return a.ID })
+	notes := make(map[string][]pickerNote)
+	var providerHintsByID []providerHints
+	if len(detected) > 0 {
+		providerHintsByID = readProviderHints(current)
+	}
+	loads := provider.ModelLoads(time.Now())
 	for i, a := range append(shown, hidden...) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		info := AgentInfo{
 			ID: a.ID, Name: a.Name, Icon: a.Icon, path: a.Path, listID: a.ListsFor(), Connected: a.Wired(), Hidden: i >= len(shown),
-			noNames: a.NoNames, listsModels: a.ListsModels,
+			noNames: a.NoNames, listsModels: a.ListsModels, modelLoads: loads,
 			Choices: map[string][]widgets.NamedValue{}, Options: map[string][]agent.Option{},
 		}
 		if !info.Connected {
@@ -156,13 +141,30 @@ func ReadAgents(ctx context.Context) (*AgentCatalog, error) {
 			if quickField(f.Key, picks) {
 				info.Options[f.Key] = picks
 			}
+			if acceptsTypedModel(f) && !provider.OwnModelsLeftOut(info.listID) {
+				if info.customFields == nil {
+					info.customFields = make(map[string]bool)
+				}
+				info.customFields[f.Key] = true
+			}
 			name := widgets.Fallback(agentFieldNames[strings.ToLower(f.Key)], widgets.Fallback(f.Label, f.Key))
 			if f.Setting != nil {
 				name = pluginText(f.Setting.Labels, name)
 			}
 			field := widgets.Item{ID: f.Key, Name: widgets.MagpieCaption(name), Note: v}
 			info.Fields = append(info.Fields, field)
-			out.AddTargets(a.ID, field, picks)
+		}
+		if info.listsModels || slices.ContainsFunc(info.Fields, func(f widgets.Item) bool { return f.ID == "model" }) {
+			if _, ok := notes[info.listID]; !ok {
+				notes[info.listID] = readPickerNotes(info.listID, current)
+			}
+			info.pickerNotes = notes[info.listID]
+			barred := provider.BarredFor(info.listID)
+			for _, h := range providerHintsByID {
+				if !slices.Contains(barred, h.id) {
+					info.providerNotes = append(info.providerNotes, h.notes)
+				}
+			}
 		}
 		// Index only names here. Values and setters stay on the advanced page.
 		for _, name := range info.advancedNames(a.Telemetry != nil) {
@@ -174,7 +176,7 @@ func ReadAgents(ctx context.Context) (*AgentCatalog, error) {
 		}
 		out.Items = append(out.Items, widgets.Item{ID: a.ID, Name: a.Name, Note: note})
 		out.Agents[a.ID] = info
-		if !info.Hidden && len(info.Options) > 0 {
+		if !info.Hidden && info.Primary().ID != "" {
 			out.Quick = append(out.Quick, a.ID)
 		}
 	}
@@ -197,11 +199,15 @@ func quickField(key string, options []agent.Option) bool {
 
 func (a AgentInfo) QuickField(id string) (widgets.Item, bool) {
 	for _, field := range a.Fields {
-		if field.ID == id && len(a.Options[id]) > 0 {
+		if field.ID == id && a.hasPicker(id) {
 			return field, true
 		}
 	}
 	return widgets.Item{}, false
+}
+
+func (a AgentInfo) hasPicker(id string) bool {
+	return len(a.Options[id]) > 0 || id == "model" && (a.customFields[id] || len(a.pickerNotes) > 0 || len(a.providerNotes) > 0)
 }
 
 func (a AgentInfo) Primary() widgets.Item {
@@ -221,7 +227,13 @@ func (a AgentInfo) SaveChoice(field widgets.Item, value string) error {
 	if err != nil {
 		return err
 	}
-	return saveAgentChoice(live, a, field, value)
+	if err := saveAgentChoice(live, a, field, value); err != nil {
+		return err
+	}
+	if option := a.selectedOption(widgets.Item{ID: field.ID, Note: value}); option != nil && a.ModelField(field) {
+		widgets.RememberModel(a.modelKey(*option))
+	}
+	return nil
 }
 
 func (a AgentInfo) liveAgent() (*agent.Agent, error) {
@@ -246,6 +258,9 @@ func saveAgentChoice(updated *agent.Agent, a AgentInfo, f widgets.Item, value st
 	}
 	if cur[f.ID] != f.Note {
 		return core.ErrChanged
+	}
+	if value != "" && a.typedModel == value && a.customFields[f.ID] && acceptsTypedModel(*field) {
+		return pickTypedModel(updated, *field, value)
 	}
 	// Value is local to the Agent. The same spelling can start referring
 	// to another catalog model or switch between direct and gateway use.

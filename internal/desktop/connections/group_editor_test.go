@@ -40,6 +40,7 @@ func TestGroupFormChangesAreStaged(t *testing.T) {
 	}
 	changeCredentialField(t, tt, "权重 "+a, "1.5")
 	editorClick(t, tt, "上移成员 "+b)
+	editorClick(t, tt, "只列出路由组，隐藏成员模型")
 	editorClick(t, tt, "编辑条件规则 0 条")
 	editorClick(t, tt, "添加规则")
 	rule := host.sheet
@@ -71,7 +72,7 @@ func TestGroupFormChangesAreStaged(t *testing.T) {
 		t.Fatal(err)
 	}
 	saved := storedRouteGroup(t, g.ID)
-	if !slices.Equal(saved.Members, []string{b, a}) || saved.MemberWeight(a) != 1.5 || saved.MemberWeight(b) != 2.5 || saved.Pick != b || saved.FirstToken != 15 || saved.Patience != 24 || !saved.WaitFull {
+	if !slices.Equal(saved.Members, []string{b, a}) || saved.MemberWeight(a) != 1.5 || saved.MemberWeight(b) != 2.5 || saved.Pick != b || saved.FirstToken != 15 || saved.Patience != 24 || !saved.WaitFull || !saved.Unlists {
 		t.Fatal("ordering, weights or advanced options changed", saved)
 	}
 	if len(saved.Rules) != 1 || saved.Rules[0].Use != b || saved.Rules[0].Tokens != 200000 || !slices.Equal(saved.Rules[0].Time.Days, []string{"mon"}) || saved.Rules[0].Where[0].Value != "查找" {
@@ -206,5 +207,24 @@ func TestRouteRuleRoundTrip(t *testing.T) {
 	draft.window.From = "25:00"
 	if _, err := draft.value(); err == nil {
 		t.Fatal("invalid time")
+	}
+}
+
+func TestGroupMemberPickerOmitsCycles(t *testing.T) {
+	cat := &ProviderCatalog{Groups: map[string]provider.Group{}}
+	for _, id := range []string{"first", "parent", "ancestor", "extra", "other"} {
+		g := provider.Group{ID: id}
+		if id == "parent" {
+			g.Members = []string{provider.GroupPrefix + "first"}
+		}
+		if id == "ancestor" {
+			g.Members = []string{provider.GroupPrefix + "parent"}
+		}
+		cat.Groups[id] = g
+		cat.GroupItems = append(cat.GroupItems, widgets.Item{ID: id})
+	}
+	got := memberRows(cat, "first", []string{provider.GroupPrefix + "extra"})
+	if len(got) != 1 || got[0].Value != provider.GroupPrefix+"other" {
+		t.Fatal("existing or cyclic option", got)
 	}
 }

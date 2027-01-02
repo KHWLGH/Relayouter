@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/connections"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/i18n"
+	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
 // Switcher is local to one flyout. It retains IDs, never an old catalog's
@@ -23,6 +24,7 @@ type Switcher struct {
 	focus            bool
 	cursor           int
 	list             ui.ListState
+	picker           connections.AgentPicker
 	source           *connections.AgentCatalog
 	visible          []int
 	message          string
@@ -39,6 +41,7 @@ func (s *Switcher) All() {
 
 func (s *Switcher) Select(id, field string) {
 	*s = Switcher{all: s.all, agentID: id, fieldID: field, focus: true}
+	s.picker.Focus = true
 }
 
 func (s *Switcher) back() {
@@ -323,6 +326,10 @@ func (s *Switcher) Navigate(c *ui.Context) {
 }
 
 func (s *Switcher) View(c *ui.Context, catalog *connections.AgentCatalog, blocked string, save SaveChoice, manage func()) {
+	s.ViewWithModels(c, catalog, blocked, save, manage, nil, func(string, string) { manage() })
+}
+
+func (s *Switcher) ViewWithModels(c *ui.Context, catalog *connections.AgentCatalog, blocked string, save SaveChoice, manage func(), page *stats.Page, help func(string, string)) {
 	a, ok := catalog.Agents[s.agentID]
 	field, exists := a.QuickField(s.fieldID)
 	if !ok || !exists || !slices.Contains(catalog.Quick, s.agentID) {
@@ -333,7 +340,6 @@ func (s *Switcher) View(c *ui.Context, catalog *connections.AgentCatalog, blocke
 		return
 	}
 	options := a.Options[field.ID]
-	s.filterOptions(catalog, field, options)
 	pick := func(i int) {
 		if blocked != "" || i < 0 || i >= len(s.visible) || s.search != s.filter {
 			return
@@ -358,6 +364,31 @@ func (s *Switcher) View(c *ui.Context, catalog *connections.AgentCatalog, blocke
 	})
 	widgets.Rule(c)
 	s.fields(c, a, field)
+	if a.ModelField(field) {
+		s.picker.BindAgent(catalog, a, field, false, page)
+		s.picker.View(c, widgets.ModelView{
+			Name: field.Name, Current: field.Note, Blocked: blocked != "",
+			Width: 340, Height: 40 + 46*float32(min(6, max(4, len(options)))),
+			SearchName: "查找 Agent 模型", EscReturns: true,
+			Choose: func(i int) {
+				if blocked != "" || i >= len(options) {
+					return
+				}
+				if options[i].Value == field.Note {
+					s.back()
+					return
+				}
+				save(a, field, options[i])
+			},
+			Empty: func(c *ui.Context, query string) {
+				s.picker.EmptyModelView(c, a, field, query, blocked != "", help, func(next connections.AgentInfo, option agent.Option) { save(next, field, option) })
+			},
+		})
+		s.visible = s.picker.Visible
+		s.footer(c, blocked, a, field)
+		return
+	}
+	s.filterOptions(catalog, field, options)
 	s.move(c, len(s.visible))
 	s.searchBox(c, i18n.F("在 %d 项中搜索名称、ID 或供应商", len(options)), func() {
 		// MyGo can deliver the final input and Enter before the next view.
@@ -397,6 +428,10 @@ func (s *Switcher) View(c *ui.Context, catalog *connections.AgentCatalog, blocke
 			})
 		}).PaddingRight(widgets.ScrollGutter).Height(float32(min(8, len(options))) * 36).FillWidth()
 	}
+	s.footer(c, blocked, a, field)
+}
+
+func (s *Switcher) footer(c *ui.Context, blocked string, a connections.AgentInfo, field widgets.Item) {
 	widgets.Rule(c)
 	widgets.Row(c, 36).Gap(5).Children(func() {
 		hint := "↑ ↓  选择     Enter  应用     Esc  返回"

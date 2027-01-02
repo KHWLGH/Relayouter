@@ -155,7 +155,7 @@ func (d *Manager) gatewayExampleSheet(g *GatewayView, base string, models, decis
 				return
 			}
 			if len(choices) > 0 {
-				widgets.Flex(widgets.SelectValue(c, "示例模型", *selected, choices, func(value string) { *selected = value }))
+				widgets.Flex(widgets.PickModel(c, "示例模型", "model", widgets.NameOf(choices, *selected), *selected, choices, func(value string) { *selected = value }))
 			} else {
 				widgets.Flex(widgets.SearchField(c, "示例模型", selected, "输入模型 ID")).Label(i18n.T("示例模型"))
 			}

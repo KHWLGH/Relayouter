@@ -30,10 +30,28 @@ func (p ProviderInfo) modelTestKeys() []widgets.NamedValue {
 	return keys
 }
 
+// Keep the raw account ID out of accessibility keys, even when names are
+// revealed. Resolve the index only after checking the same account snapshot.
+func (p ProviderInfo) modelTestAccounts(reveal bool) []widgets.NamedValue {
+	var out []widgets.NamedValue
+	for i, a := range p.accounts {
+		if a.User == "" || !a.On || a.Paused || a.Lapsed != "" {
+			continue
+		}
+		out = append(out, widgets.NamedValue{Value: fmt.Sprintf("account-%d", i), Name: accountLabel(p.ID, a.User, p.aliases[a.User], reveal)})
+	}
+	return out
+}
+
 // The header opens the picker. Row and batch actions pass the exact IDs
 // to test without losing the full selection needed to disable a failed model.
 func (d *Manager) testProviderModels(p ProviderInfo, ids []string) {
 	keys := p.modelTestKeys()
+	pickLabel := "测试密钥"
+	if p.login != "" {
+		keys = p.modelTestAccounts(d.Options.RevealAccounts)
+		pickLabel = "测试账号"
+	}
 	var models []widgets.NamedValue
 	if ids == nil {
 		if len(p.Models) == 0 {
@@ -49,7 +67,10 @@ func (d *Manager) testProviderModels(p ProviderInfo, ids []string) {
 	if len(ids) > 1 {
 		title = fmt.Sprintf("测试 %d 个已选模型", len(ids))
 	}
-	choices := []widgets.NamedValue{{Name: "自动选择"}, {Value: "*", Name: fmt.Sprintf("全部启用密钥 (%d)", len(keys))}}
+	choices := []widgets.NamedValue{{Name: "自动选择"}}
+	if p.login == "" {
+		choices = append(choices, widgets.NamedValue{Value: "*", Name: fmt.Sprintf("全部启用密钥 (%d)", len(keys))})
+	}
 	choices = append(choices, keys...)
 	d.Host.PromptSheet(&core.Sheet{
 		Title: title, Submit: "发送测试",
@@ -59,13 +80,13 @@ func (d *Manager) testProviderModels(p ProviderInfo, ids []string) {
 			if len(models) != 0 {
 				widgets.Row(c, 44).Gap(12).Children(func() {
 					widgets.Label(c, "选择模型", 14, widgets.Body)
-					widgets.Flex(widgets.SelectValue(c, "测试目标模型", ids[0], models, func(id string) { ids[0] = id }))
+					widgets.Flex(widgets.PickModel(c, "测试目标模型", "model", ids[0], ids[0], models, func(id string) { ids[0] = id }))
 				})
 			}
 			if len(keys) > 1 {
 				widgets.Row(c, 44).Gap(12).Children(func() {
 					widgets.Label(c, "测试范围", 14, widgets.Body)
-					widgets.Flex(widgets.SelectValue(c, "测试密钥", pick, choices, func(v string) { pick = v }))
+					widgets.Flex(widgets.SelectValue(c, pickLabel, pick, choices, func(v string) { pick = v }))
 				})
 			}
 			if pick == "*" {
@@ -134,7 +155,23 @@ func (p ProviderInfo) checkModelsOn(ctx context.Context, ids []string, pick stri
 		return nil, errors.New("此供应商不支持逐个模型发送测试请求")
 	}
 	keys := []widgets.NamedValue{{}} // one routed request per model
-	if pick != "" {
+	if pick != "" && live.Account != nil {
+		options := p.modelTestAccounts(false)
+		index := slices.IndexFunc(options, func(v widgets.NamedValue) bool { return v.Value == pick })
+		if index < 0 || len(options) < 2 {
+			return nil, core.ErrChanged
+		}
+		var pos int
+		if _, err := fmt.Sscanf(pick, "account-%d", &pos); err != nil || pos < 0 || pos >= len(p.accounts) {
+			return nil, core.ErrChanged
+		}
+		user := p.accounts[pos].User
+		if !slices.ContainsFunc(live.TestPicks(), func(k provider.TestPick) bool { return k.ID == user && !k.Off }) {
+			return nil, core.ErrChanged
+		}
+		ctx = provider.TestOn(ctx, user)
+		keys[0].Name = options[index].Name
+	} else if pick != "" {
 		keys = p.modelTestKeys()
 		if live.Account != nil || len(keys) < 2 {
 			return nil, core.ErrChanged
@@ -188,6 +225,11 @@ func (p ProviderInfo) checkModelsOn(ctx context.Context, ids []string, pick stri
 		batch, err := probeModelGroup(run, live, keys, group)
 		if err != nil {
 			return nil, err
+		}
+		if live.Account != nil && pick != "" {
+			for i := range batch {
+				batch[i].key.Value = pick
+			}
 		}
 		checks = append(checks, batch...)
 	}
@@ -250,6 +292,9 @@ func (d *Manager) modelCheckResults(p ProviderInfo, checks []modelCheck) *core.S
 	for _, r := range checks {
 		if r.key.Value != "" && !seen[r.key.Value] {
 			title = "模型 × 密钥测试结果"
+			if p.login != "" {
+				title = "模型 × 账号测试结果"
+			}
 			seen[r.key.Value] = true
 			options = append(options, r.key)
 		}
@@ -277,7 +322,7 @@ func (d *Manager) modelCheckResults(p ProviderInfo, checks []modelCheck) *core.S
 			} else if r.failed {
 				failed = append(failed, r)
 				// A failed key says nothing about the other keys' access.
-				if len(options) == 1 && !p.accountAdded[r.id] {
+				if len(options) == 1 && !p.accountAdded[r.id] && !p.matched[r.id] {
 					removable = append(removable, r.id)
 				}
 			}
@@ -288,7 +333,15 @@ func (d *Manager) modelCheckResults(p ProviderInfo, checks []modelCheck) *core.S
 		summary = fmt.Sprintf("可用 %d   失败 %d   跳过 %d", len(filtered)-len(failed)-skipped, len(failed), skipped)
 	}
 	selectKey("")
+	reported := false
 	return &core.Sheet{Title: title, FullBody: func(c *ui.Context) {
+		// The results are prepared in a worker. Record them on the UI
+		// thread, once, only against the same provider snapshot.
+		panel := d.modelPanels[p.ID]
+		if !reported && panel != nil && panel.source == p.modelState {
+			panel.recordTests(checks)
+			reported = true
+		}
 		if len(options) > 2 {
 			widgets.SelectValue(c, "筛选测试密钥", selected, options, selectKey).FillWidth().MarginTop(10)
 		}
@@ -318,7 +371,7 @@ func (d *Manager) modelCheckResults(p ProviderInfo, checks []modelCheck) *core.S
 		})
 		widgets.Rule(c)
 		widgets.Row(c, 58).Gap(8).Justify(ui.End).Children(func() {
-			if len(removable) > 0 {
+			if len(removable) > 0 && (panel == nil || !panel.pending()) {
 				widgets.Button(c, fmt.Sprintf("停用失败模型 (%d)", len(removable)), false, func() {
 					d.confirmModelBatch(p, removable, false, len(failed)-len(removable))
 				})
@@ -326,4 +379,28 @@ func (d *Manager) modelCheckResults(p ProviderInfo, checks []modelCheck) *core.S
 			widgets.Button(c, "完成", true, func() { d.Host.PromptSheet(nil) })
 		})
 	}}
+}
+
+func (p *providerModelPanel) recordTests(checks []modelCheck) {
+	for _, result := range checks {
+		// A failed individual account or key is not a failed model.
+		if result.skipped || result.key.Value != "" {
+			continue
+		}
+		if p.tests == nil {
+			p.tests = make(map[string]bool)
+		}
+		p.tests[result.id] = !result.failed
+	}
+}
+
+func (p *providerModelPanel) failedPicks() []string {
+	view := p.draft.view
+	var failed []string
+	for id, ok := range p.tests {
+		if !ok && view.Allowed[id] && !view.matched[id] && !view.accountAdded[id] {
+			failed = append(failed, id)
+		}
+	}
+	return failed
 }

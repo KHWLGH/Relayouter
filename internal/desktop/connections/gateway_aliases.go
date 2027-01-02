@@ -158,7 +158,7 @@ func (e *keyAliases) view(c *ui.Context) {
 			if _, ok := e.items[row.target]; !ok {
 				name = "未列出   /   " + name
 			}
-			widgets.Flex(widgets.PickValue(c, "别名目标 "+row.key, "model", name, row.target, e.choices, func(target string) {
+			widgets.Flex(widgets.PickModel(c, "别名目标 "+row.key, "model", name, row.target, e.choices, func(target string) {
 				row.target = target
 			})).Disabled(len(e.choices) == 0)
 			widgets.Tip(c, widgets.IconAction(c, "close", "移除别名 "+row.key, func() {

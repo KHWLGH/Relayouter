@@ -78,6 +78,7 @@ func (d *desktop) connectionCommands(f *commandFinder, src commandSource) {
 				addFields("上下文与压缩", []widgets.Item{{ID: "命令压缩 Token 工具", Name: "RTK"}, {ID: "上下文隔离 压缩 ctx-mode", Name: "Context Mode"}})
 			}
 			for _, tab := range []struct{ name, terms string }{
+				{"模型列表", "显示 隐藏 排序 模型显隐 自带模型 model list"},
 				{"上下文与压缩", "context compact 压缩阈值"},
 				{"高级设置", "高级配置"},
 				{"配置预览", "配置文件 config"},

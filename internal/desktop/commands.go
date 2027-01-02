@@ -235,7 +235,7 @@ func (d *desktop) actionCommands(f *commandFinder) {
 	actions := []command{
 		{title: "切换模型", note: "Agent 与推理强度", icon: "model", run: d.chooseModel},
 		{title: "全局备用模型", note: "上游故障转交顺序", icon: "路由组", run: d.EditGlobalFallbacks},
-		{title: "全局模型显隐", note: "在所有 Agent 中隐藏或恢复模型", icon: "Agents", run: d.EditGlobalAgentModels},
+		{title: "全局模型显隐", note: "网关 → 模型列表", icon: "Gateway", run: d.EditGlobalAgentModels},
 		{title: "查找会话窗口", note: "上下文", icon: "Sessions", run: func() {
 			d.Navigate(core.Location{Section: "01-Usage", Tab: "上下文", Query: d.Base()})
 			d.ContextJump = "会话窗口"

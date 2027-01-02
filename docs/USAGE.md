@@ -27,7 +27,7 @@
 
 ![首次启动时的供应商、订阅和备份恢复入口](screenshots/first-connection.png)
 
-在「供应商」中选中刚添加的服务，打开「可用模型」，勾选要用的模型。列表为空时，点击「拉取模型」。[更多接入方式](PROVIDERS.md)
+打开该服务的「可用模型」。列表为空时，点「拉取模型」，核对结果后点「应用到草稿」。部分订阅会提示直接刷新本机缓存。虚线边框表示默认提供。需要指定范围时，点击要用的模型。确认后点「保存」。[更多接入方式](PROVIDERS.md)
 
 ## 接入客户端
 
@@ -40,7 +40,10 @@
 3. 选择网关模型会自动接入客户端。如果右上角仍显示「接入网关」，点击并确认。客户端名称下方会显示「已接入」。
 4. 等当前任务结束后，重新打开客户端以加载配置。
 
-![Claude Code 已接入网关，右侧可选择主模型和推理强度](screenshots/agents.png)
+<picture>
+  <source media="(max-width: 680px)" srcset="screenshots/agents.png" />
+  <img src="screenshots/agents-wide.png" alt="Claude Code 的快捷切换面板显示主模型和推理强度，模型名称下方标有直连或网关来源" />
+</picture>
 
 ### 手动填写连接信息
 

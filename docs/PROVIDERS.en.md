@@ -18,7 +18,7 @@ For personal Google subscriptions, see [Google’s migration notes for Gemini CL
 
 ## Use an API key
 
-Click **添加供应商** (Add provider). Search by service name, alias, ID, or domain. Pick the preset, paste the key into **API Key**, and click **添加供应商** again.
+Click **添加供应商** (Add provider) and search by name, alias, ID, or domain. Select a preset, check the API URL, and paste your API key. You can fetch the list or enter IDs under **可用模型** before clicking **添加供应商** to save everything together.
 
 ![OpenAI preset with a name, ID, URL, and empty API key field](screenshots/provider-openai.png)
 
@@ -35,7 +35,7 @@ Start your inference server and open **添加供应商 → 本地服务** (Local
 
 If you changed the port, update **服务器地址**. Enter the scheme, host, and port. The preset supplies the paths. Leave the key blank if the server accepts unauthenticated requests.
 
-Save and click **拉取模型** (Fetch models). Keep the tag after the colon in Ollama model names.
+Under **可用模型**, click **拉取模型** (Fetch models), review the list, and select **应用到草稿** (Apply to draft). Keep the tag after the colon in Ollama model names.
 
 These addresses let Relayouter reach your local server. To use other gateway models in an app that only speaks Ollama, give the app [Relayouter’s address](GATEWAY.en.md#app-settings).
 
@@ -53,7 +53,7 @@ Choose **添加供应商 → 自定义** (Custom) and enter a name. Match the pa
 
 Keep required path prefixes such as `/proxy/v1`. Use **更多地址** to enter different URLs for different protocols. Before changing an address, check which keys and headers the new server will receive.
 
-![Custom provider form with a protocol selector, API URL, key, and probe](screenshots/edit-provider.png)
+![Custom provider form with options to fetch models or add IDs after entering the URL and key](screenshots/edit-provider.png)
 
 Enter a model ID under **协议探测** (Protocol detection) and click **开始探测**. Relayouter may try several protocols, and the provider may charge for each request. To test multiple models, separate their IDs with commas and click **逐个探测**. System One accepts one model per probe.
 
@@ -61,20 +61,26 @@ Press `Ctrl+K` in the main window and search for **代理管理** to configure a
 
 ## Enable models
 
-Open **供应商列表** and make sure the service is on. Under **可用模型**, click **拉取模型**, press `Ctrl+F` to find a model, and check its box. **测试模型** sends a request using the current account.
+Select a service in **供应商列表** and open **可用模型** (Available models). This controls which models the provider offers to the gateway. To change a client’s main model, use **Agents → 快捷切换** or the [tray](ROUTING.en.md#switch-models-from-the-tray).
 
-![The Set as main model menu lists Codex and OpenCode](screenshots/models.png)
+1. Click **拉取模型**, review new and temporarily delisted models, and choose **应用到草稿**. Subscriptions, plugins, and similar sources ask for confirmation before refreshing the local cache directly.
+2. Press `Ctrl+F` to search by name or ID. A dashed outline indicates a default model. Click one to switch to **仅所选** (Selected only). Check marks indicate your picks. Select all models from a vendor, or enter one or more IDs at the bottom and press `Enter`.
+3. Check the count and click **保存**. Your draft survives switching providers or pages. Click **取消** to discard it. Some providers fetch the list again when you save. If another window has changed the configuration, review those changes first.
 
-A checked box on the left enables a model. The right side shows which clients have it set as their main model. Click **设为主模型** (Set as main model) or the current client names to choose from multiple clients. If only one client is available, the button names it directly.
+![Two of four OpenAI models selected, with an unsaved indicator on the left and Cancel and Save at bottom right](screenshots/models.png)
 
-In the model row’s **… → 复制** menu, **复制模型 ID** copies the provider’s name for the model. **复制网关模型 ID** includes the provider prefix. If a gateway key has restrictions, use an ID from [the list returned for that key](GATEWAY.en.md#list-available-models).
+**供应商列表** uses the provider’s default selection. **每系最新** selects the newest model in each family. **仅免费** selects free models, and **仅看用量** stops serving models. If this would turn off every active model, Relayouter asks for confirmation when you save. Return to **仅所选** to restore saved IDs and rules. Edit IDs and patterns such as `gpt-*` separately under **匹配规则**. Relayouter keeps a recovery record for temporarily delisted picks.
 
-Choose **系列最新** to follow the newest version in a family. Under **自选**, pin specific IDs or add matching rules such as `gpt-*`. Confirming a switch to another scope clears those IDs and rules.
+Under **在客户端列表中**, show all models, hide group members, or list only routing groups. Use the [gateway model list](GATEWAY.en.md#manage-the-gateway-model-list) to adjust visibility across providers.
+
+Right-click a model or open **… → 复制**. **复制模型 ID** copies the provider’s ID. **复制网关模型 ID** includes the provider prefix. If a gateway key has restrictions, use an ID from [the list returned for that key](GATEWAY.en.md#list-available-models).
+
+Tests send real requests and may incur charges. Click **测试模型** to choose a target. If several keys or accounts are available, you can choose which to test. After testing selected models under **批量**, choose **只选可用** to uncheck models whose latest test failed in the draft. Untested models, skipped tests, and models selected by rules or individual accounts stay selected. A failure on a specific key or account leaves the model selected.
 
 ### Missing models
 
-- **Missing from the provider.** Switch to **显示全部** (Show all) and clear the search. If you see **拉取已关**, check **停用模型列表拉取**. Use **添加** to enter a known ID by hand.
-- **Available from the provider but missing in the client.** Check that the model is enabled and the scope isn’t **仅统计** (Statistics only). Review the [client list](ROUTING.en.md#customize-the-model-list) and [gateway key permissions](GATEWAY.en.md#restrict-access).
+- **Missing from the provider.** Switch to **显示全部** (Show all) and clear the search. If you see **拉取已关**, check **停用模型列表拉取**. Enter a known ID at the bottom to add it manually.
+- **Available from the provider but missing in the client.** Check that you saved your picks and that the scope isn’t **仅看用量** (Usage only). Review the [gateway list](GATEWAY.en.md#manage-the-gateway-model-list), [client list](ROUTING.en.md#customize-the-model-list), and [gateway key permissions](GATEWAY.en.md#restrict-access).
 - **Only chat models appear.** [Query by type](GATEWAY.en.md#query-by-model-type) for image, embedding, or audio models.
 - **The test fails.** Check account access, protocol, and model ID against the service’s examples. Resellers may use different names.
 

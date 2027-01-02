@@ -202,6 +202,10 @@ func (d *Manager) OpenGatewayKey(id string) {
 }
 
 func (d *Manager) GatewayPage(c *ui.Context, g *GatewayView) {
+	if d.Sub == "模型列表" {
+		d.gatewayModelPanel(c, g)
+		return
+	}
 	if !g.nextExpiry.IsZero() {
 		if left := g.nextExpiry.Sub(access.Now()); left > 0 {
 			c.After(left)

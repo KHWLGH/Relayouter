@@ -23,7 +23,7 @@ func (v *providerEditor) addressInputs() []string {
 // look up a remote icon or persist an uploaded image.
 func (v *providerEditor) dirty() bool {
 	p := v.before
-	if v.unredacted != p.Unredacted || v.options.dirty(p) {
+	if v.unredacted != p.Unredacted || v.options.dirty(p) || v.modelPanel != nil && v.modelPanel.pending() {
 		return true
 	}
 	if p.Account != nil {
@@ -31,7 +31,7 @@ func (v *providerEditor) dirty() bool {
 	}
 	if strings.TrimSpace(v.name) != strings.TrimSpace(p.Name) || strings.TrimSpace(v.id) != p.ID ||
 		v.listOff != p.ListOff || strings.TrimSpace(v.key) != "" || strings.TrimSpace(v.fill.text) != "" ||
-		len(widgets.SplitList(v.modelIDs)) > 0 || !slices.Equal(v.initialAddresses, v.addressInputs()) {
+		!slices.Equal(v.initialAddresses, v.addressInputs()) {
 		return true
 	}
 	for _, field := range v.fields {

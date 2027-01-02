@@ -63,7 +63,7 @@ func (e *groupEditor) classification(c *ui.Context) {
 	widgets.FormSection(c, "分类模型", "分类时会将消息内容发给所选模型，可能产生费用。首选模型无法回答时，按顺序尝试后备模型。")
 	widgets.Row(c, 38).Gap(8).Children(func() {
 		title := widgets.Fallback(widgets.NameOf(e.classifiers, g.Classifier), "选择决策模型、聊天模型或路由组")
-		widgets.Flex(widgets.PickValue(c, "分类模型", "model", title, g.Classifier, e.classifiers, func(id string) { g.Classifier = id })).Disabled(len(e.classifiers) == 0)
+		widgets.Flex(widgets.PickModel(c, "分类模型", "model", title, g.Classifier, e.classifiers, func(id string) { g.Classifier = id })).Disabled(len(e.classifiers) == 0)
 		if e.suggested != "" && e.suggested != g.Classifier {
 			widgets.Tip(c, widgets.Button(c, "使用推荐", false, func() { g.Classifier = e.suggested }), "Magpie 推荐 "+e.suggested)
 		}

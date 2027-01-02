@@ -6,21 +6,27 @@ Assign a model or a routing group to each client. Changes to a group’s members
 
 ## Switch models from the tray
 
-By default, left-clicking the tray icon opens the quick panel. Select a client, then search **主模型** (Main model) by model, provider, or group. Use the arrow keys and press `Enter` to apply. Some clients load changes on restart or when you start a new conversation.
+By default, left-clicking the tray icon opens the quick panel. Select a client, then press `Ctrl+F` under **主模型** (Main model) to search by name, ID, provider, or group. Separate keywords with spaces. Use the arrow keys and press `Enter` to apply. Some clients load changes on restart or when you start a new conversation.
 
-![OpenCode lists direct and gateway connections for DeepSeek Flash](screenshots/tray-models.png)
+![OpenCode lists gateway and direct connections for DeepSeek Flash, each with a star for favorites](screenshots/tray-models.png)
 
-The source on the right distinguishes models with the same name. In the screenshot, **直连 DeepSeek** connects directly to the provider. The checked **DeepSeek** entry uses the gateway. Check **Agents → 最近请求** to see which source handled the latest request.
+The source below each model name distinguishes identical names. The checked DeepSeek Flash entry uses the gateway. The **直连** (Direct) entry connects to the provider directly. Click the star to save a favorite. Use the left rail to browse favorites, recent models, direct connections, providers, or routing groups. **最近使用** keeps up to 20 models you successfully switched to.
+
+**Agents → 快捷切换** uses the same picker. Wide windows show the main model list on the right. Reasoning effort options depend on the selected model. If a search has no results, follow the hints to check the provider, gateway, or client model list. Check **最近请求** to see which source handled the latest request.
 
 The tray home screen lists up to three clients. Click **全部** (All) or press `Ctrl+K` in the tray panel for the full list. In the main window, press `Ctrl+K` and search for **切换模型** (Switch models). Reorder or hide clients in **Agents → 排序与显示**.
 
 ### Customize the model list
 
-In **Agents**, select a client and open **模型列表**. Check the models and groups to display. During a search, **全选** and **全不选** affect only matches. **Clear the search before dragging to reorder.** Turn off **自动显示新增的网关模型** to keep the list fixed.
+In **Agents**, select a client and open **模型列表**. Group entries by provider or model vendor and check the models and groups to display. During a search, **全选** and **全不选** affect only matches. Clear the search and switch to **排序** to drag visible models into order. Models in use are protected.
 
-Saving updates the tray picker and the client’s `/v1/models` response. Different configuration directories and WSL instances of the same client share the list.
+Changes save automatically and update the tray picker and the client’s `/v1/models` response. Configuration directories and WSL instances of the same client share this list.
 
-Use **Agents → 全局模型显隐** to hide models across clients. Search to limit a batch change to matching models. Models in use are protected. Restoring global visibility preserves each client’s own hidden models.
+Turn on **只显示我勾选的模型** (Show only my selections) to require an explicit choice for new models. To include models you subsequently select by hand at the provider, choose **… → 自动加入在供应商中勾选的模型** in the upper right.
+
+![Codex model list grouped by provider, with labels for models in use and models hidden globally](screenshots/agent-model-list.png)
+
+Click **全局隐藏** beside a model to open the [gateway model list](GATEWAY.en.md#manage-the-gateway-model-list). Restoring global visibility preserves each client’s own hidden models.
 
 Existing conversations can still request a hidden model by ID. To restrict access, use **可用 Agent** on the provider or [gateway key permissions](GATEWAY.en.md#restrict-access).
 
@@ -77,12 +83,14 @@ An ordered group can switch to a fallback model when the preferred model hits a 
 You can also press `Ctrl+K` and search for **从模板新建路由组**. Magpie lists templates that work with your available models. Review the members and classifier, then choose **创建路由组**. Duplicate names receive a number. Templates adjust membership as models change. Editing members, rules, routing strategy, or classifier stops automatic updates.
 
 1. Under **供应商 → 路由组**, click **新建路由组** or **创建第一个路由组**. Enter a name. Leave the ID blank to generate one from the name. If the name consists entirely of Chinese characters, enter an ID using Latin letters or digits.
-2. Use **添加成员** to add your preferred model first and the backup second. Set **路由策略** to **按顺序** (In order) and save.
-3. Select the group, click **设为主模型**, and choose a client. Authorized apps can also use the group ID from their model list.
+2. Under **添加成员**, search for models or groups. Select one or more entries and click **添加**. Place the preferred model above the fallback. Set **路由策略** to **按顺序** (In order) and save.
+3. Choose the group in **Agents → 快捷切换 → 主模型**. Authorized apps can also use the group ID from their model list.
 
 With the built-in gateway running, choose **智能新建** (Draft a group) or **智能编辑** (Revise a saved group). Drafting sends your instructions, model and provider details, group and client lists, and time zone to the drafting model and may incur charges. Editing also sends existing routing rules, which may contain folder paths. Review the target model and the data to be shared before clicking **生成草稿**. Check the members, order, and conditions. The draft takes effect when you save it.
 
-In the editor, use the arrows to reorder members and the switches to temporarily disable them. **批量输入** accepts one model or group ID per line. Select **加权分配** to edit each member’s weight. Under **高级设置**, override the first-token timeout and the wait when all members are busy, or use patterns to include and exclude models automatically.
+In the editor, use the arrows to reorder members and the switches to temporarily disable them. **批量输入** accepts one model or group ID per line. **只列出路由组，隐藏成员模型** hides individual members from client menus while keeping them available for routing. You can still find hidden models offered by a provider when adding members.
+
+Select **加权分配** to edit each member’s weight. Under **高级设置**, override the first-token timeout and the wait when all members are busy, or use patterns to include and exclude models automatically.
 
 Click **推理强度** beside **成员顺序** to map a requested reasoning level to another level for one member, such as `high` to `xhigh`. Other levels keep their settings. A nested group can choose its own level or receive a fixed one. If the member ID specifies a level, remove that suffix before editing the mapping. Click **应用到草稿**, preview the route, then save the group. Account and key numbers identify candidates only within that preview.
 

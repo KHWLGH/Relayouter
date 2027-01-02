@@ -79,7 +79,7 @@ func (d *Editor) editMaskRoute() {
 				if next != "" && !invalid && !unlisted {
 					title = widgets.NameOf(v.models, next)
 				}
-				widgets.PickValue(c, "改发目标", "model", title, next, v.models, func(id string) { next = id }).FillWidth()
+				widgets.PickModel(c, "改发目标", "model", title, next, v.models, func(id string) { next = id }).FillWidth()
 			}
 			widgets.Row(c, 42).Children(func() {
 				widgets.Label(c, "目标 ID", 14, widgets.Body)
