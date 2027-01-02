@@ -8,11 +8,13 @@ Relayouter 0.3.0 reorganizes model management. Choose which models to offer in *
 
 - Fetch a list or enter model IDs when adding a provider. When editing a connection, preview models with the URL and headers in the form, then continue editing your model draft after saving the connection.
 - Fetch results highlight new models. If models from the previous list are missing, you can review them before saving. If some keys fail, Relayouter keeps their previous models when it can identify which key supplied each one.
-- Right-click a model to toggle image input or choose a supported API protocol. Save aliases, reasoning levels, context windows, and per-model prices together with your picks.
+- **模型设置** (Model settings) shows the list and details side by side in wide windows. Use the arrows to switch models in narrow windows. Preview aliases, enter context and output limits directly, and use **已修改** (Modified) to review changes to reasoning levels, prices, and request options.
+- Right-click a model to toggle image input or choose a supported API protocol. Save model settings together with your picks.
 
 ## Choose models and control visibility
 
-- Agents and the tray share a model picker. Search by name or ID, switch from favorites or recent models, and check the source, context window, rate changes, and load.
+- Fixed early truncation of model names and an overlap between the **…** button and the border on hover. Model chips now wrap according to the width of the text they display.
+- Agents and the tray share a model picker. Larger popups and a wider tray panel put model names and sources on separate lines. Search by name or ID, switch from favorites or recent models, and check context windows, rate changes, and load.
 - Show or hide models globally under **网关 → 模型列表** (Model list). Each client also has its own filters and ordering under **Agents → 模型列表**. Hidden models remain accessible by ID. Use gateway key permissions to restrict access.
 
 ## Keep your model settings

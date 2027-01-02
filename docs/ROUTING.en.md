@@ -59,7 +59,7 @@ Existing conversations can still request a hidden model by ID. To restrict acces
 
 Under **设置 → 模型与路由**, search by name, provider, or model ID to find models for each task. **视觉模型** (Vision model) describes images when the main model cannot read them. **图像生成模型** (Image generation model) creates images. Codex’s built-in drawing tool has a separate model selection under **Agents → Codex → 高级设置**.
 
-On a provider model, open **… → 协议与能力** to set **图片输入** (Image input) and choose which **推理等级** (Reasoning levels) clients see. To add levels the provider supports, open **模型设置 → 补充模型能力**. If **模型用途** (Model purpose) is available, check that the provider supports the API before choosing image generation, video generation, text to speech, or speech to text. Choose **自动识别** to clear the override. Click **应用到草稿** and then **保存** under **可用模型**.
+Under **供应商 → 可用模型**, right-click a model and choose **模型设置**. Set **图片输入** (Image input) directly, choose the **推理等级** (Reasoning levels) clients see under **协议与能力**, or open **补充模型能力** to add levels the provider supports. If the context menu offers **模型用途** (Model purpose), check that the provider supports the API before choosing image generation, video generation, text to speech, or speech to text. Choose **自动识别** to clear the override. Click **应用到草稿** and then **保存** under **可用模型**.
 
 ### Configure web search
 

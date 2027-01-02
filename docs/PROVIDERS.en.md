@@ -81,13 +81,19 @@ To clear the cached list, choose **批量 → 忘记已拉取列表** under **�
 
 **供应商列表** uses the provider’s default selection. **每系最新** selects the newest model in each family. **仅免费** selects free models, and **仅看用量** stops serving models. If this would turn off every active model, Relayouter asks for confirmation when you save. Return to **仅所选** to restore saved IDs and rules. Entering a new ID while using a default selection keeps the models currently offered. To retrieve an earlier custom selection, choose **批量 → 切换到上次自选**. Edit IDs and patterns such as `gpt-*` separately under **匹配规则**. Relayouter keeps a recovery record for temporarily delisted picks.
 
-Right-click a model to toggle **图片输入** (Image input) or choose a request protocol under **模型 API 协议** when available. Both changes go straight into the draft. Open **模型设置** (Model settings) to edit aliases or update several selected models, then click **应用到草稿** to save these edits with your picks. Before saving, use **撤销模型设置** on the right to revert a single row. If a model disappears after a refresh, you can undo that row’s edits and keep the rest of the draft.
+Right-click a model to toggle **图片输入** (Image input) or choose a request protocol under **模型 API 协议** when available. Both changes go straight into the draft. Hover over a long name to see the full name and ID.
 
-Click **•••** on a row to edit reasoning levels, context and output limits, prices, proxy settings, and request options. Use **协议与能力 → 模型关联** to link an equivalent model or choose an upstream provider for an OpenRouter model. **模型参数 → 重置单模型设置** clears the row’s overrides while keeping the ID mapping, task, and selection. Apply your changes to the draft, then save in **可用模型**.
+Open **模型设置** (Model settings) at the bottom of **可用模型** to edit several models in one session. Select a model on the left in a wide window, or use the arrows beside the search field in a narrow window. To edit just one model, right-click it and choose **模型设置**.
 
-Changing **模型 ID 映射** also moves references. Save or discard other edits before opening this command from a model’s context menu. Choose another ID if the destination already has settings. If a warning reports a partial migration, check the active ID and the affected lists before retrying.
+1. Preview the display name beside **模型别名** (Alias). Choose the request protocol and image input setting. Enter limits such as `128k` or `1m` for context and output, or leave them blank to restore the defaults.
+2. Under **协议与能力**, set reasoning levels, service speed, or prices. Open **模型关联** to link an equivalent model or choose an upstream provider for an OpenRouter model. Use **模型参数** for the system prompt, proxy, note, and request headers where supported.
+3. Click **已修改** (Modified) to review only models with changes. **撤销模型设置** restores the current model’s last saved settings and keeps other drafts intact. You can also undo edits to a model that disappeared after a refresh. Click **应用到草稿**, then **保存** in **可用模型**.
 
-If the provider omits supported reasoning levels, open **补充模型能力** (Model capabilities) on the model’s row. Select the levels the provider accepts, or use **沿用供应商列表** to restore the listed levels. Only check **支持快速模式** if the provider supports Fast. Existing speed preferences may take effect again and incur extra charges.
+**重置单模型设置** clears the current model’s overrides while keeping its ID mapping, task, and selection. After confirming, apply the change to the draft and save.
+
+Changing **模型 ID 映射** also moves references. Save or discard other edits before opening this command from **协议与能力** or a model’s context menu. Choose another ID if the destination already has settings. If a warning reports a partial migration, check the active ID and the affected lists before retrying.
+
+If the provider omits supported reasoning levels, open **补充模型能力** (Model capabilities) beside the model ID. Select the levels the provider accepts, or use **沿用供应商列表** to restore the listed levels. Only check **支持快速模式** if the provider supports Fast. Existing speed preferences may take effect again and incur extra charges.
 
 In **非聊天模型** (Non-chat models), browse or search by task, including image and video generation, embeddings, reranking, audio, and decisions. Uncheck a model to hide it from the corresponding picker. Where supported, right-click a model and select **模型用途** to change its task. You can also add saved, enabled models to routing groups from this menu, except for decision models. Providers with a compatible Decisions endpoint also offer **添加决策模型 ID** to add models. Click **应用到草稿**, then save in **可用模型**.
 

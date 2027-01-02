@@ -1108,10 +1108,10 @@ func TestTrayPanelBounds(t *testing.T) {
 		anchor mygo.Point
 		x, y   int
 	}{
-		{mygo.Rectangle{X: -1920, Y: -80, Width: 1920, Height: 1032}, mygo.Point{X: -277, Y: 976}, -456, 546},
-		{mygo.Rectangle{X: -1920, Y: -32, Width: 1920, Height: 1032}, mygo.Point{X: -277, Y: -56}, -456, -26},
+		{mygo.Rectangle{X: -1920, Y: -80, Width: 1920, Height: 1032}, mygo.Point{X: -277, Y: 976}, -277 - trayWidth/2, 546},
+		{mygo.Rectangle{X: -1920, Y: -32, Width: 1920, Height: 1032}, mygo.Point{X: -277, Y: -56}, -277 - trayWidth/2, -26},
 		{mygo.Rectangle{X: -1872, Y: -80, Width: 1872, Height: 1080}, mygo.Point{X: -1896, Y: 724}, -1866, 524},
-		{mygo.Rectangle{X: -1920, Y: -80, Width: 1872, Height: 1080}, mygo.Point{X: -24, Y: 724}, -412, 524},
+		{mygo.Rectangle{X: -1920, Y: -80, Width: 1872, Height: 1080}, mygo.Point{X: -24, Y: 724}, -48 - trayGap - trayWidth, 524},
 	} {
 		d := mygo.Display{Bounds: screen, WorkArea: test.work, ScaleFactor: 1.5}
 		panel := trayPanelBounds(d, test.anchor, mygo.Rectangle{Width: trayWidth, Height: 400}, trayGap)

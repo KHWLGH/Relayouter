@@ -3,8 +3,10 @@ package connections
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
@@ -36,11 +38,38 @@ type modelChips struct {
 	revision            uint64
 	width               float32
 	lang, query, filter string
+	font, latin         string
 	lines               []chipLine
 	hidden              map[string]bool
 	revealed            bool
 	fold                bool
 	scroll              ui.ListState
+}
+
+// The window inherits Inter for Latin text, while RawLabel switches to
+// the theme font for Han characters. Measure and draw the same face even
+// when a chip is embedded in a sheet with a different inherited font.
+func chipFont(c *ui.Context, text string) string {
+	if strings.ContainsFunc(text, func(r rune) bool { return unicode.Is(unicode.Han, r) }) {
+		return c.Theme().Font
+	}
+	return widgets.Tokens.Font.En
+}
+
+func chipWidth(c *ui.Context, label, badge string, available float32) (float32, string) {
+	name, _ := c.MeasureText(0, ui.Span{Text: label, Font: chipFont(c, label), Size: 13, Weight: 550})
+	// Two borders, padding, check, menu and two gaps. Round each text run
+	// up separately so fractional display scaling can't clip the last glyph.
+	w := float32(math.Ceil(float64(name))) + 2 + 7 + 4 + 12 + 20 + 2*4 + 3
+	if badge != "" {
+		size, _ := c.MeasureText(0, ui.Span{Text: badge, Font: chipFont(c, badge), Size: 11, Weight: 400})
+		if full := w + 6 + float32(math.Ceil(float64(size))); full <= available {
+			w = full
+		} else {
+			badge = ""
+		}
+	}
+	return min(available, max(68, w)), badge
 }
 
 func modelBadge(p ProviderInfo, m widgets.Item) string {
@@ -80,9 +109,11 @@ func (e modelEditor) chipRows(c *ui.Context, shown []widgets.Item) []chipLine {
 	fold := e.foldOthers()
 	if l.query != *e.search || l.filter != e.list.filter || l.fold != fold {
 		l.scroll.ScrollTo(0, ui.Start)
-	} else if l.draft == e.draft && l.width == w && l.revision == e.draft.revision && l.lang == i18n.Lang() {
+	} else if l.draft == e.draft && l.width == w && l.revision == e.draft.revision && l.lang == i18n.Lang() &&
+		l.font == c.Theme().Font && l.latin == widgets.Tokens.Font.En {
 		return l.lines
 	}
+	l.font, l.latin = c.Theme().Font, widgets.Tokens.Font.En
 	l.fold = fold
 	l.query, l.filter, l.width, l.lang = *e.search, e.list.filter, w, i18n.Lang()
 	l.draft, l.revision = e.draft, e.draft.revision
@@ -158,13 +189,8 @@ func (e modelEditor) chipRows(c *ui.Context, shown []widgets.Item) []chipLine {
 		if info.duplicate && label != m.ID {
 			label += "  ·  " + m.ID
 		}
-		badge := modelBadge(p, m)
-		width, _ := c.MeasureText(0, ui.Span{Text: label, Font: c.Theme().Font, Size: 13, Weight: 550})
-		if badge != "" {
-			extra, _ := c.MeasureText(0, ui.Span{Text: badge, Font: c.Theme().Font, Size: 11})
-			width += extra + 12
-		}
-		g.models = append(g.models, chipModel{m, label, badge, min(w, max(68, width+44))})
+		width, badge := chipWidth(c, label, modelBadge(p, m), w)
+		g.models = append(g.models, chipModel{m, label, badge, width})
 	}
 	l.lines = nil
 	for _, g := range groups {
@@ -354,7 +380,7 @@ func (e modelEditor) chip(c *ui.Context, chip chipModel) {
 			e.chips.revealed = true
 			e.draft.toggle([]string{id}, !on || auto)
 		}
-	}).Height(27).Width(chip.width).Radius(14).PaddingLeft(5).PaddingRight(2).Gap(2).Border(1, widgets.Line).PopoverMenu(menu).Disabled(e.busy)
+	}).Height(28).Width(chip.width).Radius(14).PaddingLeft(7).PaddingRight(4).Gap(4).Border(1, widgets.Line).PopoverMenu(menu).Disabled(e.busy)
 	color := widgets.Body
 	if on {
 		color = widgets.Ink
@@ -371,18 +397,25 @@ func (e modelEditor) chip(c *ui.Context, chip chipModel) {
 		} else {
 			ui.Box(c).Width(12)
 		}
-		widgets.Flex(widgets.RawLabel(c, chip.label, 13, color)).FontWeight(550).TruncateMiddle()
+		widgets.Flex(widgets.RawLabel(c, chip.label, 13, color)).Font(chipFont(c, chip.label)).FontWeight(550).TruncateMiddle()
 		if chip.badge != "" {
 			badgeColor := widgets.Body
 			if on && !auto {
 				badgeColor = widgets.SelectedInk.Mix(widgets.SelectedFill, .25)
 			}
-			widgets.RawLabel(c, chip.badge, 11, badgeColor).MaxWidthPercent(40).MarginLeft(5)
+			widgets.RawLabel(c, chip.badge, 11, badgeColor).Font(chipFont(c, chip.badge)).FontWeight(400).MarginLeft(2).Shrink(0)
 		}
-		more := widgets.Action(c, i18n.T("模型操作")+" "+id, nil).Size(18, 22).PopoverMenuButton(menu)
+		more := widgets.Action(c, i18n.T("模型操作")+" "+id, nil).Size(20, 20).Shrink(0).Radius(10).PopoverMenuButton(menu)
+		if more.Hovered() {
+			more.Background(color.Alpha(.10))
+		}
 		more.Children(func() {
 			if btn.Hovered() || more.Hovered() {
-				widgets.RawLabel(c, "•••", 10, color)
+				ui.Row(c).Gap(2).Children(func() {
+					for range 3 {
+						ui.Box(c).Size(3, 3).Radius(1.5).Background(color)
+					}
+				})
 			} else if test, ok := e.tests[id]; ok {
 				dot := ui.Hex("#24966d")
 				if test.failed {

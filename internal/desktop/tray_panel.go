@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	trayWidth  = 358
+	trayWidth  = 426
 	trayHeight = 488
 	trayGap    = 6
 )

@@ -84,6 +84,7 @@ func (e modelEditor) draftOption(id, title string, build draftOptionBuilder) {
 					return
 				}
 				e.optionRow.value = rows[0].value
+				e.optionRow.limits = rows[0].limits
 				e.Host.PromptSheet(e.optionParent)
 				return
 			}
@@ -155,6 +156,18 @@ func (e modelEditor) quickOption(id, title, value string) {
 	})
 }
 
+func parseModelLimit(text string) (int, error) {
+	raw := strings.TrimSpace(text)
+	if raw == "" {
+		return 0, nil
+	}
+	n, err := provider.ParseTokens(raw)
+	if err != nil || n < 1 {
+		return 0, errors.New("请填写正数或留空恢复默认")
+	}
+	return n, nil
+}
+
 func (e modelEditor) editDraftLimit(id string, output bool) {
 	title := "上下文窗口"
 	if output {
@@ -162,27 +175,25 @@ func (e modelEditor) editDraftLimit(id string, output bool) {
 	}
 	e.draftOption(id, title, func(_ *provider.Provider, _ *settings.Settings, row *preferenceRow) (*core.Sheet, func() error, error) {
 		dst := &row.value.window
+		input := &row.limits[0]
 		if output {
 			dst = &row.value.output
+			input = &row.limits[1]
 		}
-		text := ""
-		if *dst > 0 {
+		text := input.text
+		if text == "" && *dst > 0 {
 			text = strconv.Itoa(*dst)
 		}
 		return &core.Sheet{Title: title, Body: func(c *ui.Context) {
 			widgets.RawKeyValue(c, i18n.T("模型"), id)
 			widgets.Input(c, title, "Token 数，支持 128k、1m，留空恢复默认", &text).Label(i18n.T(title) + " " + id)
 		}}, func() error {
-			raw := strings.TrimSpace(text)
-			if raw == "" {
-				*dst = 0
-				return nil
-			}
-			n, err := provider.ParseTokens(raw)
-			if err != nil || n < 1 {
-				return errors.New("请填写正数或留空恢复默认")
+			n, err := parseModelLimit(text)
+			if err != nil {
+				return err
 			}
 			*dst = n
+			*input = modelLimitInput{text: text, number: n}
 			return nil
 		}, nil
 	})
@@ -209,6 +220,10 @@ func (e modelEditor) resetDraftOptions(id string) {
 					e.openModelMapping(e.draft.base, row.model, true)
 				}).Disabled(pending || e.busy)
 			}
-		}}, func() error { row.value = modelOverrides{}; return nil }, nil
+		}}, func() error {
+			row.value = modelOverrides{}
+			row.limits = [2]modelLimitInput{}
+			return nil
+		}, nil
 	})
 }

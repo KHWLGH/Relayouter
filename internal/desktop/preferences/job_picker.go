@@ -153,7 +153,7 @@ func (p *jobPicker) view(c *ui.Context) {
 				widgets.Icon(c, "ok", 17, widgets.Ink)
 			}
 		})
-	}).FillWidth().PaddingRight(widgets.ScrollGutter).Height(min(float32(rowHeight*len(p.visible)), max(2*rowHeight, h-350)))
+	}).FillWidth().PaddingRight(widgets.ScrollGutter).Height(min(float32(rowHeight*len(p.visible)), max(4*rowHeight, h-350)))
 }
 
 func (p *jobPicker) search(c *ui.Context) {

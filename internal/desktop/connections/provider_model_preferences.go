@@ -7,7 +7,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
@@ -68,6 +67,7 @@ type preferenceRow struct {
 	model                 widgets.Item
 	saved, initial, value modelOverrides
 	capabilities          modelCapabilities
+	limits                [2]modelLimitInput
 }
 
 func (e modelEditor) editModelPreferences(id string) {
@@ -193,13 +193,25 @@ func (d *providerModelDraft) stagePreferences(rows []preferenceRow) {
 }
 
 func modelPreferenceSheet(p ProviderInfo, rows []preferenceRow, protocols []widgets.NamedValue, editors ...modelEditor) *core.Sheet {
-	images := []widgets.NamedValue{{Name: "自动"}, {Name: "允许", Value: "on"}, {Name: "禁用", Value: "off"}}
-	s := &core.Sheet{Title: "模型设置", Width: 680, Submit: "应用到草稿", Back: true, Transient: true}
+	width := float32(720)
+	if len(rows) > 1 {
+		width = 920
+	}
+	s := &core.Sheet{Title: "模型设置", Width: width, Submit: "应用到草稿", Back: true, Transient: true}
 	s.Dirty = func() bool {
-		return slices.ContainsFunc(rows, func(r preferenceRow) bool { return r.value != r.initial })
+		for i := range rows {
+			if r := &rows[i]; r.value != r.initial || r.invalidLimit() != "" {
+				return true
+			}
+		}
+		return false
 	}
 	s.Validate = func() string {
-		for _, r := range rows {
+		for i := range rows {
+			r := &rows[i]
+			if field := r.invalidLimit(); field != "" {
+				return r.model.ID + " · " + i18n.T(field) + " · " + i18n.T("请填写正数或留空恢复默认")
+			}
 			if r.value.levels != r.saved.levels && slices.Contains(strings.Split(r.value.levels, ","), provider.PersistentEffort) && !slices.Contains(r.supportedLevels(), provider.PersistentEffort) {
 				return i18n.F("模型 %s 需要使用 Responses 协议才能启用「持续」", r.model.ID)
 			}
@@ -209,104 +221,10 @@ func modelPreferenceSheet(p ProviderInfo, rows []preferenceRow, protocols []widg
 		}
 		return ""
 	}
-	hasAPI := len(protocols) > 1 || slices.ContainsFunc(rows, func(r preferenceRow) bool { return r.initial.api != "" || r.saved.api != "" })
-	var active *preferenceRow
-	hasCapabilities := slices.ContainsFunc(rows, func(r preferenceRow) bool { return r.canEditCapabilities() })
-	var query, last string
-	var shown []*preferenceRow
-	var scroll ui.ListState
-	s.Body = func(c *ui.Context) {
-		if active != nil {
-			active.editCapabilities(c, func() { active = nil })
-			return
-		}
-		widgets.Row(c, 36).Gap(8).Children(func() {
-			if len(rows) > 1 {
-				search := widgets.Flex(widgets.SearchField(c, "搜索模型", &query, i18n.F("搜索 %d 个模型", len(rows)))).Label(i18n.T("搜索模型"))
-				if query != "" {
-					clear := func() { query = ""; search.Focus() }
-					search.OnShortcut(0, ui.KeyEscape, clear)
-					widgets.Quick(c, "close", "清除模型搜索", clear)
-				}
-			}
-			widgets.RawLabel(c, p.Name, 13, widgets.Body).MaxWidthPercent(45).TruncateMiddle()
-		})
-		if last != query || shown == nil {
-			last = query
-			shown = make([]*preferenceRow, 0, len(rows))
-			for i := range rows {
-				r := &rows[i]
-				if query == "" || widgets.Matches(query, r.model.ID, r.model.Name, p.catalogNames[r.model.ID], r.value.name) {
-					shown = append(shown, r)
-				}
-			}
-			scroll.ScrollTo(0, ui.Start)
-		}
-		if len(shown) == 0 {
-			widgets.Empty(c, "没有匹配的模型")
-			return
-		}
-		width, h := c.Size()
-		w := min(width, s.Width) - 110
-		if len(editors) > 0 {
-			w -= 36
-		}
-		if hasCapabilities {
-			w -= 36
-		}
-		field := min(140, w*.25)
-		widgets.Row(c, 28).Gap(8).PaddingRight(widgets.ScrollGutter).Children(func() {
-			widgets.Flex(widgets.Label(c, "模型别名", 13, widgets.Body))
-			if hasAPI {
-				widgets.Label(c, "请求协议", 13, widgets.Body).Width(field)
-			}
-			widgets.Label(c, "图片输入", 13, widgets.Body).Width(field)
-			if hasCapabilities {
-				ui.Box(c).Width(28)
-			}
-			ui.Box(c).Width(28)
-			if len(editors) > 0 {
-				ui.Box(c).Width(28)
-			}
-		})
-		widgets.Rule(c)
-		ui.List(c.Key("model-preferences"), &scroll, len(shown), func(i int) {
-			r := shown[i]
-			row := c.Key(r.model.ID)
-			widgets.Row(row, 58).Gap(8).Children(func() {
-				widgets.Flex(ui.Column(row)).Gap(2).Children(func() {
-					label := r.model.ID
-					if r.value != r.saved {
-						label = "• " + label
-					}
-					widgets.RawTip(row, widgets.RawLabel(row, label, 12, widgets.Body).TruncateMiddle(), r.model.ID)
-					placeholder := widgets.Fallback(p.catalogNames[r.model.ID], r.model.ID)
-					providerInput(row, "模型别名", "", &r.value.name).Placeholder(placeholder).Label(i18n.T("模型别名") + " " + r.model.ID).Height(29).FillWidth().Disabled(s.Working)
-				})
-				pick := func(name string, current *string, opts []widgets.NamedValue) {
-					title := widgets.Fallback(widgets.NameOf(opts, *current), *current)
-					widgets.PickValue(row, name, "switch", title, *current, opts, func(v string) { *current = v }).Label(i18n.T(name) + " " + r.model.ID).Width(field).Disabled(s.Working)
-				}
-				if hasAPI {
-					pick("请求协议", &r.value.api, protocols)
-				}
-				pick("图片输入", &r.value.images, images)
-				if hasCapabilities {
-					if r.canEditCapabilities() {
-						widgets.Quick(row, "Advanced", "补充模型能力", func() { active = r }).Label(i18n.T("补充模型能力") + " " + r.model.ID).Disabled(s.Working)
-					} else {
-						ui.Box(row).Width(28)
-					}
-				}
-				if len(editors) > 0 {
-					e := editors[0]
-					e.optionParent, e.optionRow = s, r
-					widgets.Action(row, i18n.T("模型操作")+" "+r.model.ID, nil).Size(28, 28).Children(func() { widgets.RawLabel(row, "•••", 11, widgets.Body) }).Disabled(s.Working || p.away[r.model.ID]).PopoverMenuButton(func(menu *ui.Menu) { e.draftOptionsMenu(menu, r.model) })
-				}
-				widgets.Quick(row, "refresh", "撤销模型设置", func() { r.value = r.saved }).Label(i18n.T("撤销模型设置") + " " + r.model.ID).Width(28).Disabled(s.Working || r.value == r.saved)
-			})
-			widgets.Rule(row)
-		}).FillWidth().PaddingRight(widgets.ScrollGutter).Height(min(float32(len(shown)*59), max(100, h-245)))
+	view := &modelPreferenceView{sheet: s, info: p, rows: rows, protocols: protocols}
+	if len(editors) != 0 {
+		view.editor = &editors[0]
 	}
+	s.Body = view.body
 	return s
 }

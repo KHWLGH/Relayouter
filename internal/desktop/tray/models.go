@@ -423,9 +423,10 @@ func (s *Switcher) ViewWithModels(c *ui.Context, catalog *connections.AgentCatal
 				}
 			}
 		}
+		width, _ := c.Size()
 		s.picker.View(c, widgets.ModelView{
 			Name: field.Name, Current: field.Note, Blocked: blocked != "",
-			Width: 326, Height: 40 + 39*float32(min(7, max(5, len(options)))),
+			Width: width - 32, Height: 40 + widgets.ModelRowHeight*float32(min(7, max(6, len(options)))),
 			SearchName: "查找 Agent 模型", EscReturns: true,
 			ManageList: s.picker.ModelListShortcut(help),
 			SaveTier:   saveTier,

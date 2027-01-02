@@ -56,7 +56,7 @@ type ModelPicker struct {
 	path, group, filter, filteredGroup, current string
 	prefs                                       *modelPreferences
 	selected                                    []string
-	failed                                      bool
+	failed, tiers                               bool
 }
 
 type ModelView struct {
@@ -87,8 +87,10 @@ func (p *ModelPicker) Bind(rows []ModelOption, current string) {
 	byGroup := make(map[string]int)
 	p.searchable = make([]modelIndex, len(rows))
 	p.order = make([]int, len(rows))
+	p.tiers = false
 	hasAliases := false
 	for i := range rows {
+		p.tiers = p.tiers || rows[i].Tier.Agent != ""
 		p.order[i] = i
 		p.searchable[i] = indexModel(rows[i])
 		hasAliases = hasAliases || rows[i].Alias != ""
@@ -402,46 +404,25 @@ func (p *ModelPicker) row(c *ui.Context, v ModelView, width, height float32, ind
 				}
 				badge += m.Speed
 			}
-			status := func() {
-				if m.Tag != "" {
-					RawLabel(c, m.Tag, 12, Body).MaxWidthPercent(18).TruncateMiddle()
-				}
-				if m.Load != "" {
-					RawLabel(c, m.Load, 12, Body)
-				}
-			}
-			if height >= 39 {
-				Flex(ui.Column(c)).Gap(1).Children(func() {
-					Row(c, 17).Gap(5).Children(func() {
-						Flex(RawLabel(c, name, 13, Ink)).TruncateMiddle().FontWeight(600)
-						status()
-					})
-					if m.Source != "" || badge != "" {
-						Row(c, 15).Gap(4).Children(func() {
-							Flex(RawLabel(c, m.Source, 12, Body)).TruncateMiddle()
-							if badge != "" {
-								RawLabel(c, badge, 12, Body).MaxWidthPercent(58).TruncateMiddle()
-							}
-						})
+			Flex(ui.Column(c)).Gap(2).Children(func() {
+				Row(c, 18).Gap(5).Children(func() {
+					Flex(RawLabel(c, name, 14, Ink)).TruncateMiddle().FontWeight(600)
+					if m.Tag != "" {
+						RawLabel(c, m.Tag, 12, Body).MaxWidthPercent(24).TruncateMiddle()
+					}
+					if m.Load != "" {
+						RawLabel(c, m.Load, 12, Body).MaxWidthPercent(24)
 					}
 				})
-			} else {
-				label := Flex(RawLabel(c, name, 13, Ink)).TruncateMiddle()
-				if checked {
-					label.FontWeight(650)
+				if m.Source != "" || badge != "" {
+					Row(c, 16).Gap(6).Children(func() {
+						Flex(RawLabel(c, m.Source, 12, Body)).TruncateMiddle()
+						if badge != "" {
+							RawLabel(c, badge, 12, Body).MaxWidthPercent(50).TruncateMiddle()
+						}
+					})
 				}
-				if width >= 450 {
-					status()
-				}
-				sourceWidth := float32(44)
-				if badge != "" && (width >= 345 || m.Source == "") {
-					RawLabel(c, badge, 12, Body).MaxWidthPercent(30).TruncateMiddle()
-					sourceWidth = 26
-				}
-				if m.Source != "" {
-					RawLabel(c, m.Source, 12, Body).MaxWidthPercent(sourceWidth).TruncateMiddle()
-				}
-			}
+			})
 			if checked {
 				Icon(c, "ok", 15, Ink)
 			} else {
@@ -461,8 +442,12 @@ func (p *ModelPicker) row(c *ui.Context, v ModelView, width, height float32, ind
 				ui.Icon(c, icon).Size(16, 16).TextColor(Body)
 			})
 		}
-		if m.Tier.Agent != "" && v.SaveTier != nil {
-			p.tierButton(c, v, at, m, height)
+		if p.tiers && v.SaveTier != nil {
+			if m.Tier.Agent != "" {
+				p.tierButton(c, v, at, m, height)
+			} else {
+				ui.Box(c).Width(24)
+			}
 		}
 	})
 }
@@ -476,16 +461,11 @@ func (p *ModelPicker) View(c *ui.Context, v ModelView) {
 	}
 	p.filterRows()
 	rail := float32(30 + ScrollGutter)
-	if v.Width >= 510 {
-		rail = min(168, v.Width*.29)
+	if v.Width >= 490 {
+		rail = min(204, max(164, v.Width*.29))
 	}
 	width := v.Width - rail - ScrollGutter - 9
-	height := float32(34)
-	if width < 450 && (v.Height == 0 || v.Height >= 235) {
-		height = 39
-	} else if v.Height > 0 && v.Height < 210 {
-		height = min(height, max(24, float32(int(v.Height-40)/max(1, min(5, len(p.Rows))))))
-	}
+	height := float32(ModelRowHeight)
 	page := max(1, int((v.Height-40)/height))
 	if v.Height == 0 {
 		_, h := c.Size()
@@ -546,6 +526,29 @@ func (p *ModelPicker) View(c *ui.Context, v ModelView) {
 	}
 }
 
+// ModelRowHeight includes a second line for source, context and speed.
+const ModelRowHeight = 44
+
+// Size against both panes. A four-model list can still have seven groups,
+// and its source and context need a line of their own. Keep the geometry
+// stable while typing or switching groups.
+func (p *ModelPicker) popupSize(w, h float32, anchor ui.Rect, multi bool) (width, height float32, center bool) {
+	width = min(780, w-24)
+	reserve := float32(24) // panel padding, border and anchor gap
+	if multi {
+		reserve += 40
+	}
+	const titleBar = 34
+	room := max(anchor.Y-titleBar, h-anchor.Y-anchor.H) - reserve
+	count := min(11, max(6, len(p.Rows), (len(p.sections)*30+ModelRowHeight-1)/ModelRowHeight))
+	if room < 40+float32(min(8, count)*ModelRowHeight) {
+		center = true
+		room = h - titleBar - reserve - 8
+	}
+	rows := max(1, min(count, int(room-40)/ModelRowHeight))
+	return width, 40 + float32(rows*ModelRowHeight), center
+}
+
 func (p *ModelPicker) Popup(c *ui.Context, anchor ui.Element, v ModelView, add func([]string)) {
 	ui.PopoverBase(c, anchor, &p.Open, func(panel ui.Element) {
 		if p.ConfirmingTier() && panel.OverlayShortcut(0, ui.KeyEscape) {
@@ -553,21 +556,14 @@ func (p *ModelPicker) Popup(c *ui.Context, anchor ui.Element, v ModelView, add f
 		}
 		w, h := c.Size()
 		b := anchor.Bounds()
-		reserve := float32(0)
-		if add != nil {
-			reserve = 40
+		width, height, center := p.popupSize(w, h, b, add != nil)
+		v.Width, v.Height = width-20, height
+		panel.Width(width).Background(Paper).Border(1, Line).Radius(8).Padding(9).MarginTop(4).Shadow(0, 5, 18, 0, ui.RGBA(0, 0, 0, .15))
+		if center {
+			// Neither side has space. Center in the client area below the
+			// title bar, retaining the anchor's focus and dismissal behavior.
+			panel.AttachTo(anchor, ui.AnchorCenter, ui.AnchorCenter).MarginTop((h+34-b.H)/2 - b.Y)
 		}
-		v.Width = min(530, w-20)
-		// The native window controls occupy the first 34 px. Leave them
-		// clear even when a short window flips this list above its button.
-		room := max(b.Y-34, h-b.Y-b.H) - 24 - reserve
-		if room < 136 {
-			// When neither side fits four rows, center over the field.
-			panel.AttachTo(anchor, ui.AnchorCenter, ui.AnchorCenter)
-			room = min(210, h-58-reserve)
-		}
-		v.Height = min(40+float32(min(max(4, len(p.Rows)), 10))*34, max(90, room))
-		panel.Width(v.Width).Background(Paper).Border(1, Line).Radius(5).Padding(7).MarginTop(4).Shadow(0, 5, 18, 0, ui.RGBA(0, 0, 0, .15))
 		choose := v.Choose
 		v.Choose = func(idx int) {
 			if add == nil {

@@ -163,7 +163,7 @@ func (d *Editor) editJobModel(f Preference) {
 				host.OpenModelMCP(p.mcp)
 			}
 		}
-		return &core.Sheet{Title: f.Title, Body: p.view, Dirty: p.dirty, Apply: p.save}, ctx.Err()
+		return &core.Sheet{Title: f.Title, Width: 720, Body: p.view, Dirty: p.dirty, Apply: p.save}, ctx.Err()
 	})
 }
 

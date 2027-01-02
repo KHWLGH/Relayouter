@@ -18,6 +18,8 @@ import (
 type modelCapabilities struct {
 	listed                      []string
 	fast, persistent, responses bool
+	window, output              int
+	original                    string
 }
 
 func prepareCapabilities(p *provider.Provider, fetched []catalog.Model, rows []preferenceRow) {
@@ -41,11 +43,16 @@ func prepareCapabilities(p *provider.Provider, fetched []catalog.Model, rows []p
 	}
 	fast := provider.FastOfferable(target)
 	responses := p.SetsPersistent() && slices.Contains(p.Speaks(), provider.Responses)
+	var original map[string]string
+	if p.ID != "" {
+		original = p.ModelIDs()
+	}
 	for i := range rows {
 		r := &rows[i]
 		m := byID[r.model.ID]
 		m.ID = r.model.ID
-		caps := modelCapabilities{listed: p.ListedEfforts(m), fast: fast, responses: responses}
+		caps := modelCapabilities{listed: p.ListedEfforts(m), fast: fast, responses: responses,
+			window: m.Context, output: m.Output, original: original[m.ID]}
 		if responses {
 			if len(m.APIs) != 0 {
 				caps.persistent = slices.Contains(m.APIs, string(provider.Responses))
