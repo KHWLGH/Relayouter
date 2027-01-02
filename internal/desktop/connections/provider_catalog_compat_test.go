@@ -6,6 +6,8 @@ import (
 	"os"
 	"slices"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/catalog"
@@ -137,16 +139,54 @@ func checkModelMatches(t *testing.T, tt *ui.Tester, n int) {
 	}
 }
 
+func TestProviderCatalogRecentBatches(t *testing.T) {
+	const endpoint = "http://127.0.0.1:1"
+	read := modelFixture(t, endpoint, []string{"alpha"}, nil)
+	id := read().ID
+	synctest.Test(t, func(t *testing.T) {
+		models := []catalog.Model{{ID: "alpha"}, {ID: "beta"}, {ID: "gamma"}}
+		save := func(n int) {
+			t.Helper()
+			if err := catalog.SaveLive(id, endpoint+"/v1", models[:n]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		check := func(total int, want ...string) {
+			t.Helper()
+			info := read()
+			if got := modelIDs(info.modelsIn("", "fresh")); len(info.AllModels) != total || !slices.Equal(got, want) {
+				t.Fatalf("catalog has %d models, recent %v, want %d and %v", len(info.AllModels), got, total, want)
+			}
+		}
+		// Magpie treats identical first-seen timestamps as a single batch.
+		save(1)
+		save(2)
+		check(2)
+		time.Sleep(time.Second)
+		save(3)
+		check(3, "gamma")
+		time.Sleep(provider.RecentFor - time.Second)
+		check(3, "gamma")
+		time.Sleep(time.Second)
+		check(3)
+	})
+}
+
 func TestProviderCatalogConsecutiveClicks(t *testing.T) {
 	widgets.LoadDesign()
 	const endpoint = "http://127.0.0.1:1"
 	read := modelFixture(t, endpoint, []string{"alpha"}, nil)
 	id := read().ID
 	models := []catalog.Model{{ID: "alpha"}, {ID: "beta"}, {ID: "gamma"}, {ID: "delta"}}
-	for _, batch := range [][]catalog.Model{models[:1], models} {
-		if err := catalog.SaveLive(id, endpoint+"/v1", batch); err != nil {
+	// Seed the original batch at synctest's epoch. The second batch and
+	// all provider edits use the real clock, regardless of its resolution.
+	synctest.Test(t, func(t *testing.T) {
+		if err := catalog.SaveLive(id, endpoint+"/v1", models[:1]); err != nil {
 			t.Fatal(err)
 		}
+	})
+	if err := catalog.SaveLive(id, endpoint+"/v1", models); err != nil {
+		t.Fatal(err)
 	}
 	h := &catalogClickHost{providerEditorHost: &providerEditorHost{t: t}}
 	d := Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context(), ContentWidth: 820}}

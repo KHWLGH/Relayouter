@@ -29,6 +29,39 @@ func reopenModels(e *modelEditor, p ProviderInfo) {
 	e.info, e.providerModelPanel = p, e.modelPanel(p)
 }
 
+func TestAutosaveDuringCatalogRefresh(t *testing.T) {
+	read, _ := seedDraftList(t, []string{"x"}, nil, "x", "y")
+	optIntoModelPicks(t)
+	e, h := queuedEditor(t, read())
+	before := savedSelection(t, e.info.ID)
+	e.toggleModels([]string{"y"}, true)
+
+	// Pause a refresh between reading the providers and building the
+	// listing. Finish both reads after SavePicks invalidates the catalog.
+	defer provider.Hold()()
+	_, previous := catalogProviders()
+	changed := catalog.Changed
+	defer func() { catalog.Changed = changed }()
+	catalog.Changed = func() {
+		provider.KeptListing(*before)
+		previous.listing(before)
+	}
+	if err := h.finish(); err != nil {
+		t.Errorf("readback rejected a successful write: %v", err)
+	}
+	catalog.Changed = changed
+	if got := read(); !got.Allowed["y"] || !slices.Equal(got.picks, []string{"x", "y"}) {
+		t.Errorf("refreshed selection and exposed models disagree: %v, %v", got.picks, got.Allowed)
+	}
+	h.drain()
+	if e.HasUnsavedModels() || !e.draft.view.Allowed["y"] {
+		t.Error("saved selection incorrectly marked as a conflict")
+	}
+	if got := settings.Load().PickedModels["linked"]; !slices.Equal(got, []string{"keep", before.ID + "/y"}) {
+		t.Errorf("client did not receive the saved selection: %v", got)
+	}
+}
+
 func TestAutosaveResumeFailedChanges(t *testing.T) {
 	for _, mode := range []string{"click", "twice", "enter", "click after input", "between writes", "after sync failure"} {
 		t.Run(mode, func(t *testing.T) {

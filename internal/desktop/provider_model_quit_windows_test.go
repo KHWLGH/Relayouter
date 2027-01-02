@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -248,6 +249,6 @@ func runModelQuitProbe(mode string) {
 	})
 	check(mygo.App.Run())
 	if !held || revealed != (mode == "conflict" || clientFailed) || confirmed != (conflict || clientFailed) {
-		panic("window did not wait for the save or recover from the conflict")
+		panic(fmt.Sprintf("%s: held=%t revealed=%t confirmed=%t last notice=%q", mode, held, revealed, confirmed, d.Notice))
 	}
 }

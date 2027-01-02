@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
@@ -300,7 +299,9 @@ func (s *providerModelDraft) saveSelection(ctx context.Context, origin ProviderI
 		return ProviderInfo{}, nil, err
 	}
 	saved := s.base
-	saved.readModels(p, cfg, provider.KeptListing(*p))
+	// Verify the provider we just read, even if another request still
+	// holds a listing built from its previous selection.
+	saved.readModels(p, cfg, p.Listing())
 	if saved.Mode != s.view.Mode || !maps.Equal(saved.Allowed, s.view.Allowed) || !slices.Equal(saved.patterns, s.view.patterns) || saved.modelState.target != s.base.modelState.target {
 		return ProviderInfo{}, nil, core.ErrChanged
 	}

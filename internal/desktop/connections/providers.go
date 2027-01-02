@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -67,6 +68,34 @@ type ProviderInfo struct {
 	CanDetectProtocol                    bool
 }
 
+type providerListings struct {
+	byID sync.Map // provider ID -> provider.Listing
+}
+
+// Acquire the cache before taking the provider snapshot. A slow refresh
+// must never publish its old picks into the cache created by a later save.
+func catalogProviders() ([]provider.Provider, *providerListings) {
+	stamp := provider.StampNow()
+	listings := provider.Kept("relayouter:listings", func() *providerListings { return new(providerListings) })
+	all := provider.All()
+	if stamp != provider.StampNow() {
+		return all, nil // a write overlapped the snapshot
+	}
+	return all, listings
+}
+
+func (l *providerListings) listing(p *provider.Provider) provider.Listing {
+	if l == nil {
+		return p.Listing()
+	}
+	if list, ok := l.byID.Load(p.ID); ok {
+		return list.(provider.Listing)
+	}
+	list := p.Listing()
+	l.byID.Store(p.ID, list)
+	return list
+}
+
 func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 	defer filememo.Hold()()
 	defer provider.Hold()()
@@ -78,7 +107,8 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 	hidden, kept := provider.AgentsOff(), provider.GroupKept()
 	out.memberGroups = provider.MemberGroups()
 	visibility := agentModelFilters(cfg)
-	for _, p := range provider.All() {
+	all, listings := catalogProviders()
+	for _, p := range all {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -104,7 +134,7 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 			info.KeyBalanceAuth = provider.TakesKeyBalanceAuth(p)
 			info.keyLimits, info.budgetCount = p.KeySpendCaps, len(p.BudgetsOn())
 		}
-		info.readModels(&p, cfg, provider.KeptListing(p))
+		info.readModels(&p, cfg, listings.listing(&p))
 		info.globalHidden, info.keptBy = hidden, kept
 		info.hiddenBy = visibility.hiddenBy(info)
 		status := "可用"
