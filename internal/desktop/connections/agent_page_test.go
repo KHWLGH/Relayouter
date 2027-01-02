@@ -230,6 +230,15 @@ func TestAgentQuickSwitchAndResources(t *testing.T) {
 		agent := d.Agents.Data.Agents["codex"]
 		field, _ := agent.QuickField("subagent_model")
 		click(widgets.NameOf(agent.Choices[field.ID], field.Note))
+		anchor, found := tt.AccessByRole(ui.RoleButton, "子 Agent 路由模型")
+		popup, open := tt.AccessByRole(ui.RolePopup, "")
+		a, b := anchor.Bounds, popup.Bounds
+		if !found || !open || b.Y < a.Y+a.H && b.Y+b.H > a.Y {
+			t.Fatalf("subagent model field %v covered by popup %v", a, b)
+		}
+		// The narrow content area may fit only the current choice.
+		tt.Type(widgets.NameOf(agent.Choices[field.ID], value))
+		tt.Frame()
 		click("选择子 Agent 路由模型 " + value)
 		if host.err != nil || settings.Ref().CodexSubagentModel != value {
 			t.Fatalf("subagent route %q: %v", value, host.err)
