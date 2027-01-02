@@ -316,7 +316,7 @@ func (d *desktop) header(c *ui.Context, width float32) {
 			_, replacement := d.PluginReplacement("routing")
 			wrap = !d.Live && width < 730 || replacement && width < 562
 		}
-		if section == "Gateway" {
+		if section == "Gateway" && d.Sub != "模型列表" {
 			wrap = wrap || width < 615 || wideLabels() && (width < 790 || !d.Live && d.Sub == "请求路由" && width < 960)
 		}
 		ui.Row(c).FillWidth().Wrap().Gap(6).PaddingY(9).AlignItems(ui.Center).Shrink(0).Children(func() {

@@ -47,6 +47,18 @@ func TestModelVisibilityPages(t *testing.T) {
 			}
 		}
 	}
+	images := true
+	for _, id := range []string{"openai/gpt-6.2-sol", "anthropic/claude-sonnet-5-6"} {
+		if err := provider.SetModelEfforts(id, []string{"low", "medium", "high"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := provider.SetModelImage(id, &images); err != nil {
+			t.Fatal(err)
+		}
+		if err := provider.SetModelOutput(id, 64000); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := provider.SaveGroup(d.Providers.Data.Groups["group-1"]); err != nil {
 		t.Fatal(err)
 	}
@@ -74,6 +86,7 @@ func TestModelVisibilityPages(t *testing.T) {
 		t.Fatal("agent model list was not loaded", tt.Texts())
 	}
 	saveUIPreview(t, tt, "agent-model-list")
+	visibilitySizes(t, d, "agent-model-list", func() { d.OpenAgentModels(a.ID, "") })
 	clickOn(t, tt, "全局隐藏")
 	if d.Section != "Gateway" || d.Sub != "模型列表" || !tt.HasText("openai/gpt-6-luna") || tt.HasText("openai/gpt-6.1-terra") {
 		t.Fatal("global hide did not link to the matching gateway row", tt.Texts())
@@ -86,4 +99,24 @@ func TestModelVisibilityPages(t *testing.T) {
 		t.Fatal("gateway model list was not loaded", tt.Texts())
 	}
 	saveUIPreview(t, tt, "gateway-models")
+	visibilitySizes(t, d, "gateway-models", func() { d.OpenGatewayModels("") })
+}
+
+func visibilitySizes(t *testing.T, d *desktop, page string, open func()) {
+	t.Helper()
+	if os.Getenv("RELAYOUTER_PREVIEWS") == "" {
+		return
+	}
+	open()
+	saveUIPreview(t, ui.NewTester(d.view, 560, 420), page+"-small")
+	open()
+	saveUIPreview(t, ui.NewTester(d.view, 1440, 840), page+"-wide")
+	defer i18n.Set(i18n.Lang())
+	defer widgets.Theme(d.Night)
+	defer func(night bool) { d.Night = night }(d.Night)
+	d.Night = true
+	widgets.Theme(true)
+	i18n.Set("de")
+	open()
+	saveUIPreview(t, ui.NewTester(d.view, 660, 535), page+"-de-night")
 }

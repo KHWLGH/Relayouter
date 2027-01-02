@@ -1,7 +1,9 @@
 package connections
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -22,8 +24,9 @@ type chipSection struct {
 }
 
 type chipLine struct {
-	group *chipSection
-	items []chipModel
+	remaining int
+	group     *chipSection
+	items     []chipModel
 }
 
 // Pack by measured text width only when the model set or available space
@@ -35,6 +38,8 @@ type modelChips struct {
 	lang, query, filter string
 	lines               []chipLine
 	hidden              map[string]bool
+	revealed            bool
+	fold                bool
 	scroll              ui.ListState
 }
 
@@ -61,14 +66,24 @@ func modelBadge(p ProviderInfo, m widgets.Item) string {
 	return ""
 }
 
+// As in Magpie, opening a saved selection shows the choices and new
+// arrivals. A search or explicit filter always spans the whole catalog.
+func (e modelEditor) foldOthers() bool {
+	p := e.draft.view
+	// A short list fits in a few rows and is quicker to scan in full.
+	return len(p.AllModels) > 8 && !e.chips.revealed && *e.search == "" && e.list.filter == "" && p.Mode == "selected" && len(p.Models) > 0 && len(p.Models) < len(p.AllModels)
+}
+
 func (e modelEditor) chipRows(c *ui.Context, shown []widgets.Item) []chipLine {
 	l := &e.chips
 	w := max(120, e.width-widgets.ScrollGutter-6)
-	if l.query != *e.search || l.filter != e.list.filter {
+	fold := e.foldOthers()
+	if l.query != *e.search || l.filter != e.list.filter || l.fold != fold {
 		l.scroll.ScrollTo(0, ui.Start)
 	} else if l.draft == e.draft && l.width == w && l.revision == e.draft.revision && l.lang == i18n.Lang() {
 		return l.lines
 	}
+	l.fold = fold
 	l.query, l.filter, l.width, l.lang = *e.search, e.list.filter, w, i18n.Lang()
 	l.draft, l.revision = e.draft, e.draft.revision
 	if l.hidden == nil {
@@ -77,7 +92,25 @@ func (e modelEditor) chipRows(c *ui.Context, shown []widgets.Item) []chipLine {
 	p := e.draft.view
 	sections := map[string]*chipSection{}
 	var groups []*chipSection
+	remaining := 0
+	meta := p.modelState.presentation
+	if len(meta) > 0 {
+		shown = slices.Clone(shown)
+		q := strings.TrimSpace(l.query)
+		rank := func(id string) int {
+			if q == id || q == p.ID+"/"+id {
+				return -1
+			}
+			return meta[id].rank
+		}
+		slices.SortStableFunc(shown, func(a, b widgets.Item) int { return cmp.Compare(rank(a.ID), rank(b.ID)) })
+	}
 	for _, m := range shown {
+		if fold && !p.Allowed[m.ID] && !p.fresh[m.ID] && !p.away[m.ID] && !p.hand[m.ID] && !p.noAPI[m.ID] {
+			remaining++
+			continue
+		}
+		info := meta[m.ID]
 		icon := p.makers[m.ID]
 		if p.makers == nil {
 			icon = makerOf(m.ID, m.Name)
@@ -86,6 +119,11 @@ func (e modelEditor) chipRows(c *ui.Context, shown []widgets.Item) []chipLine {
 		if name == "" {
 			name = i18n.T("其他")
 			icon = ""
+		}
+		if info.route {
+			name, icon = i18n.T("路由组"), ""
+		} else if info.local != "" {
+			name, icon = info.server, info.local
 		}
 		if p.away[m.ID] {
 			name = i18n.T("暂时下架")
@@ -106,21 +144,21 @@ func (e modelEditor) chipRows(c *ui.Context, shown []widgets.Item) []chipLine {
 				g.checked++
 			}
 		}
-		label := m.Name
-		if label == m.ID && p.catalogNames[m.ID] != "" {
-			label = p.catalogNames[m.ID]
+		label := p.chipLabel(m)
+		if info.duplicate && label != m.ID {
+			label += "  ·  " + m.ID
 		}
 		badge := modelBadge(p, m)
 		width, _ := c.MeasureText(0, ui.Span{Text: label, Font: c.Theme().Font, Size: 13, Weight: 550})
 		if badge != "" {
 			extra, _ := c.MeasureText(0, ui.Span{Text: badge, Font: c.Theme().Font, Size: 11})
-			width += extra + 7
+			width += extra + 12
 		}
-		g.models = append(g.models, chipModel{m, label, badge, min(w, max(82, width+68))})
+		g.models = append(g.models, chipModel{m, label, badge, min(w, max(68, width+44))})
 	}
 	l.lines = nil
 	for _, g := range groups {
-		if len(groups) > 1 || g.icon != "" || l.hidden[g.name] {
+		if len(groups) > 1 || l.hidden[g.name] && l.query == "" {
 			l.lines = append(l.lines, chipLine{group: g})
 		}
 		if l.hidden[g.name] && l.query == "" {
@@ -140,8 +178,13 @@ func (e modelEditor) chipRows(c *ui.Context, shown []widgets.Item) []chipLine {
 			l.lines = append(l.lines, line)
 		}
 	}
+	if remaining > 0 {
+		l.lines = append(l.lines, chipLine{remaining: remaining})
+	}
 	return l.lines
 }
+
+const chipRowHeight = 32
 
 func (e modelEditor) renderChips(c *ui.Context, shown []widgets.Item) {
 	lines := e.chipRows(c, shown)
@@ -149,6 +192,10 @@ func (e modelEditor) renderChips(c *ui.Context, shown []widgets.Item) {
 		text := "没有匹配的模型"
 		if len(e.draft.view.AllModels) == 0 {
 			text = "暂无模型，可按 ID 添加"
+			if n := e.draft.view.media.count(); n > 0 {
+				widgets.Row(c, 40).Children(func() { widgets.Button(c, i18n.F("非聊天模型 (%d)", n), false, e.editMedia).Disabled(e.busy) })
+				return
+			}
 		}
 		if e.form == nil {
 			if e.list.filter != "" || *e.search != "" {
@@ -166,35 +213,44 @@ func (e modelEditor) renderChips(c *ui.Context, shown []widgets.Item) {
 	}
 	rows := ui.List(c.Key("provider-chips"), &e.chips.scroll, len(lines), func(i int) {
 		line := lines[i]
+		if line.remaining != 0 {
+			widgets.Row(c, chipRowHeight).Children(func() {
+				widgets.TextAction(c, "显示其余模型", func() { e.chips.revealed = true }).Height(28).Gap(4).Children(func() {
+					ui.Icon(c, widgets.DownIcon).Size(13, 13).TextColor(widgets.Body)
+					widgets.RawLabel(c, i18n.F("显示其余 %d 个模型", line.remaining), 13, widgets.Body)
+				})
+			})
+			return
+		}
 		if g := line.group; g != nil {
 			e.section(c.Key(g.name), g)
 			return
 		}
-		widgets.Row(c, 35).Gap(5).Children(func() {
+		widgets.Row(c, chipRowHeight).Gap(5).Children(func() {
 			for _, m := range line.items {
 				e.chip(c.Key(m.item.ID), m)
 			}
 		})
 	}).FillWidth().PaddingRight(widgets.ScrollGutter)
 	if e.form != nil {
-		rows.Height(float32(min(len(lines), 6) * 35)).Shrink(0)
+		rows.Height(float32(min(len(lines), 6) * chipRowHeight)).Shrink(0)
 	} else {
-		rows.Grow(1).Basis(0).MinHeight(0)
+		rows.Height(float32(len(lines) * chipRowHeight)).Shrink(1).MinHeight(0)
 	}
 }
 
 func (e modelEditor) section(c *ui.Context, g *chipSection) {
 	collapsed := e.chips.hidden[g.name] && *e.search == ""
-	widgets.Row(c, 35).Gap(5).Children(func() {
+	widgets.Row(c, chipRowHeight).Gap(5).Children(func() {
 		widgets.Flex(widgets.Action(c, i18n.T("展开或折叠")+" "+g.name, func() {
 			e.chips.hidden[g.name] = !collapsed
 			e.chips.draft = nil
 		})).Height(30).Gap(5).Children(func() {
-			icon := "down"
+			icon := widgets.DownIcon
 			if collapsed {
-				icon = "next"
+				icon = foldedModelIcon
 			}
-			widgets.Icon(c, icon, 13, widgets.Body)
+			ui.Icon(c, icon).Size(13, 13).TextColor(widgets.Body)
 			if g.icon != "" {
 				widgets.Brand(c, g.icon, "", 16)
 			}
@@ -237,6 +293,15 @@ func (e modelEditor) chip(c *ui.Context, chip chipModel) {
 	case auto:
 		tip += "\n" + i18n.T("默认提供，点击切换到自选")
 	}
+	if count := p.modelState.presentation[id].keys; count > 0 {
+		tip += "\n" + i18n.F("%d 把密钥", count)
+	}
+	if test, ok := e.tests[id]; ok {
+		tip += "\n" + i18n.T(test.summary)
+	}
+	if on && e.creating == nil {
+		tip += e.modelVisibilityHint(id)
+	}
 	menu := func(menu *ui.Menu) {
 		if menu.Item(i18n.T("测试此模型")).Disabled(e.busy || p.away[id] || p.noAPI[id]).Chosen() {
 			if e.creating == nil && e.draft.base.Allowed[id] {
@@ -268,30 +333,47 @@ func (e modelEditor) chip(c *ui.Context, chip chipModel) {
 			return
 		}
 		if !fixed {
+			e.chips.revealed = true
 			e.draft.toggle([]string{id}, !on || auto)
 		}
-	}).Height(29).Width(chip.width).Radius(15).PaddingLeft(8).PaddingRight(4).Gap(4).Border(1, widgets.Line).PopoverMenu(menu).Disabled(e.busy)
+	}).Height(27).Width(chip.width).Radius(14).PaddingLeft(5).PaddingRight(2).Gap(2).Border(1, widgets.Line).PopoverMenu(menu).Disabled(e.busy)
 	color := widgets.Body
 	if on {
 		color = widgets.Ink
 		if auto {
 			btn.BorderColor(widgets.Dim).BorderStyle(ui.BorderDashed)
 		} else {
+			color = widgets.SelectedInk
 			btn.BorderColor(widgets.Body).Background(widgets.SelectedFill)
 		}
 	}
 	widgets.RawTip(c, btn.Description(tip), tip).Children(func() {
 		if on && !auto {
-			widgets.Icon(c, "ok", 12, widgets.Ink)
+			widgets.Icon(c, "ok", 12, color)
+		} else {
+			ui.Box(c).Width(12)
 		}
 		widgets.Flex(widgets.RawLabel(c, chip.label, 13, color)).FontWeight(550).TruncateMiddle()
 		if chip.badge != "" {
-			widgets.RawLabel(c, chip.badge, 11, widgets.Body).MaxWidthPercent(35)
+			badgeColor := widgets.Body
+			if on && !auto {
+				badgeColor = widgets.SelectedInk.Mix(widgets.SelectedFill, .25)
+			}
+			widgets.RawLabel(c, chip.badge, 11, badgeColor).MaxWidthPercent(40).MarginLeft(5)
 		}
 		more := widgets.Action(c, i18n.T("模型操作")+" "+id, nil).Size(18, 22).PopoverMenuButton(menu)
 		more.Children(func() {
 			if btn.Hovered() || more.Hovered() {
-				widgets.RawLabel(c, "•••", 10, widgets.Body)
+				widgets.RawLabel(c, "•••", 10, color)
+			} else if test, ok := e.tests[id]; ok {
+				dot := ui.Hex("#24966d")
+				if test.failed {
+					dot = ui.Hex("#d3504c")
+				}
+				if test.queued {
+					dot = widgets.Dim
+				}
+				ui.Box(c).Size(7, 7).Radius(4).Background(dot)
 			}
 		})
 	})

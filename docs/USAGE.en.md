@@ -42,7 +42,7 @@ Open **可用模型** (Available models) for the service. If the list is empty, 
 
 <picture>
   <source media="(max-width: 680px)" srcset="screenshots/agents.png" />
-  <img src="screenshots/agents-wide.png" alt="Quick switch for Claude Code with reasoning effort controls and a main model picker that distinguishes direct and gateway connections" />
+  <img src="screenshots/agents-wide.png" alt="Claude Code quick switch with reasoning effort controls and a model list on the right showing direct and gateway connections" />
 </picture>
 
 ### Connect an app or script

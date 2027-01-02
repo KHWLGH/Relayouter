@@ -43,6 +43,7 @@ type Manager struct {
 	ProviderMenu              core.Collection
 	GroupMenu                 core.Collection
 	ProviderTab               string
+	modelsExpanded            bool
 	Gate                      core.Dataset[GatewayView]
 	GatewayFailure            string
 	GatewayBusy               bool

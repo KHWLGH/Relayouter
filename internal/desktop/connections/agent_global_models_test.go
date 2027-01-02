@@ -114,8 +114,8 @@ func TestGlobalAgentModels(t *testing.T) {
 	tt.Key(ui.Cmd, ui.KeyF)
 	tt.Type("fast")
 	tt.Frame()
-	if len(l.filtered) != 2 {
-		t.Fatal("global search did not filter models")
+	if len(l.filtered) != 3 || !slices.ContainsFunc(l.filtered, func(i int) bool { return l.models[i].ID == "group/routing" }) {
+		t.Fatal("global search must find both matching models and the group that routes to them")
 	}
 	editorClick(t, tt, "切换全局模型 relay/fast")
 	if h.err != nil || !maps.Equal(provider.AgentsOff(), map[string]bool{"relay/fast": true, "relay/quiet": true, "relay/offline": true}) {
@@ -189,5 +189,56 @@ func TestGlobalAgentModelsRecheck(t *testing.T) {
 	}
 	if _, err := l.save(t.Context(), detect); !errors.Is(err, core.ErrChanged) {
 		t.Fatal("stale concurrent change accepted")
+	}
+}
+
+func TestGlobalAgentModelCapabilities(t *testing.T) {
+	e := provider.Entry{Context: 120000, Output: 32000, Images: true, Efforts: []string{"low", "high"}, Inputs: []string{"text", "video", "audio"}}
+	m := globalAgentModel{}
+	m.describe(e)
+	for _, text := range []string{"120K", "32K", "low / high", "图片", "视频", "音频"} {
+		if !strings.Contains(m.details(), text) {
+			t.Fatalf("missing %s in %q", text, m.details())
+		}
+	}
+	e.Reasonless = true
+	off := globalAgentModel{}
+	off.describe(e)
+	if off.efforts != "" || strings.Contains(off.details(), "high") {
+		t.Fatal("reasonless model advertises reasoning")
+	}
+}
+
+func TestGlobalAgentModelFoldAndFind(t *testing.T) {
+	detect, _ := globalAgentFixture(t)
+	l, err := readGlobalAgentModels(t.Context(), detect)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(l.sections) != 2 || len(l.display) != 7 {
+		t.Fatalf("wrong section layout: %+v", l.sections)
+	}
+	l.folded["relay"] = true
+	l.rebuild()
+	if len(l.display) != 3 || len(l.filtered) != 5 {
+		t.Fatal("fold changed filtered IDs or kept painting hidden rows")
+	}
+	l.query = "Relay fast-2"
+	l.filter()
+	if len(l.display) != 4 || len(l.filtered) != 2 {
+		t.Fatal("did not reveal model and group during search", l.display, l.filtered)
+	}
+	if got := l.batch(l.filtered, false, false).selected; !maps.Equal(got, map[string]bool{"relay/fast-2": true}) {
+		t.Fatal("a member search changed other members of its group", got)
+	}
+	l.query, l.exact = "relay/fast", true
+	l.filter()
+	if len(l.filtered) != 1 || l.models[l.filtered[0]].ID != "relay/fast" {
+		t.Fatal("jump to an exact ID matched a sibling or group")
+	}
+	l.query, l.exact = "", false
+	l.filter()
+	if len(l.display) != 3 {
+		t.Fatal("clearing search lost collapsed sections")
 	}
 }

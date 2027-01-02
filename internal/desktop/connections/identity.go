@@ -45,11 +45,18 @@ func (p ProviderInfo) DisplayHost() string {
 }
 
 func (d *Manager) providerIdentity(c *ui.Context, p ProviderInfo) {
-	ui.Row(c).FillWidth().MinHeight(66).PaddingY(6).Shrink(0).AlignItems(ui.Center).Gap(10).Children(func() {
-		widgets.Brand(c, p.ID, p.Icon, 36)
-		widgets.Flex(ui.Column(c)).Gap(3).Children(func() {
-			providerText(c, p.Name, 19, 700, widgets.Ink)
-			providerText(c, p.DisplayHost(), 13, 400, widgets.Body)
+	_, height := c.Size()
+	compact := height < 540 || d.DetailWidth() < 420
+	h, logo, title := float32(56), float32(34), float32(18)
+	if compact {
+		h, logo, title = 48, 30, 16
+	}
+	widgets.Row(c, h).Gap(8).Children(func() {
+		widgets.Brand(c, p.ID, p.Icon, logo)
+		widgets.Flex(ui.Column(c)).Gap(2).Children(func() {
+			widgets.RawTip(c, widgets.RawLabel(c, p.Name, title, widgets.Ink).FontWeight(700).TruncateMiddle(), p.Name)
+			host := p.DisplayHost()
+			widgets.RawTip(c, widgets.RawLabel(c, host, 12, widgets.Body).TruncateMiddle(), host)
 		})
 		ui.Row(c).Shrink(0).Gap(4).AlignItems(ui.Center).Children(func() {
 			d.providerControls(c, p)

@@ -2,6 +2,7 @@ package connections
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/stats"
 	"github.com/yetone/magpie/relayouter/internal/testenv"
 )
 
@@ -92,6 +94,90 @@ func TestAgentPickerWideSearchShortcut(t *testing.T) {
 	tt.Frame()
 	if !tt.Focused("查找 Agent 模型") {
 		t.Fatal("wrong wide search focus", tt.Texts())
+	}
+}
+
+func TestAgentPickerSourceOrderAndDisambiguation(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	options := []agent.Option{
+		{Value: "local", Label: "Basic", Direct: "Local"},
+		{Value: "v/one/base", Ref: "v/one/base", Label: "Basic"},
+		{Value: "v/two/base", Ref: "v/two/base", Label: "Basic"},
+		{Value: "group/test", Ref: "group/test", Label: "Balance"},
+		{Value: "", Label: "Default"},
+	}
+	a := AgentInfo{ID: "demo", Options: map[string][]agent.Option{"model": options}}
+	pg := &stats.Page{ModelsAt: []stats.Group{
+		{Provider: "v", ID: "one/base", Metrics: stats.Metrics{TTFT: 500, TPS: 50, Measured: 2}},
+		{Provider: "v", ID: "two/base", Metrics: stats.Metrics{TTFT: 300, TPS: 100, Measured: 2}},
+	}}
+	var picker AgentPicker
+	picker.BindAgent(&AgentCatalog{}, a, widgets.Item{ID: "model", Note: "v/two/base"}, true, pg)
+	if !slices.Equal(picker.Visible, []int{2, 4, 3, 1, 0}) || picker.Rows[1].Detail != "one" || picker.Rows[2].Detail != "two" || picker.Rows[0].Detail != "" {
+		t.Fatal("source order or duplicate labels", picker.Visible, picker.Rows)
+	}
+	if picker.Rows[1].ReplyTime != 4.5 || picker.Rows[2].ReplyTime != 2.3 || picker.Rows[0].ReplyTime != 0 {
+		t.Fatal("reply time estimate leaked across providers", picker.Rows)
+	}
+}
+
+func TestAgentPickerOffersListAlongsideDirectOptions(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
+	a := AgentInfo{ID: "demo", Options: map[string][]agent.Option{"model": {{Value: "local", Direct: "Example"}}}, pickerNotes: []pickerNote{{page: "模型列表", ref: "v/base"}}}
+	field := widgets.Item{ID: "model", Name: "主模型"}
+	var picker AgentPicker
+	picker.BindAgent(&AgentCatalog{}, a, field, false, nil)
+	got := ""
+	open := func(page, ref string) { got = page + ref }
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(widgets.WindowTheme)
+		ui.Column(c).Fill().Children(func() {
+			picker.View(c, widgets.ModelView{Width: 326, Height: 235, Name: field.Name, ManageList: picker.ModelListShortcut(open), Choose: func(int) { t.Fatal("navigation changed the model") }})
+		})
+	}, 326, 235)
+	if err := tt.Click("模型列表设置"); err != nil || got != "模型列表" || len(picker.Visible) != 1 {
+		t.Fatal("hidden models not explained beside the direct option", err, got, tt.Texts())
+	}
+	a.Options["model"] = append(a.Options["model"], agent.Option{Value: "v/other", Ref: "v/other"})
+	picker.BindAgent(&AgentCatalog{}, a, field, false, nil)
+	if picker.ModelListShortcut(open) != nil {
+		t.Fatal("shortcut left behind after restoring gateway models")
+	}
+}
+
+func TestAgentPickerEffortOrderKeepsUnknownPositions(t *testing.T) {
+	src := []agent.Option{{Value: ""}, {Value: "high"}, {Value: "auto"}, {Value: "low"}, {Value: "persistent"}, {Value: "none"}}
+	got := orderedEfforts(src)
+	for i, want := range []string{"", "none", "auto", "low", "high", "persistent"} {
+		if got[i].Value != want {
+			t.Fatal("wrong order", got)
+		}
+	}
+	if src[1].Value != "high" {
+		t.Fatal("mutated shared catalog")
+	}
+}
+
+func TestAgentHeaderKeepsTabAndActionsOnResize(t *testing.T) {
+	d, tt := connectionPage(t, "Agents")
+	clickModelControl(t, tt, "模型列表")
+	for _, width := range []int{466, 536, 764, 1140, 536} {
+		d.ContentWidth = float32(width)
+		tt.SetSize(width, 303)
+		tt.Frame()
+		if !d.visibility.agentPanel {
+			t.Fatalf("tab reset at width %d", width)
+		}
+		if width >= 536 {
+			heading, _ := tt.Find("插件操作")
+			for _, label := range []string{"技能", "MCP 服务", "指令集", "网关", "请求路由", "接入网关", "查看会话"} {
+				r, ok := tt.Find(label)
+				if !ok || r.Y+r.H/2 != heading.Y+heading.H/2 || r.X+r.W > float32(width) {
+					t.Fatalf("missing or misplaced shortcut at width %d: %s %+v", width, label, r)
+				}
+			}
+		}
 	}
 }
 

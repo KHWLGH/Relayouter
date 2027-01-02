@@ -431,6 +431,39 @@ func (d *Manager) EditGroup(id string) {
 }
 
 func (d *Manager) editGroupStrategy(id string, route *string) {
+	d.openGroupEditor(id, route, "")
+}
+
+// Reuse the group editor for an addition from the provider page. It checks
+// the original group on save and keeps template and privacy warnings intact.
+func (d *Manager) modelGroupMenu(menu *ui.Menu, ref string) {
+	cat := d.Providers.Data
+	if cat == nil {
+		return
+	}
+	if menu.Item(i18n.T("新建路由组")).Chosen() {
+		d.openGroupEditor("", nil, ref)
+	}
+	listed := false
+	for _, item := range cat.GroupItems {
+		g, stored := cat.Stored[item.ID]
+		if !stored || g.Hidden {
+			continue
+		}
+		if !listed {
+			menu.Separator()
+			listed = true
+		}
+		// The engine also indexes members pinned to a reasoning level by
+		// their plain model ID. Don't insert a second, unpinned copy.
+		exists := slices.Contains(g.Members, ref) || slices.Contains(cat.memberGroups[ref], provider.GroupPrefix+item.ID)
+		if menu.Item(widgets.Fallback(item.Name, item.ID)).Checked(exists).Disabled(exists).Chosen() {
+			d.openGroupEditor(item.ID, nil, ref)
+		}
+	}
+}
+
+func (d *Manager) openGroupEditor(id string, route *string, member string) {
 	cat := d.Providers.Data
 	if cat == nil {
 		return
@@ -450,11 +483,11 @@ func (d *Manager) editGroupStrategy(id string, route *string) {
 				}
 				redact = cfg.RedactNewGroups
 			}
-			return d.groupForm(cat, id, redact, nil, route), ctx.Err()
+			return d.groupFormWithMember(cat, id, redact, nil, route, member), ctx.Err()
 		})
 		return
 	}
-	d.Host.PromptSheet(d.groupForm(cat, id, false, nil, route))
+	d.Host.PromptSheet(d.groupFormWithMember(cat, id, false, nil, route, member))
 }
 
 func (d *Manager) groupSheet(cat *ProviderCatalog, id string, redactNew bool) *core.Sheet {
@@ -462,6 +495,10 @@ func (d *Manager) groupSheet(cat *ProviderCatalog, id string, redactNew bool) *c
 }
 
 func (d *Manager) groupForm(cat *ProviderCatalog, id string, redactNew bool, draft *groupDraftReply, route *string) *core.Sheet {
+	return d.groupFormWithMember(cat, id, redactNew, draft, route, "")
+}
+
+func (d *Manager) groupFormWithMember(cat *ProviderCatalog, id string, redactNew bool, draft *groupDraftReply, route *string, member string) *core.Sheet {
 	original, stored := cat.Stored[id]
 	g := groupEditSeed(original, cat.Groups[id])
 	title := "新建路由组"
@@ -480,13 +517,16 @@ func (d *Manager) groupForm(cat *ProviderCatalog, id string, redactNew bool, dra
 		g = draft.proposal(g)
 	}
 	e := newGroupEditor(g, cat)
+	if member != "" {
+		e.setMembers(append(slices.Clone(g.Members), member))
+	}
 	if route != nil {
 		e.group.Routing = *route
 	}
 	if d.Runtime != nil && d.Win != nil {
 		defer provider.Hold()()
 		e.classifiers = classifierChoices(id)
-		e.suggested = provider.SuggestedClassifier(id, g.Members...)
+		e.suggested = provider.SuggestedClassifier(id, e.group.Members...)
 	} else {
 		e.classifiers = memberChoices(cat, id, nil)
 	}

@@ -70,18 +70,56 @@ func (d *Manager) agentHeader(c *ui.Context, catalog *AgentCatalog, a AgentInfo)
 	name, status := widgets.MagpieCaption(a.Name), a.status()
 	brandSize, actionGap := float32(31), float32(4)
 	if width < 380 {
-		brandSize, actionGap = 25, 2
+		brandSize, actionGap = 25, 1
 		if base, profile, ok := strings.Cut(a.Name, " · "); ok {
 			name, status = base, status+"  "+widgets.MagpieCaption(profile)
 		}
 	}
-	widgets.Row(c, 48).Gap(6).Children(func() {
+	// Keep the shortcuts in the header when possible. Restore their text
+	// on wide layouts, or in a separate row if the header is too narrow.
+	oneRow := width >= 358
+	links := func() {
+		link := func(icon, name string, open func()) {
+			if width >= 920 {
+				widgets.TextAction(c, name, open).Height(28).Gap(4).Children(func() {
+					widgets.Icon(c, icon, 14, widgets.Body)
+					widgets.Label(c, name, 13, widgets.Ink)
+				})
+				return
+			}
+			if oneRow {
+				b := widgets.Quick(c, icon, name, open)
+				if width < 410 {
+					b.Size(26, 26)
+				}
+				return
+			}
+			textWidth, _ := c.MeasureText(0, ui.Span{Text: i18n.T(name), Font: c.Theme().Font, Size: 13})
+			widgets.Action(c, name, open).Basis(textWidth).Grow(1).Height(28).Children(func() {
+				widgets.Label(c, name, 13, widgets.Ink)
+			})
+		}
+		if !d.DisabledPages.Library {
+			for _, kind := range []string{"技能", "MCP 服务", "指令集"} {
+				link(kind, kind, func() { d.Host.OpenAgentResources(a.ID, kind) })
+			}
+			ui.Box(c).Width(1).Height(14).Background(widgets.Line)
+		}
+		link("Gateway", "网关", func() { d.Host.Visit("Gateway", "") })
+		link("请求路由", "请求路由", func() { d.Host.Visit("02-Requests", "请求路由") })
+	}
+	compact := width < 510
+	widgets.Row(c, 44).Gap(6).Children(func() {
 		widgets.Brand(c, a.ID, widgets.Fallback(d.Clients.Icons[a.ID], a.Icon), brandSize)
 		widgets.Flex(ui.Column(c)).Gap(2).Children(func() {
 			widgets.RawTip(c, widgets.RawLabel(c, name, 16, widgets.Ink).FontWeight(680).TruncateMiddle(), widgets.MagpieCaption(a.Name)+"\n"+a.ID)
 			widgets.Tip(c, widgets.Label(c, status, 12, widgets.Body).TruncateMiddle(), status)
 		})
 		ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(actionGap).Children(func() {
+			if oneRow {
+				links()
+				ui.Box(c).Width(1).Height(14).Background(widgets.Line)
+			}
 			d.Host.PluginActions(c, "agent", a.ID, a.Name)
 			if len(a.Options) != 0 && (len(catalog.Quick) == 0 || catalog.Quick[0] != a.ID) {
 				tip := "移到 Agent 列表和托盘首位"
@@ -96,17 +134,17 @@ func (d *Manager) agentHeader(c *ui.Context, catalog *AgentCatalog, a AgentInfo)
 			wire := func() { d.wireAgent(a) }
 			if a.Connected {
 				const tip = "断开接入前预览配置恢复内容"
-				if width < 380 {
+				if compact {
 					widgets.Tip(c, widgets.IconAction(c, "wire-break", "断开接入", wire), tip).Disabled(busy)
 				} else {
 					widgets.Tip(c, widgets.IconButton(c, "wire-break", "断开接入", false, wire), tip).Disabled(busy)
 				}
 			} else {
-				identityAction(c, width < 380, "03-Providers", "接入网关", wire).Disabled(busy)
+				identityAction(c, compact, "03-Providers", "接入网关", wire).Disabled(busy)
 			}
 			if !d.DisabledPages.Sessions {
 				open := func() { d.Host.OpenAgentHistory(a.ID) }
-				if width < 440 {
+				if width < 630 {
 					widgets.Quick(c, "Sessions", "查看会话", open)
 				} else {
 					widgets.IconButton(c, "Sessions", "查看会话", true, open)
@@ -114,31 +152,15 @@ func (d *Manager) agentHeader(c *ui.Context, catalog *AgentCatalog, a AgentInfo)
 			}
 		})
 	})
-	widgets.Row(c, 34).Gap(4).Children(func() {
-		link := func(icon, name string, open func()) {
-			textWidth, _ := c.MeasureText(0, ui.Span{Text: i18n.T(name), Font: c.Theme().Font, Size: 13})
-			b := widgets.Action(c, name, open).Basis(textWidth).Grow(1).Height(28).Gap(4)
-			b.Children(func() {
-				if width >= 395 {
-					widgets.Icon(c, icon, 14, widgets.Body)
-				}
-				widgets.Label(c, name, 13, widgets.Ink)
-			})
-		}
-		if !d.DisabledPages.Library {
-			for _, kind := range []string{"技能", "MCP 服务", "指令集"} {
-				link(kind, kind, func() { d.Host.OpenAgentResources(a.ID, kind) })
-			}
-			ui.Box(c).Width(1).Height(14).Background(widgets.Line)
-		}
-		link("Gateway", "网关", func() { d.Host.Visit("Gateway", "") })
-		link("请求路由", "请求路由", func() { d.Host.Visit("02-Requests", "请求路由") })
-	})
+	if !oneRow {
+		widgets.Row(c, 30).Gap(4).Children(links)
+	}
 }
 
 func (d *Manager) agentDetail(c *ui.Context, a AgentInfo) {
 	width := d.DetailWidth()
-	tabs := ui.Row(c).FillWidth().Shrink(0).Wrap().Gap(3).PaddingY(2)
+	// Switching between a one- and two-row header must not reset the tab.
+	tabs := ui.Row(c.Key("agent-detail-tabs")).FillWidth().Shrink(0).Wrap().Gap(3).PaddingY(2)
 	tab := ui.Local(tabs, "详情", func() string { return "快捷切换" })
 	if d.requestedAgentTab != "" && d.agentMenu.Selected == a.ID {
 		*tab, d.requestedAgentTab = d.requestedAgentTab, ""
@@ -179,7 +201,7 @@ func (d *Manager) agentDetail(c *ui.Context, a AgentInfo) {
 	}
 	main := fields[model]
 	fields = slices.Delete(fields, model, model+1)
-	left := min(510, width*.49)
+	left := min(480, width*.46)
 	widgets.Flex(ui.Row(c)).FillWidth().MinHeight(0).AlignItems(ui.Stretch).Gap(16).Children(func() {
 		ui.Column(c).Width(left).Children(func() { d.agentSettings(c, a, fields, left) })
 		widgets.PaneDivider(c)
@@ -203,6 +225,7 @@ func (d *Manager) agentSettings(c *ui.Context, a AgentInfo, fields []widgets.Ite
 		}
 		d.agentSpeed(c, a)
 		d.agentRecentRequest(c, a)
+		widgets.Rule(c)
 		d.showUsage(c, a.ID, true, width)
 	})
 }

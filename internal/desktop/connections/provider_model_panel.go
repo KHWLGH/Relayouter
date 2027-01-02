@@ -30,7 +30,7 @@ type providerModelPanel struct {
 	source       *modelState
 	list         modelList
 	chips        modelChips
-	tests        map[string]bool // last completed, model-wide test by ID
+	tests        map[string]modelCheck // last model-wide result, sanitized
 }
 
 func (p *providerModelPanel) pending() bool {
@@ -89,13 +89,14 @@ type modelEditor struct {
 
 func (d *Manager) providerModels(c *ui.Context, p ProviderInfo) {
 	width := d.DetailWidth()
-	if width >= parallelModelsWidth {
+	if width >= parallelModelsWidth && !d.modelsExpanded {
 		width -= d.credentialWidth() + 33
 	}
 	panel := d.modelPanel(p)
 	edit := modelEditor{Manager: d, providerModelPanel: panel, info: p, search: &d.modelQuery, width: width, busy: d.Saving || d.Providers.Busy}
 	if d.focusModels {
 		panel.list.filter = ""
+		panel.chips.revealed = true
 	}
 	edit.view(c.Key(p.ID))
 }
@@ -117,11 +118,18 @@ func (d *Manager) newProviderModels(c *ui.Context, form *core.Sheet, v *provider
 			widgets.Label(c, "可用模型", 14, widgets.Ink).FontWeight(600)
 		})
 		p := panel.draft.view
-		label := i18n.T(widgets.NameOf(modelModes, p.Mode))
-		if len(p.AllModels) > 0 {
-			label = fmt.Sprintf("%s  %d / %d", label, len(p.Models), len(p.AllModels))
+		if panel.open {
+			ui.Spacer(c)
+		} else {
+			label := i18n.T(widgets.NameOf(modelModes, p.Mode))
+			if len(p.AllModels) > 0 {
+				label = fmt.Sprintf("%s  %d / %d", label, len(p.Models), len(p.AllModels))
+			}
+			if n := p.media.count(); n > 0 {
+				label += "  ·  " + i18n.F("非聊天模型 (%d)", n)
+			}
+			widgets.Flex(widgets.RawLabel(c, label, 13, widgets.Body)).TruncateMiddle()
 		}
-		widgets.Flex(widgets.RawLabel(c, label, 13, widgets.Body)).TruncateMiddle()
 		if panel.pending() {
 			widgets.IconButton(c, "close", "取消模型修改", false, func() {
 				v.modelPanel = nil
@@ -150,31 +158,58 @@ func (e modelEditor) view(c *ui.Context) {
 	short := height < 520 && e.form == nil
 	actions := func() {
 		widgets.Button(c, "取消", false, func() { delete(e.modelPanels, e.info.ID) }).Label(i18n.T("取消模型修改")).Disabled(e.busy)
-		widgets.Button(c, "保存", true, e.commit).Label(i18n.T("保存模型修改")).Disabled(e.busy || strings.TrimSpace(e.input) != "")
+		widgets.Button(c, "保存", true, e.commit).Label(i18n.T("保存模型修改")).Disabled(e.busy || e.draft.emptySelection() || strings.TrimSpace(e.input) != "")
 	}
-	widgets.Row(c, 36).Gap(5).Children(func() {
+	modes := modelModes
+	if len(p.free) == 0 && p.Mode != "free" {
+		modes = []widgets.NamedValue{modelModes[0], modelModes[1], modelModes[2], modelModes[4]}
+	}
+	widgets.Row(c, 35).Gap(5).Children(func() {
 		choose := func(mode string) {
-			if mode != p.Mode {
-				e.draft.mode(mode)
+			e.draft.mode(mode)
+			// A scope switch may reveal a previously unpicked model.
+			list.filter = ""
+			e.chips.revealed = false
+			e.chips.scroll.ScrollTo(0, ui.Start)
+		}
+		count := fmt.Sprintf("%d / %d", len(p.Models), len(p.AllModels))
+		available := e.width - widgets.LabelWidth(c, count) - 135
+		media := p.media.count()
+		if len(p.AllModels) == 0 {
+			media = 0
+		}
+		mediaCompact := available < widgets.LabelWidth(c, "非聊天模型")+165
+		if media > 0 {
+			if mediaCompact {
+				available -= 33
+			} else {
+				available -= widgets.LabelWidth(c, "非聊天模型") + 48
 			}
 		}
-		if widgets.FitsChoices(c, modelModes, e.width-184) {
-			widgets.ChoiceBar(c, "模型范围", p.Mode, modelModes, e.busy, choose)
+		if widgets.FitsChoices(c, modes, available) {
+			widgets.ChoiceBar(c, "模型范围", p.Mode, modes, e.busy, choose).PaddingX(0)
 		} else {
-			widgets.SelectValue(c, "模型范围", p.Mode, modelModes, choose).Width(min(145, e.width*.39)).Disabled(e.busy)
+			widgets.SelectValue(c, "模型范围", p.Mode, modes, choose).Width(min(162, max(80, available))).Disabled(e.busy)
 		}
 		ui.Spacer(c)
-		count := fmt.Sprintf("%d / %d", len(p.Models), len(p.AllModels))
+		if media > 0 {
+			identityAction(c, mediaCompact, "media", "非聊天模型", e.editMedia).Disabled(e.busy)
+		}
 		widgets.Tip(c, widgets.Segment(c, "仅看已选模型", count, list.filter == "on", func() {
+			e.chips.revealed = true
 			if list.filter == "on" {
 				list.filter = ""
 			} else {
 				list.filter = "on"
 			}
 		}), "仅看已选模型")
-		widgets.PickValue(c, "模型筛选", "sort", widgets.NameOf(modelFilters, list.filter), list.filter, modelFilters, func(next string) { list.filter = next }).Width(99)
+		filterName := widgets.NameOf(modelFilters, list.filter)
+		if e.foldOthers() {
+			filterName = "已选与新增"
+		}
+		widgets.PickValue(c, "模型筛选", "sort", filterName, list.filter, modelFilters, func(next string) { list.filter = next; e.chips.revealed = true }).Width(106)
 	})
-	widgets.Row(c, 38).Gap(5).Children(func() {
+	widgets.Row(c, 35).Gap(5).Children(func() {
 		search := widgets.Flex(widgets.SearchField(c, "模型查找", e.search, i18n.F("搜索 %d 个模型", len(p.AllModels)))).Label(i18n.T("模型查找"))
 		if e.form == nil && e.focusModels {
 			search.Focus()
@@ -201,16 +236,25 @@ func (e modelEditor) view(c *ui.Context) {
 			refresh := identityAction(c, compact || *e.search != "", "refresh", "拉取模型", e.fetch).Disabled(e.busy || p.refreshOnly && e.pending())
 			if p.refreshOnly && e.pending() {
 				widgets.Tip(c, refresh, "请先保存或取消模型修改")
+			} else if at := p.modelState.listedAt; !at.IsZero() {
+				widgets.RawTip(c, refresh, i18n.T("拉取模型")+"\n"+i18n.T("上次拉取")+"  "+at.Local().Format("2006-01-02 15:04"))
 			}
 		}
 		widgets.Button(c, "批量", false, nil).Label(i18n.T("模型批量操作")).Disabled(e.busy).PopoverMenuButton(func(menu *ui.Menu) {
 			e.batchMenu(menu, list.rows(p, *e.search))
 		})
-		if e.width > 455 && len(p.AllModels) > 0 && e.creating == nil {
+		space := e.width - 145 - widgets.LabelWidth(c, "批量") - widgets.LabelWidth(c, "拉取模型") - 74
+		if e.creating != nil {
+			space -= widgets.LabelWidth(c, "测试模型") + 44
+		}
+		if *e.search != "" {
+			space -= 30
+		}
+		if space >= widgets.LabelWidth(c, "全选")+widgets.LabelWidth(c, "全不选")+50 && len(p.AllModels) > 1 {
 			widgets.Button(c, "全选", false, func() { e.draft.toggle(modelIDs(list.rows(p, *e.search)), true) }).Disabled(e.busy)
 			widgets.Button(c, "全不选", false, func() { e.draft.toggle(modelIDs(list.rows(p, *e.search)), false) }).Disabled(e.busy)
 		}
-		if e.width > 560 && len(e.tests) > 0 {
+		if space >= widgets.LabelWidth(c, "全选")+widgets.LabelWidth(c, "全不选")+widgets.LabelWidth(c, "只选可用")+80 && len(e.tests) > 0 {
 			failed := e.failedPicks()
 			widgets.Button(c, "只选可用", false, func() { e.draft.toggle(failed, false) }).Disabled(e.busy || len(failed) == 0)
 		}
@@ -225,7 +269,7 @@ func (e modelEditor) view(c *ui.Context) {
 	widgets.Rule(c)
 	e.renderChips(c, shown)
 	widgets.Rule(c)
-	widgets.Row(c, 38).Gap(5).Children(func() {
+	widgets.Row(c, 35).Gap(5).Children(func() {
 		add := func() {
 			if e.busy {
 				return
@@ -235,25 +279,34 @@ func (e modelEditor) view(c *ui.Context) {
 			}
 		}
 		widgets.Flex(providerInput(c, "模型 ID", "添加模型 ID…", &e.input)).Height(29).Disabled(e.busy).OnSubmit(add)
-		widgets.IconButton(c, "plus", "添加", false, add).Label(i18n.T("添加模型")).Disabled(e.busy || strings.TrimSpace(e.input) == "")
-		if short && e.pending() {
-			actions()
-			return
-		}
+		identityAction(c, compact, "plus", "添加", add).Label(i18n.T("添加模型")).Disabled(e.busy || strings.TrimSpace(e.input) == "")
 		if short {
 			widgets.IconAction(c, "Agents", "在客户端列表中", nil).PopoverMenuButton(func(menu *ui.Menu) {
 				for _, opt := range modelListings {
-					if menu.Item(i18n.T(opt.Name)).Disabled(opt.Value == p.listing).Chosen() {
+					if menu.Item(i18n.T(opt.Name)).Checked(opt.Value == p.listing).Chosen() {
 						e.draft.setListing(opt.Value)
 					}
 				}
 			}).Disabled(e.busy)
+			if e.pending() {
+				if e.width >= 356 {
+					widgets.Quick(c, "edit", "自动匹配条件", e.batchEdit).Disabled(e.busy)
+				}
+				actions()
+				return
+			}
 		}
 		label := "匹配规则"
 		if n := len(p.patterns); n > 0 {
 			label = fmt.Sprintf("%s %d", i18n.T(label), n)
 		}
 		widgets.Button(c, label, false, e.batchEdit).Label(i18n.T("自动匹配条件")).Disabled(e.busy)
+		if e.form == nil && len(p.Models) > 0 {
+			settings := identityAction(c, e.width < 435, "Advanced", "模型设置", func() { e.editModelPreferences(e.info, "") }).Disabled(e.busy || e.pending())
+			if e.pending() {
+				widgets.Tip(c, settings, "请先保存或取消模型修改")
+			}
+		}
 	})
 	if short {
 		return
@@ -262,7 +315,8 @@ func (e modelEditor) view(c *ui.Context) {
 		if !compact || !e.pending() || e.form != nil {
 			widgets.Label(c, "在客户端列表中", 13, widgets.Body).MaxWidthPercent(35)
 		}
-		widgets.Flex(widgets.PickValue(c, "在客户端列表中", "Agents", widgets.NameOf(modelListings, p.listing), p.listing, modelListings, e.draft.setListing)).Disabled(e.busy)
+		widgets.Flex(widgets.PickValue(c, "在客户端列表中", "Agents", widgets.NameOf(modelListings, p.listing), p.listing, modelListings, e.draft.setListing)).Disabled(e.busy).MaxWidth(260)
+		ui.Spacer(c)
 		if e.form == nil && e.pending() {
 			actions()
 		} else if len(p.away) > 0 {
@@ -351,7 +405,10 @@ func (e modelEditor) fetch() {
 		}
 		s := &core.Sheet{Title: "模型列表变更", Submit: "应用到草稿", Back: true, Transient: true}
 		s.Body = func(c *ui.Context) {
-			widgets.KeyValue(c, "模型总数", fmt.Sprint(len(next.view.AllModels)))
+			widgets.KeyValue(c, "模型总数", fmt.Sprint(len(next.view.AllModels)+next.view.media.count()))
+			if n := next.view.media.count(); n > 0 {
+				widgets.KeyValue(c, "非聊天模型", fmt.Sprint(n))
+			}
 			for _, diff := range []struct {
 				name string
 				ids  []string
@@ -369,6 +426,8 @@ func (e modelEditor) fetch() {
 				return
 			}
 			e.draft = next
+			e.chips.revealed = false
+			e.tests = nil
 			e.open = true
 			*e.search, e.list.filter = "", ""
 			e.Host.PromptSheet(e.form)

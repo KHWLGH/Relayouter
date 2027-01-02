@@ -30,6 +30,8 @@ type modelState struct {
 	listed, best []string
 	originals    map[string]string
 	unavailable  map[string]bool
+	presentation map[string]modelPresentation
+	listedAt     time.Time
 }
 
 func makerOf(id, name string) string {
@@ -49,6 +51,9 @@ func (p *ProviderInfo) attachModelState(s *provider.Provider, cfg *settings.Sett
 	}
 	st.memory, st.memoryErr = readModelMemory(s)
 	p.modelState = st
+	if s.ID != "" {
+		st.listedAt, _ = s.Listed()
+	}
 	p.refreshOnly = s.Account != nil || s.IsPlugin() || s.DecideOnly()
 	p.listing = ""
 	if s.Unlisted {
@@ -110,6 +115,7 @@ func (p *ProviderInfo) attachModelState(s *provider.Provider, cfg *settings.Sett
 			}
 		}
 	}
+	st.presentation = p.presentation(available)
 	if !s.Picking() {
 		for _, id := range st.memory.Away {
 			if !st.vendor[id] {
@@ -124,7 +130,7 @@ func (p ProviderInfo) sameModelState(other ProviderInfo) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return p.listing == other.listing && a.stored.equal(b.stored) &&
+	return p.media.sameBase(other.media) && p.listing == other.listing && a.stored.equal(b.stored) &&
 		a.memory.equal(b.memory) && slices.Equal(a.auto, b.auto) &&
 		slices.Equal(a.from, b.from) && maps.Equal(a.originals, b.originals) && maps.Equal(a.vendor, b.vendor)
 }
@@ -190,7 +196,7 @@ func (d *providerModelDraft) clone() *providerModelDraft {
 }
 
 func (d *providerModelDraft) dirty() bool {
-	return d.fetched != nil || d.view.Mode != d.base.Mode || d.view.listing != d.base.listing || d.revision > 0 && !d.selection.equal(d.initial)
+	return d.view.media.dirty() || d.fetched != nil || d.view.Mode != d.base.Mode || d.view.listing != d.base.listing || d.revision > 0 && !d.selection.equal(d.initial)
 }
 
 func (d *providerModelDraft) mode(mode string) {
@@ -473,10 +479,9 @@ func (d *providerModelDraft) apply(p *provider.Provider) error {
 	default:
 		return errors.New("请选择有效的模型范围")
 	}
-	if d.view.listing != "" && d.view.listing != "only" && d.view.listing != "grouped" {
-		return core.ErrChanged
+	if err := d.applyListing(p); err != nil {
+		return err
 	}
-	p.Unlisted, p.HideGrouped = d.view.listing == "only", d.view.listing == "grouped"
 	p.NoModels, p.BestInFamily, p.FreeOnly = mode == "none", mode == "best", mode == "free"
 	p.Models, p.Match, p.ByHand = nil, nil, nil
 	p.DropAway()
@@ -492,6 +497,21 @@ func (d *providerModelDraft) apply(p *provider.Provider) error {
 				p.ByHand = append(p.ByHand, id)
 			}
 		}
+	}
+	return nil
+}
+
+func (d *providerModelDraft) applyListing(p *provider.Provider) error {
+	if d.view.listing != "" && d.view.listing != "only" && d.view.listing != "grouped" {
+		return core.ErrChanged
+	}
+	if err := d.view.media.apply(p); err != nil {
+		return err
+	}
+	// Older configurations can carry both flags. Keep their exact values
+	// unless the user changed the client list policy.
+	if d.view.listing != d.base.listing {
+		p.Unlisted, p.HideGrouped = d.view.listing == "only", d.view.listing == "grouped"
 	}
 	return nil
 }

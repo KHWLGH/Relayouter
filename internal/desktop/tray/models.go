@@ -368,8 +368,9 @@ func (s *Switcher) ViewWithModels(c *ui.Context, catalog *connections.AgentCatal
 		s.picker.BindAgent(catalog, a, field, false, page)
 		s.picker.View(c, widgets.ModelView{
 			Name: field.Name, Current: field.Note, Blocked: blocked != "",
-			Width: 340, Height: 40 + 46*float32(min(6, max(4, len(options)))),
+			Width: 326, Height: 40 + 39*float32(min(7, max(5, len(options)))),
 			SearchName: "查找 Agent 模型", EscReturns: true,
+			ManageList: s.picker.ModelListShortcut(help),
 			Choose: func(i int) {
 				if blocked != "" || i >= len(options) {
 					return

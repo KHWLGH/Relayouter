@@ -8,6 +8,8 @@ Assign a model or a routing group to each client. Changes to a group’s members
 
 By default, left-clicking the tray icon opens the quick panel. Select a client, then press `Ctrl+F` under **主模型** (Main model) to search by name, ID, provider, or group. Separate keywords with spaces. Use the arrow keys and press `Enter` to apply. Some clients load changes on restart or when you start a new conversation.
 
+Exact names and IDs appear first. Typing `gpt63` also finds IDs containing `gpt-6.3`. An alias and its dated version from the same source may share one entry. Search for the full ID to find a specific version.
+
 ![OpenCode lists gateway and direct connections for DeepSeek Flash, each with a star for favorites](screenshots/tray-models.png)
 
 The source below each model name distinguishes identical names. The checked DeepSeek Flash entry uses the gateway. The **直连** (Direct) entry connects to the provider directly. Click the star to save a favorite. Use the left rail to browse favorites, recent models, direct connections, providers, or routing groups. **最近使用** keeps up to 20 models you successfully switched to.
@@ -18,11 +20,13 @@ The tray home screen lists up to three clients. Click **全部** (All) or press 
 
 ### Customize the model list
 
-In **Agents**, select a client and open **模型列表**. Group entries by provider or model vendor and check the models and groups to display. During a search, **全选** and **全不选** affect only matches. Clear the search and switch to **排序** to drag visible models into order. Models in use are protected.
+In **Agents**, select a client and open **模型列表**. Group entries by provider or model vendor and check the models and groups to display. In narrow windows, use **…** to change the grouping. The checkbox next to a group controls its members. In **已显示** (Visible), unchecked rows stay in view temporarily so you can undo the change.
+
+During a search, **全部隐藏** (Hide all) and **全部显示** (Show all) affect only matches. Click again within five seconds to confirm. Models in use are protected. Clear the search and switch to **排序** to drag visible models into order, or focus a row and press `Alt+↑` or `Alt+↓`.
 
 Changes save automatically and update the tray picker and the client’s `/v1/models` response. Configuration directories and WSL instances of the same client share this list.
 
-Turn on **只显示我勾选的模型** (Show only my selections) to require an explicit choice for new models. To include models you subsequently select by hand at the provider, choose **… → 自动加入在供应商中勾选的模型** in the upper right.
+Turn on **只显示我勾选的模型** (Show only my selections) to require an explicit choice for new models. To include models you subsequently select by hand at the provider, turn on **自动加入在供应商中勾选的模型**. In narrower windows, look under **…** in the upper right.
 
 ![Codex model list grouped by provider, with labels for models in use and models hidden globally](screenshots/agent-model-list.png)
 

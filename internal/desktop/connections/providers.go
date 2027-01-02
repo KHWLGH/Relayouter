@@ -22,6 +22,7 @@ type ProviderCatalog struct {
 	Sources           map[string]ProviderInfo
 	Groups            map[string]provider.Group
 	Stored            map[string]provider.Group
+	memberGroups      map[string][]string
 	Presets           []provider.PresetDef
 }
 
@@ -49,6 +50,10 @@ type ProviderInfo struct {
 	listing                              string
 	refreshOnly                          bool
 	modelState                           *modelState
+	hiddenBy                             map[string][]string
+	globalHidden                         map[string]bool
+	keptBy                               map[string][]string
+	media                                providerMedia
 	Allowed                              map[string]bool
 	matched, noAPI, accountAdded         map[string]bool
 	listsOff, privateHost                bool
@@ -69,6 +74,9 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 	}
 	out := &ProviderCatalog{Sources: map[string]ProviderInfo{}, Groups: map[string]provider.Group{}, Stored: map[string]provider.Group{}, Presets: provider.Presets()}
 	cfg := settings.Ref()
+	hidden, kept := provider.AgentsOff(), provider.GroupKept()
+	out.memberGroups = provider.MemberGroups()
+	visibility := agentModelFilters(cfg)
 	for _, p := range provider.All() {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -96,6 +104,8 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 			info.keyLimits, info.budgetCount = p.KeySpendCaps, len(p.BudgetsOn())
 		}
 		info.readModels(&p, cfg)
+		info.globalHidden, info.keptBy = hidden, kept
+		info.hiddenBy = visibility.hiddenBy(info)
 		status := "可用"
 		if info.off {
 			status = "已停用"
@@ -259,7 +269,7 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 		if p.login != "" {
 			credentials = "订阅账号"
 		}
-		if d.DetailWidth() >= parallelModelsWidth {
+		if d.DetailWidth() >= parallelModelsWidth && !d.modelsExpanded {
 			widgets.Rule(c)
 			widgets.Flex(ui.Row(c)).FillWidth().MinHeight(0).AlignItems(ui.Stretch).Gap(16).Children(func() {
 				ui.Column(c).Width(d.credentialWidth()).Children(func() {
@@ -284,6 +294,8 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 						if d.modelQuery != "" || panel.list.filter != "" {
 							widgets.Label(c, i18n.F("匹配 %d 个", len(panel.list.rows(panel.draft.view, d.modelQuery))), 13, widgets.Body)
 						}
+						ui.Spacer(c)
+						widgets.Quick(c, "collapse", "展开模型列表", func() { d.modelsExpanded = true; d.ProviderTab = "可用模型" })
 					})
 					widgets.Rule(c)
 					d.providerModels(c, p)
@@ -292,11 +304,14 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 			return
 		}
 		models := d.ProviderTab == "可用模型"
-		widgets.Row(c, 38).Gap(6).Children(func() {
+		widgets.Row(c, 35).Gap(6).Children(func() {
 			providerTab(c, credentials, !models, func() { d.ProviderTab = "" })
 			providerTab(c, "可用模型", models, func() { d.ProviderTab = "可用模型" })
 			ui.Spacer(c)
 			d.providerRequests(c, p)
+			if d.DetailWidth() >= parallelModelsWidth {
+				widgets.Quick(c, "expand", "恢复双栏", func() { d.modelsExpanded = false })
+			}
 		})
 		widgets.Rule(c)
 		if models {
@@ -357,7 +372,7 @@ func (d *Manager) providerRequests(c *ui.Context, p ProviderInfo) {
 }
 
 func (d *Manager) credentialWidth() float32 {
-	if d.DetailWidth() < parallelModelsWidth {
+	if d.DetailWidth() < parallelModelsWidth || d.modelsExpanded {
 		return d.DetailWidth()
 	}
 	return min(512, d.DetailWidth()*.48)

@@ -46,7 +46,9 @@ If the Gemini SDK adds `/v1beta`, stop at the port. Interactions clients use `/v
 
 ## Manage the gateway model list
 
-**网关 → 模型列表** controls gateway model visibility across clients. Search by name, model ID, provider, or agent, then toggle visibility beside a model. Under **批量** (Batch), hide matching models, hide only matching group members, or restore matches. Models in use are protected. Click a group name to edit its display settings.
+**网关 → 模型列表** controls gateway model visibility across clients. Click a section heading to collapse or expand it. Hover over a model name to see its capabilities. Search by name, model ID, provider, or agent. A search for a member model or its provider also finds the routing groups it belongs to.
+
+Use the switch next to a model to change its visibility. Under **批量** (Batch), hide matching models, hide only matching group members, or restore matches. Models in use are protected. Click a group name to edit its display settings.
 
 ![Gateway list grouped by provider, showing full IDs, clients using each model, and global visibility switches](screenshots/gateway-models.png)
 

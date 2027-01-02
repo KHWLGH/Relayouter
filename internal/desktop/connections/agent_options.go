@@ -68,9 +68,39 @@ var agentDefaults = map[string]string{
 	"claude/subagent": "跟随主模型", "claude/advisor": "默认", "claude/auto_mode": "默认", "claude/ultracode": "关闭",
 }
 
+// Keep unrecognised choices, including "auto" and the default, at their
+// original positions. The catalog can share its options across Agents.
+func orderedEfforts(picks []agent.Option) []agent.Option {
+	levels := []string{"off", "none", "minimal", "low", "medium", "high", "xhigh", "max", "persistent"}
+	out := slices.Clone(picks)
+	for i, pick := range out {
+		rank := slices.Index(levels, pick.Value)
+		if rank < 0 {
+			continue
+		}
+		at := i
+		for j := i - 1; j >= 0; j-- {
+			before := slices.Index(levels, out[j].Value)
+			if before < 0 {
+				continue
+			}
+			if before <= rank {
+				break
+			}
+			out[at] = out[j]
+			at = j
+		}
+		out[at] = pick
+	}
+	return out
+}
+
 // Both the picker and its stale-write check must see the same set.
 func agentPicks(a *agent.Agent, f agent.Field, cur map[string]string) []agent.Option {
 	picks := a.Picks(f, cur)
+	if f.Key == "effort" || strings.HasSuffix(f.Key, "_effort") {
+		picks = orderedEfforts(picks)
+	}
 	key := a.ListsFor() + "/" + f.Key
 	reset := agentDefaults[key]
 	if f.Own && f.Setting != nil && f.Setting.Type != "text" {

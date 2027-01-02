@@ -75,6 +75,7 @@ func (p *ProviderInfo) readModels(source *provider.Provider, cfg *settings.Setti
 	available := source.Available()
 	p.readModelCatalog(source, cfg, available)
 	p.attachModelState(source, cfg, available)
+	p.media = readProviderMedia(source, available)
 }
 
 func (p *ProviderInfo) readModelCatalog(source *provider.Provider, cfg *settings.Settings, available []catalog.Model) {
@@ -397,9 +398,22 @@ func (d *Manager) providerModelMenu(menu *ui.Menu, p ProviderInfo, m widgets.Ite
 			d.CopyText(ref)
 		}
 		if copy.Item(i18n.T("复制显示名称")).Chosen() {
-			d.CopyText(m.Name)
+			d.CopyText(p.chipLabel(m))
 		}
 	})
+	if menu.Item(i18n.T("模型设置")).Disabled(busy || m.ID == "*" || p.away[m.ID] || !on && (p.modelState == nil || !p.modelState.vendor[m.ID])).Chosen() {
+		d.editModelPreferences(p, m.ID)
+	}
+	if d.Providers.Data != nil {
+		if !d.DisabledPages.Groups {
+			menu.Submenu(i18n.T("添加到路由组"), func(groups *ui.Menu) {
+				d.modelGroupMenu(groups, ref)
+			}).Disabled(busy || !on || m.ID == "*")
+		}
+		if menu.Item(i18n.T("前往网关模型列表")).Disabled(!on).Chosen() {
+			d.OpenGatewayModels(ref)
+		}
+	}
 	if menu.Item(i18n.T("查看模型请求")).Chosen() {
 		q := d.Base()
 		q.Provider, q.Model = p.ID, m.ID
@@ -467,15 +481,7 @@ func (d *Manager) modelProtocol(p ProviderInfo, m widgets.Item) {
 		ref := p.ID + "/" + m.ID
 		current := settings.Shared().ModelAPIs[ref]
 		choice := current
-		options := []widgets.NamedValue{{Name: "自动选择"}}
-		if speaks := live.Speaks(); len(speaks) > 1 && !live.IsVertex() {
-			for _, protocol := range speaks {
-				options = append(options, widgets.NamedValue{Value: string(protocol), Name: widgets.NameOf(keyProtocols, string(protocol))})
-			}
-		}
-		if live.TakesDecideAPI() {
-			options = append(options, widgets.NamedValue{Value: string(provider.DecideAPI), Name: "System One"})
-		}
+		options := modelProtocolOptions(live)
 		if len(options) == 1 && current == "" {
 			return &core.Sheet{Title: "模型 API 协议", Body: func(c *ui.Context) {
 				widgets.RawKeyValue(c, i18n.T("模型"), m.ID)

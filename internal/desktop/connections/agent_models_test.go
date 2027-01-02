@@ -2,6 +2,7 @@ package connections
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"testing"
@@ -187,6 +188,14 @@ func TestAgentModelOrder(t *testing.T) {
 	if got := provider.ModelListOf("codex"); !slices.Equal(got.Order, []string{"relay/offline"}) || !slices.Equal(got.Picked, stored.Picked) || read().models[0].ID != "relay/first" {
 		t.Fatal("sort reset lost unavailable model, changed picks or kept visible overrides", got)
 	}
+	refresh("order")
+	tt.Frame()
+	editorClick(t, tt, "relay/first")
+	tt.Key(ui.Alt, ui.KeyDown)
+	tt.Frame()
+	if h.err != nil || read().models[0].ID != "relay/second" {
+		t.Fatal("Alt+Down did not move the focused model", h.err)
+	}
 }
 
 func TestAgentModelOfflineChoices(t *testing.T) {
@@ -262,7 +271,7 @@ func TestAgentModelFamilyVisibility(t *testing.T) {
 	}
 	l.by = "maker"
 	l.filter()
-	if len(l.groups) != 3 || len(l.groups[0].indices) != 3 {
+	if len(l.groups) != 3 || l.groups[0].id != "routes" || l.groups[1].name != "Anthropic" || len(l.groups[1].indices) != 3 || len(l.groups[2].indices) != 3 {
 		t.Fatalf("manufacturer grouping: %+v", l.groups)
 	}
 	l.query = "b/gpt-demo"
@@ -357,5 +366,134 @@ func TestAgentInUseBulkChange(t *testing.T) {
 	}
 	if _, err := l.save(t.Context()); !errors.Is(err, core.ErrChanged) {
 		t.Fatal("stale active model not rechecked", err)
+	}
+}
+
+func TestAgentModelGroupingAndSearch(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	for _, p := range []provider.Provider{
+		{ID: "a", Models: []string{"gpt-5.9", "mystery-10"}},
+		{ID: "b", Models: []string{"gpt-5.10", "Mystery-9"}},
+		{ID: "private", OnlyAgents: []string{"claude"}, Models: []string{"never-search-me"}},
+		{ID: "grouped", Unlisted: true, Models: []string{"route-me"}},
+	} {
+		p.Name, p.Chat, p.Key, p.NoBalanceProbe = p.ID, "http://127.0.0.1:1/v1", "sample", true
+		if err := provider.Save(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l, err := readAgentModels(t.Context(), "codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.query = "never-search-me"
+	l.filter()
+	if len(l.groupRows) > 0 {
+		t.Fatal("searched a model restricted to other agents")
+	}
+	l.query = "route-me"
+	l.filter()
+	if len(l.filtered) != 0 || len(l.groupRows) != 1 || l.omitted[-l.groupRows[0]-1].reason != "仅通过路由组" {
+		t.Fatalf("expected a read-only explanation for the unlisted provider: %v, %v", l.groupRows, l.omitted)
+	}
+	l.by, l.query = "maker", ""
+	l.filter()
+	if len(l.groups) != 2 || l.groups[1].name != "其他" || l.models[l.groups[1].indices[0]].ID != "b/Mystery-9" {
+		t.Fatalf("unknown models were not ordered by display name: %+v", l.groups)
+	}
+	l.query = "OpenAI 5.10"
+	l.filter()
+	if len(l.filtered) != 1 || l.models[l.filtered[0]].ID != "b/gpt-5.10" {
+		t.Fatal("maker and version search failed")
+	}
+	if got := l.nextList(); len(got.Order) != 0 || len(got.Hidden) != 0 {
+		t.Fatalf("browsing wrote a new order or changed picks: %+v", got)
+	}
+}
+
+func TestAgentModelInitialFold(t *testing.T) {
+	l := &agentModelList{folded: map[string]bool{}}
+	for i := 0; i < 9; i++ {
+		l.order = append(l.order, i)
+		l.models = append(l.models, agentModel{Item: widgets.Item{ID: fmt.Sprintf("p/model-%d", i)}, provider: "p"})
+	}
+	l.models = append(l.models, agentModel{Item: widgets.Item{ID: "group/route"}})
+	l.order = append(l.order, 9)
+	l.filter()
+	if l.folded["p/p"] {
+		t.Fatal("a routing group folded the only source")
+	}
+	l.models = append(l.models, agentModel{Item: widgets.Item{ID: "q/demo"}, provider: "q"})
+	l.order = append(l.order, 10)
+	l.filter()
+	if !l.folded["p/p"] {
+		t.Fatal("long provider was not folded")
+	}
+	l.query = "model-6"
+	l.filter()
+	if !slices.Equal(l.groupRows, []int{6}) {
+		t.Fatal("folded section hid a search result")
+	}
+	l.models[1].inUse = true
+	l.query = ""
+	clear(l.folded)
+	l.filter()
+	if l.folded["p/p"] {
+		t.Fatal("current model was folded away")
+	}
+}
+
+func TestAgentModelListBulkAndUndo(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
+	for _, id := range []string{"one", "two", "three"} {
+		if err := provider.Save(provider.Provider{ID: id, Name: id, Chat: "http://127.0.0.1:1/v1", Key: "sample", Models: []string{"unique-" + id}, NoBalanceProbe: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func() *agentModelList {
+		t.Helper()
+		l, err := readAgentModels(t.Context(), "codex")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	list := read()
+	host := &agentPageHost{}
+	d := &Manager{Runtime: &core.Runtime{Ctx: t.Context()}, Host: host}
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(widgets.WindowTheme)
+		ui.Column(c).Fill().Children(func() { agentModelView{list, d, 630, false}.view(c) })
+	}, 630, 520)
+	editorClick(t, tt, "选择分组 全部")
+	if !tt.HasText("确认隐藏") || len(provider.HiddenModels("codex")) != 0 {
+		t.Fatal("first click changed model visibility", tt.Texts())
+	}
+	editorClick(t, tt, "模型分组 p/one")
+	if tt.HasText("确认隐藏") {
+		t.Fatal("confirmation leaked between scopes")
+	}
+	editorClick(t, tt, "全部隐藏")
+	editorClick(t, tt, "确认隐藏")
+	if off := provider.HiddenModels("codex"); host.err != nil || len(off) != 1 || !off["one/unique-one"] {
+		t.Fatalf("section affected unrelated picks: %v %v", host.err, off)
+	}
+	list = read()
+	list.mode = "shown"
+	list.filter()
+	tt.Frame()
+	editorClick(t, tt, "切换列表模型 two/unique-two")
+	fresh := read()
+	fresh.mode, fresh.held = list.mode, list.held
+	list = fresh
+	list.rebuild()
+	tt.Frame()
+	if !provider.HiddenModels("codex")["two/unique-two"] || len(list.filtered) != 2 {
+		t.Fatal("newly hidden row could not be undone")
+	}
+	editorClick(t, tt, "切换列表模型 two/unique-two")
+	if provider.HiddenModels("codex")["two/unique-two"] {
+		t.Fatal("undo did not restore the selected row")
 	}
 }

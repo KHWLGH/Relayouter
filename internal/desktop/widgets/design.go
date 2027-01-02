@@ -147,6 +147,7 @@ func Symbol(path string) *ui.SVG {
 var trashIcon = Symbol("M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7")
 
 var Icons = map[string]*ui.SVG{
+	"media":          Symbol("M5 3 H19 Q21 3 21 5 V19 Q21 21 19 21 H5 Q3 21 3 19 V5 Q3 3 5 3 Z M3 17 L8 12 L12 16 L17 10 L21 14 M9 8 A1 1 0 1 1 7 8 A1 1 0 1 1 9 8"),
 	"trash":          trashIcon,
 	"回收站":            trashIcon,
 	"close":          CloseIcon,

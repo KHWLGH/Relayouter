@@ -69,19 +69,27 @@ Select a service in **供应商列表** and open **可用模型** (Available mod
 
 ![Two of four OpenAI models selected, with an unsaved indicator on the left and Cancel and Save at bottom right](screenshots/models.png)
 
+When you reopen a long custom list, your picks and newly discovered models appear first. Click **显示其余模型** to reveal the rest, or search the full list directly. Click a vendor heading to collapse or expand its models. In wide windows, **展开模型列表** hides the key or account pane until you click **恢复双栏**.
+
 **供应商列表** uses the provider’s default selection. **每系最新** selects the newest model in each family. **仅免费** selects free models, and **仅看用量** stops serving models. If this would turn off every active model, Relayouter asks for confirmation when you save. Return to **仅所选** to restore saved IDs and rules. Edit IDs and patterns such as `gpt-*` separately under **匹配规则**. Relayouter keeps a recovery record for temporarily delisted picks.
+
+When **非聊天模型** (Non-chat models) is available, browse or search by task, including image and video generation, embeddings, reranking, audio, and decisions. Uncheck a model to hide it from the corresponding picker. Click **应用到草稿**, then save in **可用模型**.
+
+Save or cancel your draft before opening **模型设置** (Model settings). Edit aliases and image input permissions for your selected models. If multiple protocols are available, you can choose one per model. Save these settings separately in this panel. To add an enabled model to a new or existing custom routing group, right-click it and choose **添加到路由组**. Review the members and save the group to apply the change.
 
 Under **在客户端列表中**, show all models, hide group members, or list only routing groups. Use the [gateway model list](GATEWAY.en.md#manage-the-gateway-model-list) to adjust visibility across providers.
 
 Right-click a model or open **… → 复制**. **复制模型 ID** copies the provider’s ID. **复制网关模型 ID** includes the provider prefix. If a gateway key has restrictions, use an ID from [the list returned for that key](GATEWAY.en.md#list-available-models).
 
-Tests send real requests and may incur charges. Click **测试模型** to choose a target. If several keys or accounts are available, you can choose which to test. After testing selected models under **批量**, choose **只选可用** to uncheck models whose latest test failed in the draft. Untested models, skipped tests, and models selected by rules or individual accounts stay selected. A failure on a specific key or account leaves the model selected.
+Tests send real requests and may incur charges. Click **测试模型** to choose a target, or use **批量** to test selected models. If several keys or accounts are available, choose one or test each in turn and filter the results by key or account.
+
+After testing with **自动选择** (Automatic), hover over a model to see its result. **只选可用** unchecks models whose latest test failed in the draft. Untested, skipped, or queued models stay selected, as do models added by rules or individual accounts. Tests targeting specific keys or accounts leave the model selection unchanged.
 
 ### Missing models
 
 - **Missing from the provider.** Switch to **显示全部** (Show all) and clear the search. If you see **拉取已关**, check **停用模型列表拉取**. Enter a known ID at the bottom to add it manually.
 - **Available from the provider but missing in the client.** Check that you saved your picks and that the scope isn’t **仅看用量** (Usage only). Review the [gateway list](GATEWAY.en.md#manage-the-gateway-model-list), [client list](ROUTING.en.md#customize-the-model-list), and [gateway key permissions](GATEWAY.en.md#restrict-access).
-- **Only chat models appear.** [Query by type](GATEWAY.en.md#query-by-model-type) for image, embedding, or audio models.
+- **Only chat models appear.** Check your selections in **非聊天模型** or [query the gateway by type](GATEWAY.en.md#query-by-model-type).
 - **The test fails.** Check account access, protocol, and model ID against the service’s examples. Resellers may use different names.
 
 Model IDs and context limits are available from [OpenAI](https://developers.openai.com/api/docs/models) · [Claude](https://platform.claude.com/docs/en/models/overview) · [Gemini](https://aistudio.google.com/docs/models) · [DeepSeek](https://api-docs.deepseek.com/quick_start/pricing/).

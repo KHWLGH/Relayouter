@@ -56,13 +56,13 @@ func TestProviderModelKeyResults(t *testing.T) {
 	h := &providerEditorHost{t: t}
 	d := Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}
 	tt := modelSheetTester(d.modelCheckResults(p, checks))
-	if !tt.HasText("可用 1   失败 2   跳过 1") || tt.HasText("停用失败模型") || tt.HasText("private-") {
+	if !tt.HasText("可用 0   失败 2   跳过 1   排队 1") || tt.HasText("停用失败模型") || tt.HasText("private-") {
 		t.Fatal("wrong key coverage or offered a global change")
 	}
 	clickModelControl(t, tt, "筛选测试密钥")
 	clickModelControl(t, tt, "选择筛选测试密钥 first")
 	clickModelControl(t, tt, "仅看失败模型")
-	if !tt.HasText("可用 1   失败 1   跳过 0") || tt.HasText("custom") || !tt.HasText("other") || tt.HasText("停用失败模型") {
+	if !tt.HasText("可用 0   失败 1   跳过 0   排队 1") || tt.HasText("custom") || !tt.HasText("other") || tt.HasText("停用失败模型") {
 		t.Fatal("narrowing results lost key isolation", tt.Texts())
 	}
 	probe.single = []provider.Result{{Status: 403}, {}}

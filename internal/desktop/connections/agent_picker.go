@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
@@ -189,7 +190,7 @@ func (a AgentInfo) modelOption(f widgets.Item, o agent.Option, i int, inline boo
 		name = i18n.T(widgets.Fallback(full, "默认"))
 	}
 	group, _, _ := strings.Cut(o.Ref, "/")
-	row := widgets.ModelOption{Value: o.Value, Key: a.modelKey(o), Name: name, Icon: widgets.Fallback(o.GroupIcon, o.Icon),
+	row := widgets.ModelOption{Value: o.Value, Alias: o.Alias, Key: a.modelKey(o), Name: name, Icon: widgets.Fallback(o.GroupIcon, o.Icon),
 		Label:    i18n.F("选择%s", i18n.T(f.Name)) + " " + o.Value,
 		Keywords: strings.Join([]string{full, o.Ref, o.Alias, o.Group, o.Direct, o.Icon, o.Tag, modelMakerName(o.Icon)}, "\n")}
 	if inline {
@@ -198,13 +199,10 @@ func (a AgentInfo) modelOption(f widgets.Item, o agent.Option, i int, inline boo
 	switch {
 	case agentGroup(&o):
 		row.Group, row.GroupName = widgets.ModelRoutes, i18n.T("路由组")
-		row.Source = row.GroupName + " · " + o.Ref
+		row.Source = row.GroupName
 	case o.Ref != "":
 		row.Group, row.GroupName = group, widgets.MagpieCaption(widgets.Fallback(o.Group, group))
 		row.Source = row.GroupName + " · " + i18n.T("网关")
-		if inline {
-			row.Source += " · " + o.Ref
-		}
 	case o.Direct != "" && !o.Via:
 		row.Group, row.GroupName = widgets.ModelDirect, i18n.T("直连")
 		row.Source = widgets.MagpieCaption(o.Direct) + " · " + row.GroupName
@@ -215,15 +213,25 @@ func (a AgentInfo) modelOption(f widgets.Item, o agent.Option, i int, inline boo
 		row.Group, row.GroupName = widgets.ModelDirect, i18n.T("直连")
 		row.Source = widgets.Fallback(o.Group, widgets.MagpieCaption(a.Name)) + " · " + row.GroupName
 	}
+	switch row.Group {
+	case "": // reset and follow-the-lead actions
+	case widgets.ModelRoutes:
+		row.Order = 1
+	case widgets.ModelDirect:
+		row.Order = 3
+	default:
+		row.Order = 2
+	}
 	var badge []string
-	if o.Free || o.Zero {
+	if o.Free || o.Zero || catalog.NamedFree(o.Value, o.Label) {
 		badge = append(badge, i18n.T("免费"))
 		row.Keywords += "\nfree"
 	} else if o.Rate > 0 {
 		badge = append(badge, strconv.FormatFloat(o.Rate, 'f', -1, 64)+"×")
 	}
-	if win := widgets.ContextWindow(max(o.Context, o.Whole)); win != "" {
-		badge = append(badge, win)
+	win := max(o.Context, o.Whole)
+	if win > 0 {
+		badge = append(badge, widgets.ShortNum(win))
 	}
 	if o.Ultra {
 		badge = append(badge, i18n.T("极速"))
@@ -234,6 +242,9 @@ func (a AgentInfo) modelOption(f widgets.Item, o agent.Option, i int, inline boo
 	info := []string{}
 	if o.Ref != "" && o.Ref != o.Value {
 		info = append(info, o.Ref)
+	}
+	if win > 0 {
+		info = append(info, i18n.T("上下文窗口")+" "+widgets.Number(win))
 	}
 	if o.Note != "" && o.Note != row.Source {
 		info = append(info, widgets.MagpieCaption(o.Note))
@@ -251,6 +262,47 @@ func (a AgentInfo) modelOption(f widgets.Item, o agent.Option, i int, inline boo
 	return row
 }
 
+// One provider can list several distinct IDs with the same caption. Show
+// the path segments that differ, while leaving full IDs in the tooltip.
+func distinguishModels(rows []widgets.ModelOption) {
+	type key struct{ group, name string }
+	byName := make(map[key][]int)
+	for i, row := range rows {
+		if row.Value != "" && row.Name != "" {
+			k := key{row.Group, strings.ToLower(row.Name)}
+			byName[k] = append(byName[k], i)
+		}
+	}
+	for _, ids := range byName {
+		if len(ids) < 2 {
+			continue
+		}
+		first := strings.Split(rows[ids[0]].Value, "/")
+		left, right := len(first), len(first)
+		for _, i := range ids[1:] {
+			parts := strings.Split(rows[i].Value, "/")
+			n := 0
+			for n < min(left, len(parts)) && parts[n] == first[n] {
+				n++
+			}
+			left = n
+			n = 0
+			for n < min(right, len(parts)) && parts[len(parts)-1-n] == first[len(first)-1-n] {
+				n++
+			}
+			right = n
+		}
+		for _, i := range ids {
+			parts := strings.Split(rows[i].Value, "/")
+			if left+right < len(parts) {
+				rows[i].Detail = strings.Join(parts[left:len(parts)-right], "/")
+			} else {
+				rows[i].Detail = rows[i].Value
+			}
+		}
+	}
+}
+
 // AgentPicker owns no save callbacks. Rebinding the options when the
 // catalog changes is important for both open windows and stale-write checks.
 type AgentPicker struct {
@@ -259,6 +311,7 @@ type AgentPicker struct {
 	locale       string
 	revision     int64
 	hasPage      bool
+	listHidden   bool
 	missingQuery string
 	missingNote  pickerNote
 }
@@ -269,25 +322,54 @@ func (p *AgentPicker) BindAgent(catalog *AgentCatalog, a AgentInfo, f widgets.It
 	}
 	p.snapshot, p.locale, p.hasPage = catalog, i18n.Lang(), page != nil
 	p.missingQuery, p.missingNote = "", pickerNote{}
-	speeds := map[string]string{}
+	speeds := map[string]*stats.Metrics{}
 	if page != nil {
 		p.revision = page.Revision
-		for _, g := range page.ModelsAt {
-			if g.TPS > 0 && g.Provider != "" && g.ID != "" && g.Answer == "" && g.Measured > 0 {
-				speeds[g.Provider+"/"+g.ID] = fmt.Sprintf("%.1f tok/s", g.TPS)
+		for i := range page.ModelsAt {
+			g := &page.ModelsAt[i]
+			if g.Provider != "" && g.ID != "" && g.Answer == "" && (g.TTFT > 0 || g.TPS > 0 && g.Measured > 0) {
+				speeds[g.Provider+"/"+g.ID] = &g.Metrics
 			}
 		}
 	}
 	options := a.Options[f.ID]
+	// If hiding all gateway entries left only defaults and direct models,
+	// expose the list even before the user types an exact missing ID.
+	p.listHidden = f.ID == "model" && len(options) > 0 && slices.ContainsFunc(a.pickerNotes, func(n pickerNote) bool { return n.page == "模型列表" })
 	rows := make([]widgets.ModelOption, len(options))
 	for i, o := range options {
+		if o.Ref != "" {
+			p.listHidden = false
+		}
 		row := a.modelOption(f, o, i, inline)
-		if speed := speeds[o.Ref]; speed != "" {
-			row.Info = strings.TrimSpace(row.Info + "\n" + speed)
+		if speed, ok := speeds[o.Ref]; ok {
+			// Same tiebreaker as Magpie. Use only the local metrics already
+			// available on this page, never a probe or an estimated floor.
+			row.ReplyTime = float64(speed.TTFT) / 1000
+			if speed.TTFT > 0 {
+				row.Speed = fmt.Sprintf("%.1f s", row.ReplyTime)
+				row.Info = strings.TrimSpace(row.Info + "\n" + i18n.T("平均首字") + " " + row.Speed)
+			}
+			if speed.Measured > 0 && speed.TPS > 0 {
+				row.ReplyTime += 200 / speed.TPS
+				row.Speed = fmt.Sprintf("%.1f tok/s", speed.TPS)
+				row.Info = strings.TrimSpace(row.Info + "\n" + row.Speed)
+			}
 		}
 		rows[i] = row
 	}
+	distinguishModels(rows)
 	p.Bind(rows, f.Note)
+}
+
+func (p *AgentPicker) ModelListShortcut(open func(page, ref string)) func() {
+	if !p.listHidden || open == nil {
+		return nil
+	}
+	return func() {
+		p.Open = false
+		open("模型列表", "")
+	}
 }
 
 // EmptyModelView never offers an unavailable ID via the ordinary picker.
@@ -325,15 +407,15 @@ func (d *Manager) modelView(p *AgentPicker, a AgentInfo, f widgets.Item, inline 
 	catalog := d.Agents.Data
 	p.BindAgent(catalog, a, f, inline, d.Page)
 	v := widgets.ModelView{Name: f.Name, Current: f.Note, Inline: inline, Blocked: d.Saving || d.Agents.Busy}
+	open := func(page, ref string) { d.OpenModelNote(a.ID, page, ref) }
+	v.ManageList = p.ModelListShortcut(open)
 	v.Choose = func(i int) {
 		if !v.Blocked && d.Agents.Data == catalog && i < len(p.Rows) && p.Rows[i].Value != f.Note {
 			d.applyChoice(a, f, p.Rows[i].Value)
 		}
 	}
 	v.Empty = func(c *ui.Context, q string) {
-		p.EmptyModelView(c, a, f, q, v.Blocked, func(page, ref string) {
-			d.OpenModelNote(a.ID, page, ref)
-		}, func(next AgentInfo, opt agent.Option) {
+		p.EmptyModelView(c, a, f, q, v.Blocked, open, func(next AgentInfo, opt agent.Option) {
 			if d.Agents.Data == catalog {
 				d.applyChoice(next, f, opt.Value)
 			}

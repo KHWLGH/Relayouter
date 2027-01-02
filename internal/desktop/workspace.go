@@ -193,7 +193,12 @@ func (d *desktop) workspaceActions(c *ui.Context) {
 			}
 		case "Gateway":
 			if d.Sub == "模型列表" {
-				widgets.IconButton(c, "03-Providers", "供应商与模型", false, func() { d.Visit("03-Providers", "") })
+				open := func() { d.Visit("03-Providers", "") }
+				if d.ContentWidth < 615 || wideLabels() && d.ContentWidth < 790 {
+					widgets.Quick(c, "03-Providers", "供应商与模型", open)
+				} else {
+					widgets.IconButton(c, "03-Providers", "供应商与模型", false, open)
+				}
 				return
 			}
 			if d.Sub == "" {

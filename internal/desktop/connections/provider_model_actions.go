@@ -22,6 +22,7 @@ func (e modelEditor) batchMenu(menu *ui.Menu, shown []widgets.Item) {
 		scope = "筛选结果"
 	}
 	if menu.Item(i18n.F("启用%s (%d)", i18n.T(scope), len(batch.enable))).Disabled(len(batch.enable) == 0).Chosen() {
+		e.chips.revealed = true
 		e.draft.toggle(batch.enable, true)
 	}
 	if menu.Item(i18n.F("停用%s (%d)", i18n.T(scope), len(batch.disable))).Disabled(len(batch.disable) == 0).Chosen() {
@@ -31,6 +32,9 @@ func (e modelEditor) batchMenu(menu *ui.Menu, shown []widgets.Item) {
 		failed := e.failedPicks()
 		if menu.Item(i18n.T("只选可用")).Disabled(len(failed) == 0).Chosen() {
 			e.draft.toggle(failed, false)
+		}
+		if menu.Item(i18n.T("清除测试结果")).Chosen() {
+			e.tests = nil
 		}
 	}
 	if menu.Item(i18n.T("批量编辑模型")).Chosen() {

@@ -77,6 +77,66 @@ func TestPickerFiltersScopedChoices(t *testing.T) {
 	}
 }
 
+func TestModelPickerRanksByMatchThenObservedTime(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	var p ModelPicker
+	rows := []ModelOption{
+		{Value: "v/fast", Name: "GPT 6 mini", ReplyTime: 0.4},
+		{Value: "v/g-p-t-6", Name: "Experimental", ReplyTime: 2.1},
+		{Value: "v/name", Name: "GPT 6"},
+		{Value: "a/gpt-6", Name: "GPT 6", ReplyTime: 3.1, GroupName: "Vendor A"},
+		{Value: "b/gpt-6", Name: "GPT 6", ReplyTime: 1.7},
+		{Value: "other", Name: "Other", Keywords: "gpt 6", ReplyTime: 0.1},
+	}
+	p.Bind(rows, "other")
+	for query, want := range map[string][]int{
+		" GPT 6 ":    {4, 3, 2, 0, 5, 1},
+		"GPT6":       {4, 1, 3},
+		"vendor gpt": {3},
+		"a/gpt-6":    {3},
+	} {
+		p.Search = query
+		p.filterRows()
+		if !slices.Equal(p.Visible, want) {
+			t.Errorf("%q: got %v, want %v", query, p.Visible, want)
+		}
+	}
+}
+
+func TestModelPickerDatedAliasKeepsCurrentAndStarred(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	var p ModelPicker
+	rows := []ModelOption{
+		{Value: "a/base", Key: "a/base", Group: "a"},
+		{Value: "a/base-2026", Key: "a/base-2026", Group: "a", Alias: "a/base"},
+		{Value: "b/base", Key: "b/base", Group: "b", Alias: "a/base"},
+	}
+	p.Bind(rows, "")
+	if !slices.Equal(p.Visible, []int{0, 2}) || p.sections[3].n != 1 {
+		t.Fatal("deduplication lost a source or miscounted the group", p.Visible, p.sections)
+	}
+	p.Bind(rows, "a/base-2026")
+	if !slices.Equal(p.Visible, []int{1, 2}) {
+		t.Fatal("lost selected dated model", p.Visible)
+	}
+	if err := editModelPreferences(p.path, rows[1].Key, true); err != nil {
+		t.Fatal(err)
+	}
+	p.Bind(rows, "")
+	if !slices.Equal(p.Visible, []int{1, 2}) {
+		t.Fatal("lost favorite dated model", p.Visible)
+	}
+	p.Bind(rows, "a/base")
+	if !slices.Equal(p.Visible, []int{0, 2}) {
+		t.Fatal("favorite displaced current alias", p.Visible)
+	}
+	p.Search = "a/base-2026"
+	p.filterRows()
+	if !slices.Equal(p.Visible, []int{1}) {
+		t.Fatal("dated ID no longer searchable", p.Visible)
+	}
+}
+
 func TestPickerPreferencesDoNotOverwriteCorruptFile(t *testing.T) {
 	testenv.IsolateAccounts(t)
 	file := t.TempDir() + "/old.json"

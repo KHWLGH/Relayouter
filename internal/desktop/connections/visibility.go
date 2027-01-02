@@ -11,8 +11,10 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
+var foldedModelIcon = widgets.Symbol("M9 5 16 12 9 19")
+
 // Magpie's model logos identify makers, not necessarily the provider
-// serving the request. Unknown makers stay grouped with their provider.
+// serving the request. Keep the labels in sync with modelorder.js.
 func modelMakerName(icon string) string {
 	switch strings.TrimSuffix(icon, "-color") {
 	case "openai":
@@ -26,9 +28,9 @@ func modelMakerName(icon string) string {
 	case "xai":
 		return "xAI"
 	case "kimi":
-		return "Kimi"
+		return "Moonshot AI"
 	case "zhipu":
-		return "Zhipu GLM"
+		return "Zhipu"
 	case "qwen":
 		return "Qwen"
 	case "mistral":
@@ -36,7 +38,7 @@ func modelMakerName(icon string) string {
 	case "minimax":
 		return "MiniMax"
 	case "mimocode":
-		return "Xiaomi MiMo"
+		return "Xiaomi"
 	case "stepfun":
 		return "StepFun"
 	}
@@ -57,20 +59,29 @@ func visibilityField(c *ui.Context, title, clear, hint string, query *string, fo
 	}
 }
 
+func modelMatches(query string, values ...string) bool {
+	for word := range strings.FieldsSeq(query) {
+		if !widgets.Matches(word, values...) {
+			return false
+		}
+	}
+	return true
+}
+
 type visibilitySearch struct {
 	agentPanel, focus       bool
 	widePicker, focusPicker bool
-	agent, query            string
+	agent, query, by        string
 	jump                    bool
 }
 
 func (d *Manager) OpenAgentModels(id, query string) {
-	d.visibility = visibilitySearch{agent: id, query: query, jump: true}
+	d.visibility = visibilitySearch{agent: id, query: query, jump: true, by: d.visibility.by}
 	d.OpenAgentTab(id, "模型列表")
 }
 
 func (d *Manager) OpenGatewayModels(query string) {
-	d.visibility = visibilitySearch{query: query, jump: true}
+	d.visibility = visibilitySearch{query: query, jump: true, by: d.visibility.by}
 	d.Host.Visit("Gateway", "模型列表")
 }
 
@@ -99,9 +110,14 @@ func (d *Manager) agentModelPanel(c *ui.Context, a AgentInfo, width float32) {
 	}
 	panel.Children(func() {
 		core.ShowData(d.Host.Reload, c, &v.data, func(c *ui.Context, l *agentModelList) {
+			if v.last == nil && d.visibility.by != "" {
+				l.by = d.visibility.by
+				l.rebuild()
+			}
 			if old := v.last; old != nil && old != l && old.client == l.client {
 				l.query, l.mode, l.by, l.section = old.query, old.mode, old.by, old.section
-				l.folded, l.rows, l.rail = old.folded, old.rows, old.rail
+				l.folded, l.rows, l.rail, l.held = old.folded, old.rows, old.rail, old.held
+				l.focusRow = old.focusRow
 				l.rebuild()
 			}
 			v.last = l
@@ -136,12 +152,13 @@ func (d *Manager) gatewayModelPanel(c *ui.Context, g *GatewayView) {
 	panel.Children(func() {
 		core.ShowData(d.Host.Reload, c, &v.data, func(c *ui.Context, l *globalAgentModels) {
 			if old := v.last; old != nil && old != l {
-				l.query, l.mode, l.rows = old.query, old.mode, old.rows
+				l.query, l.mode, l.rows, l.folded, l.exact = old.query, old.mode, old.rows, old.folded, old.exact
 				l.rebuild()
 			}
 			v.last = l
 			if d.visibility.jump && d.visibility.agent == "" {
 				l.query, l.mode = d.visibility.query, ""
+				l.exact = l.query != ""
 				d.visibility.jump = false
 				l.filter()
 			}

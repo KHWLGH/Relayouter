@@ -17,8 +17,11 @@ import (
 
 type globalAgentModel struct {
 	widgets.Item
-	provider, icon, usedBy, group, model, window string
-	hidden, grouped, unlisted                    bool
+	provider, icon, usedBy, group, model string
+	efforts, members, sources            string
+	window, output                       int
+	images, video, audio                 bool
+	hidden, grouped, unlisted            bool
 }
 
 func (m globalAgentModel) writable() bool {
@@ -27,22 +30,60 @@ func (m globalAgentModel) writable() bool {
 func (m globalAgentModel) listed() bool { return !m.hidden && !m.unlisted }
 
 type globalAgentModels struct {
-	models      []globalAgentModel
-	hidden      int
-	restore     bool
-	query, mode string
-	focus       bool
-	selected    map[string]bool
-	filtered    []int
-	rows        ui.ListState
+	folded       map[string]bool
+	sections     []gatewayModelSection
+	display      []int
+	models       []globalAgentModel
+	hidden       int
+	restore      bool
+	query, mode  string
+	focus, exact bool
+	selected     map[string]bool
+	filtered     []int
+	rows         ui.ListState
+}
+
+type gatewayModelSection struct {
+	first, shown, size int
 }
 
 // Match Magpie gui.usedBy. Read all fields, including subagent models,
 // but never retain field values in the view or send them to search.
 func (m *globalAgentModel) protect(a *agent.Agent, values map[string]string, owner, model string) {
-	if m.usedBy == "" && !m.hidden && modelInUse(values, m.ID, model, owner, a.ListsFor()) {
-		m.usedBy = widgets.Fallback(a.Name, a.ID)
+	if !m.hidden && modelInUse(values, m.ID, model, owner, a.ListsFor()) {
+		name := widgets.Fallback(a.Name, a.ID)
+		if m.usedBy == "" {
+			m.usedBy = name
+		} else if !slices.Contains(strings.Split(m.usedBy, " · "), name) {
+			m.usedBy += " · " + name
+		}
 	}
+}
+
+func (m *globalAgentModel) describe(e provider.Entry) {
+	if !e.Reasonless {
+		m.efforts = strings.Join(e.Efforts, " / ")
+	}
+	m.window, m.output = e.Context, e.PublishedOutput()
+	m.images = e.Images
+	m.video, m.audio = slices.Contains(e.Inputs, "video"), slices.Contains(e.Inputs, "audio")
+}
+
+func (m *globalAgentModel) addMembers(members []provider.Member) {
+	seen := map[string]bool{}
+	var ids, sources []string
+	for _, member := range members {
+		ref := member.Provider.ID + "/" + member.Model
+		if !seen[ref] {
+			seen[ref] = true
+			ids = append(ids, ref)
+		}
+		if !seen[member.Provider.ID] {
+			seen[member.Provider.ID] = true
+			sources = append(sources, member.Provider.Shown())
+		}
+	}
+	m.members, m.sources = strings.Join(ids, "\n"), strings.Join(sources, " · ")
 }
 
 type detectAgents func() ([]*agent.Agent, error)
@@ -72,7 +113,7 @@ func readGlobalAgentModels(ctx context.Context, detect detectAgents) (*globalAge
 		values[i] = a.Values()
 	}
 	off := provider.AgentsOff()
-	list := &globalAgentModels{}
+	list := &globalAgentModels{folded: map[string]bool{}}
 	unlisted := map[string]bool{}
 	for _, e := range provider.Unlisted() {
 		unlisted[e.ID] = true
@@ -85,6 +126,7 @@ func readGlobalAgentModels(ctx context.Context, detect detectAgents) (*globalAge
 		}
 	}
 	members := provider.MemberGroups()
+	findGroup := provider.GroupFinder()
 	seen := make(map[string]bool)
 	for _, e := range served {
 		if err := ctx.Err(); err != nil {
@@ -94,8 +136,9 @@ func readGlobalAgentModels(ctx context.Context, detect detectAgents) (*globalAge
 			continue
 		}
 		seen[e.ID] = true
-		m := globalAgentModel{Item: catalogItem(e), window: widgets.ContextWindow(e.Context), group: e.Group}
+		m := globalAgentModel{Item: catalogItem(e), group: e.Group}
 		m.Name = widgets.Fallback(e.Shown(cfg), m.Name)
+		m.describe(e)
 		owner := ""
 		if e.Group == "" {
 			if provider.IsGroupRef(e.ID) || strings.HasPrefix(e.ID, provider.AutoPrefix) {
@@ -109,8 +152,13 @@ func readGlobalAgentModels(ctx context.Context, detect detectAgents) (*globalAge
 			if slices.ContainsFunc(members[e.ID], func(id string) bool { return groups[id] }) {
 				m.grouped = true
 			}
-		} else if strings.HasPrefix(e.ID, provider.AutoPrefix) {
-			m.Note = "自动路由组"
+		} else {
+			if strings.HasPrefix(e.ID, provider.AutoPrefix) {
+				m.Note = "自动路由组"
+			}
+			if _, group, ok := findGroup(e.ID); ok {
+				m.addMembers(group)
+			}
 		}
 		for i, a := range detected {
 			m.protect(a, values[i], owner, e.Model)
@@ -130,9 +178,28 @@ func (l *globalAgentModels) filter() {
 }
 func (l *globalAgentModels) rebuild() {
 	l.filtered = l.filtered[:0]
+	l.sections, l.display = l.sections[:0], l.display[:0]
 	for i, m := range l.models {
-		if (l.mode == "" || (l.mode == "shown") == m.listed()) && widgets.Matches(l.query, m.Name, m.ID, m.Note, m.usedBy, m.model, m.provider) {
-			l.filtered = append(l.filtered, i)
+		if l.mode != "" && (l.mode == "shown") != m.listed() {
+			continue
+		}
+		// A jump from an Agent or provider should open the requested row
+		// alone, even if a group contains it or a sibling ID shares its prefix.
+		if l.exact && l.query != m.ID || !l.exact && !modelMatches(l.query, m.Name, m.ID, m.Note, m.usedBy, m.model, m.provider, m.members, m.sources) {
+			continue
+		}
+		if n := len(l.filtered); n == 0 || m.provider != l.models[l.filtered[n-1]].provider {
+			l.sections = append(l.sections, gatewayModelSection{first: i})
+			l.display = append(l.display, -len(l.sections))
+		}
+		g := &l.sections[len(l.sections)-1]
+		g.size++
+		if m.listed() {
+			g.shown++
+		}
+		l.filtered = append(l.filtered, i)
+		if l.query != "" || !l.folded[m.provider] {
+			l.display = append(l.display, i)
 		}
 	}
 }

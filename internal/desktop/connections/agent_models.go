@@ -1,25 +1,32 @@
 package connections
 
 import (
+	"cmp"
 	"context"
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 type agentModel struct {
 	widgets.Item
 	provider, icon, maker, makerIcon string
-	window                           string
+	window                           int
+	released, runBy, runIcon         string
+	server, remoteRoute              bool
+	version                          catalog.Family
 	// Kept entries are allowed but excluded by this agent's family filter.
 	// Remember its original pick even if a global hide or filter masks it.
 	kept, prior, selected, locked, inUse bool
@@ -31,8 +38,13 @@ func (m agentModel) fixed() bool { return m.locked || m.inUse && m.selected }
 
 type modelSection struct {
 	id, name, icon        string
+	rank                  int
 	indices               []int
 	on, editable, checked int
+}
+
+type omittedProvider struct {
+	id, name, icon, reason, models string
 }
 
 type agentModelList struct {
@@ -46,11 +58,15 @@ type agentModelList struct {
 	moved, reset                             bool
 
 	query, mode, by, section string
+	focusRow, confirm        string
+	confirmUntil             time.Time
 	focusSearch              bool
 	filtered                 []int
 	groups                   []modelSection
+	all                      modelSection
+	omitted                  []omittedProvider
 	groupRows                []int
-	folded                   map[string]bool
+	folded, held             map[string]bool
 	rows, rail               ui.ListState
 }
 
@@ -112,7 +128,7 @@ func readAgentModelsFor(ctx context.Context, a AgentInfo) (*agentModelList, erro
 		m := &list.models[i]
 		m.Item = catalogItem(e)
 		m.Name = widgets.Fallback(e.Shown(cfg), m.Name)
-		m.window = widgets.ContextWindow(e.Context)
+		m.window = e.Context
 		m.kept, m.prior, m.locked = i >= n, !off(e.ID), global[e.ID]
 		m.selected = m.prior && !m.kept
 		owner := ""
@@ -123,12 +139,23 @@ func readAgentModelsFor(ctx context.Context, a AgentInfo) (*agentModelList, erro
 			if e.Provider.Account != nil {
 				owner = e.Provider.Account.Agent
 			}
-			if !e.RemoteGroup() {
+			if p := provider.Preset(e.Provider.Preset); p != nil {
+				m.server = p.Kind == provider.KindLocal || p.Kind == provider.KindRemote
+			}
+			m.remoteRoute = e.RemoteGroup()
+			if icon := e.LocalServer(); icon != "" && e.Provider.IsRemoteMagpie() {
+				m.runBy, m.runIcon = cmp.Or(e.ByShown, e.By, icon), icon
+			}
+			if !m.remoteRoute {
+				m.released = e.ReleaseDate()
 				m.makerIcon = agent.ModelIcon(e.Model)
 				if m.makerIcon == "" {
 					m.makerIcon = agent.ModelIcon(e.Name)
 				}
 				m.maker = modelMakerName(m.makerIcon)
+				if m.maker != "" && !m.server && len(current.Order) == 0 {
+					m.version = modelVersion(m.Name, e.Model)
+				}
 			}
 		}
 		for _, v := range values {
@@ -138,9 +165,50 @@ func readAgentModelsFor(ctx context.Context, a AgentInfo) (*agentModelList, erro
 			}
 		}
 	}
+	list.omitted = omittedProviders(id, list.models)
 	list.filter()
 	list.rows.KeepOffset = true
 	return list, ctx.Err()
+}
+
+// These sources have no selectable rows. Keep them separate from models so
+// implicit or explicit picks never include them. In particular, a source
+// restricted to other clients never contributes any of its model names.
+func omittedProviders(id string, models []agentModel) []omittedProvider {
+	shown := map[string]bool{}
+	for _, m := range models {
+		shown[m.provider] = true
+	}
+	barred := provider.BarredFor(id)
+	grouped := map[string][]string{}
+	for _, e := range provider.UnlistedFor(id) {
+		if e.Provider == nil || shown[e.Provider.ID] || slices.Contains(barred, e.Provider.ID) {
+			continue
+		}
+		pid := e.Provider.ID
+		grouped[pid] = append(grouped[pid], e.ID, e.Name, e.Model)
+	}
+	var out []omittedProvider
+	for _, p := range provider.All() {
+		if p.Hidden || p.Forgot || shown[p.ID] {
+			continue
+		}
+		o := omittedProvider{id: p.ID, name: p.Shown(), icon: p.Icon}
+		switch {
+		case p.Off:
+			o.reason = "已停用"
+		case p.ServesNone():
+			o.reason = "仅看用量"
+		case slices.Contains(barred, p.ID):
+			o.reason = "尚未授权"
+		case len(grouped[p.ID]) > 0:
+			o.reason, o.models = "仅通过路由组", strings.Join(grouped[p.ID], "\n")
+		default:
+			continue
+		}
+		out = append(out, o)
+	}
+	return out
 }
 
 func modelInUse(values map[string]string, ref, model, owner, listID string) bool {
@@ -154,14 +222,46 @@ func modelInUse(values map[string]string, ref, model, owner, listID string) bool
 }
 
 func (l *agentModelList) filter() {
+	l.confirm = ""
 	l.rebuild()
 	l.rows.ScrollTo(0, ui.Start)
 	l.rail.ScrollTo(0, ui.Start)
 }
 
+// Stable section keys keep servers and similarly named makers distinct.
+// The order here only affects browsing, never a client's saved model order.
+func (m agentModel) section(by string) modelSection {
+	switch {
+	case m.provider == "":
+		return modelSection{id: "routes", name: "路由组"}
+	case m.remoteRoute:
+		return modelSection{id: "routes/" + m.provider, name: i18n.T("路由组") + " · " + m.Note, icon: m.icon, rank: 1}
+	case m.runBy != "":
+		return modelSection{id: "server/" + m.provider + "/" + m.runBy, name: m.runBy + " · " + m.Note, icon: m.runIcon, rank: 3}
+	case by == "maker" && !m.server:
+		return modelSection{id: "m/" + m.maker, name: cmp.Or(m.maker, "其他"), icon: m.makerIcon, rank: 4 + modelMakerRank(m.makerIcon)}
+	default:
+		return modelSection{id: "p/" + m.provider, name: m.Note, icon: m.icon, rank: 2}
+	}
+}
+
+func (g *modelSection) add(i int, m agentModel) {
+	g.indices = append(g.indices, i)
+	if m.shown() {
+		g.on++
+	}
+	if !m.fixed() {
+		g.editable++
+		if m.selected {
+			g.checked++
+		}
+	}
+}
+
 func (l *agentModelList) rebuild() {
 	l.filtered, l.groupRows = l.filtered[:0], l.groupRows[:0]
 	l.groups = nil
+	l.all = modelSection{name: "全部", indices: l.all.indices[:0]}
 	l.selected = 0
 	at := map[string]int{}
 	for _, i := range l.order {
@@ -169,43 +269,50 @@ func (l *agentModelList) rebuild() {
 		if m.shown() {
 			l.selected++
 		}
-		if l.mode != "" && !m.shown() || !widgets.Matches(l.query, m.Name, m.ID, m.Note, m.maker) {
+		if l.mode != "" && !m.shown() && !(l.mode == "shown" && l.held[m.ID]) {
+			continue
+		}
+		g := m.section(l.by)
+		if !modelMatches(l.query, m.Name, m.ID, m.Note, m.maker, m.runBy, g.name) {
 			continue
 		}
 		if l.mode == "order" {
 			l.filtered = append(l.filtered, i)
 			continue
 		}
-		id, name, icon := "p/"+m.provider, m.Note, m.icon
-		if m.provider == "" {
-			id = "routes"
-		} else if l.by == "maker" && m.maker != "" {
-			id, name, icon = "m/"+m.maker, m.maker, m.makerIcon
-		}
-		pos, ok := at[id]
+		pos, ok := at[g.id]
 		if !ok {
 			pos = len(l.groups)
-			at[id] = pos
-			l.groups = append(l.groups, modelSection{id: id, name: name, icon: icon})
+			at[g.id] = pos
+			l.groups = append(l.groups, g)
 		}
-		g := &l.groups[pos]
-		g.indices = append(g.indices, i)
-		if m.shown() {
-			g.on++
-		}
-		if !m.fixed() {
-			g.editable++
-			if m.selected {
-				g.checked++
-			}
-		}
+		l.groups[pos].add(i, m)
+		l.all.add(i, m)
 	}
-	if _, ok := at[l.section]; !ok && l.query == "" && l.mode != "order" {
+	if l.mode == "order" {
+		return
+	}
+	if _, ok := at[l.section]; !ok && l.query == "" {
 		l.section = ""
 	}
+	slices.SortStableFunc(l.groups, func(a, b modelSection) int { return a.rank - b.rank })
+	// A long provider starts collapsed only when there are other providers
+	// to browse. Never fold a current model away or hide search matches.
+	providers := 0
+	for _, g := range l.groups {
+		if g.rank >= 2 {
+			providers++
+		}
+	}
 	for i, g := range l.groups {
+		if _, set := l.folded[g.id]; !set && l.mode == "" && l.query == "" && providers > 1 && len(g.indices) > 8 {
+			l.folded[g.id] = !slices.ContainsFunc(g.indices, func(i int) bool { return l.models[i].inUse })
+		}
 		if l.section != "" && l.section != g.id && l.query == "" {
 			continue
+		}
+		if len(l.original.Order) == 0 && g.rank >= 2 {
+			l.sortSection(g)
 		}
 		l.filtered = append(l.filtered, g.indices...)
 		if len(l.groups) > 1 && (l.section == "" || l.query != "") {
@@ -216,6 +323,28 @@ func (l *agentModelList) rebuild() {
 		}
 		l.groupRows = append(l.groupRows, g.indices...)
 	}
+	if l.by == "" && l.mode == "" && (l.section == "" || l.query != "") {
+		for i, o := range l.omitted {
+			if modelMatches(l.query, o.name, o.id, o.reason, o.models) {
+				l.groupRows = append(l.groupRows, -len(l.groups)-i-1)
+			}
+		}
+	}
+}
+
+func (l *agentModelList) sortSection(g modelSection) {
+	if g.id == "m/" {
+		compare := modelNameOrder()
+		slices.SortStableFunc(g.indices, func(a, b int) int { return compare(l.models[a].Name, l.models[b].Name) })
+		return
+	}
+	slices.SortStableFunc(g.indices, func(a, b int) int {
+		x, y := l.models[a], l.models[b]
+		if date := cmp.Compare(y.released, x.released); date != 0 || g.rank < 4 {
+			return date
+		}
+		return compareModelVersion(x.version, y.version)
+	})
 }
 
 func (l *agentModelList) move(from, before int) {

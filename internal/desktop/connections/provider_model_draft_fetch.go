@@ -138,6 +138,7 @@ func (d *providerModelDraft) preview(ctx context.Context, newProvider *provider.
 	next.view.ID = p.ID
 	next.view.readModelCatalog(&p, &cfg, avail)
 	next.view.attachModelState(&p, &cfg, avail)
+	next.view.media = d.view.media.refreshed(&p, ms)
 	next.view.ID = targetID
 	checked := p.NoAPIListed()
 	next.view.noAPI = map[string]bool{}
@@ -352,19 +353,19 @@ func (d *providerModelDraft) commit(ctx context.Context, p *provider.Provider) e
 		return err
 	}
 	next := *p
-	if err := d.apply(&next); err != nil {
-		return err
-	}
 	save := func() error { return provider.SavePicks(next) }
 	if d.view.Mode == d.base.Mode && d.initial.equal(d.selection) && len(d.included) == 0 {
 		// A listing-only change or a plain refresh must not stamp today's
 		// list over PickedFrom. Leave newly listed models to the engine.
-		if d.view.listing == d.base.listing {
+		if d.view.listing == d.base.listing && !d.view.media.dirty() {
 			return nil
 		}
-		next = *p
-		next.Unlisted, next.HideGrouped = d.view.listing == "only", d.view.listing == "grouped"
+		if err := d.applyListing(&next); err != nil {
+			return err
+		}
 		save = func() error { return provider.Save(next) }
+	} else if err := d.apply(&next); err != nil {
+		return err
 	}
 	if err := d.withMemory(p, false, save); err != nil {
 		return err

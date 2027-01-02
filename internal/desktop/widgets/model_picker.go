@@ -1,6 +1,8 @@
 package widgets
 
 import (
+	"cmp"
+	"maps"
 	"slices"
 	"strings"
 
@@ -15,6 +17,9 @@ type ModelOption struct {
 	Value, Key, Label, Name       string
 	Group, GroupName, Icon        string
 	Source, Badge, Info, Keywords string
+	Alias, Detail, Speed          string
+	ReplyTime                     float64 // estimated seconds for a 200-token reply, zero if unknown
+	Order                         int     // used only when browsing, ties keep the original order
 }
 
 const (
@@ -34,7 +39,9 @@ type ModelPicker struct {
 	Search                                      string
 	Visible                                     []int
 	Rows                                        []ModelOption
-	searchable                                  []string
+	searchable                                  []modelIndex
+	order                                       []int
+	hidden                                      map[int]bool
 	Cursor                                      int
 	list, rail                                  ui.ListState
 	sections                                    []modelSection
@@ -51,6 +58,7 @@ type ModelView struct {
 	Inline, Blocked, EscReturns bool
 	Choose                      func(int)
 	Empty                       func(*ui.Context, string)
+	ManageList                  func()
 }
 
 func (p *ModelPicker) Bind(rows []ModelOption, current string) {
@@ -63,10 +71,21 @@ func (p *ModelPicker) Bind(rows []ModelOption, current string) {
 	p.Rows, p.path = rows, modelPreferencesPath()
 	p.sections = []modelSection{{name: i18n.T("全部模型")}, {id: modelStars, name: i18n.T("收藏模型")}, {id: modelRecent, name: i18n.T("最近使用")}}
 	byGroup := make(map[string]int)
-	p.searchable = make([]string, len(rows))
+	p.searchable = make([]modelIndex, len(rows))
+	p.order = make([]int, len(rows))
+	hasAliases := false
 	for i := range rows {
+		p.order[i] = i
+		p.searchable[i] = indexModel(rows[i])
+		hasAliases = hasAliases || rows[i].Alias != ""
+	}
+	p.current, p.hidden = current, nil
+	if hasAliases {
+		p.hidden = p.hiddenAliases(pickerPreferences(p.path))
+	}
+	slices.SortStableFunc(p.order, func(a, b int) int { return cmp.Compare(rows[a].Order, rows[b].Order) })
+	for _, i := range p.order {
 		row := &rows[i]
-		p.searchable[i] = strings.ToLower(strings.Join([]string{row.Value, row.Name, row.GroupName, row.Source, row.Badge, row.Keywords}, "\n"))
 		if row.Group == "" {
 			continue
 		}
@@ -74,12 +93,14 @@ func (p *ModelPicker) Bind(rows []ModelOption, current string) {
 			byGroup[row.Group] = len(p.sections)
 			p.sections = append(p.sections, modelSection{id: row.Group, name: row.GroupName, icon: row.Icon})
 		}
-		p.sections[byGroup[row.Group]].n++
+		if !p.hidden[i] {
+			p.sections[byGroup[row.Group]].n++
+		}
 	}
 	if p.group != modelStars && p.group != modelRecent && byGroup[p.group] == 0 {
 		p.group = ""
 	}
-	p.current, p.prefs = current, nil
+	p.prefs = nil
 	p.filterRows()
 	if !reset && !hadCursor && len(p.Visible) > 0 {
 		p.Cursor = -1
@@ -104,19 +125,31 @@ func (p *ModelPicker) filterRows() {
 	if p.filter == p.Search && p.filteredGroup == p.group && p.prefs == prefs {
 		return
 	}
-	if p.prefs != nil && p.filter == p.Search && p.filteredGroup == p.group && p.group != modelStars && p.group != modelRecent {
+	aliasesChanged := false
+	if p.prefs != nil && p.prefs != prefs && p.hidden != nil {
+		next := p.hiddenAliases(prefs)
+		aliasesChanged = !maps.Equal(next, p.hidden)
+		p.hidden = next
+	}
+	if !aliasesChanged && p.prefs != nil && p.filter == p.Search && p.filteredGroup == p.group && p.group != modelStars && p.group != modelRecent {
 		// Starring a row must not scroll a long catalog back to the top.
 		p.prefs = prefs
 		return
 	}
 	p.prefs, p.filter, p.filteredGroup = prefs, p.Search, p.group
 	p.Visible, p.Cursor = p.Visible[:0], 0
-	words := strings.Fields(strings.ToLower(p.Search))
-	// Keep the source's catalog order, with a single exact search result
-	// or the active model first. Recents have their own order.
+	query := strings.ToLower(strings.TrimSpace(p.Search))
+	words := strings.Fields(query)
+	var hidden map[int]bool
+	if query == "" && p.group != modelStars && p.group != modelRecent {
+		hidden = p.hidden
+	}
 	at := -1
-	for i := range p.Rows {
+	for _, i := range p.order {
 		row := &p.Rows[i]
+		if hidden[i] {
+			continue
+		}
 		switch p.group {
 		case "":
 		case modelStars:
@@ -132,19 +165,13 @@ func (p *ModelPicker) filterRows() {
 				continue
 			}
 		}
-		keep := true
-		for _, word := range words {
-			if !strings.Contains(p.searchable[i], word) {
-				keep = false
-				break
+		if query != "" {
+			p.searchable[i].score = p.searchable[i].rank(query, words)
+			if p.searchable[i].score == 0 {
+				continue
 			}
 		}
-		if !keep {
-			continue
-		}
-		current := len(words) == 0 && row.Value == p.current
-		exact := len(words) > 0 && at < 0 && (strings.EqualFold(row.Value, p.Search) || strings.EqualFold(row.Key, p.Search) || strings.EqualFold(row.Name, p.Search))
-		if current || exact {
+		if row.Value == p.current {
 			at = len(p.Visible)
 		}
 		p.Visible = append(p.Visible, i)
@@ -153,7 +180,10 @@ func (p *ModelPicker) filterRows() {
 		slices.SortStableFunc(p.Visible, func(a, b int) int {
 			return slices.Index(prefs.Recent, p.Rows[a].Key) - slices.Index(prefs.Recent, p.Rows[b].Key)
 		})
-	} else if at > 0 && (p.group == "" || len(words) > 0) {
+	}
+	if query != "" {
+		p.sortMatches()
+	} else if at > 0 && p.group == "" {
 		cur := p.Visible[at]
 		copy(p.Visible[1:at+1], p.Visible[:at])
 		p.Visible[0] = cur
@@ -168,7 +198,7 @@ func (p *ModelPicker) selectGroup(group string) {
 
 func (p *ModelPicker) searchField(c *ui.Context, v ModelView, page int) {
 	fieldName := Fallback(v.SearchName, i18n.F("查找%s", i18n.T(v.Name)))
-	field := Flex(SearchField(c, fieldName, &p.Search, i18n.F("搜索 %d 个模型", len(p.Rows)))).Label(i18n.T(fieldName))
+	field := Flex(SearchField(c, fieldName, &p.Search, i18n.F("搜索 %d 个模型", len(p.Rows)-len(p.hidden)))).Label(i18n.T(fieldName))
 	if p.Focus || c.Shortcut(ui.Cmd, ui.KeyF) {
 		p.Focus = false
 		field.Focus()
@@ -234,22 +264,38 @@ func modelIcon(c *ui.Context, group, icon string) {
 	}
 }
 
-func (p *ModelPicker) renderRail(c *ui.Context) {
+func (p *ModelPicker) renderRail(c *ui.Context, width float32) {
+	wide := width >= 116
 	ui.List(c.Key("model-groups"), &p.rail, len(p.sections), func(i int) {
 		group := p.sections[i]
 		name := group.name
 		if group.n != 0 {
 			name += "  " + Number(group.n)
 		}
-		button := RawTip(c, Action(c, "model-group "+group.id, func() { p.selectGroup(group.id) }).Label(group.name).Size(30, 30).KeepFocus(), name)
-		if p.group == group.id {
-			button.Background(Shade).Border(1, Line)
+		button := RawTip(c, Action(c, "model-group "+group.id, func() { p.selectGroup(group.id) }).Label(group.name).Size(width-ScrollGutter, 30).KeepFocus(), name)
+		if wide {
+			button.PaddingX(6).Gap(5)
 		}
-		button.Children(func() { modelIcon(c, group.id, group.icon) })
-	}).Width(38).FillHeight()
+		if p.group == group.id {
+			button.Background(Shade)
+		}
+		button.Children(func() {
+			if p.group == group.id {
+				SelectionMark(c, 30)
+			}
+			ui.Box(c).Size(19, 20).Center().Children(func() { modelIcon(c, group.id, group.icon) })
+			if wide {
+				Flex(RawLabel(c, group.name, 13, Ink)).TruncateMiddle()
+				if group.n != 0 {
+					RawLabel(c, Number(group.n), 12, Body)
+				}
+			}
+		})
+	}).Width(width).FillHeight()
+	PaneDivider(c).MarginY(0)
 }
 
-func (p *ModelPicker) row(c *ui.Context, v ModelView, height float32, index int) {
+func (p *ModelPicker) row(c *ui.Context, v ModelView, width, height float32, index int) {
 	at := p.Visible[index]
 	m := p.Rows[at]
 	checked := m.Value == v.Current
@@ -279,27 +325,51 @@ func (p *ModelPicker) row(c *ui.Context, v ModelView, height float32, index int)
 			button.Background(SelectedFill).Border(1, Line)
 		}
 		button.Children(func() {
-			if m.Group != "" {
-				modelIcon(c, m.Group, m.Icon)
+			ui.Box(c).Size(19, 20).Center().Children(func() {
+				if m.Group == "" {
+					Icon(c, "model", 16, Body)
+				} else {
+					modelIcon(c, m.Group, m.Icon)
+				}
+			})
+			name := m.Name
+			if m.Detail != "" {
+				name += " · " + m.Detail
 			}
-			if height >= 41 {
-				Flex(ui.Column(c)).Gap(2).Children(func() {
-					RawLabel(c, m.Name, 14, Ink).TruncateMiddle().FontWeight(600)
-					if m.Source != "" {
-						RawLabel(c, m.Source, 12, Body).TruncateMiddle()
+			badge := m.Badge
+			if m.Speed != "" && (p.Search != "" || badge == "") {
+				badge = m.Speed
+			}
+			if height >= 39 {
+				Flex(ui.Column(c)).Gap(1).Children(func() {
+					RawLabel(c, name, 13, Ink).TruncateMiddle().FontWeight(600)
+					if m.Source != "" || badge != "" {
+						Row(c, 15).Gap(4).Children(func() {
+							Flex(RawLabel(c, m.Source, 12, Body)).TruncateMiddle()
+							if badge != "" {
+								RawLabel(c, badge, 12, Body).MaxWidthPercent(45).TruncateMiddle()
+							}
+						})
 					}
 				})
 			} else {
-				Flex(RawLabel(c, m.Name, 13, Ink)).TruncateMiddle()
-				if m.Source != "" {
-					RawLabel(c, m.Source, 12, Body).MaxWidthPercent(37).TruncateMiddle()
+				label := Flex(RawLabel(c, name, 13, Ink)).TruncateMiddle()
+				if checked {
+					label.FontWeight(650)
 				}
-			}
-			if m.Badge != "" && height >= 41 && v.Width >= 320 {
-				RawLabel(c, m.Badge, 12, Body).MaxWidthPercent(29)
+				sourceWidth := float32(44)
+				if badge != "" && (width >= 345 || m.Source == "") {
+					RawLabel(c, badge, 12, Body).MaxWidthPercent(22).TruncateMiddle()
+					sourceWidth = 33
+				}
+				if m.Source != "" {
+					RawLabel(c, m.Source, 12, Body).MaxWidthPercent(sourceWidth).TruncateMiddle()
+				}
 			}
 			if checked {
 				Icon(c, "ok", 15, Ink)
+			} else {
+				ui.Box(c).Width(15)
 			}
 		})
 		if m.Key != "" {
@@ -321,9 +391,11 @@ func (p *ModelPicker) row(c *ui.Context, v ModelView, height float32, index int)
 // inline panel, compact popovers and the tray. The list remains virtual.
 func (p *ModelPicker) View(c *ui.Context, v ModelView) {
 	p.filterRows()
-	height := float32(46)
-	if v.Height > 0 && v.Height < 220 {
-		height = min(36, max(24, float32(int(v.Height-40)/max(1, min(5, len(p.Rows))))))
+	height := float32(34)
+	if v.Width < 360 && (v.Height == 0 || v.Height >= 235) {
+		height = 39
+	} else if v.Height > 0 && v.Height < 210 {
+		height = min(height, max(24, float32(int(v.Height-40)/max(1, min(5, len(p.Rows))))))
 	}
 	page := max(1, int((v.Height-40)/height))
 	if v.Height == 0 {
@@ -337,6 +409,9 @@ func (p *ModelPicker) View(c *ui.Context, v ModelView) {
 			Icon(c, "search", 15, Body)
 		}
 		p.searchField(c, v, page)
+		if v.ManageList != nil && p.Search == "" {
+			Tip(c, Button(c, "模型列表", false, v.ManageList).Label(i18n.T("模型列表设置")), "当前 Agent 已隐藏")
+		}
 	})
 	if p.failed {
 		Label(c, "收藏保存失败", 13, Body)
@@ -348,7 +423,11 @@ func (p *ModelPicker) View(c *ui.Context, v ModelView) {
 		Flex(body)
 	}
 	body.Children(func() {
-		p.renderRail(c)
+		rail := float32(30 + ScrollGutter)
+		if v.Width >= 510 {
+			rail = min(168, v.Width*.29)
+		}
+		p.renderRail(c, rail)
 		Flex(ui.Column(c)).MinHeight(0).Children(func() {
 			if len(p.Visible) == 0 {
 				if v.Empty != nil && p.group == "" {
@@ -358,7 +437,9 @@ func (p *ModelPicker) View(c *ui.Context, v ModelView) {
 				}
 				return
 			}
-			list := ui.List(c.Key("model-results"), &p.list, len(p.Visible), func(i int) { p.row(c, v, height, i) })
+			list := ui.List(c.Key("model-results"), &p.list, len(p.Visible), func(i int) {
+				p.row(c, v, v.Width-rail-ScrollGutter-9, height, i)
+			})
 			Flex(list).PaddingRight(ScrollGutter).FillWidth().MinHeight(0)
 		})
 	})
@@ -372,8 +453,16 @@ func (p *ModelPicker) Popup(c *ui.Context, anchor ui.Element, v ModelView, add f
 		if add != nil {
 			reserve = 40
 		}
-		v.Width = min(490, w-20)
-		v.Height = min(40+float32(min(max(4, len(p.Rows)), 7))*46, max(90, max(b.Y, h-b.Y-b.H)-24-reserve))
+		v.Width = min(530, w-20)
+		// The native window controls occupy the first 34 px. Leave them
+		// clear even when a short window flips this list above its button.
+		room := max(b.Y-34, h-b.Y-b.H) - 24 - reserve
+		if room < 136 {
+			// When neither side fits four rows, center over the field.
+			panel.AttachTo(anchor, ui.AnchorCenter, ui.AnchorCenter)
+			room = min(210, h-58-reserve)
+		}
+		v.Height = min(40+float32(min(max(4, len(p.Rows)), 10))*34, max(90, room))
 		panel.Width(v.Width).Background(Paper).Border(1, Line).Radius(5).Padding(7).MarginTop(4).Shadow(0, 5, 18, 0, ui.RGBA(0, 0, 0, .15))
 		choose := v.Choose
 		v.Choose = func(idx int) {

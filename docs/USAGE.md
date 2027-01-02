@@ -42,7 +42,7 @@
 
 <picture>
   <source media="(max-width: 680px)" srcset="screenshots/agents.png" />
-  <img src="screenshots/agents-wide.png" alt="Claude Code 的快捷切换面板显示主模型和推理强度，模型名称下方标有直连或网关来源" />
+  <img src="screenshots/agents-wide.png" alt="Claude Code 的快捷切换面板显示主模型和推理强度，右侧模型列表标有直连或网关来源" />
 </picture>
 
 ### 手动填写连接信息

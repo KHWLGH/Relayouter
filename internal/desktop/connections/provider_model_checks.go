@@ -68,9 +68,11 @@ func (d *Manager) testProviderModels(p ProviderInfo, ids []string) {
 		title = fmt.Sprintf("测试 %d 个已选模型", len(ids))
 	}
 	choices := []widgets.NamedValue{{Name: "自动选择"}}
-	if p.login == "" {
-		choices = append(choices, widgets.NamedValue{Value: "*", Name: fmt.Sprintf("全部启用密钥 (%d)", len(keys))})
+	all, scope := "全部启用密钥 (%d)", "模型 × 密钥"
+	if p.login != "" {
+		all, scope = "全部启用账号 (%d)", "模型 × 账号"
 	}
+	choices = append(choices, widgets.NamedValue{Value: "*", Name: i18n.F(all, len(keys))})
 	choices = append(choices, keys...)
 	d.Host.PromptSheet(&core.Sheet{
 		Title: title, Submit: "发送测试",
@@ -90,7 +92,7 @@ func (d *Manager) testProviderModels(p ProviderInfo, ids []string) {
 				})
 			}
 			if pick == "*" {
-				widgets.KeyValue(c, "模型 × 密钥", fmt.Sprintf("%d × %d = %d 组", len(ids), len(keys), len(ids)*len(keys)))
+				widgets.KeyValue(c, scope, fmt.Sprintf("%d × %d = %d 组", len(ids), len(keys), len(ids)*len(keys)))
 			}
 			widgets.Paragraph(c, "测试会发送实际请求，可能产生用量费用。关闭面板可取消。")
 			if len(models) == 0 {
@@ -111,9 +113,9 @@ func (d *Manager) testProviderModels(p ProviderInfo, ids []string) {
 }
 
 type modelCheck struct {
-	id, summary     string
-	key             widgets.NamedValue
-	failed, skipped bool
+	id, summary             string
+	key                     widgets.NamedValue
+	failed, skipped, queued bool
 }
 
 func checkedModel(r provider.Result) modelCheck {
@@ -123,6 +125,7 @@ func checkedModel(r provider.Result) modelCheck {
 		// Never render a response body or a provider's echoed headers.
 		check.summary = keyProblem(r.Status, "", r.Error)
 	case r.Queued != "":
+		check.queued = true
 		check.summary = "已排队"
 	default:
 		check.summary = "可用"
@@ -155,22 +158,32 @@ func (p ProviderInfo) checkModelsOn(ctx context.Context, ids []string, pick stri
 		return nil, errors.New("此供应商不支持逐个模型发送测试请求")
 	}
 	keys := []widgets.NamedValue{{}} // one routed request per model
+	var users []string
 	if pick != "" && live.Account != nil {
 		options := p.modelTestAccounts(false)
-		index := slices.IndexFunc(options, func(v widgets.NamedValue) bool { return v.Value == pick })
-		if index < 0 || len(options) < 2 {
+		if len(options) < 2 {
 			return nil, core.ErrChanged
 		}
-		var pos int
-		if _, err := fmt.Sscanf(pick, "account-%d", &pos); err != nil || pos < 0 || pos >= len(p.accounts) {
+		keys = nil
+		active := live.TestPicks()
+		for _, opt := range options {
+			if pick != "*" && opt.Value != pick {
+				continue
+			}
+			var pos int
+			if _, err := fmt.Sscanf(opt.Value, "account-%d", &pos); err != nil || pos < 0 || pos >= len(p.accounts) {
+				return nil, core.ErrChanged
+			}
+			user := p.accounts[pos].User
+			if !slices.ContainsFunc(active, func(k provider.TestPick) bool { return k.ID == user && !k.Off }) {
+				return nil, core.ErrChanged
+			}
+			users = append(users, user)
+			keys = append(keys, opt)
+		}
+		if len(keys) == 0 {
 			return nil, core.ErrChanged
 		}
-		user := p.accounts[pos].User
-		if !slices.ContainsFunc(live.TestPicks(), func(k provider.TestPick) bool { return k.ID == user && !k.Off }) {
-			return nil, core.ErrChanged
-		}
-		ctx = provider.TestOn(ctx, user)
-		keys[0].Name = options[index].Name
 	} else if pick != "" {
 		keys = p.modelTestKeys()
 		if live.Account != nil || len(keys) < 2 {
@@ -222,19 +235,48 @@ func (p ProviderInfo) checkModelsOn(ctx context.Context, ids []string, pick stri
 			}
 			continue
 		}
-		batch, err := probeModelGroup(run, live, keys, group)
-		if err != nil {
-			return nil, err
-		}
-		if live.Account != nil && pick != "" {
-			for i := range batch {
-				batch[i].key.Value = pick
+		if len(users) > 0 {
+			batch, err := probeAccountModels(run, live, users, keys, group)
+			if err != nil {
+				return nil, err
 			}
+			checks = append(checks, batch...)
+		} else {
+			batch, err := probeModelGroup(run, live, keys, group)
+			if err != nil {
+				return nil, err
+			}
+			checks = append(checks, batch...)
 		}
-		checks = append(checks, batch...)
 	}
 	if _, err := p.currentModels(ctx); err != nil {
 		return nil, err
+	}
+	return checks, nil
+}
+
+// Account identifiers live only on the worker. Keep even skipped tests
+// scoped to the account, never eligible for a provider-wide deselection.
+func probeAccountModels(ctx context.Context, tester modelTester, users []string, accounts []widgets.NamedValue, ids []string) ([]modelCheck, error) {
+	if len(users) != len(accounts) || len(users) == 0 {
+		return nil, core.ErrChanged
+	}
+	checks := make([]modelCheck, len(ids)*len(accounts))
+	for i, user := range users {
+		if ctx.Err() != nil {
+			for j, id := range ids {
+				checks[j*len(users)+i] = modelCheck{id: id, key: accounts[i], skipped: true, summary: "已跳过，批量测试超时"}
+			}
+			continue
+		}
+		batch, err := probeModelGroup(provider.TestOn(ctx, user), tester, []widgets.NamedValue{{}}, ids)
+		if err != nil {
+			return nil, err
+		}
+		for j, result := range batch {
+			result.key = accounts[i]
+			checks[j*len(users)+i] = result
+		}
 	}
 	return checks, nil
 }
@@ -287,7 +329,11 @@ func probeModelGroup(ctx context.Context, tester modelTester, keys []widgets.Nam
 
 func (d *Manager) modelCheckResults(p ProviderInfo, checks []modelCheck) *core.Sheet {
 	title := "模型测试结果"
-	options := []widgets.NamedValue{{Name: "全部密钥"}}
+	all, filter := "全部密钥", "筛选测试密钥"
+	if p.login != "" {
+		all, filter = "全部账号", "筛选测试账号"
+	}
+	options := []widgets.NamedValue{{Name: all}}
 	seen := make(map[string]bool)
 	for _, r := range checks {
 		if r.key.Value != "" && !seen[r.key.Value] {
@@ -309,7 +355,8 @@ func (d *Manager) modelCheckResults(p ProviderInfo, checks []modelCheck) *core.S
 		if selected != "" {
 			filtered = nil
 		}
-		skipped := 0
+		skipped, queued := 0, 0
+		removable = nil
 		for _, r := range checks {
 			if selected != "" {
 				if r.key.Value != selected {
@@ -319,6 +366,8 @@ func (d *Manager) modelCheckResults(p ProviderInfo, checks []modelCheck) *core.S
 			}
 			if r.skipped {
 				skipped++
+			} else if r.queued {
+				queued++
 			} else if r.failed {
 				failed = append(failed, r)
 				// A failed key says nothing about the other keys' access.
@@ -330,7 +379,10 @@ func (d *Manager) modelCheckResults(p ProviderInfo, checks []modelCheck) *core.S
 		if len(failed) == 0 {
 			onlyFailed = false
 		}
-		summary = fmt.Sprintf("可用 %d   失败 %d   跳过 %d", len(filtered)-len(failed)-skipped, len(failed), skipped)
+		summary = i18n.F("可用 %d   失败 %d   跳过 %d", len(filtered)-len(failed)-skipped-queued, len(failed), skipped)
+		if queued > 0 {
+			summary += "   " + i18n.F("排队 %d", queued)
+		}
 	}
 	selectKey("")
 	reported := false
@@ -338,15 +390,20 @@ func (d *Manager) modelCheckResults(p ProviderInfo, checks []modelCheck) *core.S
 		// The results are prepared in a worker. Record them on the UI
 		// thread, once, only against the same provider snapshot.
 		panel := d.modelPanels[p.ID]
-		if !reported && panel != nil && panel.source == p.modelState {
-			panel.recordTests(checks)
+		if !reported {
+			if panel == nil && p.modelState != nil && len(options) == 1 && d.Providers.Data != nil && d.Providers.Data.Sources[p.ID].modelState == p.modelState {
+				panel = d.modelPanel(p)
+			}
+			if panel != nil && panel.source == p.modelState {
+				panel.recordTests(checks)
+			}
 			reported = true
 		}
 		if len(options) > 2 {
-			widgets.SelectValue(c, "筛选测试密钥", selected, options, selectKey).FillWidth().MarginTop(10)
+			widgets.SelectValue(c, filter, selected, options, selectKey).FillWidth().MarginTop(10)
 		}
 		widgets.Row(c, 48).Gap(6).Children(func() {
-			widgets.Flex(widgets.Label(c, summary, 14, widgets.Ink))
+			widgets.RawTip(c, widgets.Flex(widgets.RawLabel(c, summary, 14, widgets.Ink)), summary)
 			if len(failed) > 0 {
 				widgets.Segment(c, "仅看失败模型", "仅看失败", onlyFailed, func() { onlyFailed = !onlyFailed })
 			}
@@ -384,21 +441,25 @@ func (d *Manager) modelCheckResults(p ProviderInfo, checks []modelCheck) *core.S
 func (p *providerModelPanel) recordTests(checks []modelCheck) {
 	for _, result := range checks {
 		// A failed individual account or key is not a failed model.
-		if result.skipped || result.key.Value != "" {
+		if result.key.Value != "" {
+			continue
+		}
+		if result.skipped {
+			delete(p.tests, result.id)
 			continue
 		}
 		if p.tests == nil {
-			p.tests = make(map[string]bool)
+			p.tests = make(map[string]modelCheck)
 		}
-		p.tests[result.id] = !result.failed
+		p.tests[result.id] = result
 	}
 }
 
 func (p *providerModelPanel) failedPicks() []string {
 	view := p.draft.view
 	var failed []string
-	for id, ok := range p.tests {
-		if !ok && view.Allowed[id] && !view.matched[id] && !view.accountAdded[id] {
+	for id, result := range p.tests {
+		if result.failed && !result.queued && view.Allowed[id] && !view.matched[id] && !view.accountAdded[id] {
 			failed = append(failed, id)
 		}
 	}
