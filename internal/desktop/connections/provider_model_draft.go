@@ -43,7 +43,8 @@ func makerOf(id, name string) string {
 	return agent.ModelIcon(name)
 }
 
-func (p *ProviderInfo) attachModelState(s *provider.Provider, cfg *settings.Settings, available []catalog.Model) {
+func (p *ProviderInfo) attachModelState(s *provider.Provider, cfg *settings.Settings, list provider.Listing) {
+	available := list.Available
 	st := &modelState{
 		stored: modelMemory{Picks: s.Models, Rules: s.Match, Hand: s.ByHand, Away: s.Delisted, Since: s.DelistedAt},
 		auto:   s.AutoInclude, from: s.PickedFrom, originals: s.ModelIDs(),
@@ -79,10 +80,14 @@ func (p *ProviderInfo) attachModelState(s *provider.Provider, cfg *settings.Sett
 	q := *s
 	q.Models, q.Match, q.Delisted = nil, nil, nil
 	q.NoModels, q.BestInFamily, q.FreeOnly = false, false, false
-	for _, m := range q.ExposedOf(available) {
+	listed := list.Exposed
+	if p.Mode != "listed" {
+		listed = q.ExposedOf(available)
+	}
+	for _, m := range listed {
 		st.listed = append(st.listed, m.ID)
 	}
-	for _, m := range q.NewestInFamily(available) {
+	for _, m := range list.Newest {
 		st.best = append(st.best, m.ID)
 	}
 	for _, m := range q.FreeOf(cfg, available) {

@@ -71,14 +71,13 @@ func providerMode(p *provider.Provider) string {
 	}
 }
 
-func (p *ProviderInfo) readModels(source *provider.Provider, cfg *settings.Settings) {
-	available := source.Available()
-	p.readModelCatalog(source, cfg, available)
-	p.attachModelState(source, cfg, available)
-	p.media = readProviderMedia(source, available)
+func (p *ProviderInfo) readModels(source *provider.Provider, cfg *settings.Settings, list provider.Listing) {
+	p.readModelCatalog(source, cfg, list)
+	p.media = readProviderMedia(source, list.Available)
 }
 
-func (p *ProviderInfo) readModelCatalog(source *provider.Provider, cfg *settings.Settings, available []catalog.Model) {
+func (p *ProviderInfo) readModelCatalog(source *provider.Provider, cfg *settings.Settings, list provider.Listing) {
+	available := list.Available
 	p.catalogNames = nil
 	p.picks, p.patterns = source.PicksOf(available), slices.Clone(source.Match)
 	p.Mode, p.listsOff = providerMode(source), source.ListsOff()
@@ -183,9 +182,8 @@ func (p *ProviderInfo) readModelCatalog(source *provider.Provider, cfg *settings
 		listed[m.ID] = len(p.AllModels)
 		p.AllModels = append(p.AllModels, item(m))
 	}
-	exposed := source.ExposedOf(available)
-	p.Models = make([]widgets.Item, 0, len(exposed))
-	for _, m := range exposed {
+	p.Models = make([]widgets.Item, 0, len(list.Exposed))
+	for _, m := range list.Exposed {
 		index, ok := listed[m.ID]
 		if !ok {
 			index = len(p.AllModels)
@@ -195,6 +193,7 @@ func (p *ProviderInfo) readModelCatalog(source *provider.Provider, cfg *settings
 		p.Models = append(p.Models, p.AllModels[index])
 		p.Allowed[m.ID] = true
 	}
+	p.attachModelState(source, cfg, list)
 }
 
 // A refresh can change a filtered selection even when the saved IDs did
@@ -222,7 +221,7 @@ func (p ProviderInfo) currentModels(ctx context.Context) (*provider.Provider, er
 		return nil, err
 	}
 	fresh := ProviderInfo{ID: current.ID}
-	fresh.readModels(current, &cfg)
+	fresh.readModels(current, &cfg, current.Listing())
 	if !p.sameModelState(fresh) {
 		return nil, core.ErrChanged
 	}

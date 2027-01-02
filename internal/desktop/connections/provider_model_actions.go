@@ -44,7 +44,7 @@ func (e modelEditor) batchMenu(menu *ui.Menu, shown []widgets.Item) {
 		e.batchEdit()
 	}
 	if e.draft.hasSelection() && menu.Item(i18n.T("清空全部自选")).Disabled(e.busy).Chosen() {
-		e.confirmClearPicks()
+		e.clearPicks()
 	}
 	if e.form == nil {
 		menu.Separator()
@@ -67,32 +67,15 @@ func (e modelEditor) batchMenu(menu *ui.Menu, shown []widgets.Item) {
 	}
 }
 
-// A whole-selection clear includes rules and waiting picks. Save all
-// three together as a separate, explicitly restorable selection.
-func (e modelEditor) confirmClearPicks() {
-	draft, rev := e.draft, e.draft.revision
-	sel := draft.selection
-	s := &core.Sheet{Title: "清空全部自选", Back: true, Transient: true, Submit: "确认清空"}
-	s.Body = func(c *ui.Context) {
-		widgets.KeyValue(c, "模型 ID", fmt.Sprint(len(sel.Picks)))
-		widgets.KeyValue(c, "自动匹配条件", fmt.Sprint(len(sel.Rules)))
-		widgets.KeyValue(c, "暂时下架", fmt.Sprint(len(sel.Away)))
-		widgets.Paragraph(c, "保存后切换到「仅看用量」，筛选外的模型也会停用。单模型设置保留，可从「切换到上次自选」恢复原自选、规则和下架记录。")
+// Clear only the draft. The previous picks, rules and waiting models
+// remain restorable. Saving a switch to usage-only has its own confirmation.
+func (e modelEditor) clearPicks() {
+	if strings.TrimSpace(e.input) != "" {
+		e.parkedInput, e.input = e.input, ""
 	}
-	s.SubmitLocal = func() {
-		if e.draft != draft || draft.revision != rev {
-			s.Issue = core.ErrChanged.Error()
-			return
-		}
-		if strings.TrimSpace(e.input) != "" {
-			e.parkedInput, e.input = e.input, ""
-		}
-		draft.trackPicks(nil)
-		draft.selection = draft.fromOffer(false)
-		draft.selected()
-		e.Host.PromptSheet(e.form)
-	}
-	e.Host.PromptSheet(s)
+	e.draft.trackPicks(nil)
+	e.draft.selection = e.draft.fromOffer(false)
+	e.draft.selected()
 }
 
 // Keep explicit IDs separate from rules. In particular a comma in a
@@ -156,10 +139,10 @@ func (e modelEditor) batchEdit() {
 		}
 		if s.Dirty() {
 			if len(next.selection.Picks)+len(next.selection.Rules) == 0 && draft.hasSelection() {
-				e.confirmClearPicks()
-				return
+				e.clearPicks()
+			} else {
+				e.draft = next
 			}
-			e.draft = next
 		}
 		e.Host.PromptSheet(e.form)
 	}

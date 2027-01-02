@@ -6,11 +6,9 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"time"
 	"unicode"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
@@ -23,7 +21,7 @@ import (
 type connectionModelPreview struct {
 	ids    []string
 	query  string
-	models []catalog.Model
+	plan   *modelPublication
 	target endpointDigest
 	carry  bool
 }
@@ -46,7 +44,7 @@ func (s *connectionModelPreview) row(c *ui.Context, d *Manager, form *core.Sheet
 		widgets.Flex(providerInput(c, "搜索模型", "搜索模型", &s.query))
 		widgets.IconButton(c, "close", "关闭预览", false, func() { *s = connectionModelPreview{} })
 	})
-	if len(s.models) > 0 {
+	if s.plan != nil {
 		const label = "保存连接后带回模型草稿"
 		widgets.Checked(c, label, &s.carry).Label(i18n.T(label))
 		if s.carry {
@@ -172,9 +170,7 @@ func (s *connectionModelPreview) review(v *providerEditor) (*core.Sheet, error) 
 					}
 				}
 			}
-			ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-			defer cancel()
-			ms, err := discoverModels(ctx, &p)
+			plan, err := discoverModels(ctx, &p, false)
 			if ctx.Err() != nil {
 				return "", ctx.Err()
 			}
@@ -182,7 +178,7 @@ func (s *connectionModelPreview) review(v *providerEditor) (*core.Sheet, error) 
 				return "", errors.New("未能预览模型，请检查连接地址、密钥和请求头")
 			}
 			var ids []string
-			for _, m := range ms {
+			for _, m := range plan.list {
 				// A gateway can echo a credential in an error or a fabricated ID.
 				if m.ID != "" && !v.iconSecret(m.ID) && !strings.ContainsFunc(m.ID, unicode.IsControl) {
 					ids = append(ids, m.ID)
@@ -194,8 +190,8 @@ func (s *connectionModelPreview) review(v *providerEditor) (*core.Sheet, error) 
 			result = connectionModelPreview{ids: ids, target: target}
 			// Ignore the complete list for handoff if the response contained
 			// a credential echo. Omitting just one row can look like a delisting.
-			if len(ms) == len(ids) {
-				result.models = ms
+			if len(plan.list) == len(ids) {
+				result.plan = plan
 			}
 			return "", nil
 		},
@@ -226,7 +222,7 @@ func (s *connectionModelPreview) bind(d *Manager, form *core.Sheet, v *providerE
 		if err := v.applyForm(&proposed, false); err != nil {
 			return "", err
 		}
-		if modelTargetDigest(&proposed) != s.target || len(s.models) == 0 {
+		if modelTargetDigest(&proposed) != s.target || s.plan == nil {
 			return "", errors.New("连接已改变，请重新预览模型列表")
 		}
 		if pending && (initial.base.modelState == nil || initial.base.modelState.target != s.target) {
@@ -276,5 +272,5 @@ func (s connectionModelPreview) prepareDraft(ctx context.Context, id string, ini
 	if modelTargetDigest(p) != s.target {
 		return nil, core.ErrChanged
 	}
-	return draft.previewModels(ctx, *p, s.models, false)
+	return draft.previewModels(ctx, *p, s.plan, false)
 }

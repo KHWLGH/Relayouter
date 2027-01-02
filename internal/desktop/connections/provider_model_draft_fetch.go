@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"time"
 
@@ -61,48 +60,6 @@ func (p ProviderInfo) refreshModels(ctx context.Context) (string, error) {
 	return note, nil
 }
 
-// ListAll, unlike Fetch/RefetchTaking, does not publish the fetched list,
-// change the provider's picks or notify agents. Don't apply partial results
-// when a key's list fails.
-func discoverModels(ctx context.Context, p *provider.Provider) ([]catalog.Model, error) {
-	if p.ListsOff() {
-		return nil, provider.ErrListOff
-	}
-	if p.Account != nil || p.IsPlugin() || p.DecideOnly() {
-		return nil, core.ErrChanged
-	}
-	// fetchOne can learn /v1 from the reply and persist a corrected URL
-	// under the provider ID. Never let discovery name an existing entry.
-	query := *p
-	query.ID = ""
-	p = &query
-	keys := p.KeysOn()
-	if len(keys) < 2 {
-		return p.ListAll(ctx)
-	}
-	var all []catalog.Model
-	members := map[string][]string{}
-	for _, k := range keys {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		q := p.WithKey(k)
-		ms, err := q.ListAll(ctx)
-		if err != nil {
-			return nil, err
-		}
-		for _, m := range ms {
-			members[m.ID] = append(members[m.ID], provider.KeyID(k.Key))
-		}
-		all = append(all, ms...)
-	}
-	all = catalog.Unique(all)
-	for i := range all {
-		all[i].Keys = distinctRefs(members[all[i].ID])
-	}
-	return all, nil
-}
-
 func (d *providerModelDraft) preview(ctx context.Context, newProvider *provider.Provider) (*providerModelDraft, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -117,44 +74,29 @@ func (d *providerModelDraft) preview(ctx context.Context, newProvider *provider.
 	} else {
 		p = *newProvider
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	if len(p.KeysOn()) > 1 && p.ListAsks() && !p.ListsOff() && p.Account == nil && !p.IsPlugin() && !p.DecideOnly() {
-		plan, err := fetchPartitions(ctx, &p, newProvider == nil)
-		if err != nil {
-			return nil, err
-		}
-		if plan != nil {
-			next, err := d.previewModels(ctx, p, plan.list, newProvider != nil)
-			if err != nil {
-				return nil, err
-			}
-			next.partitions = plan
-			return next, nil
-		}
-	}
-	ms, err := discoverModels(ctx, &p)
+	plan, err := discoverModels(ctx, &p, newProvider == nil)
 	if err != nil {
 		return nil, err
 	}
-	return d.previewModels(ctx, p, ms, newProvider != nil)
+	return d.previewModels(ctx, p, plan, newProvider != nil)
 }
 
 // The connection editor may already have fetched this exact target.
 // Importing the results uses the same draft comparison as Fetch models.
-func (d *providerModelDraft) previewModels(ctx context.Context, p provider.Provider, ms []catalog.Model, adding bool) (*providerModelDraft, error) {
+func (d *providerModelDraft) previewModels(ctx context.Context, p provider.Provider, plan *modelPublication, adding bool) (*providerModelDraft, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if !adding && (d.base.ID != p.ID || d.base.modelState == nil || d.base.modelState.target != modelTargetDigest(&p)) {
 		return nil, core.ErrChanged
 	}
+	ms := plan.list
 	if len(ms) == 0 {
 		return nil, errors.New("供应商返回了空列表，保留原有模型")
 	}
 	next := d.clone()
 	next.fetched = ms
-	next.partitions = nil
+	next.partitions = plan
 	if adding {
 		next.newTarget = modelTargetDigest(&p)
 	}
@@ -175,8 +117,9 @@ func (d *providerModelDraft) previewModels(ctx context.Context, p provider.Provi
 		p.ID = ""
 	}
 	next.view.ID = p.ID
-	next.view.readModelCatalog(&p, &cfg, avail)
-	next.view.attachModelState(&p, &cfg, avail)
+	next.view.readModelCatalog(&p, &cfg, provider.Listing{
+		Available: avail, Exposed: p.ExposedOf(avail), Newest: p.NewestInFamily(avail),
+	})
 	next.view.media = d.view.media.refreshed(&p, ms)
 	next.view.ID = targetID
 	checked := p.NoAPIListed()
@@ -280,33 +223,20 @@ func sameSavedSelection(a, b *provider.Provider) bool {
 }
 
 func (d *providerModelDraft) commit(ctx context.Context, p *provider.Provider) error {
-	if err := d.checkPreferenceTargets(p); err != nil {
-		return err
-	}
-	plan, err := d.publication(ctx, p)
-	if err != nil {
-		return err
-	}
-	if d.fetched != nil {
-		// A key, a rule or picks may have changed while rechecking.
-		if plan != nil {
-			plan.before, err = liveBytes(p.ID)
-			if err != nil {
-				return err
-			}
-		}
-		p, err = d.base.currentModels(ctx)
+	// currentModels already checked the local selection and target. Publish
+	// exactly what the user saw without asking the vendor a second time.
+	plan := d.partitions
+	if plan != nil && !plan.builtin {
+		reviewed := *plan
+		raw, err := liveBytes(p.ID)
 		if err != nil {
 			return err
 		}
-		if st := d.base.modelState; st != nil {
-			if stamp, _ := p.Listed(); !stamp.Equal(st.listedAt) {
-				return core.ErrChanged
-			}
+		if stamp, _ := p.Listed(); !stamp.Equal(d.base.modelState.listedAt) {
+			return core.ErrChanged
 		}
-	}
-	if err := ctx.Err(); err != nil {
-		return err
+		reviewed.before = raw
+		plan = &reviewed
 	}
 	before, next := *p, *p
 	keys := plan.mergeKeyModels(&next)
@@ -382,21 +312,8 @@ func (d *providerModelDraft) afterAdd(ctx context.Context, id string, submitted 
 	if err != nil {
 		return err
 	}
-	if p.ID != id || p.Hidden || p.Forgot || p.Account != nil || submitted == nil ||
-		p.Preset != submitted.Preset || p.Key != submitted.Key || !slices.Equal(p.Keys, submitted.Keys) ||
-		!sameSavedSelection(p, submitted) || !sameAddedTarget(p, submitted) || !maps.Equal(p.Contexts, submitted.Contexts) {
+	if !sameAddedTarget(id, p, submitted) {
 		return core.ErrChanged
-	}
-	// Publish only the key/endpoint partitions reviewed on the Add form.
-	// The ordinary unpreviewed path still asks new keys after registration.
-	plan := d.partitions
-	if d.fetched != nil && plan == nil {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if plan, err = d.publication(ctx, p); err != nil {
-			return err
-		}
 	}
 	patch, err := d.preferencePatch(ctx, p)
 	if err != nil {
@@ -407,7 +324,7 @@ func (d *providerModelDraft) afterAdd(ctx context.Context, id string, submitted 
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			return plan.publish(p.ID, func() error { return nil })
+			return d.partitions.publish(p.ID, func() error { return nil })
 		})
 	})
 }

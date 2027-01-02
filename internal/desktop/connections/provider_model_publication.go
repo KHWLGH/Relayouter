@@ -27,33 +27,46 @@ type modelPublication struct {
 	list         []catalog.Model
 	sides        map[string][]catalog.Model
 	keys, unread int
+	builtin      bool
 	before       []byte // expected live catalog, nil for an unallocated ID
 }
 
-func sameReviewedModels(a, b []catalog.Model) bool {
-	if len(a) != len(b) {
-		return false
+// Collect one preview for both the connection editor and the model panel.
+// ListAll needs no staging for a single endpoint. For multiple keys or
+// endpoints use Magpie's own list merging and keep the reviewed partitions.
+func discoverModels(ctx context.Context, p *provider.Provider, existing bool) (*modelPublication, error) {
+	if p.ListsOff() {
+		return nil, provider.ErrListOff
 	}
-	// Match every persisted capability, including pricing, image input,
-	// context and reasoning, but ignore the order of models and keys.
-	items := make(map[string][]byte, len(a))
-	for pass, ms := range [][]catalog.Model{a, b} {
-		for _, m := range ms {
-			m.Keys = slices.Sorted(slices.Values(m.Keys))
-			raw, err := json.Marshal(m)
-			if err != nil {
-				return false
+	if p.Account != nil || p.IsPlugin() || p.DecideOnly() {
+		return nil, core.ErrChanged
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	plan := &modelPublication{base: strings.TrimSpace(p.ModelsURL), builtin: !p.ListAsks()}
+	if plan.base == "" {
+		for _, api := range p.Speaks() {
+			base := p.Base(api)
+			if plan.base != "" && base != plan.base {
+				plan.base = ""
+				break
 			}
-			if pass == 0 {
-				items[m.ID] = raw
-			} else if !bytes.Equal(items[m.ID], raw) {
-				return false
-			} else {
-				delete(items, m.ID)
-			}
+			plan.base = base
 		}
 	}
-	return len(items) == 0
+	if !plan.builtin && (plan.base == "" || p.Preset != "" || p.Decides() || p.IsRemoteMagpie() || len(p.KeysOn()) > 1) {
+		return fetchPartitions(ctx, p, existing)
+	}
+	// A preview must never let fetchOne persist a corrected URL under
+	// the proposed ID of a new or edited connection.
+	query := *p
+	query.ID = ""
+	list, err := query.ListAll(ctx)
+	if err != nil {
+		return nil, err
+	}
+	plan.list = list
+	return plan, ctx.Err()
 }
 
 // Let Magpie build the per-key and per-endpoint partitions under a unique
@@ -71,9 +84,8 @@ func fetchPartitions(ctx context.Context, p *provider.Provider, existing bool) (
 			filememo.Look(tmp)
 		}
 	}()
-	keys := p.KeysOn()
 	var previous []catalog.Model
-	if existing && len(keys) > 1 {
+	if existing {
 		if _, listed := p.Listed(); listed {
 			raw, err := liveBytes(p.ID)
 			if err != nil {
@@ -104,61 +116,9 @@ func fetchPartitions(ctx context.Context, p *provider.Provider, existing bool) (
 	}
 	sides, all, ok := catalog.LiveSplit(isolated.ID)
 	if !ok {
-		// Presets with a built-in catalog do not have a cache to publish.
-		if !isolated.ListAsks() {
-			return nil, nil
-		}
 		return nil, core.ErrChanged
 	}
 	return &modelPublication{base: catalog.LiveBase(isolated.ID), list: all, sides: sides, unread: read.Unread, keys: read.Keys}, nil
-}
-
-// RefetchTaking on the real ID mutates saved picks and key memberships
-// before its caller can compare the vendor response with the preview.
-// Recheck ordinary lists without saving. For multiple bases or keys let
-// Magpie build the endpoint partitions under a private, temporary ID.
-func (d *providerModelDraft) publication(ctx context.Context, p *provider.Provider) (*modelPublication, error) {
-	if d.fetched == nil {
-		return nil, nil
-	}
-	plan := &modelPublication{base: strings.TrimSpace(p.ModelsURL), list: d.fetched}
-	if plan.base == "" {
-		for _, api := range p.Speaks() {
-			base := p.Base(api)
-			if plan.base != "" && base != plan.base {
-				plan.base = ""
-				break
-			}
-			plan.base = base
-		}
-	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	simple := plan.base != "" && p.Preset == "" && !p.Decides() && !p.IsRemoteMagpie() && len(p.KeysOn()) <= 1
-	if simple {
-		if len(p.Delisted)+len(d.selection.Away) == 0 && !slices.ContainsFunc(p.Models, func(id string) bool { return slices.Contains(d.missing, id) }) {
-			return plan, nil
-		}
-		ms, err := discoverModels(ctx, p)
-		if err != nil {
-			return nil, err
-		}
-		plan.list = ms
-	} else {
-		var err error
-		plan, err = fetchPartitions(ctx, p, d.newTarget == (endpointDigest{}))
-		if err != nil || plan == nil {
-			return nil, err
-		}
-	}
-	partsMatch := plan.unread == 0
-	if prev := d.partitions; prev != nil {
-		partsMatch = plan.unread == prev.unread && plan.keys == prev.keys && plan.base == prev.base && maps.EqualFunc(plan.sides, prev.sides, sameReviewedModels)
-	}
-	if !partsMatch || !sameReviewedModels(plan.list, d.fetched) {
-		return nil, errors.New(i18n.T("供应商列表已更新，与预览不一致，请重新检查选择"))
-	}
-	return plan, ctx.Err()
 }
 
 func liveBytes(id string) ([]byte, error) {
@@ -178,7 +138,7 @@ func liveBytes(id string) ([]byte, error) {
 // The engine reads the live list to stamp PickedFrom. Undo the publication
 // if that write fails, but never roll a subsequent fetch back over itself.
 func (plan *modelPublication) publish(id string, save func() error) error {
-	if plan == nil {
+	if plan == nil || plan.builtin {
 		return save()
 	}
 	path := catalog.LivePath(id)
@@ -308,7 +268,7 @@ func (p ProviderInfo) forgetFetched(ctx context.Context) error {
 // Explicit "all", custom additions and unticked models stay intact. A
 // zero-length restriction would grant all models, so never write one.
 func (plan *modelPublication) mergeKeyModels(p *provider.Provider) bool {
-	if plan == nil || len(p.KeysOn()) < 2 {
+	if plan == nil || plan.builtin || len(p.KeysOn()) < 2 {
 		return false
 	}
 	marks := func(list []catalog.Model) map[string]map[string]bool {

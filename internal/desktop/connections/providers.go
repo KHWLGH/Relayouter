@@ -104,7 +104,7 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 			info.KeyBalanceAuth = provider.TakesKeyBalanceAuth(p)
 			info.keyLimits, info.budgetCount = p.KeySpendCaps, len(p.BudgetsOn())
 		}
-		info.readModels(&p, cfg)
+		info.readModels(&p, cfg, provider.KeptListing(p))
 		info.globalHidden, info.keptBy = hidden, kept
 		info.hiddenBy = visibility.hiddenBy(info)
 		status := "可用"

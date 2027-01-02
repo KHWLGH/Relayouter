@@ -3,11 +3,7 @@ package connections
 import (
 	"bytes"
 	"errors"
-	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"slices"
-	"sync/atomic"
 	"testing"
 
 	"github.com/yetone/magpie/internal/catalog"
@@ -71,22 +67,8 @@ func TestProviderDraftRefreshRejectedBeforeWrite(t *testing.T) {
 	read, set := seedDraftList(t, []string{"a", "b"}, []string{"keep-*"}, "a", "b", "c")
 	p := read()
 	before, _ := liveBytes(p.ID)
-	set("a", "c")
-	d, err := newProviderModelDraft(p).preview(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	set("b", "c", "unexpected")
-	if err = d.save(t.Context()); err == nil {
-		t.Fatal("accepted changed response")
-	}
-	after, _ := liveBytes(p.ID)
-	got := read()
-	if !bytes.Equal(before, after) || !slices.Equal(got.picks, p.picks) || len(got.away) != 0 || !slices.Equal(got.patterns, p.patterns) {
-		t.Fatal("rejected refresh changed provider")
-	}
 	set("a", "b", "c", "extra")
-	d, err = newProviderModelDraft(p).preview(t.Context(), nil)
+	d, err := newProviderModelDraft(p).preview(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +82,7 @@ func TestProviderDraftRefreshRejectedBeforeWrite(t *testing.T) {
 	if err := d.save(t.Context()); !errors.Is(err, core.ErrChanged) {
 		t.Fatal(err)
 	}
-	after, _ = liveBytes(p.ID)
+	after, _ := liveBytes(p.ID)
 	if !bytes.Equal(before, after) || read().contexts["a"] != 0 || provider.ModelNote(p.ID, "a") != "external" || d.view.preferences["a"].after.note != "draft" {
 		t.Fatal("stale form wrote catalog or lost changes")
 	}
@@ -166,52 +148,6 @@ func TestProviderDraftForgetOnlyCatalog(t *testing.T) {
 	got := read()
 	if !slices.Equal(p.picks, got.picks) || !slices.Equal(p.patterns, got.patterns) || provider.ModelNote(p.ID, "a") != "keep" {
 		t.Fatal(got.picks, got.patterns)
-	}
-}
-
-func TestProviderDraftKeyPartitions(t *testing.T) {
-	var swap atomic.Bool
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		one := r.Header.Get("Authorization") == "Bearer synthetic-provider-1234"
-		id := "a"
-		if one == swap.Load() {
-			id = "b"
-		}
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"data":[{"id":%q},{"id":"both"}]}`, id)
-	}))
-	defer server.Close()
-	read := modelFixture(t, server.URL, []string{"a"}, nil)
-	p, err := provider.Find(read().ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p.Keys = []provider.KeyAccount{{Key: "synthetic-second"}}
-	if err := provider.Save(*p); err != nil {
-		t.Fatal(err)
-	}
-	d, err := newProviderModelDraft(read()).preview(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	swap.Store(true)
-	if err = d.save(t.Context()); err == nil {
-		t.Fatal("accepted a change in key membership")
-	}
-	if _, _, ok := catalog.Live(p.ID); ok {
-		t.Fatal("published rejected list")
-	}
-	swap.Store(false)
-	commitDraft(t, d)
-	got, err := provider.Find(p.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for key, id := range map[string]string{p.Key: "a", p.Keys[0].Key: "b"} {
-		k := provider.KeyID(key)
-		if own := got.AccountModels[k]; len(own) != 2 || !slices.Contains(own, id) || !slices.Contains(own, "both") {
-			t.Fatal("key lost model partition", own)
-		}
 	}
 }
 

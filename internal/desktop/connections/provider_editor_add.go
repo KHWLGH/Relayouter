@@ -38,6 +38,9 @@ func (v *providerEditor) addProvider(ctx context.Context) (string, string, error
 	// Add may have chosen a free ID. From this point a retry would create
 	// a second provider, so report any incomplete work on the saved one.
 	note := addedProviderNotice(ctx, id, &p, draft.fetched != nil)
+	if !draft.dirty() {
+		return id, note, nil
+	}
 	if err := draft.afterAdd(ctx, id, &p); err != nil {
 		if len(draft.view.preferences) != 0 || draft.view.media.hasKindEdits() {
 			note += i18n.T("，模型设置未完全同步，请打开已添加的供应商核对")
@@ -107,9 +110,7 @@ func addedProviderNotice(ctx context.Context, id string, submitted *provider.Pro
 		return added
 	}
 	p, err := provider.Find(id)
-	if err != nil || p.ID != id || p.Hidden || p.Forgot || p.Account != nil ||
-		p.Preset != submitted.Preset || p.Key != submitted.Key || !slices.Equal(p.Keys, submitted.Keys) ||
-		!slices.Equal(p.Models, submitted.Models) || !sameAddedTarget(p, submitted) {
+	if err != nil || !sameAddedTarget(id, p, submitted) {
 		return added + "，配置已变化，请检查自选和密钥模型"
 	}
 	note := added
@@ -142,7 +143,12 @@ func addedProviderNotice(ctx context.Context, id string, submitted *provider.Pro
 
 // Magpie normalizes API paths, derives related endpoints and removes
 // duplicate alternates at Save. Only contact origins the form supplied.
-func sameAddedTarget(live, submitted *provider.Provider) bool {
+func sameAddedTarget(id string, live, submitted *provider.Provider) bool {
+	if submitted == nil || live.ID != id || live.Hidden || live.Forgot || live.Account != nil ||
+		live.Preset != submitted.Preset || live.Key != submitted.Key || !slices.Equal(live.Keys, submitted.Keys) ||
+		!sameSavedSelection(live, submitted) || !maps.Equal(live.Contexts, submitted.Contexts) {
+		return false
+	}
 	if live.Proxy != submitted.Proxy || live.ModelsURL != submitted.ModelsURL || live.ListOff != submitted.ListOff ||
 		!maps.Equal(live.Headers, submitted.Headers) || len(live.AccountProxies) != 0 || len(live.Resolve) != 0 {
 		return false

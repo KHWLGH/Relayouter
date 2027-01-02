@@ -49,11 +49,11 @@ func (d *providerModelDraft) checkPreferenceTargets(p *provider.Provider) error 
 type modelPreferencePatch map[string]preferenceChange
 
 func (d *providerModelDraft) preferencePatch(ctx context.Context, p *provider.Provider) (modelPreferencePatch, error) {
-	if len(d.view.preferences) == 0 && !d.view.media.hasKindEdits() {
-		return nil, nil
-	}
 	if err := d.checkPreferenceTargets(p); err != nil {
 		return nil, err
+	}
+	if len(d.view.preferences) == 0 && !d.view.media.hasKindEdits() {
+		return nil, nil
 	}
 	cfg, err := settings.RefChecked()
 	if err != nil {

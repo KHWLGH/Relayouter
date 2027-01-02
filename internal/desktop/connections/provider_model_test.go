@@ -112,10 +112,10 @@ func previewAndCommitModels(t *testing.T, d *Manager, p ProviderInfo) {
 	edit := modelEditFixture(d, p)
 	edit.fetch()
 	s := d.Host.(*providerEditorHost).sheet
-	if s.SubmitLocal == nil || s.Submit != "应用到草稿" {
-		t.Fatal("missing preview")
+	if s.Opened == nil {
+		t.Fatal("ordinary fetch required an extra confirmation")
 	}
-	s.SubmitLocal()
+	s.Opened()
 	if err := edit.draft.save(t.Context()); err != nil {
 		t.Fatal(err)
 	}

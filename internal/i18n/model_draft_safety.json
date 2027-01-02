@@ -1,7 +1,6 @@
 {
   "取消本组": ["Deselect group","取消本組","グループを解除","Gruppe abwählen","그룹 선택 해제"],
   "清空全部自选": ["Clear all picks","清空全部自選","選択をすべてクリア","Gesamte Auswahl löschen","모든 선택 지우기"],
-  "保存后切换到「仅看用量」，筛选外的模型也会停用。单模型设置保留，可从「切换到上次自选」恢复原自选、规则和下架记录。": ["Saving switches to Usage only and disables models outside the filter too. Per-model settings are kept. Restore previous picks brings back your selection, rules and delisted models.","儲存後切換到「僅看用量」，篩選外的模型也會停用。單模型設定會保留，可從「切換到上次自選」還原自選、規則和下架記錄。","保存すると「使用量のみ」に切り替わり、絞り込み対象外のモデルも無効になります。モデルごとの設定は保持されます。前の選択に切り替えると、選択、ルール、掲載終了の記録を復元できます。","Beim Speichern wird auf „Nur Verbrauch“ umgestellt. Das deaktiviert auch Modelle außerhalb des Filters. Die Modelleinstellungen bleiben erhalten. Mit „Vorherige Auswahl laden“ können Sie die Auswahl, die Regeln und die entfernten Modelle wiederherstellen.","저장하면 사용량만 보기로 전환되며 필터 밖의 모델도 비활성화됩니다. 모델별 설정은 유지됩니다. 이전 선택으로 전환하면 선택 항목, 규칙, 목록에서 제외된 모델을 복구할 수 있습니다."],
   "取消选择当前结果": ["Deselect results","取消選取目前結果","検索結果の選択を解除","Treffer abwählen","현재 결과 선택 해제"],
   "，已自动分配 ID %s": [", assigned ID %s","，已自動指派 ID %s","。ID %s が割り当てられました",", zugewiesene ID %s",", 할당된 ID %s"],
   "模型 %s 仍未上架，请重新拉取或移除下架记录后再添加": ["Model %s is still delisted. Fetch again or remove the delisting record before adding it.","模型 %s 仍未上架，請重新擷取或移除下架記錄後再新增","モデル %s はまだリストにありません。再取得するか、掲載終了の記録を削除してから追加してください。","Modell %s fehlt noch. Liste erneut abrufen oder den Eintrag für das entfernte Modell vor dem Hinzufügen löschen.","모델 %s이(가) 아직 목록에 없습니다. 다시 불러오거나 목록에서 제외된 기록을 지운 후 추가하세요."],

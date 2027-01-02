@@ -95,11 +95,7 @@ func TestProviderDraftClearAllAndRestore(t *testing.T) {
 	}, 600, 560)
 	clickModelControl(t, tt, "模型批量操作")
 	clickModelControl(t, tt, "清空全部自选")
-	if h.sheet == nil || h.sheet.SubmitLocal == nil || h.sheet.Submit != "确认清空" || e.draft.dirty() {
-		t.Fatal("clear was not confirmed")
-	}
-	h.sheet.SubmitLocal()
-	if e.draft.hasSelection() || e.draft.view.Mode != "none" || !read().Allowed["a"] {
+	if h.sheet != nil || e.draft.hasSelection() || e.draft.view.Mode != "none" || !read().Allowed["a"] {
 		t.Fatal("clear incomplete or saved outside draft")
 	}
 	commitDraft(t, e.draft)
@@ -196,8 +192,9 @@ func TestProviderDraftTypedIDSurvivesTransientListing(t *testing.T) {
 
 func TestProviderDraftReviewedKeyLists(t *testing.T) {
 	testenv.IsolateAccounts(t)
-	var round atomic.Int32
+	var round, calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
 		id := "first"
 		if r.Header.Get("Authorization") == "Bearer second-key" {
 			id = "second"
@@ -260,12 +257,13 @@ func TestProviderDraftReviewedKeyLists(t *testing.T) {
 	if read().Allowed["new-first"] {
 		t.Fatal("preview mutated live catalog")
 	}
+	// A recovered key must not silently change the reviewed list during Save.
 	round.Store(0)
-	if err = d.save(t.Context()); err == nil || read().Allowed["new-first"] {
-		t.Fatal("different recheck accepted")
-	}
-	round.Store(1)
+	before := calls.Load()
 	commitDraft(t, d)
+	if calls.Load() != before {
+		t.Fatal("save fetched the key lists again")
+	}
 	if got = read(); !got.Allowed["new-first"] || !got.Allowed["second"] || got.Allowed["first"] {
 		t.Fatal(got.Models)
 	}

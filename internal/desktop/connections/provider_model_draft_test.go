@@ -224,12 +224,25 @@ func TestProviderDraftNewProviderPreview(t *testing.T) {
 	if err := d.applyNew(&p); err != nil {
 		t.Fatal(err)
 	}
-	id, err := provider.Add(p)
-	if err != nil {
+	// Another connection took the proposed ID after the preview. It must
+	// not receive the preview, and Add should allocate a fresh ID.
+	other = p
+	other.Key = "different"
+	if err := provider.Save(other); err != nil {
 		t.Fatal(err)
+	}
+	if err := d.afterAdd(t.Context(), p.ID, &p); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("accepted a different connection", err)
+	}
+	id, err := provider.Add(p)
+	if err != nil || id == p.ID {
+		t.Fatal("failed to allocate a new provider ID", err)
 	}
 	if err := d.afterAdd(t.Context(), id, &p); err != nil {
 		t.Fatal(err)
+	}
+	if _, _, ok := catalog.Live(p.ID); ok {
+		t.Fatal("preview was published under the proposed ID")
 	}
 	live, err := provider.Find(id)
 	if err != nil || !slices.Equal(live.Models, []string{"b"}) || len(live.Available()) != 2 {
@@ -320,79 +333,6 @@ func TestProviderDraftJoinExplicitOnly(t *testing.T) {
 	got := settings.Load().PickedModels["sample"]
 	if !slices.Equal(got, []string{"keep", d.view.ID + "/new-manual"}) {
 		t.Fatal("did not join only explicit picks", got)
-	}
-}
-
-func TestProviderDraftConflictDuringRefresh(t *testing.T) {
-	for _, concurrent := range []bool{false, true} {
-		t.Run(fmt.Sprintf("other-edit-%v", concurrent), func(t *testing.T) {
-			var calls atomic.Int32
-			const id = "synthetic-models"
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path != "/v1/models" {
-					http.NotFound(w, r)
-					return
-				}
-				w.Header().Set("Content-Type", "application/json")
-				if calls.Add(1) > 1 {
-					if !concurrent {
-						fmt.Fprint(w, `{"data":[{"id":"different"}]}`)
-						return
-					}
-					q, err := provider.Find(id)
-					if err != nil {
-						t.Error(err)
-						http.Error(w, "read failed", 500)
-						return
-					}
-					q.Models = append(slices.Clone(q.Models), "external")
-					if err := provider.SavePicks(*q); err != nil {
-						t.Error(err)
-					}
-				}
-				fmt.Fprint(w, `{"data":[{"id":"other"}]}`)
-			}))
-			t.Cleanup(server.Close)
-			read := modelFixture(t, server.URL, []string{"old"}, []string{"never-*"})
-			if err := catalog.SaveLive(id, server.URL+"/v1", []catalog.Model{{ID: "old"}, {ID: "other"}}); err != nil {
-				t.Fatal(err)
-			}
-			d, err := newProviderModelDraft(read()).preview(t.Context(), nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := d.add([]string{"new-pending"}); err != nil {
-				t.Fatal(err)
-			}
-			if err := d.save(t.Context()); err == nil {
-				t.Fatal("accepted a different list or replaced another editor's change")
-			}
-			got := read()
-			if (!got.away["old"] && !slices.Contains(got.picks, "old")) || !slices.Equal(got.patterns, []string{"never-*"}) || slices.Contains(got.picks, "new-pending") || concurrent && !slices.Contains(got.picks, "external") {
-				t.Fatal("conflict discarded selections, recovery or rules", got.picks, got.patterns, got.away)
-			}
-		})
-	}
-}
-
-func TestProviderDraftNewProviderReusedID(t *testing.T) {
-	testenv.IsolateAccounts(t)
-	server, _ := testDraftServer(t, "a", "b")
-	p := provider.Provider{ID: "new-preview", Name: "New", Chat: server.URL + "/v1", Key: "only-a-test-key", NoBalanceProbe: true}
-	d, err := newProviderModelDraft(ProviderInfo{ID: p.ID}).preview(t.Context(), &p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	other := p
-	other.Key = "changed"
-	if err := provider.Save(other); err != nil {
-		t.Fatal(err)
-	}
-	if err := d.afterAdd(t.Context(), p.ID, &p); !errors.Is(err, core.ErrChanged) {
-		t.Fatal("accepted a provider with a different key", err)
-	}
-	if _, _, ok := catalog.Live(p.ID); ok {
-		t.Fatal("stale add form published models for a different key")
 	}
 }
 

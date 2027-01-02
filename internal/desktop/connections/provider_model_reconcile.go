@@ -84,7 +84,7 @@ func (d *providerModelDraft) reviewOptions(ctx context.Context) (*providerModelD
 		return nil, nil, err
 	}
 	fresh := ProviderInfo{ID: p.ID}
-	fresh.readModels(p, cfg)
+	fresh.readModels(p, cfg, p.Listing())
 	// Only relax comparisons of row labels and descriptions. A change to
 	// credentials, the catalog, visibility, mappings or picks still blocks.
 	base := d.base

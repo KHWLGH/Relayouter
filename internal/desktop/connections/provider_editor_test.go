@@ -313,10 +313,10 @@ func TestProviderEditorModelPreviewBeforeAdd(t *testing.T) {
 	form.Body = func(c *ui.Context) { d.newProviderModels(c, form, v) }
 	tt := modelSheetTester(form)
 	clickModelControl(t, tt, "拉取模型")
-	if host.sheet == nil || host.sheet.Title != "模型列表变更" || v.modelPanel.pending() {
-		t.Fatal("preview replaced form or applied before confirmation", form.Issue)
+	if host.sheet == nil || host.sheet.Opened == nil {
+		t.Fatal("fetch did not return to the draft", form.Issue)
 	}
-	host.sheet.SubmitLocal()
+	host.sheet.Opened()
 	if host.sheet != form || !v.modelPanel.pending() {
 		t.Fatal("preview lost parent draft")
 	}

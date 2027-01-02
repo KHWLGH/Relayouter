@@ -435,10 +435,12 @@ func (e modelEditor) fetch() {
 		if e.pending() {
 			return
 		}
-		e.Host.PromptSheet(&core.Sheet{Title: "重新拉取模型", Submit: "拉取", Body: func(c *ui.Context) {
-			widgets.RawKeyValue(c, i18n.T("供应商"), p.Name)
-			widgets.Paragraph(c, "此来源会直接刷新本机缓存。暂时下架的自选模型会保留恢复记录。")
-		}, Apply: p.refreshModels, Success: e.Tell})
+		var note string
+		e.Host.ChangeAfter("已更新可用模型", func() error {
+			var err error
+			note, err = p.refreshModels(e.Ctx)
+			return err
+		}, func() { e.Tell(note) })
 		return
 	}
 	var target *provider.Provider
@@ -476,7 +478,7 @@ func (e modelEditor) fetch() {
 					modelReviewList(c.Key(diff.name), diff.ids)
 				}
 			}
-			widgets.Paragraph(c, "保存时部分来源会再次核对列表。暂时下架的自选模型会保留恢复记录。")
+			widgets.Paragraph(c, "保存后使用这次拉取的列表。暂时下架的自选模型会保留恢复记录。")
 		}
 		s.SubmitLocal = func() {
 			if e.draft != draft || draft.revision != rev {
@@ -489,6 +491,12 @@ func (e modelEditor) fetch() {
 			e.open = true
 			*e.search, e.list.filter = "", ""
 			e.Host.PromptSheet(e.form)
+		}
+		// Prepare runs the fetch off-thread. Opened applies a routine result
+		// on the UI thread without a second click. Show the comparison when
+		// the list lost entries or an unavailable key used its old list.
+		if len(next.missing) == 0 && next.partitions.unread == 0 {
+			s.Opened = s.SubmitLocal
 		}
 		return s, nil
 	})
