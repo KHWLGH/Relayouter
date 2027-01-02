@@ -4,9 +4,13 @@
 
 Choose a language for each version below, or open **设置 → 关于与更新 → 版本历史** in Relayouter to read the same notes.
 
-> **开发版升级提示**　开发版已移除「作品」及相关 MCP 服务和同步功能。原有作品文件会留在本机。升级不会撤销在线分享，如需停止分享，请在升级前用旧版撤下链接。
+## [0.4.0] - 2027-01-03
+
+[简体中文](changelog/0.4.0/zh-CN.md) | [English](changelog/0.4.0/en-US.md)
+
+> **升级前请注意**　0.4.0 移除了「作品」。本机文件会保留，在线分享不会自动撤销。如需停止分享，请在升级前用旧版撤下链接。
 >
-> **Before upgrading to the development build**　Artifacts, its MCP server, and page sync have been removed. Existing files stay on your computer. Upgrading does not revoke published links. To stop sharing, revoke them in the previous version before upgrading.
+> **Before upgrading**　Version 0.4.0 removes Artifacts. Local files remain on your computer and published links stay active. To stop sharing, revoke the links in the previous version before upgrading.
 
 ## [0.3.0] - 2027-01-02
 

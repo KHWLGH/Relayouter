@@ -2,7 +2,7 @@
 
 # Relayouter 与 Magpie
 
-Relayouter 开发版内置 [Magpie v0.1.8292](https://github.com/yetone/magpie/releases/tag/v0.1.8292) 网关，可独立运行。以下对比两款应用在 Windows 上的功能和默认设置。
+Relayouter 0.4.0 内置 [Magpie v0.1.8292](https://github.com/yetone/magpie/releases/tag/v0.1.8292) 网关，可独立运行。以下对比两款应用在 Windows 上的功能和默认设置。
 
 ## 配置与数据
 
@@ -31,6 +31,7 @@ Relayouter 开发版内置 [Magpie v0.1.8292](https://github.com/yetone/magpie/r
 | [暂停转发](REFERENCE.md#网关与进程) | 暂停时断开已接入的客户端，恢复时重新接入 | 停止网关后，客户端仍指向本机网关。重新启动网关即可继续使用，也可以单独恢复某个客户端的原配置 |
 | 按会话查找请求 | 支持会话 ID 片段，忽略大小写 | 需要完整的会话 ID，区分大小写。也可以按正文[搜索本机会话](ACTIVITY.md#搜索和导出会话) |
 | [新请求的归档位置](REFERENCE.md#请求正文与脱敏) | 根据同步配置写入本机、S3 或 Azure Blob | 内置网关写入本机目录。S3 和 Azure Blob 可用于[备份同步](MAINTENANCE.md#同步多台电脑) |
+| [作品](MIGRATION.md#选择导入内容) | 支持管理、分享和同步作品 | 0.4.0 移除了「作品」及其 MCP 服务，导入和同步会跳过作品文件 |
 | [产品遥测](REFERENCE.md#联网与隐私) | 可在设置中关闭产品统计 | 发行版移除了产品统计上报、安装标识、合作推广请求和内置 OpenTelemetry 导出器 |
 
 ## 从 Magpie 迁移

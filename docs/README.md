@@ -1,6 +1,6 @@
 [Relayouter 项目首页](../README.md) · [English](README.en.md) · [更新日志](../CHANGELOG.md)
 
-# Relayouter 使用手册（开发版）
+# Relayouter 0.4.0 使用手册
 
 [快速上手](USAGE.md) · [从 Magpie 迁移](MIGRATION.md) · [统计直连用量](ACTIVITY.md#统计直连用量) · [在其他客户端继续会话](ACTIVITY.md#在其他客户端继续会话)
 

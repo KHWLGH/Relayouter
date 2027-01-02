@@ -2,7 +2,7 @@
 
 # Relayouter and Magpie
 
-The Relayouter development build runs independently with the gateway from [Magpie v0.1.8292](https://github.com/yetone/magpie/releases/tag/v0.1.8292). This comparison covers the features and defaults of both apps on Windows.
+Relayouter 0.4.0 runs independently with the gateway from [Magpie v0.1.8292](https://github.com/yetone/magpie/releases/tag/v0.1.8292). This comparison covers the features and defaults of both apps on Windows.
 
 ## Settings and data
 
@@ -31,6 +31,7 @@ During the initial import, Relayouter can show today’s request count while it 
 | [Pausing forwarding](REFERENCE.en.md#gateway-and-processes) | Disconnects clients on pause and reconnects them on resume | Clients keep the gateway address. Restart the gateway to resume or restore each client independently. |
 | Lookup by session ID | Accepts partial IDs, ignoring case | Requires a full, case-sensitive ID. You can also [search local messages](ACTIVITY.en.md#search-and-export-conversations). |
 | [New request archives](REFERENCE.en.md#request-bodies-and-redaction) | Local, S3, or Azure Blob according to sync settings | The embedded gateway writes new archives locally. S3 and Azure remain available for [backup sync](MAINTENANCE.en.md#sync-computers). |
+| [Artifacts](MIGRATION.en.md#choose-what-to-import) | Manage, share, and sync artifacts | Version 0.4.0 removes Artifacts and its MCP server. Import and sync skip artifact files. |
 | [Product telemetry](REFERENCE.en.md#network-activity-and-privacy) | Analytics can be turned off in settings | Release builds omit analytics, installation IDs, partner promotions, and the embedded OpenTelemetry exporter. |
 
 ## Migrating from Magpie

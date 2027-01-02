@@ -157,8 +157,11 @@ func (d *desktop) ledgerAction() (func(), string, string) {
 		refresh, tip, glyph = d.cancelIndex, i18n.T(d.refreshStage)+i18n.T("，点击取消"), ""
 	} else if d.RefreshError != "" || d.ReadError != "" {
 		refresh, tip = d.retryLedger, widgets.Fallback(d.ReadError, d.RefreshError)
-	} else if d.Page != nil && !d.Page.Updated.IsZero() {
-		tip = i18n.T(tip) + "\n" + i18n.T("上次同步") + " " + d.Page.Updated.Local().Format("15:04:05")
+	} else {
+		tip = i18n.T(tip) + "\n" + d.refreshHint()
+		if d.Page != nil && !d.Page.Updated.IsZero() {
+			tip += "\n" + i18n.T("上次同步") + " " + d.Page.Updated.Local().Format("15:04:05")
+		}
 	}
 	return refresh, tip, glyph
 }

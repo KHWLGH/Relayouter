@@ -135,7 +135,7 @@ func (d *Editor) settingRow(c *ui.Context, field Preference, width float32) {
 		return
 	}
 	if field.local {
-		d.Host.LocalSetting(c, field)
+		d.Host.LocalSetting(c, field, width)
 		return
 	}
 	if face, ok := field.Inline.(*fonts.Face); ok {
@@ -231,6 +231,11 @@ func settingPickerWidth(width, labelWidth float32) float32 {
 	return max(112, min(widgets.SettingControlWidth, available))
 }
 
+func (f Preference) PickerWidth(c *ui.Context, width float32) float32 {
+	labelWidth, _ := c.MeasureText(0, ui.Span{Text: i18n.T(f.Title), Size: 14, Font: c.Theme().Font})
+	return settingPickerWidth(width, labelWidth)
+}
+
 func (d *Editor) inlineSetting(c *ui.Context, f Preference, width float32) {
 	if enabled, ok := f.Inline.(bool); ok {
 		widgets.SwitchRow(c, f.Title, enabled, d.Saving || d.Settings.Busy, func(next bool) {
@@ -280,8 +285,7 @@ func (d *Editor) inlineSetting(c *ui.Context, f Preference, width float32) {
 			}
 		}
 		busy := d.Saving || d.Settings.Busy
-		labelWidth, _ := c.MeasureText(0, ui.Span{Text: i18n.T(f.Title), Size: 14, Font: c.Theme().Font})
-		widgets.SettingChoice(c, f.Title, current, options, busy, settingPickerWidth(width, labelWidth), choose)
+		widgets.SettingChoice(c, f.Title, current, options, busy, f.PickerWidth(c, width), choose)
 	})
 	widgets.Rule(c)
 }

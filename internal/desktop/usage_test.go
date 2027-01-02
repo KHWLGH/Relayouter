@@ -608,6 +608,39 @@ func TestFoldIdleClients(t *testing.T) {
 	}
 }
 
+func TestUsageRefreshHint(t *testing.T) {
+	widgets.LoadDesign()
+	d := overviewFixture()
+	tt := ui.NewTester(d.view, 887, 593)
+	const active = "窗口在前台时，按所选间隔检查本机用量。"
+	const batched = active + "\n持续有新请求时，约每 30 秒刷新一次。"
+	for _, tc := range []struct{ interval, want string }{
+		{"", batched}, {"5", batched}, {"10", batched},
+		{"30", active}, {"300", active},
+		{"0", "自动检查已关闭，仍可手动刷新本机用量。"},
+	} {
+		d.Options.RefreshEvery = tc.interval
+		tt.Frame()
+		button, ok := tt.Access("用量刷新间隔")
+		if !ok || button.Description != tc.want {
+			t.Fatalf("interval %q: %q", tc.interval, button.Description)
+		}
+		if ledger, ok := tt.Access("刷新本机账本"); !ok || !strings.Contains(ledger.Description, tc.want) {
+			t.Fatalf("ledger interval %q: %q", tc.interval, ledger.Description)
+		}
+		if tc.interval == "" {
+			r := button.Bounds
+			tt.Move(r.X+r.W/2, r.Y+r.H/2)
+			tt.Advance(widgets.TipDelay + time.Millisecond)
+			if !tt.HasText(button.Description) {
+				t.Fatal("missing usage check tooltip")
+			}
+			saveUIPreview(t, tt, "usage-refresh")
+			tt.Move(0, 0)
+		}
+	}
+}
+
 func TestOverviewControls(t *testing.T) {
 	widgets.LoadDesign()
 	d := fixture()

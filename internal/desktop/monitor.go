@@ -12,6 +12,8 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
+const usageBatchWindow = 30 * time.Second
+
 var refreshChoices = []widgets.NamedValue{
 	{Value: "0", Name: "关闭"}, {Value: "5", Name: "5 秒"}, {Value: "10", Name: "10 秒"}, {Value: "30", Name: "30 秒"},
 	{Value: "60", Name: "1 分钟"}, {Value: "300", Name: "5 分钟"}, {Value: "900", Name: "15 分钟"}, {Value: "1800", Name: "30 分钟"},
@@ -34,12 +36,24 @@ func (d *desktop) setRefreshEvery(id string) {
 }
 
 func (d *desktop) refreshMenu(m *ui.Menu) {
-	m.Item(i18n.T("自动刷新间隔")).Disabled(true)
+	m.Item(i18n.T("本机用量检查间隔")).Disabled(true)
 	for _, v := range refreshChoices {
 		if m.Item(refreshName(v.Name)).Radio(v.Value == widgets.Fallback(d.Options.RefreshEvery, "5")).Chosen() {
 			d.setRefreshEvery(v.Value)
 		}
 	}
+}
+
+func (d *desktop) refreshHint() string {
+	interval := d.RefreshInterval()
+	if interval == 0 {
+		return i18n.T("自动检查已关闭，仍可手动刷新本机用量。")
+	}
+	hint := i18n.T("窗口在前台时，按所选间隔检查本机用量。")
+	if interval < usageBatchWindow {
+		hint += "\n" + i18n.F("持续有新请求时，约每 %d 秒刷新一次。", int(usageBatchWindow/time.Second))
+	}
+	return hint
 }
 
 func refreshName(name string) string {
@@ -88,7 +102,7 @@ func (d *desktop) refreshControls(c *ui.Context) {
 		widgets.Icon(c, "refresh", 15, color)
 	})
 	choice := widgets.NameOf(refreshChoices, widgets.Fallback(d.Options.RefreshEvery, "5"))
-	widgets.Tip(c, ui.ButtonBase(c.Key("用量刷新间隔")).Label(i18n.T("用量刷新间隔")).Height(26).PaddingX(4).Gap(4).Cursor(ui.CursorPointer), "更改自动刷新间隔").PopoverMenuButton(d.refreshMenu).Children(func() {
+	widgets.RawTip(c, ui.ButtonBase(c.Key("用量刷新间隔")).Label(i18n.T("用量刷新间隔")).Height(26).PaddingX(4).Gap(4).Cursor(ui.CursorPointer), d.refreshHint()).PopoverMenuButton(d.refreshMenu).Children(func() {
 		widgets.RawLabel(c, refreshName(choice), 13, widgets.Body)
 		ui.Icon(c, widgets.DownIcon).Size(12, 12).TextColor(widgets.Body)
 	})
@@ -156,8 +170,8 @@ func (d *desktop) startMonitor(immediate bool) {
 	checkContext := d.watchingContext()
 	checkLibrary := d.Section == "Library"
 	var batch refreshBatch
-	if d.autoScan && !immediate && interval < 30*time.Second {
-		batch.until = last.Add(30 * time.Second)
+	if d.autoScan && !immediate && interval < usageBatchWindow {
+		batch.until = last.Add(usageBatchWindow)
 	}
 	go func() {
 		delay := interval

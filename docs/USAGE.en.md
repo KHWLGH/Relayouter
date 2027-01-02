@@ -57,6 +57,8 @@ Open **用量 → 请求** (Usage → Requests). In **全部来源** (All source
 
 ![Source filter at the top of the request list and Route button at the bottom](screenshots/requests-peek.png)
 
+If the request hasn’t appeared yet, press `F5` in **请求** to refresh immediately. Relayouter [batches automatic refreshes](ACTIVITY.en.md#when-usage-refreshes) during sustained traffic.
+
 The **全部来源** view also includes [direct requests recorded in local sessions](ACTIVITY.en.md#track-direct-requests). If the request is missing under **网关**, see [Missing requests](ACTIVITY.en.md#missing-requests).
 
 You can now [switch models from the tray](ROUTING.en.md#switch-models-from-the-tray). By default, closing the main window leaves the app and gateway running. Press `Ctrl+Q` to quit and stop the embedded gateway.

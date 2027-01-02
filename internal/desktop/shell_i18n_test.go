@@ -98,6 +98,18 @@ func TestShellLocales(t *testing.T) {
 			tt.Frame()
 			saveUIPreview(t, tt, "gateway-shell-"+lang)
 			testCommandLocale(t, tt, d)
+
+			d = fixture()
+			d.OpenSettings("用量与通知")
+			tt = ui.NewTester(d.view, minWidth, minHeight)
+			for _, width := range []int{minWidth, 660} {
+				tt.SetSize(width, minHeight)
+				tt.Frame()
+				shellControls(t, tt, width, minHeight, "自动检查本机用量", "本机用量检查间隔")
+				if !tt.HasText(d.refreshHint()) || !strings.Contains(d.refreshHint(), "30") {
+					t.Fatal("missing usage refresh explanation", tt.Texts())
+				}
+			}
 		})
 	}
 }

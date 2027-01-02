@@ -13,6 +13,8 @@ Press `Ctrl+K` and type a setting’s name. You can also search account aliases,
 | Main window | `Ctrl+K` | Find pages, commands, accounts, models, and conversations |
 | Main window | `Ctrl+B` | Switch between side and top navigation |
 | Main window | `Ctrl+Q` | Quit and stop the embedded gateway |
+| 用量 → 概览 | `F5` | Refresh local usage immediately and query providers for account quotas |
+| 用量 → 请求 | `F5` | Refresh local usage records immediately |
 | Panels showing a save shortcut | `Ctrl+S` | Save |
 | Panel or search field | `Esc` | Go back or clear the filter |
 | Tray home | `Ctrl+K` | List all switchable clients and search by name or current model |
@@ -40,6 +42,8 @@ By default, left-clicking the tray icon opens the quick panel. Right-click to co
 | 托盘显示 | Pin accounts, change quota windows, or restore hidden providers. The icon can show the first pinned account’s quota percentage when available. |
 
 ## Quotas and alerts
+
+**设置 → 用量与通知 → 自动检查本机用量** controls [how often the active window checks local records](ACTIVITY.en.md#when-usage-refreshes). It leaves background quota queries on their own schedule.
 
 Automatic tray refresh reads the local cache. Press `Ctrl+R` on tray home to query providers immediately.
 

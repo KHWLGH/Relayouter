@@ -13,7 +13,7 @@ import (
 
 // Machine preferences keep their original storage and side effects while
 // sharing the category rows and search results with Magpie settings.
-func (d *desktop) LocalSetting(c *ui.Context, field preferences.Preference) {
+func (d *desktop) LocalSetting(c *ui.Context, field preferences.Preference, width float32) {
 	switch field.Key {
 	case "windowZoom":
 		widgets.SettingRow(c).Gap(8).Children(func() {
@@ -67,11 +67,12 @@ func (d *desktop) LocalSetting(c *ui.Context, field preferences.Preference) {
 		})
 		ui.Text(c, i18n.T("内置网关在 WSL 唤醒或工作树变化时同步全库分配，每天发布记忆摘要。")).FontSize(13).TextColor(widgets.Body).FillWidth().MarginY(8).PaddingX(widgets.SettingInset)
 	case "refreshEvery":
-		widgets.SettingRow(c).Children(func() {
-			widgets.Flex(widgets.Label(c, field.Title, 14, widgets.Ink))
+		widgets.SettingRow(c).Gap(10).Children(func() {
+			widgets.Flex(ui.Text(c, i18n.T(field.Title)).Font(c.Theme().Font).FontSize(14).TextColor(widgets.Ink))
 			current := widgets.Fallback(d.Options.RefreshEvery, "5")
-			widgets.SelectValue(c, "自动刷新间隔", current, refreshChoices, d.setRefreshEvery).Width(widgets.SettingControlWidth)
+			widgets.SelectValue(c, "本机用量检查间隔", current, refreshChoices, d.setRefreshEvery).Width(field.PickerWidth(c, width))
 		})
+		ui.Text(c, d.refreshHint()).FontSize(13).TextColor(widgets.Body).FillWidth().MarginY(8).PaddingX(widgets.SettingInset)
 		widgets.Rule(c)
 	}
 }

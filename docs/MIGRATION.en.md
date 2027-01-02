@@ -20,7 +20,7 @@ Portable builds create a separate directory automatically and omit the shared op
 
 ## Choose what to import
 
-The development build removes **作品** (Artifacts). Import and sync skip artifact files and leave them in their original folder. Upgrading does not revoke published links. To stop sharing, revoke the links in the previous version before upgrading.
+Relayouter 0.4.0 removes **作品** (Artifacts). Import and sync skip artifact files and leave them in their original folder. Upgrading does not revoke published links. To stop sharing, revoke the links in the previous version before upgrading.
 
 The preview shows the source path, file counts, and any read errors. The importer skips runtime files, caches, and unknown items. Settings, resources, and plugins can contain credentials and local paths.
 

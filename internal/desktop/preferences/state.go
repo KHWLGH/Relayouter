@@ -20,7 +20,7 @@ type Host interface {
 	GatewayRecording()
 	GatewayStatus() string
 	SetAccountVisibility(reveal bool)
-	LocalSetting(c *ui.Context, f Preference)
+	LocalSetting(c *ui.Context, f Preference, width float32)
 	SavePreferences()
 	RestartUpdated()
 	EditUpdateProxy()

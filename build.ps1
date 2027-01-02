@@ -188,7 +188,7 @@ function Write-GuideScreenshots {
     $previous = $env:RELAYOUTER_PREVIEWS
     try {
         $env:RELAYOUTER_PREVIEWS = "$work/previews"
-        $tests = '^(TestPreview|TestModelVisibilityPages|TestModelSwitchWorkspace|TestAboutDocuments|TestSettingsUpdates|TestBackupCompactRows|TestPluginLayout)$'
+        $tests = '^(TestPreview|TestUsageRefreshHint|TestModelVisibilityPages|TestModelSwitchWorkspace|TestAboutDocuments|TestSettingsUpdates|TestBackupCompactRows|TestPluginLayout)$'
         Invoke-Go test @packedArgs -trimpath -tags $buildTags -count=1 -run $tests ./internal/desktop ./internal/desktop/preferences
         $frames = foreach ($name in & "$PSScriptRoot/tools/guide.ps1" -ListScreenshots) {
             Get-Item -LiteralPath "$work/previews/$name"

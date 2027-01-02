@@ -50,9 +50,11 @@ Open **设置 → 备份与恢复 → 远端同步**. Before saving a connection
 
 ## Check for updates
 
+If you want to stop sharing any Artifacts (作品), revoke the links in your current version before upgrading to 0.4.0. This version removes Artifacts, its MCP server, and page sync. Your local files stay in place and published links remain active.
+
 Press `Ctrl+K` and search for **关于与更新**. The current version appears under the app name. Click **检查更新** beside **软件更新**. If this page says a manual update is required, follow the [manual update steps](#update-problems).
 
-![About and updates with automatic checks on and automatic installation off](screenshots/about-release.png)
+![Relayouter 0.4.0 About and updates with automatic checks on and automatic installation off](screenshots/about-release.png)
 
 Installed and portable builds configured with the official feed check GitHub Releases for the matching architecture. The stable channel is the default. Relayouter checks about 10 seconds after launch and, while running, 24 hours after a successful check. Automatic installation is off by default.
 
@@ -73,7 +75,7 @@ Installed and portable builds configured with the official feed check GitHub Rel
 
 Both Chinese interfaces open release notes in Simplified Chinese. Other languages open them in English. Switch between 简体中文 and English at the top of **版本历史** without changing the interface language. The app displays the same [release notes](../CHANGELOG.md) as the repository.
 
-![Release history with a language selector](screenshots/history-en-660.png)
+![English release notes for 0.4.0 with a language selector](screenshots/history-en-660.png)
 
 Under **开源许可**, click the component name at the top. Enter `Magpie`, `MyGo`, a font name, or a module path and press `Enter`. Read offline, select text, or use **复制全文** for the complete license and notices.
 

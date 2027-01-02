@@ -4,6 +4,14 @@
 
 **用量 → 概览** (Usage → Overview) shows token counts, estimated costs, and response times. **请求** (Requests) lists individual calls. **额度** (Quotas) shows remaining quotas and balances by account.
 
+## When usage refreshes
+
+On the Usage page, click the interval at the top of the window (**5 秒** by default) to change it, or open **设置 → 用量与通知 → 自动检查本机用量**. While the window is active, Relayouter checks local records for changes every 5 seconds by default. With **5 秒** or **10 秒** selected, Relayouter batches changes during sustained traffic and refreshes usage about every 30 seconds.
+
+![The 5 秒 control in Usage and its tooltip explaining the 30-second refresh during sustained traffic](screenshots/usage-refresh.png)
+
+Automatic checks pause when the window loses focus and resume when you return. You can still refresh manually with **关闭** (Off) selected. Press `F5` in **用量 → 概览** to refresh usage immediately and query providers for account quotas. To refresh only local usage, click **刷新本机账本** in the title bar.
+
 ## Track direct requests
 
 With your permission, Relayouter can read usage data that a client saves in local session files when it connects directly to a provider.
@@ -15,6 +23,8 @@ With your permission, Relayouter can read usage data that a client saves in loca
 In the request list, **经网关** includes both gateway traffic and reports from apps. Choose **网关** (Gateway) to [verify a client connection](USAGE.en.md#verify-a-request).
 
 Under **会话 → 读取权限**, **以后发现的 Agent** sets the default for clients discovered later. It leaves all listed clients’ permissions unchanged. Click **保持关闭** (Keep off) to remember your decision for a newly discovered client.
+
+Starting with 0.4.0, Relayouter also reads Claude Code session records that use spaces or tabs between fields. If earlier versions skipped those requests, historical totals may increase when Relayouter rebuilds the index. The original session files stay unchanged.
 
 Moving a session folder does not revoke access. Revoke the grant under **暂未发现** (Currently unavailable) to prevent reads when the folder returns. Click **全部关闭** (Turn all off) and confirm to revoke existing grants and turn off access by default for future clients. Local files and gateway records stay intact.
 
