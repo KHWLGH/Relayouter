@@ -1,0 +1,6 @@
+{
+  "持续": ["Persistent","持續","持続","Ausdauernd","지속"],
+  "调整%s": ["Adjust %s","調整%s","%sを調整","%s anpassen","%s 조절"],
+  "拖动后松开即可保存，也可以按方向键、Home 或 End。": ["Drag and release to save, or use the arrow keys, Home or End.","拖曳後放開即可儲存，也可以按方向鍵、Home 或 End。","ドラッグして離すと保存されます。矢印キー、Home、End でも調整できます。","Zum Speichern ziehen und loslassen oder die Pfeiltasten, Pos1 oder Ende verwenden.","드래그한 후 놓으면 저장됩니다. 방향키, Home 또는 End로도 조절할 수 있습니다."],
+  "方向键调整，Esc 返回": ["Arrow keys to adjust, Esc to return","方向鍵調整，Esc 返回","矢印キーで調整、Esc で戻る","Pfeiltasten zum Anpassen, Esc zurück","방향키로 조절, Esc로 돌아가기"]
+}

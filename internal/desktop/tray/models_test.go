@@ -186,3 +186,16 @@ func TestRefreshDuringSelection(t *testing.T) {
 		t.Fatal("late save dismissed a different picker")
 	}
 }
+
+func TestTrayEffortUsesAgentCaption(t *testing.T) {
+	for _, id := range []string{"effort", "reasoning_effort"} {
+		field := widgets.Item{ID: id, Note: "high"}
+		a := connections.AgentInfo{
+			Options: map[string][]agent.Option{id: {{Value: "high", Label: "High"}}},
+			Choices: map[string][]widgets.NamedValue{id: {{Value: "high", Name: "高"}}},
+		}
+		if got := current(a, field); got != "高" {
+			t.Fatal(id, got)
+		}
+	}
+}

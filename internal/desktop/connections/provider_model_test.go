@@ -247,13 +247,18 @@ func TestModelPurposeAndCodexImages(t *testing.T) {
 	m := p.Models[0]
 	ref := p.ID + "/" + m.ID
 	for _, option := range append(slices.Clone(outputKinds[1:]), outputKinds[0]) {
-		d.modelKind(read(), m)
+		e := mountedModelEditor(&d, read())
+		e.editModelKind(m.ID)
 		clickModelControl(t, modelSheetTester(h.sheet), "用途 "+option.Name)
-		applyModelSheet(t, h.sheet)
+		h.sheet.SubmitLocal()
+		if settings.Ref().ModelKinds[ref] == option.Value {
+			t.Fatal("a purpose change was saved before the provider")
+		}
+		commitDraft(t, e.draft)
 		if got := settings.Ref().ModelKinds[ref]; got != option.Value {
 			t.Fatalf("kind %q, want %q", got, option.Value)
 		}
-		if _, err := h.sheet.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
+		if err := e.draft.save(t.Context()); !errors.Is(err, core.ErrChanged) {
 			t.Fatal("stale change", err)
 		}
 		if option.Value == provider.KindImage {
@@ -321,19 +326,26 @@ func TestProviderModelSettings(t *testing.T) {
 	if m.ID != "before" || p.Allowed["after"] {
 		t.Fatal("clearing the mapping did not restore the original ID")
 	}
-	d.modelImages(p, m)
+	e := mountedModelEditor(&d, p)
+	e.editModelPreferences(m.ID)
 	tt = modelSheetTester(h.sheet)
-	clickModelControl(t, tt, "向 Agent 声明图片输入能力 允许")
-	applyModelSheet(t, h.sheet)
+	clickModelControl(t, tt, "图片输入 "+m.ID)
+	clickModelControl(t, tt, "选择图片输入 on")
+	h.sheet.SubmitLocal()
+	commitDraft(t, e.draft)
 	if enabled, ok := provider.ImageOverride(p.ID, m.ID); !ok || !enabled {
 		t.Fatal("image override missing")
 	}
-	if _, err := h.sheet.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
+	if err := e.draft.save(t.Context()); !errors.Is(err, core.ErrChanged) {
 		t.Fatal("stale image edit was accepted", err)
 	}
-	d.modelImages(read(), m)
-	clickModelControl(t, modelSheetTester(h.sheet), "向 Agent 声明图片输入能力 自动")
-	applyModelSheet(t, h.sheet)
+	e = mountedModelEditor(&d, read())
+	e.editModelPreferences(m.ID)
+	tt = modelSheetTester(h.sheet)
+	clickModelControl(t, tt, "图片输入 "+m.ID)
+	clickModelControl(t, tt, "选择图片输入 ")
+	h.sheet.SubmitLocal()
+	commitDraft(t, e.draft)
 	if _, ok := provider.ImageOverride(p.ID, m.ID); ok {
 		t.Fatal("image override survived reset")
 	}

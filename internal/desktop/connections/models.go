@@ -349,7 +349,7 @@ func (p ProviderInfo) modelsIn(query, filter string) []widgets.Item {
 			continue
 		}
 		exact := m.ID == query || qualified && m.ID == id
-		if !exact && !widgets.Matches(query, m.ID, m.Name, m.Note, modelMakerName(p.makers[m.ID]), p.catalogNames[m.ID]) && !widgets.Matches(query, p.modelNote(m)) {
+		if !exact && !widgets.Matches(query, m.ID, p.chipLabel(m), m.Name, m.Note, modelMakerName(p.makers[m.ID]), p.catalogNames[m.ID]) && !widgets.Matches(query, p.modelNote(m)) {
 			continue
 		}
 		shown = append(shown, m)
@@ -387,7 +387,8 @@ func (v *modelList) rows(p ProviderInfo, query string) []widgets.Item {
 	return v.shown
 }
 
-func (d *Manager) providerModelMenu(menu *ui.Menu, p ProviderInfo, m widgets.Item, busy bool) {
+func (e modelEditor) providerModelMenu(menu *ui.Menu, m widgets.Item) {
+	d, p, busy := e.Manager, e.info, e.busy || e.pending()
 	on := p.Allowed[m.ID]
 	ref := p.ID + "/" + m.ID
 	menu.Submenu(i18n.T("复制"), func(copy *ui.Menu) {
@@ -398,37 +399,20 @@ func (d *Manager) providerModelMenu(menu *ui.Menu, p ProviderInfo, m widgets.Ite
 			d.CopyText(ref)
 		}
 		if copy.Item(i18n.T("复制显示名称")).Chosen() {
-			d.CopyText(p.chipLabel(m))
+			d.CopyText(e.draft.view.chipLabel(m))
 		}
 	})
-	if menu.Item(i18n.T("模型设置")).Disabled(busy || m.ID == "*" || p.away[m.ID] || !on && (p.modelState == nil || !p.modelState.vendor[m.ID])).Chosen() {
-		d.editModelPreferences(p, m.ID)
-	}
-	if d.Providers.Data != nil {
-		if !d.DisabledPages.Groups {
-			menu.Submenu(i18n.T("添加到路由组"), func(groups *ui.Menu) {
-				d.modelGroupMenu(groups, ref)
-			}).Disabled(busy || !on || m.ID == "*")
-		}
-		if menu.Item(i18n.T("前往网关模型列表")).Disabled(!on).Chosen() {
-			d.OpenGatewayModels(ref)
-		}
-	}
-	if menu.Item(i18n.T("查看模型请求")).Chosen() {
-		q := d.Base()
-		q.Provider, q.Model = p.ID, m.ID
-		d.Host.Requests(q)
-	}
+
 	menu.Separator()
 	menu.Submenu(i18n.T("协议与能力"), func(options *ui.Menu) {
 		if options.Item(i18n.T("模型 API 协议")).Chosen() {
-			d.modelProtocol(p, m)
+			e.editModelPreferences(m.ID)
 		}
 		if options.Item(i18n.T("图片输入")).Chosen() {
-			d.modelImages(p, m)
+			e.editModelPreferences(m.ID)
 		}
-		if p.marksKinds && options.Item(i18n.T("模型用途")).Disabled(m.ID == "*").Chosen() {
-			d.modelKind(p, m)
+		if e.canEditKind() && m.ID != "*" && options.Item(i18n.T("模型用途")).Chosen() {
+			e.editModelKind(m.ID)
 		}
 		if options.Item(i18n.T("推理等级")).Chosen() {
 			d.modelReasoning(p, m)
@@ -463,62 +447,26 @@ func (d *Manager) providerModelMenu(menu *ui.Menu, p ProviderInfo, m widgets.Ite
 			d.modelText(p, m, true)
 		}
 	}).Disabled(busy || !on || m.ID == "*")
-	if menu.Item(i18n.T("设置模型别名")).Disabled(busy || !on).Chosen() {
-		d.modelAlias(p, m)
+	menu.Separator()
+	if d.Providers.Data != nil {
+		if !d.DisabledPages.Groups {
+			menu.Submenu(i18n.T("添加到路由组"), func(groups *ui.Menu) {
+				d.modelGroupMenu(groups, ref)
+			}).Disabled(busy || !on || m.ID == "*")
+		}
+		if menu.Item(i18n.T("前往网关模型列表")).Disabled(!on).Chosen() {
+			d.OpenGatewayModels(ref)
+		}
+	}
+	if menu.Item(i18n.T("查看模型请求")).Chosen() {
+		q := d.Base()
+		q.Provider, q.Model = p.ID, m.ID
+		d.Host.Requests(q)
 	}
 	if menu.Item(i18n.T("模型 ID 映射")).Disabled(busy || m.ID == "*").Chosen() {
 		d.modelMapping(p, m)
 	}
 
-}
-
-func (d *Manager) modelProtocol(p ProviderInfo, m widgets.Item) {
-	d.Host.Prepare("模型 API 协议", func(ctx context.Context) (*core.Sheet, error) {
-		live, err := p.selectedModel(ctx, m.ID)
-		if err != nil {
-			return nil, err
-		}
-		ref := p.ID + "/" + m.ID
-		current := settings.Shared().ModelAPIs[ref]
-		choice := current
-		options := modelProtocolOptions(live)
-		if len(options) == 1 && current == "" {
-			return &core.Sheet{Title: "模型 API 协议", Body: func(c *ui.Context) {
-				widgets.RawKeyValue(c, i18n.T("模型"), m.ID)
-				widgets.Paragraph(c, "此供应商由网关自动选择协议。配置多个可选的 API 地址后可按模型指定协议。")
-			}}, ctx.Err()
-		}
-		return &core.Sheet{Title: "模型 API 协议", Body: func(c *ui.Context) {
-			widgets.RawKeyValue(c, i18n.T("模型"), m.ID)
-			widgets.NamedChoice(c, "请求协议", &choice, options)
-		}, Apply: func(ctx context.Context) (string, error) {
-			latest, err := p.selectedModel(ctx, m.ID)
-			if err != nil {
-				return "", err
-			}
-			if addresses(live) != addresses(latest) || settings.Shared().ModelAPIs[ref] != current {
-				return "", core.ErrChanged
-			}
-			return "", provider.SetModelAPI(ref, choice)
-		}}, ctx.Err()
-	})
-}
-
-func (d *Manager) modelAlias(p ProviderInfo, m widgets.Item) {
-	name := ""
-	if m.Name != m.ID {
-		name = m.Name
-	}
-	d.Host.EditText("模型别名   /   "+m.ID, "显示名称，留空恢复默认", name, false, func(v string) error {
-		if _, err := p.requestTarget(); err != nil {
-			return err
-		}
-		old, _ := provider.ModelName(p.ID, m.ID)
-		if widgets.Fallback(old, m.ID) != m.Name {
-			return core.ErrChanged
-		}
-		return provider.SetModelName(p.ID+"/"+m.ID, v)
-	})
 }
 
 // A window lives on the provider, an output limit in settings. Each

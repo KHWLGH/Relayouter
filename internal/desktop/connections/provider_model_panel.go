@@ -157,7 +157,12 @@ func (e modelEditor) view(c *ui.Context) {
 	_, height := c.Size()
 	short := height < 520 && e.form == nil
 	actions := func() {
-		widgets.Button(c, "取消", false, func() { delete(e.modelPanels, e.info.ID) }).Label(i18n.T("取消模型修改")).Disabled(e.busy)
+		discard := func() { delete(e.modelPanels, e.info.ID) }
+		if short && e.width-widgets.LabelWidth(c, "取消")-widgets.LabelWidth(c, "保存") < 280 {
+			widgets.Quick(c, "close", "取消模型修改", discard).Disabled(e.busy)
+		} else {
+			widgets.Button(c, "取消", false, discard).Label(i18n.T("取消模型修改")).Disabled(e.busy)
+		}
 		widgets.Button(c, "保存", true, e.commit).Label(i18n.T("保存模型修改")).Disabled(e.busy || e.draft.emptySelection() || strings.TrimSpace(e.input) != "")
 	}
 	modes := modelModes
@@ -174,7 +179,7 @@ func (e modelEditor) view(c *ui.Context) {
 		}
 		count := fmt.Sprintf("%d / %d", len(p.Models), len(p.AllModels))
 		available := e.width - widgets.LabelWidth(c, count) - 135
-		media := p.media.count()
+		media := e.mediaCount()
 		if len(p.AllModels) == 0 {
 			media = 0
 		}
@@ -280,6 +285,11 @@ func (e modelEditor) view(c *ui.Context) {
 		}
 		widgets.Flex(providerInput(c, "模型 ID", "添加模型 ID…", &e.input)).Height(29).Disabled(e.busy).OnSubmit(add)
 		identityAction(c, compact, "plus", "添加", add).Label(i18n.T("添加模型")).Disabled(e.busy || strings.TrimSpace(e.input) == "")
+		settings := func(iconOnly bool) {
+			if len(p.Models)+len(p.preferences) > 0 {
+				identityAction(c, iconOnly, "Advanced", "模型设置", func() { e.editModelPreferences("") }).Disabled(e.busy)
+			}
+		}
 		if short {
 			widgets.IconAction(c, "Agents", "在客户端列表中", nil).PopoverMenuButton(func(menu *ui.Menu) {
 				for _, opt := range modelListings {
@@ -292,6 +302,7 @@ func (e modelEditor) view(c *ui.Context) {
 				if e.width >= 356 {
 					widgets.Quick(c, "edit", "自动匹配条件", e.batchEdit).Disabled(e.busy)
 				}
+				settings(true)
 				actions()
 				return
 			}
@@ -301,12 +312,7 @@ func (e modelEditor) view(c *ui.Context) {
 			label = fmt.Sprintf("%s %d", i18n.T(label), n)
 		}
 		widgets.Button(c, label, false, e.batchEdit).Label(i18n.T("自动匹配条件")).Disabled(e.busy)
-		if e.form == nil && len(p.Models) > 0 {
-			settings := identityAction(c, e.width < 435, "Advanced", "模型设置", func() { e.editModelPreferences(e.info, "") }).Disabled(e.busy || e.pending())
-			if e.pending() {
-				widgets.Tip(c, settings, "请先保存或取消模型修改")
-			}
-		}
+		settings(e.width < 435)
 	})
 	if short {
 		return

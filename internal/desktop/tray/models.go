@@ -59,6 +59,13 @@ func (s *Switcher) Result(id, field, text string, ok bool) {
 	s.message, s.until = text, time.Now().Add(5*time.Second)
 }
 
+// A tier change does not select a model or dismiss the open picker.
+func (s *Switcher) TierResult(id, field, text string) {
+	if s.agentID == id && s.fieldID == field {
+		s.message, s.until = text, time.Now().Add(5*time.Second)
+	}
+}
+
 func (s *Switcher) status(c *ui.Context, fallback string) {
 	text := fallback
 	if left := time.Until(s.until); left > 0 {
@@ -109,6 +116,12 @@ func effortOf(a connections.AgentInfo) (widgets.Item, bool) {
 }
 
 func current(a connections.AgentInfo, field widgets.Item) string {
+	if field.ID == "effort" || strings.HasSuffix(field.ID, "_effort") {
+		// Use the same localized captions as the Agent's effort slider.
+		if label := widgets.NameOf(a.Choices[field.ID], field.Note); label != "" && label != field.Note {
+			return i18n.T(label)
+		}
+	}
 	for _, o := range a.Options[field.ID] {
 		if o.Value == field.Note {
 			return optionName(o, field.ID)
@@ -316,20 +329,23 @@ func (s *Switcher) filterOptions(catalog *connections.AgentCatalog, field widget
 }
 
 type SaveChoice func(connections.AgentInfo, widgets.Item, agent.Option)
+type SaveTier func(connections.AgentInfo, widgets.Item, agent.Option, string)
 
 func (s *Switcher) Navigate(c *ui.Context) {
 	if s.Open() && c.Shortcut(0, ui.KeyEscape) {
-		s.back()
+		if !s.picker.CancelTier() {
+			s.back()
+		}
 	} else if c.Shortcut(ui.Cmd, ui.KeyK) {
 		s.All()
 	}
 }
 
 func (s *Switcher) View(c *ui.Context, catalog *connections.AgentCatalog, blocked string, save SaveChoice, manage func()) {
-	s.ViewWithModels(c, catalog, blocked, save, manage, nil, func(string, string) { manage() })
+	s.ViewWithModels(c, catalog, blocked, save, manage, nil, func(string, string) { manage() }, nil)
 }
 
-func (s *Switcher) ViewWithModels(c *ui.Context, catalog *connections.AgentCatalog, blocked string, save SaveChoice, manage func(), page *stats.Page, help func(string, string)) {
+func (s *Switcher) ViewWithModels(c *ui.Context, catalog *connections.AgentCatalog, blocked string, save SaveChoice, manage func(), page *stats.Page, help func(string, string), changeTier SaveTier) {
 	a, ok := catalog.Agents[s.agentID]
 	field, exists := a.QuickField(s.fieldID)
 	if !ok || !exists || !slices.Contains(catalog.Quick, s.agentID) {
@@ -366,11 +382,20 @@ func (s *Switcher) ViewWithModels(c *ui.Context, catalog *connections.AgentCatal
 	s.fields(c, a, field)
 	if a.ModelField(field) {
 		s.picker.BindAgent(catalog, a, field, false, page)
+		var saveTier func(int, string)
+		if changeTier != nil {
+			saveTier = func(i int, tier string) {
+				if blocked == "" && s.agentID == a.ID && s.fieldID == field.ID && i >= 0 && i < len(options) {
+					changeTier(a, field, options[i], tier)
+				}
+			}
+		}
 		s.picker.View(c, widgets.ModelView{
 			Name: field.Name, Current: field.Note, Blocked: blocked != "",
 			Width: 326, Height: 40 + 39*float32(min(7, max(5, len(options)))),
 			SearchName: "查找 Agent 模型", EscReturns: true,
 			ManageList: s.picker.ModelListShortcut(help),
+			SaveTier:   saveTier,
 			Choose: func(i int) {
 				if blocked != "" || i >= len(options) {
 					return
@@ -386,7 +411,14 @@ func (s *Switcher) ViewWithModels(c *ui.Context, catalog *connections.AgentCatal
 			},
 		})
 		s.visible = s.picker.Visible
-		s.footer(c, blocked, a, field)
+		if !s.picker.ConfirmingTier() {
+			s.footer(c, blocked, a, field)
+		}
+		return
+	}
+	if connections.TrayEffort(c, a, field, blocked != "", func(option agent.Option) { save(a, field, option) }) {
+		s.visible = nil
+		widgets.Row(c, 30).Children(func() { s.status(c, widgets.Fallback(blocked, i18n.T("方向键调整，Esc 返回"))) })
 		return
 	}
 	s.filterOptions(catalog, field, options)

@@ -1,4 +1,8 @@
 {
+  "撤销模型设置": ["Undo changes to this model","復原模型設定","このモデルの変更を取り消す","Änderungen für dieses Modell zurücknehmen","이 모델의 설정 변경 취소"],
+  "模型 %s 已不在列表中，请恢复该模型或撤销它的设置": ["Model %s is no longer listed. Restore it or undo its settings.","模型 %s 已不在清單中，請還原此模型或復原其設定","モデル %s は一覧にありません。復元するか、設定の変更を取り消してください。","Modell %s fehlt in der Liste. Stellen Sie es wieder her oder nehmen Sie seine Änderungen zurück.","목록에 %s 모델이 없습니다. 모델을 복원하거나 설정 변경을 취소하세요."],
+  "未能还原模型设置，请重新核对": ["Could not restore the model settings. Review them again.","無法還原模型設定，請重新核對","モデル設定を復元できませんでした。もう一度確認してください。","Modelleinstellungen konnten nicht wiederhergestellt werden. Bitte prüfen Sie sie erneut.","모델 설정을 복원하지 못했습니다. 다시 확인하세요."],
+  "，模型设置未完全同步，请打开已添加的供应商核对": [". Some model settings could not be synced. Review the provider you just added.","，模型設定未完全同步，請開啟已新增的供應商核對","。一部のモデル設定が同期されませんでした。追加したプロバイダーを確認してください。",". Nicht alle Modelleinstellungen wurden synchronisiert. Prüfen Sie den neu hinzugefügten Anbieter.",". 일부 모델 설정이 동기화되지 않았습니다. 추가된 공급자를 확인하세요."],
   "排队 %d": ["Queued %d","排隊 %d","待機中 %d","Wartend %d","대기 %d"],
   "非聊天模型": ["Non-chat models","非聊天模型","チャット以外","Weitere Modelle","채팅 외 모델"],
   "非聊天模型 (%d)": ["Non-chat models (%d)","非聊天模型 (%d)","チャット以外 (%d)","Weitere Modelle (%d)","채팅 외 모델 (%d)"],

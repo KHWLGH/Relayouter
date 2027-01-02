@@ -30,6 +30,7 @@ func (d *Manager) OpenAgentField(id, tab, field string) {
 }
 
 func (d *Manager) AgentView(c *ui.Context, catalog *AgentCatalog) {
+	catalog = d.DisplayAgents(catalog)
 	d.visibility.agentPanel, d.visibility.widePicker = false, false
 	if len(catalog.Items) == 0 {
 		widgets.EmptyPage(c).Children(func() {
@@ -202,10 +203,13 @@ func (d *Manager) agentDetail(c *ui.Context, a AgentInfo) {
 	main := fields[model]
 	fields = slices.Delete(fields, model, model+1)
 	left := min(480, width*.46)
-	widgets.Flex(ui.Row(c)).FillWidth().MinHeight(0).AlignItems(ui.Stretch).Gap(16).Children(func() {
+	const gap = 16
+	widgets.Flex(ui.Row(c)).FillWidth().MinHeight(0).AlignItems(ui.Stretch).Gap(gap).Children(func() {
 		ui.Column(c).Width(left).Children(func() { d.agentSettings(c, a, fields, left) })
 		widgets.PaneDivider(c)
-		widgets.Flex(ui.Column(c)).Children(func() { d.agentModels(c, a, main) })
+		// Compute the rail and row widths before the first pointer event.
+		// Last frame's bounds are empty on open and stale after a resize.
+		widgets.Flex(ui.Column(c)).Children(func() { d.agentModels(c, a, main, width-left-2*gap-1) })
 	})
 }
 
@@ -230,7 +234,7 @@ func (d *Manager) agentSettings(c *ui.Context, a AgentInfo, fields []widgets.Ite
 	})
 }
 
-func (d *Manager) agentModels(c *ui.Context, a AgentInfo, field widgets.Item) {
+func (d *Manager) agentModels(c *ui.Context, a AgentInfo, field widgets.Item, width float32) {
 	d.visibility.widePicker = true
 	pane := widgets.Flex(ui.Column(c.Key(a.ID))).FillWidth().MinHeight(0)
 	d.agentTarget.reveal(c, field.Name, pane)
@@ -240,7 +244,7 @@ func (d *Manager) agentModels(c *ui.Context, a AgentInfo, field widgets.Item) {
 	}
 	pane.Children(func() {
 		view := d.modelView(picker, a, field, true)
-		view.Width = max(320, pane.Bounds().W)
+		view.Width = width
 		view.SearchName, view.ClearName = "查找 Agent 模型", "清除 Agent 模型搜索"
 		if field.Note != "" && a.selectedOption(field) == nil {
 			widgets.Tip(c, widgets.Label(c, "当前模型不在列表中", 13, widgets.Body), field.Note)
@@ -318,7 +322,7 @@ func (a AgentInfo) SettingsFields() (quick, advanced []widgets.Item) {
 	// Keep unsupported effort fields in the snapshot for stale-write
 	// checks. Only show them if there is a choice or a saved override.
 	visible := func(f widgets.Item) bool {
-		return f.Note != "" || len(a.Choices[f.ID]) > 0 || (f.ID != "effort" && !strings.HasSuffix(f.ID, "_effort"))
+		return f.Note != "" || len(a.Choices[f.ID]) > 0 || !isEffort(f.ID)
 	}
 	keys := []string{"model", "effort", "reasoning_effort", "subagent_model", "subagent", "subagent_effort", "small"}
 	switch a.listID {
@@ -419,6 +423,10 @@ func (d *Manager) agentFieldControl(c *ui.Context, a AgentInfo, f widgets.Item, 
 		return
 	}
 	choose := func(value string) { d.applyChoice(a, f, value) }
+	if isEffort(f.ID) {
+		effortSlider(c, a.ID, f, options, busy, false, choose)
+		return
+	}
 	if f.ID != "model" && !strings.Contains(f.Name, "模型") && widgets.FitsChoices(c, options, available) {
 		widgets.ChoiceBar(c, f.Name, f.Note, options, busy, choose).AlignSelf(ui.Start)
 	} else {
@@ -427,9 +435,10 @@ func (d *Manager) agentFieldControl(c *ui.Context, a AgentInfo, f widgets.Item, 
 }
 
 func (d *Manager) applyChoice(a AgentInfo, f widgets.Item, value string) {
-	d.Host.Change("已更新 "+a.Name+" 的"+f.Name, func() error {
-		return a.SaveChoice(f, value)
-	})
+	if d.Saving || d.Agents.Busy || f.Note == value {
+		return
+	}
+	d.Host.Change("已更新 "+a.Name+" 的"+f.Name, d.PrepareAgentChoice(a, f, value))
 }
 
 func (d *Manager) recentStrip(c *ui.Context, recent []int, q stats.Query) {

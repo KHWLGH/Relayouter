@@ -48,8 +48,8 @@ func agentOptionNames(kind string, f agent.Field) map[string]string {
 		}
 		return names
 	}
-	if f.Key == "effort" || strings.HasSuffix(f.Key, "_effort") {
-		return map[string]string{"none": "关闭", "minimal": "最低", "low": "低", "medium": "中", "high": "高", "xhigh": "极高", "max": "最高"}
+	if isEffort(f.Key) {
+		return effortNames
 	}
 	return agentValueNames[kind+"/"+f.Key]
 }
@@ -68,19 +68,25 @@ var agentDefaults = map[string]string{
 	"claude/subagent": "跟随主模型", "claude/advisor": "默认", "claude/auto_mode": "默认", "claude/ultracode": "关闭",
 }
 
+var effortNames = map[string]string{
+	"auto": "自动", "off": "已关闭", "none": "无", "minimal": "最低", "low": "低",
+	"medium": "中", "high": "高", "xhigh": "极高", "max": "最高", "persistent": "持续",
+}
+
+var effortOrder = []string{"off", "none", "minimal", "low", "medium", "high", "xhigh", "max", "persistent"}
+
 // Keep unrecognised choices, including "auto" and the default, at their
 // original positions. The catalog can share its options across Agents.
 func orderedEfforts(picks []agent.Option) []agent.Option {
-	levels := []string{"off", "none", "minimal", "low", "medium", "high", "xhigh", "max", "persistent"}
 	out := slices.Clone(picks)
 	for i, pick := range out {
-		rank := slices.Index(levels, pick.Value)
+		rank := slices.Index(effortOrder, pick.Value)
 		if rank < 0 {
 			continue
 		}
 		at := i
 		for j := i - 1; j >= 0; j-- {
-			before := slices.Index(levels, out[j].Value)
+			before := slices.Index(effortOrder, out[j].Value)
 			if before < 0 {
 				continue
 			}
@@ -98,7 +104,7 @@ func orderedEfforts(picks []agent.Option) []agent.Option {
 // Both the picker and its stale-write check must see the same set.
 func agentPicks(a *agent.Agent, f agent.Field, cur map[string]string) []agent.Option {
 	picks := a.Picks(f, cur)
-	if f.Key == "effort" || strings.HasSuffix(f.Key, "_effort") {
+	if isEffort(f.Key) {
 		picks = orderedEfforts(picks)
 	}
 	key := a.ListsFor() + "/" + f.Key
@@ -182,15 +188,10 @@ func (d *Manager) agentModelBrand(c *ui.Context, o *agent.Option, size float32) 
 	widgets.Icon(c, "model", size, widgets.Body)
 }
 
-// A catalog replacement must retire the open popup, including its cached
-// options and keyboard cursor, even when the field name and value match.
-type agentPickerKey struct {
-	name    string
-	catalog *AgentCatalog
-}
-
 func (d *Manager) agentModelSelect(c *ui.Context, a AgentInfo, f widgets.Item) ui.Element {
-	key := agentPickerKey{f.ID, d.Agents.Data}
+	// BindAgent refreshes the rows and checks cursor identity on each
+	// catalog replacement. Keep an open search through a tier change.
+	key := struct{ agent, path, list, field, value string }{a.ID, a.path, a.listID, f.ID, f.Note}
 	option := a.selectedOption(f)
 	title := widgets.Fallback(widgets.NameOf(a.Choices[f.ID], f.Note), widgets.Fallback(f.Note, "默认"))
 	tip := i18n.T(f.Name) + "\n" + title
@@ -221,6 +222,13 @@ func (d *Manager) agentModelSelect(c *ui.Context, a AgentInfo, f widgets.Item) u
 		p.Popup(c, b, d.modelView(p, a, f, false), nil)
 	}
 	return b
+}
+
+// The plain picker does not rebind, so retire its cached options and
+// cursor whenever a different catalog is published.
+type agentPickerKey struct {
+	name    string
+	catalog *AgentCatalog
 }
 
 func (d *Manager) agentSelect(c *ui.Context, name, current string, options []widgets.NamedValue, o *agent.Option, choose func(string)) ui.Element {

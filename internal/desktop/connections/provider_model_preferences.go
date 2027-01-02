@@ -2,7 +2,7 @@ package connections
 
 import (
 	"context"
-	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -29,11 +29,15 @@ func modelProtocolOptions(live *provider.Provider) []widgets.NamedValue {
 }
 
 type modelOverrides struct {
-	name, api, images string
+	name, api, images, kind string
+	levels                  string // Ordered override, kept separate from the Agent-facing subset.
+	fast, off               bool
 }
 
 func readOverrides(cfg *settings.Settings, ref string) modelOverrides {
 	v := modelOverrides{name: cfg.ModelNames[ref], api: cfg.ModelAPIs[ref]}
+	v.levels = strings.Join(cfg.ModelEffortOverrides[ref], ",")
+	v.fast, v.off = cfg.ModelFastOffered[ref], cfg.ModelReasonless[ref]
 	if images, set := cfg.ModelImages[ref]; set {
 		v.images = "off"
 		if images {
@@ -43,84 +47,156 @@ func readOverrides(cfg *settings.Settings, ref string) modelOverrides {
 	return v
 }
 
+// The before value always belongs to the original, saved model. Reopening the
+// sheet only changes the draft, including when it is nested in Add Provider.
+type preferenceChange struct {
+	before, after modelOverrides
+}
+
 type preferenceRow struct {
-	model          widgets.Item
-	initial, value modelOverrides
+	model                 widgets.Item
+	saved, initial, value modelOverrides
+	capabilities          modelCapabilities
 }
 
-// Submit only the fields the user edited. Magpie's other per-model settings,
-// such as prices, effort, proxy and request headers, must stay untouched.
-func (r preferenceRow) change() provider.ModelPref {
-	var change provider.ModelPref
-	if r.value.name != r.initial.name {
-		change.Name = &r.value.name
-	}
-	if r.value.api != r.initial.api {
-		change.API = &r.value.api
-	}
-	if r.value.images != r.initial.images {
-		if r.value.images == "" {
-			change.OwnImages = true
-		} else {
-			change.Images = new(r.value.images == "on")
-		}
-	}
-	return change
-}
-
-func (d *Manager) editModelPreferences(p ProviderInfo, id string) {
-	d.Host.Prepare("模型设置", func(ctx context.Context) (*core.Sheet, error) {
-		live, err := p.currentModels(ctx)
+func (e modelEditor) editModelPreferences(id string) {
+	draft, rev := e.draft, e.draft.revision
+	p := draft.view
+	var proposed *provider.Provider
+	if e.creating != nil {
+		v, err := e.creating.proposedProvider(false)
 		if err != nil {
-			return nil, err
+			e.issue(err)
+			return
 		}
-		cfg, err := settings.RefChecked()
-		if err != nil {
-			return nil, err
-		}
-		options := modelProtocolOptions(live)
-		items := p.Models
-		if id != "" {
-			i := slices.IndexFunc(p.AllModels, func(m widgets.Item) bool { return m.ID == id })
-			if i < 0 {
-				return nil, core.ErrChanged
+		// The typed provider ID may already belong to a different provider.
+		v.ID = ""
+		proposed = &v
+		e.form.Issue = ""
+	}
+	e.Host.Prepare("模型设置", func(ctx context.Context) (*core.Sheet, error) {
+		live := proposed
+		cfg := &settings.Settings{}
+		if live == nil {
+			var err error
+			live, err = draft.base.currentModels(ctx)
+			if err != nil {
+				return nil, err
 			}
-			items = p.AllModels[i : i+1]
-		}
-		rows := make([]preferenceRow, 0, len(items))
-		for _, m := range items {
-			if m.ID == "" || m.ID == "*" || p.away[m.ID] {
-				continue
+			cfg, err = settings.RefChecked()
+			if err != nil {
+				return nil, err
 			}
-			v := readOverrides(cfg, p.ID+"/"+m.ID)
-			rows = append(rows, preferenceRow{m, v, v})
 		}
+		rows := preferenceRows(p, cfg, id)
 		if len(rows) == 0 {
 			return nil, core.ErrChanged
 		}
-		return modelPreferenceSheet(p, rows, options), ctx.Err()
+		prepareCapabilities(live, draft.fetched, rows)
+		s := modelPreferenceSheet(p, rows, modelProtocolOptions(live))
+		s.SubmitLocal = func() {
+			if e.draft != draft || rev != draft.revision ||
+				e.form == nil && e.modelPanels[e.info.ID] != e.providerModelPanel ||
+				e.creating != nil && e.creating.modelPanel != e.providerModelPanel {
+				s.Issue = core.ErrChanged.Error()
+				return
+			}
+			if issue := s.Validate(); issue != "" {
+				s.Issue = issue
+				return
+			}
+			if s.Dirty() {
+				draft.stagePreferences(rows)
+			}
+			e.Host.PromptSheet(e.form)
+		}
+		return s, ctx.Err()
 	})
+}
+
+func preferenceRows(p ProviderInfo, cfg *settings.Settings, id string) []preferenceRow {
+	rows := make([]preferenceRow, 0, len(p.Models))
+	seen := make(map[string]bool)
+	add := func(m widgets.Item) {
+		if m.ID == "" || m.ID == "*" || seen[m.ID] || id != "" && m.ID != id {
+			return
+		}
+		saved := readOverrides(cfg, p.ID+"/"+m.ID)
+		value := saved
+		if edit, ok := p.preferences[m.ID]; ok {
+			saved, value = edit.before, edit.after
+		} else if p.away[m.ID] {
+			return
+		}
+		seen[m.ID] = true
+		rows = append(rows, preferenceRow{model: m, saved: saved, initial: value, value: value})
+	}
+	if id == "" {
+		for _, m := range p.Models {
+			add(m)
+		}
+	} else if i := slices.IndexFunc(p.AllModels, func(m widgets.Item) bool { return m.ID == id }); i >= 0 {
+		add(p.AllModels[i])
+	}
+	// A refresh or a scope change can remove a row. Keep its pending edit
+	// reachable, so it can be restored or reverted without losing other work.
+	for _, key := range slices.Sorted(maps.Keys(p.preferences)) {
+		add(widgets.Item{ID: key, Name: key})
+	}
+	return rows
+}
+
+func (d *providerModelDraft) stagePreferences(rows []preferenceRow) {
+	changes := maps.Clone(d.view.preferences)
+	if changes == nil {
+		changes = make(map[string]preferenceChange)
+	}
+	for _, r := range rows {
+		if r.value == r.initial {
+			continue
+		}
+		if r.value.name != r.saved.name {
+			r.value.name = strings.Join(strings.Fields(r.value.name), " ")
+		}
+		r.value.off = r.saved.off && (r.value.levels == "" || r.value.levels == r.saved.levels)
+		if r.value == r.saved {
+			delete(changes, r.model.ID)
+		} else {
+			changes[r.model.ID] = preferenceChange{r.saved, r.value}
+		}
+	}
+	d.view.preferences = changes
+	d.revision++
 }
 
 func modelPreferenceSheet(p ProviderInfo, rows []preferenceRow, protocols []widgets.NamedValue) *core.Sheet {
 	images := []widgets.NamedValue{{Name: "自动"}, {Name: "允许", Value: "on"}, {Name: "禁用", Value: "off"}}
-	s := &core.Sheet{Title: "模型设置", Width: 650, Submit: "保存"}
+	s := &core.Sheet{Title: "模型设置", Width: 680, Submit: "应用到草稿", Back: true, Transient: true}
 	s.Dirty = func() bool {
 		return slices.ContainsFunc(rows, func(r preferenceRow) bool { return r.value != r.initial })
 	}
 	s.Validate = func() string {
 		for _, r := range rows {
-			if r.value.name != r.initial.name && utf8.RuneCountInString(strings.TrimSpace(r.value.name)) > 80 {
+			if r.value.levels != r.saved.levels && slices.Contains(strings.Split(r.value.levels, ","), provider.PersistentEffort) && !slices.Contains(r.supportedLevels(), provider.PersistentEffort) {
+				return i18n.F("模型 %s 需要使用 Responses 协议才能启用「持续」", r.model.ID)
+			}
+			if r.value.name != r.initial.name && utf8.RuneCountInString(strings.Join(strings.Fields(r.value.name), " ")) > 80 {
 				return i18n.F("模型 %s 的别名不能超过 80 个字符", r.model.ID)
 			}
 		}
 		return ""
 	}
-	hasAPI := len(protocols) > 1 || slices.ContainsFunc(rows, func(r preferenceRow) bool { return r.initial.api != "" })
+	hasAPI := len(protocols) > 1 || slices.ContainsFunc(rows, func(r preferenceRow) bool { return r.initial.api != "" || r.saved.api != "" })
+	var active *preferenceRow
+	hasCapabilities := slices.ContainsFunc(rows, func(r preferenceRow) bool { return r.canEditCapabilities() })
 	var query, last string
 	var shown []*preferenceRow
 	var scroll ui.ListState
 	s.Body = func(c *ui.Context) {
+		if active != nil {
+			active.editCapabilities(c, func() { active = nil })
+			return
+		}
 		widgets.Row(c, 36).Gap(8).Children(func() {
 			if len(rows) > 1 {
 				search := widgets.Flex(widgets.SearchField(c, "搜索模型", &query, i18n.F("搜索 %d 个模型", len(rows)))).Label(i18n.T("搜索模型"))
@@ -148,7 +224,10 @@ func modelPreferenceSheet(p ProviderInfo, rows []preferenceRow, protocols []widg
 			return
 		}
 		width, h := c.Size()
-		w := min(width, s.Width) - 76
+		w := min(width, s.Width) - 110
+		if hasCapabilities {
+			w -= 36
+		}
 		field := min(140, w*.25)
 		widgets.Row(c, 28).Gap(8).PaddingRight(widgets.ScrollGutter).Children(func() {
 			widgets.Flex(widgets.Label(c, "模型别名", 13, widgets.Body))
@@ -156,6 +235,10 @@ func modelPreferenceSheet(p ProviderInfo, rows []preferenceRow, protocols []widg
 				widgets.Label(c, "请求协议", 13, widgets.Body).Width(field)
 			}
 			widgets.Label(c, "图片输入", 13, widgets.Body).Width(field)
+			if hasCapabilities {
+				ui.Box(c).Width(28)
+			}
+			ui.Box(c).Width(28)
 		})
 		widgets.Rule(c)
 		ui.List(c.Key("model-preferences"), &scroll, len(shown), func(i int) {
@@ -163,7 +246,11 @@ func modelPreferenceSheet(p ProviderInfo, rows []preferenceRow, protocols []widg
 			row := c.Key(r.model.ID)
 			widgets.Row(row, 58).Gap(8).Children(func() {
 				widgets.Flex(ui.Column(row)).Gap(2).Children(func() {
-					widgets.RawTip(row, widgets.RawLabel(row, r.model.ID, 12, widgets.Body).TruncateMiddle(), r.model.ID)
+					label := r.model.ID
+					if r.value != r.saved {
+						label = "• " + label
+					}
+					widgets.RawTip(row, widgets.RawLabel(row, label, 12, widgets.Body).TruncateMiddle(), r.model.ID)
 					placeholder := widgets.Fallback(p.catalogNames[r.model.ID], r.model.ID)
 					providerInput(row, "模型别名", "", &r.value.name).Placeholder(placeholder).Label(i18n.T("模型别名") + " " + r.model.ID).Height(29).FillWidth().Disabled(s.Working)
 				})
@@ -175,39 +262,17 @@ func modelPreferenceSheet(p ProviderInfo, rows []preferenceRow, protocols []widg
 					pick("请求协议", &r.value.api, protocols)
 				}
 				pick("图片输入", &r.value.images, images)
+				if hasCapabilities {
+					if r.canEditCapabilities() {
+						widgets.Quick(row, "Advanced", "补充模型能力", func() { active = r }).Label(i18n.T("补充模型能力") + " " + r.model.ID).Disabled(s.Working)
+					} else {
+						ui.Box(row).Width(28)
+					}
+				}
+				widgets.Quick(row, "refresh", "撤销模型设置", func() { r.value = r.saved }).Label(i18n.T("撤销模型设置") + " " + r.model.ID).Width(28).Disabled(s.Working || r.value == r.saved)
 			})
 			widgets.Rule(row)
 		}).FillWidth().PaddingRight(widgets.ScrollGutter).Height(min(float32(len(shown)*59), max(100, h-245)))
-	}
-	s.Apply = func(ctx context.Context) (string, error) {
-		keySettingsMu.Lock()
-		defer keySettingsMu.Unlock()
-		if problem := s.Validate(); problem != "" {
-			return "", errors.New(problem)
-		}
-		live, err := p.currentModels(ctx)
-		if err != nil {
-			return "", err
-		}
-		cfg, err := settings.RefChecked()
-		if err != nil {
-			return "", err
-		}
-		edits := map[string]provider.ModelPref{}
-		for _, r := range rows {
-			if r.value == r.initial {
-				continue
-			}
-			id := r.model.ID
-			if readOverrides(cfg, p.ID+"/"+id) != r.initial || !provider.ServesModel(*live, id) {
-				return "", core.ErrChanged
-			}
-			edits[id] = r.change()
-		}
-		if len(edits) == 0 || ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-		return "", provider.SetModelPrefs(p.ID, edits)
 	}
 	return s
 }

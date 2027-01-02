@@ -7,7 +7,6 @@ import (
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
-	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
@@ -45,6 +44,16 @@ type providerMedia struct {
 	base    [3][]string
 	hidden  map[mediaKey]bool
 	changes map[mediaKey]bool // new hidden state, copied when a sheet opens
+
+	// Immutable catalog before applying the two editable overlays. A model
+	// may also be a chat model or a decision model under the same ID.
+	listed      map[string][]widgets.Item
+	marksKinds  bool
+	baseKinds   map[string]string
+	autoKinds   map[string]string
+	kinds       map[string]string
+	decisionIDs []string
+	added       []string
 }
 
 func (m providerMedia) count() int {
@@ -55,7 +64,20 @@ func (m providerMedia) count() int {
 	return n
 }
 
-func (m providerMedia) dirty() bool { return len(m.changes) != 0 }
+func (m providerMedia) changedListing() bool { return len(m.changes) != 0 || len(m.added) != 0 }
+func (m providerMedia) hasKindEdits() bool   { return len(m.kinds) != 0 }
+func (m providerMedia) dirty() bool          { return m.changedListing() || m.hasKindEdits() }
+
+func (m providerMedia) clone() providerMedia {
+	m.changes = maps.Clone(m.changes)
+	m.kinds = maps.Clone(m.kinds)
+	m.added = slices.Clone(m.added)
+	return m
+}
+
+func (m providerMedia) sameEdits(other providerMedia) bool {
+	return maps.Equal(m.changes, other.changes) && maps.Equal(m.kinds, other.kinds) && slices.Equal(m.added, other.added)
+}
 
 func (m providerMedia) sameBase(other providerMedia) bool {
 	for i, ids := range m.base {
@@ -63,15 +85,17 @@ func (m providerMedia) sameBase(other providerMedia) bool {
 			return false
 		}
 	}
-	return maps.EqualFunc(m.groups, other.groups, slices.Equal[[]widgets.Item])
+	return slices.Equal(m.decisionIDs, other.decisionIDs) && m.marksKinds == other.marksKinds &&
+		maps.Equal(m.baseKinds, other.baseKinds) && maps.EqualFunc(m.listed, other.listed, slices.Equal[[]widgets.Item])
 }
 
 // Use the same catalogs as Magpie's provider editor, including models which
 // have already been hidden, plugin-only models and manual kind overrides.
 func readProviderMedia(p *provider.Provider, available []catalog.Model) providerMedia {
 	m := providerMedia{
-		base:   [3][]string{p.HiddenDrawers, p.HiddenVideomakers, p.HiddenAPIModels},
-		groups: make(map[string][]widgets.Item),
+		base:        [3][]string{p.HiddenDrawers, p.HiddenVideomakers, p.HiddenAPIModels},
+		groups:      make(map[string][]widgets.Item),
+		decisionIDs: p.DecisionIDs, marksKinds: p.MarksKinds(),
 	}
 	for field, ids := range m.base {
 		for _, id := range ids {
@@ -102,6 +126,14 @@ func readProviderMedia(p *provider.Provider, available []catalog.Model) provider
 	for _, id := range p.OpenAIDecisionModels() {
 		add(gateway.KindDecision, catalog.Model{ID: id})
 	}
+	if m.marksKinds && p.ID != "" {
+		m.baseKinds = savedMediaKinds(p.ID)
+		if len(m.baseKinds) != 0 {
+			all, _ := catalog.LiveAll(p.ID)
+			m.autoKinds = originalKinds(all)
+		}
+	}
+	m.listed = m.groups
 	return m
 }
 
@@ -114,10 +146,11 @@ func (m providerMedia) refreshed(p *provider.Provider, fetched []catalog.Model) 
 	preset.ID = ""
 	builtin := readProviderMedia(&preset, nil)
 	if m.groups == nil {
-		m.base, m.hidden = builtin.base, builtin.hidden
+		m.base, m.hidden, m.decisionIDs = builtin.base, builtin.hidden, builtin.decisionIDs
 	}
+	m = m.clone()
+	m.marksKinds = p.MarksKinds()
 	m.groups = builtin.groups
-	m.changes = maps.Clone(m.changes)
 	seen := map[[2]string]bool{}
 	for kind, items := range m.groups {
 		for _, item := range items {
@@ -132,10 +165,12 @@ func (m providerMedia) refreshed(p *provider.Provider, fetched []catalog.Model) 
 		}
 	}
 	decisions := len(m.groups[gateway.KindDecision]) != 0
-	var overrides map[string]string
 	if p.ID != "" && p.MarksKinds() {
-		overrides = settings.Ref().ModelKinds
+		m.baseKinds = savedMediaKinds(p.ID)
+	} else {
+		m.baseKinds = nil
 	}
+	m.autoKinds = originalKinds(fetched)
 	for _, model := range fetched {
 		if model.Decides && decisions {
 			add(gateway.KindDecision, model.ID, model.Name)
@@ -151,8 +186,8 @@ func (m providerMedia) refreshed(p *provider.Provider, fetched []catalog.Model) 
 		case model.Films:
 			kind = provider.KindVideo
 		}
-		if len(overrides) != 0 && kind != catalog.ServesEmbedding && kind != catalog.ServesRerank {
-			switch override := overrides[p.ID+"/"+id]; override {
+		if len(m.baseKinds) != 0 && kind != catalog.ServesEmbedding && kind != catalog.ServesRerank {
+			switch override := m.baseKinds[id]; override {
 			case provider.KindImage, provider.KindVideo, provider.KindSpeech, provider.KindTranscription:
 				kind = override
 			}
@@ -161,6 +196,8 @@ func (m providerMedia) refreshed(p *provider.Provider, fetched []catalog.Model) 
 			add(kind, id, model.Name)
 		}
 	}
+	m.listed = m.groups
+	m.regroup()
 	return m
 }
 
@@ -184,8 +221,11 @@ func (m *providerMedia) setVisible(key mediaKey, visible bool) {
 }
 
 func (m providerMedia) apply(p *provider.Provider) error {
-	if !m.dirty() {
+	if !m.changedListing() {
 		return nil
+	}
+	if len(m.added) != 0 && (!slices.Equal(p.DecisionIDs, m.decisionIDs) || !takesDecisionIDs(p)) {
+		return core.ErrChanged
 	}
 	fields := [...]*[]string{&p.HiddenDrawers, &p.HiddenVideomakers, &p.HiddenAPIModels}
 	var changed [3]bool
@@ -212,6 +252,9 @@ func (m providerMedia) apply(p *provider.Provider) error {
 		})
 		slices.Sort(added[i])
 		*field = append(ids, added[i]...)
+	}
+	if len(m.added) != 0 {
+		p.DecisionIDs = append(slices.Clone(m.decisionIDs), m.added...)
 	}
 	return nil
 }

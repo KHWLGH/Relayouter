@@ -73,15 +73,19 @@ When you reopen a long custom list, your picks and newly discovered models appea
 
 **供应商列表** uses the provider’s default selection. **每系最新** selects the newest model in each family. **仅免费** selects free models, and **仅看用量** stops serving models. If this would turn off every active model, Relayouter asks for confirmation when you save. Return to **仅所选** to restore saved IDs and rules. Edit IDs and patterns such as `gpt-*` separately under **匹配规则**. Relayouter keeps a recovery record for temporarily delisted picks.
 
-When **非聊天模型** (Non-chat models) is available, browse or search by task, including image and video generation, embeddings, reranking, audio, and decisions. Uncheck a model to hide it from the corresponding picker. Click **应用到草稿**, then save in **可用模型**.
+Open **模型设置** (Model settings) to edit selected models together, or right-click one model to edit its alias, image input permissions, and request protocol where available. Click **应用到草稿** to include these edits when you save your model selection. Before saving, use **撤销模型设置** on the right to revert a single row. If a model disappears after a refresh, you can undo that row’s edits and keep the rest of the draft.
 
-Save or cancel your draft before opening **模型设置** (Model settings). Edit aliases and image input permissions for your selected models. If multiple protocols are available, you can choose one per model. Save these settings separately in this panel. To add an enabled model to a new or existing custom routing group, right-click it and choose **添加到路由组**. Review the members and save the group to apply the change.
+If the provider omits supported reasoning levels, open **补充模型能力** (Model capabilities) on the model’s row. Select the levels the provider accepts, or use **沿用供应商列表** to restore the listed levels. Only check **支持快速模式** if the provider supports Fast. Existing speed preferences may take effect again and incur extra charges.
+
+In **非聊天模型** (Non-chat models), browse or search by task, including image and video generation, embeddings, reranking, audio, and decisions. Uncheck a model to hide it from the corresponding picker. Where supported, right-click a model and select **模型用途** to change its task. Providers with a compatible Decisions endpoint also offer **添加决策模型 ID** to add models. Click **应用到草稿**, then save in **可用模型**.
+
+To add a saved, enabled model to a new or existing custom routing group, right-click it and choose **添加到路由组**. Review the members and save the group to apply the change.
 
 Under **在客户端列表中**, show all models, hide group members, or list only routing groups. Use the [gateway model list](GATEWAY.en.md#manage-the-gateway-model-list) to adjust visibility across providers.
 
 Right-click a model or open **… → 复制**. **复制模型 ID** copies the provider’s ID. **复制网关模型 ID** includes the provider prefix. If a gateway key has restrictions, use an ID from [the list returned for that key](GATEWAY.en.md#list-available-models).
 
-Tests send real requests and may incur charges. Click **测试模型** to choose a target, or use **批量** to test selected models. If several keys or accounts are available, choose one or test each in turn and filter the results by key or account.
+Tests send real requests and may incur charges. Click **测试模型** to choose a target, or use **批量** to test selected models. If several keys or accounts are available, choose one or test each in turn and filter the results by key or account. In **非聊天模型**, right-click a supported image, embedding, or reranking model and select **测试此模型**. An image test requests one generated image. If the image endpoint does not support the model, Magpie may retry through the chat endpoint.
 
 After testing with **自动选择** (Automatic), hover over a model to see its result. **只选可用** unchecks models whose latest test failed in the draft. Untested, skipped, or queued models stay selected, as do models added by rules or individual accounts. Tests targeting specific keys or accounts leave the model selection unchanged.
 

@@ -54,6 +54,7 @@ type ProviderInfo struct {
 	globalHidden                         map[string]bool
 	keptBy                               map[string][]string
 	media                                providerMedia
+	preferences                          map[string]preferenceChange
 	Allowed                              map[string]bool
 	matched, noAPI, accountAdded         map[string]bool
 	listsOff, privateHost                bool

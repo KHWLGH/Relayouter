@@ -1,0 +1,9 @@
+{
+  "决策模型 ID": ["Decision model ID","決策模型 ID","判定モデル ID","Entscheidungsmodell-ID","결정 모델 ID"],
+  "添加决策模型 ID…": ["Add decision model IDs…","新增決策模型 ID…","判定モデル ID を追加…","Entscheidungsmodell-IDs hinzufügen…","결정 모델 ID 추가…"],
+  "添加决策模型": ["Add decision model","新增決策模型","判定モデルを追加","Entscheidungsmodell hinzufügen","결정 모델 추가"],
+  "撤销用途修改": ["Undo purpose change","復原用途修改","用途の変更を取り消す","Zweckänderung rückgängig machen","용도 변경 취소"],
+  "无法确认此模型的图像生成接口，未发送测试请求。": ["Could not identify the image generation API for this model. No test request was sent.","無法確認此模型的圖像生成介面，未傳送測試請求。","このモデルの画像生成 API を確認できないため、テスト要求は送信されませんでした。","Die Bildgenerierungs-API für dieses Modell konnte nicht ermittelt werden. Es wurde keine Testanfrage gesendet.","이 모델의 이미지 생성 API를 확인할 수 없어 테스트 요청을 보내지 않았습니다."],
+  "测试会请求生成一张图片。若图像接口不支持此模型，Magpie 可能改用聊天接口重试。请求可能产生费用，关闭面板可取消。": ["The test requests one image. If the image API does not support this model, Magpie may retry via the chat API. Charges may apply. Close the panel to cancel.","測試會要求生成一張圖片。若圖像介面不支援此模型，Magpie 可能改用聊天介面重試。請求可能產生費用，關閉面板可取消。","テストでは画像を 1 枚リクエストします。画像 API がこのモデルに対応していない場合、Magpie はチャット API で再試行することがあります。料金が発生する場合があります。パネルを閉じるとキャンセルできます。","Der Test fordert ein Bild an. Unterstützt die Bild-API dieses Modell nicht, kann Magpie die Anfrage über die Chat-API wiederholen. Es können Kosten entstehen. Zum Abbrechen das Fenster schließen.","테스트는 이미지 한 장을 요청합니다. 이미지 API가 이 모델을 지원하지 않으면 Magpie가 채팅 API로 다시 시도할 수 있습니다. 요금이 발생할 수 있으며 패널을 닫으면 취소됩니다."],
+  "请先保存模型列表，再测试此模型。": ["Save the model list before testing this model.","請先儲存模型清單，再測試此模型。","このモデルのテスト前にモデル一覧を保存してください。","Speichern Sie die Modellliste vor dem Test dieses Modells.","이 모델을 테스트하기 전에 모델 목록을 저장하세요."]
+}

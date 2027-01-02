@@ -14,7 +14,11 @@ Exact names and IDs appear first. Typing `gpt63` also finds IDs containing `gpt-
 
 The source below each model name distinguishes identical names. The checked DeepSeek Flash entry uses the gateway. The **直连** (Direct) entry connects to the provider directly. Click the star to save a favorite. Use the left rail to browse favorites, recent models, direct connections, providers, or routing groups. **最近使用** keeps up to 20 models you successfully switched to.
 
-**Agents → 快捷切换** uses the same picker. Wide windows show the main model list on the right. Reasoning effort options depend on the selected model. If a search has no results, follow the hints to check the provider, gateway, or client model list. Check **最近请求** to see which source handled the latest request.
+**Agents → 快捷切换** uses the same picker. Wide windows show the main model list on the right. Gateway options using the client’s signed-in account may appear under **同一账号的网关模型**. Expand the row or search for a model directly. If a search has no results, follow the hints to check the provider, gateway, or client model list.
+
+The lightning button appears beside gateway models that support faster service. Extra charges may apply. Read the confirmation before enabling **快速** (Fast) or **极速** (Ultra). This setting applies only to that model in the current client and leaves the main model selection unchanged.
+
+Reasoning effort options depend on the selected model. Drag the **推理强度** slider and release it to save, or use the arrow keys to move one step at a time. Model and reasoning changes appear immediately. If the write fails, the panel returns to the saved configuration. Check **最近请求** to see which source handled the latest request.
 
 The tray home screen lists up to three clients. Click **全部** (All) or press `Ctrl+K` in the tray panel for the full list. In the main window, press `Ctrl+K` and search for **切换模型** (Switch models). Reorder or hide clients in **Agents → 排序与显示**.
 

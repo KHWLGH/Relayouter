@@ -50,6 +50,7 @@ type Manager struct {
 	GatewayRetrying           bool
 	agentMenu                 core.Collection
 	requestedAgentTab         string
+	agentPreview              *agentChoicePreview
 	agentTarget               fieldTarget
 	keyMenu                   core.Collection
 	lastProviderSearch        string

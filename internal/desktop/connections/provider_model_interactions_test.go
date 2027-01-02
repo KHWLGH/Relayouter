@@ -81,6 +81,19 @@ func TestProviderModelViewOrder(t *testing.T) {
 	if !tt.HasText("提供 remote") || e.pending() {
 		t.Fatal("revealing other models changed picks")
 	}
+	rows := preferenceRows(e.draft.view, settings.Ref(), "gpt-5.9")
+	rows[0].value.name = "model-10"
+	e.draft.stagePreferences(rows)
+	tt.Frame()
+	if !tt.HasText("model-10  ·  gpt-5.9") || tt.HasText("Shared  ·  gpt-5.10-preview") {
+		t.Fatal("draft alias did not update ambiguous labels", tt.Texts())
+	}
+}
+
+func mountedModelEditor(d *Manager, p ProviderInfo) modelEditor {
+	e := modelEditFixture(d, p)
+	d.modelPanels = map[string]*providerModelPanel{p.ID: e.providerModelPanel}
+	return e
 }
 
 func TestProviderModelPreferences(t *testing.T) {
@@ -93,7 +106,8 @@ func TestProviderModelPreferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	p = read()
-	d.editModelPreferences(p, "")
+	edit := mountedModelEditor(&d, p)
+	edit.editModelPreferences("")
 	s := h.sheet
 	tt := modelSheetTester(s)
 	saveRoutePreview(t, "model-preferences", tt)
@@ -110,12 +124,21 @@ func TestProviderModelPreferences(t *testing.T) {
 	if name, _ := provider.ModelName(p.ID, "first"); name != "" {
 		t.Fatal("saved on type")
 	}
-	applyModelSheet(t, s)
+	s.SubmitLocal()
+	if !edit.pending() || settings.Ref().ModelNames[p.ID+"/first"] != "" || len(edit.draft.view.modelsIn("My model", "")) != 1 {
+		t.Fatal("settings should be searchable in the draft without committing them")
+	}
+	edit.editModelPreferences("")
+	if field, ok := modelSheetTester(h.sheet).Access("模型别名 first"); !ok || field.Value != "My model" {
+		t.Fatal("reopening lost an unsaved alias")
+	}
+	commitDraft(t, edit.draft)
 	cfg := settings.Ref()
 	if cfg.ModelNames[p.ID+"/first"] != "My model" || cfg.ModelNames[p.ID+"/second"] != "Saved" || !cfg.ModelImages[p.ID+"/second"] || !slices.Equal(read().picks, p.picks) {
 		t.Fatal("preferences overwrote unrelated settings")
 	}
-	d.editModelPreferences(read(), "first")
+	edit = mountedModelEditor(&d, read())
+	edit.editModelPreferences("first")
 	s = h.sheet
 	tt = modelSheetTester(s)
 	if tt.HasText("搜索模型") || tt.HasText("模型别名 second") {
@@ -126,7 +149,8 @@ func TestProviderModelPreferences(t *testing.T) {
 	if err := provider.SetModelName(p.ID+"/first", "Elsewhere"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
+	s.SubmitLocal()
+	if err := edit.draft.save(t.Context()); !errors.Is(err, core.ErrChanged) {
 		t.Fatal("stale alias was overwritten", err)
 	}
 }

@@ -193,10 +193,21 @@ func (d *desktop) switchAgent(a connections.AgentInfo, field widgets.Item, optio
 	}
 	name := widgets.Fallback(option.Label, widgets.Fallback(option.Value, "默认"))
 	message := a.Name + " → " + name
+	d.writeTrayChoice(a.ID, field.ID, message, d.PrepareAgentChoice(a, field, option.Value), a.ModelField(field))
+}
+
+func (d *desktop) switchTier(a connections.AgentInfo, field widgets.Item, option agent.Option, tier string) {
+	if d.switchBlocked() != "" {
+		return
+	}
+	d.writeTrayChoice(a.ID, field.ID, "已更新模型加速", func() error {
+		return a.SaveModelTier(field, option, tier)
+	}, false)
+}
+
+func (d *desktop) writeTrayChoice(id, field, message string, save func() error, goBack bool) {
 	panel := d.trayPanel
-	d.writeChange(message, func() error {
-		return a.SaveChoice(field, option.Value)
-	}, func(ok bool) {
+	d.writeChange(message, save, func(ok bool) {
 		// A failed connect may already have written part of the wiring.
 		// Re-read the live configuration even after the flyout closed.
 		d.InvalidateRelated()
@@ -206,7 +217,11 @@ func (d *desktop) switchAgent(a connections.AgentInfo, field widgets.Item, optio
 		}
 		if d.trayPanel != nil {
 			if d.trayPanel == panel {
-				d.trayModels.Result(a.ID, field.ID, d.Notice, ok)
+				if goBack {
+					d.trayModels.Result(id, field, d.Notice, ok)
+				} else {
+					d.trayModels.TierResult(id, field, d.Notice)
+				}
 			}
 			d.trayPanel.Invalidate()
 		}
@@ -254,6 +269,7 @@ func (d *desktop) trayView(c *ui.Context) {
 		c.After(120 * time.Millisecond)
 	}
 	agentID := d.trayModels.AgentID()
+	agents := d.DisplayAgents(d.Agents.Data)
 	manage := d.fromTray(func() { d.OpenAgent(agentID) })
 	ui.Scroll(c.Key("tray-scroll")).FillWidth().Background(widgets.Paper).Children(func() {
 		ui.Column(c).FillWidth().Shrink(0).PaddingX(16).PaddingY(8).Font(widgets.Tokens.Font.En).Children(func() {
@@ -262,10 +278,10 @@ func (d *desktop) trayView(c *ui.Context) {
 					widgets.Label(c, "读取 Agent 失败，点击重试", 13, widgets.Body)
 				})
 			}
-			if d.trayModels.Open() && d.Agents.Data != nil {
-				d.trayModels.ViewWithModels(c, d.Agents.Data, d.switchBlocked(), d.switchAgent, manage, d.trayToday.Data, func(page, ref string) {
+			if d.trayModels.Open() && agents != nil {
+				d.trayModels.ViewWithModels(c, agents, d.switchBlocked(), d.switchAgent, manage, d.trayToday.Data, func(page, ref string) {
 					d.fromTray(func() { d.OpenModelNote(agentID, page, ref) })()
-				})
+				}, d.switchTier)
 				return
 			}
 			widgets.Row(c, 40).Gap(6).Children(func() {
@@ -281,7 +297,7 @@ func (d *desktop) trayView(c *ui.Context) {
 				widgets.IconButton(c, "up", "主窗口", true, d.fromTray(nil))
 			})
 			widgets.Rule(c)
-			d.trayModels.Home(c, d.Agents.Data, manage)
+			d.trayModels.Home(c, agents, manage)
 			widgets.Rule(c)
 			d.trayUsage(c)
 			ui.Box(c).Height(3)

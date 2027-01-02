@@ -191,10 +191,20 @@ func (a AgentInfo) modelOption(f widgets.Item, o agent.Option, i int, inline boo
 	}
 	group, _, _ := strings.Cut(o.Ref, "/")
 	row := widgets.ModelOption{Value: o.Value, Alias: o.Alias, Key: a.modelKey(o), Name: name, Icon: widgets.Fallback(o.GroupIcon, o.Icon),
+		Vendor:   widgets.Fallback(o.Group, o.Direct),
 		Label:    i18n.F("选择%s", i18n.T(f.Name)) + " " + o.Value,
 		Keywords: strings.Join([]string{full, o.Ref, o.Alias, o.Group, o.Direct, o.Icon, o.Tag, modelMakerName(o.Icon)}, "\n")}
 	if inline {
 		row.Label = i18n.T("使用模型") + " " + full
+	}
+	if o.Ref != "" && !agentGroup(&o) {
+		row.Same = o.Same
+		if o.Same {
+			row.Account = strings.TrimSuffix(o.Note, " · via magpie")
+		}
+		if o.FastFor != "" {
+			row.Tier = widgets.ModelTier{Agent: widgets.MagpieCaption(widgets.Fallback(a.Name, o.FastFor)), Scope: o.FastFor, Fast: o.Fast, Ultra: o.Ultra, UltraOK: o.UltraOK, Own: o.OwnFast, Extra: o.FastExtra}
+		}
 	}
 	switch {
 	case agentGroup(&o):
@@ -409,6 +419,13 @@ func (d *Manager) modelView(p *AgentPicker, a AgentInfo, f widgets.Item, inline 
 	v := widgets.ModelView{Name: f.Name, Current: f.Note, Inline: inline, Blocked: d.Saving || d.Agents.Busy}
 	open := func(page, ref string) { d.OpenModelNote(a.ID, page, ref) }
 	v.ManageList = p.ModelListShortcut(open)
+	v.SaveTier = func(i int, tier string) {
+		if d.Saving || d.Agents.Busy || d.Agents.Data != catalog || i < 0 || i >= len(a.Options[f.ID]) {
+			return
+		}
+		option := a.Options[f.ID][i]
+		d.Host.Change("已更新模型加速", func() error { return a.SaveModelTier(f, option, tier) })
+	}
 	v.Choose = func(i int) {
 		if !v.Blocked && d.Agents.Data == catalog && i < len(p.Rows) && p.Rows[i].Value != f.Note {
 			d.applyChoice(a, f, p.Rows[i].Value)

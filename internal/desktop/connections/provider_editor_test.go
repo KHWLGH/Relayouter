@@ -190,12 +190,6 @@ func TestProviderEditorModelManagement(t *testing.T) {
 	}
 	h := &providerEditorHost{t: t}
 	d := Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}
-	apply := func() {
-		t.Helper()
-		if _, err := h.sheet.Apply(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-	}
 	previewAndCommitModels(t, &d, read())
 	info := read()
 	if !info.Allowed["manual"] || !info.matched["mini-12"] || info.Allowed["large"] {
@@ -259,25 +253,31 @@ func TestProviderEditorModelManagement(t *testing.T) {
 	if info.contexts[model.ID] != 128000 || info.outputs[p.ID+"/"+model.ID] != 8000 {
 		t.Fatal("model limits did not survive a catalog reload")
 	}
-	d.modelProtocol(info, model)
+	edit = mountedModelEditor(&d, info)
+	edit.editModelPreferences(model.ID)
 	widgets.LoadDesign()
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(widgets.WindowTheme)
 		ui.Column(c).Fill().Children(func() { h.sheet.Body(c) })
 	}, 508, 520)
-	for _, label := range []string{"自动选择", "选择请求协议 responses"} {
+	for _, label := range []string{"请求协议 " + model.ID, "选择请求协议 responses"} {
 		if err := tt.Click(label); err != nil {
 			t.Fatal(label, err, tt.Texts())
 		}
 		tt.Frame()
 	}
-	apply()
+	h.sheet.SubmitLocal()
+	edit.editModelPreferences(model.ID)
+	tt = modelSheetTester(h.sheet)
+	clickModelControl(t, tt, "模型别名 "+model.ID)
+	tt.Type("展示名称")
+	h.sheet.SubmitLocal()
+	if settings.Ref().ModelAPIs[p.ID+"/"+model.ID] != "" {
+		t.Fatal("the protocol changed before the provider was saved")
+	}
+	commitDraft(t, edit.draft)
 	if settings.Ref().ModelAPIs[p.ID+"/"+model.ID] != string(provider.Responses) {
 		t.Fatal("the chosen model protocol was not saved")
-	}
-	d.modelAlias(info, model)
-	if err := h.save("展示名称"); err != nil {
-		t.Fatal(err)
 	}
 	info = read()
 	aliases := info.filterModels("展示名称", true)

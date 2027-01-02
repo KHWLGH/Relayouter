@@ -326,6 +326,9 @@ func refreshPreservedPicks(before, live *provider.Provider, dropped []string) bo
 }
 
 func (d *providerModelDraft) commit(ctx context.Context, p *provider.Provider) error {
+	if err := d.checkPreferenceTargets(p); err != nil {
+		return err
+	}
 	before := *p
 	if d.fetched != nil {
 		refreshed := *p
@@ -357,8 +360,12 @@ func (d *providerModelDraft) commit(ctx context.Context, p *provider.Provider) e
 	if d.view.Mode == d.base.Mode && d.initial.equal(d.selection) && len(d.included) == 0 {
 		// A listing-only change or a plain refresh must not stamp today's
 		// list over PickedFrom. Leave newly listed models to the engine.
-		if d.view.listing == d.base.listing && !d.view.media.dirty() {
-			return nil
+		if d.view.listing == d.base.listing && !d.view.media.changedListing() {
+			patch, err := d.preferencePatch(ctx, p)
+			if err != nil {
+				return err
+			}
+			return patch.save(func() error { return nil })
 		}
 		if err := d.applyListing(&next); err != nil {
 			return err
@@ -367,7 +374,11 @@ func (d *providerModelDraft) commit(ctx context.Context, p *provider.Provider) e
 	} else if err := d.apply(&next); err != nil {
 		return err
 	}
-	if err := d.withMemory(p, false, save); err != nil {
+	patch, err := d.preferencePatch(ctx, &next)
+	if err != nil {
+		return err
+	}
+	if err := d.withMemory(p, false, func() error { return patch.save(save) }); err != nil {
 		return err
 	}
 	if len(next.Models) > 0 && !slices.Equal(next.Models, before.Models) {
@@ -400,11 +411,17 @@ func (d *providerModelDraft) afterAdd(ctx context.Context, id string, submitted 
 		return err
 	}
 	// addedProviderNotice already handles multi-key fetches.
-	if d.fetched == nil || len(p.KeysOn()) > 1 {
-		return nil
+	if d.fetched != nil && len(p.KeysOn()) <= 1 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := d.keepList(ctx, p); err != nil {
+			return err
+		}
 	}
-	if err := ctx.Err(); err != nil {
+	patch, err := d.preferencePatch(ctx, p)
+	if err != nil {
 		return err
 	}
-	return d.keepList(ctx, p)
+	return patch.save(func() error { return nil })
 }

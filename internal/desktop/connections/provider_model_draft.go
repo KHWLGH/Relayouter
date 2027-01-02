@@ -192,11 +192,13 @@ func newProviderModelDraft(p ProviderInfo) *providerModelDraft {
 
 func (d *providerModelDraft) clone() *providerModelDraft {
 	next := *d
+	next.view.preferences = maps.Clone(d.view.preferences)
+	next.view.media = d.view.media.clone()
 	return &next
 }
 
 func (d *providerModelDraft) dirty() bool {
-	return d.view.media.dirty() || d.fetched != nil || d.view.Mode != d.base.Mode || d.view.listing != d.base.listing || d.revision > 0 && !d.selection.equal(d.initial)
+	return len(d.view.preferences) != 0 || d.view.media.dirty() || d.fetched != nil || d.view.Mode != d.base.Mode || d.view.listing != d.base.listing || d.revision > 0 && !d.selection.equal(d.initial)
 }
 
 func (d *providerModelDraft) mode(mode string) {
@@ -460,6 +462,9 @@ func (d *providerModelDraft) remove(id string) {
 func (d *providerModelDraft) applyNew(p *provider.Provider) error {
 	if d.fetched != nil && d.newTarget != modelTargetDigest(p) {
 		return core.ErrChanged
+	}
+	if err := d.checkPreferenceTargets(p); err != nil {
+		return err
 	}
 	return d.apply(p)
 }

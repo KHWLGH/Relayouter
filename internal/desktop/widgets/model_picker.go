@@ -18,6 +18,9 @@ type ModelOption struct {
 	Group, GroupName, Icon        string
 	Source, Badge, Info, Keywords string
 	Alias, Detail, Speed          string
+	Vendor, Account               string // original provider group and same-account caption
+	Same                          bool   // gateway option on the Agent's own sign-in
+	Tier                          ModelTier
 	ReplyTime                     float64 // estimated seconds for a 200-token reply, zero if unknown
 	Order                         int     // used only when browsing, ties keep the original order
 }
@@ -42,6 +45,9 @@ type ModelPicker struct {
 	searchable                                  []modelIndex
 	order                                       []int
 	hidden                                      map[int]bool
+	fold                                        modelFold
+	unfold                                      bool
+	confirmTier                                 *tierRequest
 	Cursor                                      int
 	list, rail                                  ui.ListState
 	sections                                    []modelSection
@@ -57,6 +63,7 @@ type ModelView struct {
 	Width, Height               float32
 	Inline, Blocked, EscReturns bool
 	Choose                      func(int)
+	SaveTier                    func(int, string)
 	Empty                       func(*ui.Context, string)
 	ManageList                  func()
 }
@@ -64,9 +71,13 @@ type ModelView struct {
 func (p *ModelPicker) Bind(rows []ModelOption, current string) {
 	var previous ModelOption
 	reset := p.Rows == nil || p.current != current
-	hadCursor := p.Cursor >= 0 && p.Cursor < len(p.Visible)
-	if !reset && hadCursor {
-		previous = p.Rows[p.Visible[p.Cursor]]
+	hadCursor := p.Cursor >= 0 && p.Cursor < p.lineCount()
+	wasFold := p.isFold(p.Cursor)
+	if !reset && hadCursor && !wasFold {
+		previous = p.Rows[p.optionAt(p.Cursor)]
+	}
+	if req := p.confirmTier; req != nil && (reset || !req.valid(rows)) {
+		p.CancelTier()
 	}
 	p.Rows, p.path = rows, modelPreferencesPath()
 	p.sections = []modelSection{{name: i18n.T("全部模型")}, {id: modelStars, name: i18n.T("收藏模型")}, {id: modelRecent, name: i18n.T("最近使用")}}
@@ -102,16 +113,22 @@ func (p *ModelPicker) Bind(rows []ModelOption, current string) {
 	}
 	p.prefs = nil
 	p.filterRows()
-	if !reset && !hadCursor && len(p.Visible) > 0 {
+	if !reset && !hadCursor && p.lineCount() > 0 {
 		p.Cursor = -1
 	} else if !reset && hadCursor {
 		// A refresh can reassign an identical spelling to another source.
 		// In that case Enter must wait for an explicit new selection.
 		p.Cursor = -1
-		for i, idx := range p.Visible {
-			if rows[idx].Value == previous.Value && rows[idx].Key == previous.Key && rows[idx].Group == previous.Group {
-				p.Cursor = i
-				break
+		if wasFold {
+			if len(p.fold.models) > 0 {
+				p.Cursor = p.fold.at
+			}
+		} else {
+			for i, idx := range p.Visible {
+				if rows[idx].Value == previous.Value && rows[idx].Key == previous.Key && rows[idx].Group == previous.Group {
+					p.Cursor = p.lineOf(i)
+					break
+				}
 			}
 		}
 		if p.Cursor >= 0 {
@@ -188,6 +205,7 @@ func (p *ModelPicker) filterRows() {
 		copy(p.Visible[1:at+1], p.Visible[:at])
 		p.Visible[0] = cur
 	}
+	p.foldSame(query)
 	p.list.ScrollTo(0, ui.Start)
 }
 
@@ -212,10 +230,10 @@ func (p *ModelPicker) searchField(c *ui.Context, v ModelView, page int) {
 	}
 	move := func(to int) {
 		p.filterRows()
-		if len(p.Visible) == 0 {
+		if p.lineCount() == 0 {
 			return
 		}
-		p.Cursor = min(max(to, 0), len(p.Visible)-1)
+		p.Cursor = min(max(to, 0), p.lineCount()-1)
 		p.list.ScrollIntoView(p.Cursor)
 	}
 	field.OnShortcut(0, ui.KeyDown, func() { move(p.Cursor + 1) })
@@ -226,7 +244,7 @@ func (p *ModelPicker) searchField(c *ui.Context, v ModelView, page int) {
 			return false
 		}
 		if k.Key == ui.KeyEnd {
-			move(len(p.Rows))
+			move(p.lineCount())
 		} else {
 			move(0)
 		}
@@ -237,8 +255,10 @@ func (p *ModelPicker) searchField(c *ui.Context, v ModelView, page int) {
 	field.OnSubmit(func() {
 		// A single input event may also have changed the last character.
 		p.filterRows()
-		if !v.Blocked && p.Cursor >= 0 && p.Cursor < len(p.Visible) {
-			v.Choose(p.Visible[p.Cursor])
+		if p.isFold(p.Cursor) {
+			p.toggleFold()
+		} else if !v.Blocked && p.Cursor >= 0 && p.Cursor < p.lineCount() {
+			v.Choose(p.optionAt(p.Cursor))
 		}
 	})
 }
@@ -296,7 +316,14 @@ func (p *ModelPicker) renderRail(c *ui.Context, width float32) {
 }
 
 func (p *ModelPicker) row(c *ui.Context, v ModelView, width, height float32, index int) {
-	at := p.Visible[index]
+	if index >= p.lineCount() { // a preceding fold can close in this frame
+		return
+	}
+	if p.isFold(index) {
+		p.foldRow(c, height)
+		return
+	}
+	at := p.optionAt(index)
 	m := p.Rows[at]
 	checked := m.Value == v.Current
 	if p.selected != nil {
@@ -314,7 +341,7 @@ func (p *ModelPicker) row(c *ui.Context, v ModelView, width, height float32, ind
 	}
 	Row(c.Key(m.Value), height).Gap(2).Children(func() {
 		button := RawTip(c, Flex(Action(c, "pick "+m.Value, func() {
-			if !v.Blocked && p.filter == p.Search && index < len(p.Visible) && p.Rows[p.Visible[index]].Value == m.Value {
+			if !v.Blocked && p.filter == p.Search && index < p.lineCount() && !p.isFold(index) && p.optionAt(index) == at && p.Rows[at].Value == m.Value && p.Rows[at].Key == m.Key {
 				v.Choose(at)
 			}
 		})).Label(title).Height(height-1).Gap(6).PaddingX(5).KeepFocus().Disabled(v.Blocked), tip)
@@ -384,12 +411,19 @@ func (p *ModelPicker) row(c *ui.Context, v ModelView, width, height float32, ind
 				ui.Icon(c, icon).Size(16, 16).TextColor(Body)
 			})
 		}
+		if m.Tier.Agent != "" && v.SaveTier != nil {
+			p.tierButton(c, v, at, m, height)
+		}
 	})
 }
 
 // View shares grouping, search, favorites and selection between the wide
 // inline panel, compact popovers and the tray. The list remains virtual.
 func (p *ModelPicker) View(c *ui.Context, v ModelView) {
+	if req := p.confirmTier; req != nil {
+		p.tierConfirmation(c, v, req)
+		return
+	}
 	p.filterRows()
 	height := float32(34)
 	if v.Width < 360 && (v.Height == 0 || v.Height >= 235) {
@@ -429,7 +463,7 @@ func (p *ModelPicker) View(c *ui.Context, v ModelView) {
 		}
 		p.renderRail(c, rail)
 		Flex(ui.Column(c)).MinHeight(0).Children(func() {
-			if len(p.Visible) == 0 {
+			if p.lineCount() == 0 {
 				if v.Empty != nil && p.group == "" {
 					v.Empty(c, p.Search)
 				} else {
@@ -437,7 +471,7 @@ func (p *ModelPicker) View(c *ui.Context, v ModelView) {
 				}
 				return
 			}
-			list := ui.List(c.Key("model-results"), &p.list, len(p.Visible), func(i int) {
+			list := ui.List(c.Key("model-results"), &p.list, p.lineCount(), func(i int) {
 				p.row(c, v, v.Width-rail-ScrollGutter-9, height, i)
 			})
 			Flex(list).PaddingRight(ScrollGutter).FillWidth().MinHeight(0)
@@ -447,6 +481,9 @@ func (p *ModelPicker) View(c *ui.Context, v ModelView) {
 
 func (p *ModelPicker) Popup(c *ui.Context, anchor ui.Element, v ModelView, add func([]string)) {
 	ui.PopoverBase(c, anchor, &p.Open, func(panel ui.Element) {
+		if p.ConfirmingTier() && panel.OverlayShortcut(0, ui.KeyEscape) {
+			p.CancelTier()
+		}
 		w, h := c.Size()
 		b := anchor.Bounds()
 		reserve := float32(0)

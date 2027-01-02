@@ -19,6 +19,9 @@ type modelPresentation struct {
 }
 
 func (p ProviderInfo) chipLabel(m widgets.Item) string {
+	if edit, ok := p.preferences[m.ID]; ok && edit.before.name != edit.after.name {
+		return cmp.Or(edit.after.name, p.catalogNames[m.ID], m.ID)
+	}
 	if (m.Name == "" || m.Name == m.ID) && p.catalogNames[m.ID] != "" {
 		return p.catalogNames[m.ID]
 	}

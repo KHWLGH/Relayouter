@@ -143,7 +143,7 @@ func fixtureAt(now time.Time) *desktop {
 			ID: agent, Name: agent, Connected: true,
 			Choices: map[string][]widgets.NamedValue{
 				"model":  {{Value: p.Models[i].ID, Name: name + "  /  " + p.Models[i].ID}, {Value: "other", Name: "Other model"}},
-				"effort": {{Value: "高", Name: "高"}, {Value: "低", Name: "低"}},
+				"effort": {{Name: "默认"}, {Value: "低", Name: "低"}, {Value: "中", Name: "中"}, {Value: "高", Name: "高"}, {Value: "极高", Name: "极高"}},
 			},
 			Fields: []widgets.Item{{ID: "model", Name: "主模型", Note: p.Models[i].ID}, {ID: "effort", Name: "推理强度", Note: "高"}},
 			Options: map[string][]agentpkg.Option{
@@ -663,7 +663,7 @@ func TestPreview(t *testing.T) {
 	d.trayModels.Select("OpenCode", "model")
 	render("tray-models", trayWidth, 465)
 	d.trayModels.Select("Codex", "effort")
-	render("tray-effort", trayWidth, 357)
+	render("tray-effort", trayWidth, 210)
 	d.trayModels = tray.Switcher{}
 	d.TrayPrefs.Picks = []string{provider.QuotaCardID(d.Quotas[1]), provider.QuotaCardID(d.Quotas[0]), provider.QuotaCardID(d.Quotas[3]), provider.QuotaCardID(d.Quotas[2])}
 	d.TrayPrefs.Windows = map[string][]string{d.Quotas[0].Provider: {"7d"}}

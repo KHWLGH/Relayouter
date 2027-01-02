@@ -93,6 +93,13 @@ func (e modelEditor) chipRows(c *ui.Context, shown []widgets.Item) []chipLine {
 	sections := map[string]*chipSection{}
 	var groups []*chipSection
 	remaining := 0
+	var draftNames map[string]int
+	if len(p.preferences) > 0 {
+		draftNames = make(map[string]int, len(p.AllModels))
+		for _, m := range p.AllModels {
+			draftNames[strings.ToLower(p.chipLabel(m))]++
+		}
+	}
 	meta := p.modelState.presentation
 	if len(meta) > 0 {
 		shown = slices.Clone(shown)
@@ -145,6 +152,9 @@ func (e modelEditor) chipRows(c *ui.Context, shown []widgets.Item) []chipLine {
 			}
 		}
 		label := p.chipLabel(m)
+		if draftNames != nil {
+			info.duplicate = draftNames[strings.ToLower(label)] > 1
+		}
 		if info.duplicate && label != m.ID {
 			label += "  ·  " + m.ID
 		}
@@ -192,7 +202,7 @@ func (e modelEditor) renderChips(c *ui.Context, shown []widgets.Item) {
 		text := "没有匹配的模型"
 		if len(e.draft.view.AllModels) == 0 {
 			text = "暂无模型，可按 ID 添加"
-			if n := e.draft.view.media.count(); n > 0 {
+			if n := e.mediaCount(); n > 0 {
 				widgets.Row(c, 40).Children(func() { widgets.Button(c, i18n.F("非聊天模型 (%d)", n), false, e.editMedia).Disabled(e.busy) })
 				return
 			}
@@ -279,8 +289,11 @@ func (e modelEditor) chip(c *ui.Context, chip chipModel) {
 	fixed := p.accountAdded[id] || p.matched[id] || p.noAPI[id] || p.away[id]
 	auto := on && p.Mode != "selected" && !fixed
 	tip := id
-	if m.Name != id {
-		tip = m.Name + "\n" + id
+	if name := p.chipLabel(m); name != id {
+		tip = name + "\n" + id
+	}
+	if _, ok := p.preferences[id]; ok {
+		tip += "\n" + i18n.T("模型设置") + " · " + i18n.T("未保存")
 	}
 	if note := p.modelNote(m); note != "" {
 		tip += "\n" + note
@@ -310,6 +323,12 @@ func (e modelEditor) chip(c *ui.Context, chip chipModel) {
 				e.testDraft(id)
 			}
 		}
+		if menu.Item(i18n.T("模型设置")).Disabled(e.busy || id == "*" || p.away[id]).Chosen() {
+			e.editModelPreferences(id)
+		}
+		if (e.creating != nil || e.pending() || !on) && e.canEditKind() && id != "*" && menu.Item(i18n.T("模型用途")).Disabled(e.busy || p.away[id]).Chosen() {
+			e.editModelKind(id)
+		}
 		if e.creating != nil {
 			if menu.Item(i18n.T("复制模型 ID")).Chosen() {
 				e.CopyText(id)
@@ -318,7 +337,7 @@ func (e modelEditor) chip(c *ui.Context, chip chipModel) {
 			if e.pending() {
 				menu.Item(i18n.T("请先保存或取消模型修改")).Disabled(true)
 			}
-			e.providerModelMenu(menu, e.info, m, e.busy || e.pending())
+			e.providerModelMenu(menu, m)
 		}
 		if p.hand[id] || p.away[id] {
 			if menu.Item(i18n.T("移除模型记录")).Disabled(e.busy).Chosen() {

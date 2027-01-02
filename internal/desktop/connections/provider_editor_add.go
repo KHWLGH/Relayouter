@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
 func (v *providerEditor) addProvider(ctx context.Context) (string, string, error) {
@@ -38,7 +39,11 @@ func (v *providerEditor) addProvider(ctx context.Context) (string, string, error
 		draft = v.modelPanel.draft
 	}
 	if err := draft.afterAdd(ctx, id, &p); err != nil {
-		note += "，模型列表未完全同步，请重新拉取"
+		if len(draft.view.preferences) != 0 || draft.view.media.hasKindEdits() {
+			note += i18n.T("，模型设置未完全同步，请打开已添加的供应商核对")
+		} else {
+			note += "，模型列表未完全同步，请重新拉取"
+		}
 	}
 	return id, note, nil
 }

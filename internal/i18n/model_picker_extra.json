@@ -1,0 +1,13 @@
+{
+  "模型加速": ["Model speed", "模型加速", "モデルの高速化", "Modellgeschwindigkeit", "모델 가속"],
+  "同一账号的网关模型（%d）": ["Same account via gateway (%d)", "同一帳號的閘道模型（%d）", "同じアカウントのモデル（%d）", "Gleiches Konto über Gateway (%d)", "동일 계정의 게이트웨이 모델 (%d)"],
+  "这些模型使用当前 Agent 登录的账号，展开后可选择通过网关调用。": ["These models use the agent’s own signed-in account. Expand to select one through the gateway.", "這些模型使用目前 Agent 登入的帳號，展開後可選擇透過閘道呼叫。", "このエージェントでログイン中のアカウントを使用します。展開してゲートウェイ経由のモデルを選択できます。", "Diese Modelle verwenden das Konto, mit dem der Agent angemeldet ist. Aufklappen, um ein Modell über das Gateway zu wählen.", "현재 에이전트에 로그인한 계정을 사용합니다. 펼쳐서 게이트웨이를 통해 사용할 모델을 선택하세요."],
+  "开启快速": ["Enable fast mode", "開啟快速", "高速にする", "Schnell aktivieren", "고속 사용"],
+  "开启极速": ["Enable ultrafast", "開啟極速", "超高速にする", "Ultraschnell aktivieren", "초고속 사용"],
+  "关闭加速": ["Turn off", "關閉加速", "オフ", "Aus", "가속 끄기"],
+  "已更新模型加速": ["Model speed updated", "已更新模型加速", "モデルの速度設定を更新しました", "Modellgeschwindigkeit aktualisiert", "모델 속도 설정 업데이트됨"],
+  "加速可能产生额外费用。": ["Acceleration may cost extra.", "加速可能產生額外費用。", "高速化には追加料金が発生する場合があります。", "Für die Beschleunigung können zusätzliche Kosten anfallen.", "가속 시 추가 요금이 발생할 수 있습니다."],
+  "Anthropic 会将加速请求计入额外用量。": ["Anthropic bills accelerated requests as extra usage.", "Anthropic 會將加速請求計入額外用量。", "Anthropic は高速リクエストを追加使用量として課金します。", "Anthropic rechnet beschleunigte Anfragen als zusätzliche Nutzung ab.", "Anthropic은 가속 요청에 추가 사용량 요금을 부과합니다."],
+  "极速可能产生额外费用。不支持极速的账号将使用快速模式。": ["Ultrafast may cost extra. Accounts without ultrafast support use fast mode.", "極速可能產生額外費用。不支援極速的帳號將使用快速模式。", "超高速には追加料金が発生する場合があります。非対応のアカウントでは高速モードを使用します。", "Ultraschnell kann zusätzliche Kosten verursachen. Nicht unterstützte Konten verwenden den schnellen Modus.", "초고속 모드에는 추가 요금이 발생할 수 있습니다. 초고속을 지원하지 않는 계정은 고속 모드를 사용합니다."],
+  "仅在供应商支持时使用快速模式，可能产生额外费用。": ["Fast mode applies only if the provider supports it and may cost extra.", "僅在供應商支援時使用快速模式，可能產生額外費用。", "プロバイダーが対応している場合のみ高速モードを使用します。追加料金が発生する場合があります。", "Der schnelle Modus gilt nur bei unterstützten Anbietern und kann zusätzliche Kosten verursachen.", "공급자가 지원하는 경우에만 고속 모드가 적용되며 추가 요금이 발생할 수 있습니다."]
+}
