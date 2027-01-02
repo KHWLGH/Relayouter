@@ -1,16 +1,51 @@
 package connections
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
 	"slices"
+	"time"
 
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/filelock"
 	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/relayouter/internal/desktop/core"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
+
+func modelProfilePaths() []string {
+	return []string{memoryPath(), offlineModelsFile(), widgets.ModelPreferencesPath()}
+}
+
+// Hold all three profile locks in backup/restore order for the entire move.
+// The caller takes keySettingsMu before entering here.
+func withModelProfileLocks(fn func() error) error {
+	for _, path := range modelProfilePaths() {
+		unlock, held := filelock.Lock(path+".lock", time.Second)
+		if !held {
+			return core.ErrChanged
+		}
+		defer unlock()
+	}
+	return fn()
+}
+
+// Mirror the non-truncating writable check in settings.Save before moving
+// anything in providers.json. A sharing violation can still appear later.
+func checkModelSettingsWritable() error {
+	f, err := os.OpenFile(settings.Path(), os.O_WRONLY, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
 
 // These records live outside Magpie's settings and providers files. Change
 // only the ID fields, preserving unknown fields and unrelated profiles. In
@@ -50,15 +85,16 @@ func (f refFields) movePicker(move func(string) string) (bool, error) {
 	if err := json.Unmarshal(f["favorites"], &stars); err != nil {
 		return false, err
 	}
+	// The visitor also checks the original keys for a collision. Do not
+	// visit an entry created during the move as if it already existed.
+	updated := make(map[string]bool, len(stars))
 	for old, on := range stars {
-		if next := move(old); next != old {
-			stars[next] = stars[next] || on
-			delete(stars, old)
-			changed = true
-		}
+		next := move(old)
+		updated[next] = updated[next] || on
+		changed = changed || next != old
 	}
 	if changed {
-		f["favorites"], _ = json.Marshal(stars)
+		f["favorites"], _ = json.Marshal(updated)
 	}
 	return changed, nil
 }
@@ -113,7 +149,14 @@ func modelReferenceChanges(paths []string, live *provider.Provider, from, to str
 		}
 		return id
 	}
-	ref := func(id string) string { return provider.MovedModelRef(id, live.ID+"/"+from, live.ID+"/"+to) }
+	source, target := live.ID+"/"+from, live.ID+"/"+to
+	occupied := false
+	ref := func(id string) string {
+		if id == target || id == "magpie/"+target {
+			occupied = true
+		}
+		return provider.MovedModelRef(id, source, target)
+	}
 	for _, path := range paths {
 		data, err := os.ReadFile(path)
 		if errors.Is(err, os.ErrNotExist) {
@@ -140,18 +183,12 @@ func modelReferenceChanges(paths []string, live *provider.Provider, from, to str
 		case offlineModelsFile():
 			// An offline allowlist/exclusion is still an explicit policy.
 			// Do not silently adopt it when reusing a delisted model's ID.
-			occupied := false
-			changed, err = fields.moveEntries("", func(id string) string {
-				if id == live.ID+"/"+to || id == "magpie/"+live.ID+"/"+to {
-					occupied = true
-				}
-				return ref(id)
-			}, "picked", "hidden")
-			if occupied {
-				return nil, errModelDestination
-			}
+			changed, err = fields.moveEntries("", ref, "picked", "hidden")
 		case widgets.ModelPreferencesPath():
 			changed, err = fields.movePicker(ref)
+		}
+		if occupied {
+			return nil, errModelDestination
 		}
 		if err != nil {
 			return nil, errors.New("无法读取本地模型记录，未更改模型 ID")
@@ -167,7 +204,16 @@ func modelReferenceChanges(paths []string, live *provider.Provider, from, to str
 	return changes, nil
 }
 
-func (f modelRefFile) write(data []byte) error {
+func (f modelRefFile) write(expected, data []byte) error {
+	// Other editors need not honor our lock. In particular, rolling
+	// back must not discard their work if the main save failed.
+	current, err := os.ReadFile(f.path)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(current, expected) {
+		return core.ErrChanged
+	}
 	if err := edit.WritePrivate(f.path, data); err != nil {
 		return err
 	}
@@ -186,14 +232,14 @@ func withModelReferences(files []modelRefFile, apply func() (bool, error)) (chan
 	defer func() {
 		if !changed {
 			for _, f := range slices.Backward(files[:written]) {
-				if e := f.write(f.before); e != nil {
+				if e := f.write(f.after, f.before); e != nil {
 					err = errors.Join(err, e)
 				}
 			}
 		}
 	}()
 	for _, f := range files {
-		if err := f.write(f.after); err != nil {
+		if err := f.write(f.before, f.after); err != nil {
 			return false, err
 		}
 		written++

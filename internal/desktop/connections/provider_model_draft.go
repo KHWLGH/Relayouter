@@ -150,6 +150,7 @@ type providerModelDraft struct {
 	revision       uint64
 	added, missing []string
 	fetched        []catalog.Model
+	partitions     *modelPublication // immutable, service-specific list as previewed
 	newTarget      endpointDigest
 	included       map[string]bool
 	excluded       map[string]bool // user exclusions survive a second preview
@@ -177,25 +178,40 @@ func newProviderModelDraft(p ProviderInfo) *providerModelDraft {
 		d.view.modelState.listed = modelIDs(p.Models)
 	}
 	d.selection.Hand = slices.Sorted(maps.Keys(p.hand))
-	// A parked pick can return during an automatic refresh while a
-	// different mode is active. Offer it as selected when switching back.
-	if p.Mode != "selected" && len(d.selection.Away) > 0 {
-		var waiting []string
-		d.selection.Picks = slices.Clone(d.selection.Picks)
-		for _, id := range d.selection.Away {
-			if d.view.modelState.vendor[id] {
-				d.selection.Picks = append(d.selection.Picks, id)
-			} else {
-				waiting = append(waiting, id)
-			}
-		}
-		d.selection.Away = waiting
-		if len(d.selection.Picks) > 0 {
-			d.selection.Since = time.Time{}
-		}
+	if p.Mode != "selected" {
+		d.recheckParked()
 	}
 	d.initial = d.selection
 	return d
+}
+
+// Parked lists can outlive several refreshes. Normalize both directions
+// before drawing them or sending them to SavePicks. In particular, saving
+// a last missing ID as a pick would implicitly select the vendor defaults.
+func (d *providerModelDraft) recheckParked() {
+	s, st := &d.selection, d.view.modelState
+	hand := modelIDSet(s.Hand)
+	gone := modelIDSet(st.stored.Away)
+	known := d.fetched != nil || !st.listedAt.IsZero()
+	var picks, away []string
+	for _, id := range s.Picks {
+		if (known || gone[id]) && !st.vendor[id] && !hand[id] && !d.view.accountAdded[id] {
+			away = append(away, id)
+		} else {
+			picks = append(picks, id)
+		}
+	}
+	for _, id := range s.Away {
+		if st.vendor[id] {
+			picks = append(picks, id)
+		} else {
+			away = append(away, id)
+		}
+	}
+	s.Picks, s.Away = distinctRefs(picks), distinctRefs(away)
+	if len(s.Picks) != 0 || len(s.Away) == 0 {
+		s.Since = time.Time{}
+	}
 }
 
 func (d *providerModelDraft) clone() *providerModelDraft {
@@ -215,7 +231,8 @@ func (d *providerModelDraft) mode(mode string) {
 	if d.view.Mode == mode {
 		return
 	}
-	if mode == "selected" && len(d.selection.Picks) == 0 && len(d.selection.Away) > 0 {
+	if mode == "selected" {
+		d.recheckParked()
 		d.selection.Since = time.Time{}
 	}
 	d.view.Mode = mode
@@ -319,39 +336,48 @@ func (d *providerModelDraft) rebuild() {
 	}
 }
 
-// A click on a dashed chip starts an explicit selection. Adding a model
-// outside the default set keeps what was offered; switching back to a
-// remembered selection never discards its IDs or patterns.
+// Begin with the active scope and keep the old custom selection available
+// for an explicit restore. A dormant rule must never make a chip read-only.
+func (d *providerModelDraft) fromOffer(keep bool) modelMemory {
+	old := d.selection
+	next := modelMemory{Hand: old.Hand, Previous: old.Previous}
+	if d.hasSelection() {
+		next.Previous = &old
+	}
+	if keep {
+		for _, m := range d.view.Models {
+			if !d.view.accountAdded[m.ID] {
+				next.Picks = append(next.Picks, m.ID)
+			}
+		}
+	}
+	return next
+}
+
 func (d *providerModelDraft) toggle(ids []string, on bool) {
+	d.toggleFrom(ids, on, len(ids) == 1)
+}
+
+func (d *providerModelDraft) toggleBatch(ids []string, on bool) {
+	d.toggleFrom(ids, on, false)
+}
+
+func (d *providerModelDraft) toggleFrom(ids []string, on, single bool) {
 	v := d.view
 	if len(ids) == 0 {
 		return
 	}
 	sel := d.selection
-	if v.Mode != "selected" && len(sel.Rules) > 0 {
-		v.matched = v.modelState.matches(v.ID, sel.Rules)
-	}
-	if v.Mode != "selected" && (!on || len(ids) > 1 || !v.Allowed[ids[0]]) {
-		// A filtered bulk edit starts with everything currently offered,
-		// plus the parked picks. Neither an unavailable ID nor a pick
-		// outside the result can be unchecked by the filter.
-		all := slices.Grow(slices.Clone(sel.Picks), len(v.Models))
-		for _, m := range v.Models {
-			if !v.accountAdded[m.ID] && !v.matched[m.ID] {
-				all = append(all, m.ID)
-			}
-		}
-		sel.Picks = distinctRefs(all)
+	if v.Mode != "selected" {
+		// Magpie picks a dashed chip alone. Clicking an unserved ID adds
+		// it to the current offer, as do edits of a filtered batch.
+		sel = d.fromOffer(!on || !single || !v.Allowed[ids[0]])
 	}
 	changed := false
 	set := modelIDSet(sel.Picks)
 	if on {
 		sel.Picks = slices.Grow(slices.Clone(sel.Picks), len(ids))
 		for _, id := range ids {
-			if set[id] && v.Mode != "selected" {
-				changed = true
-				continue
-			}
 			if id == "" || set[id] || v.matched[id] || v.noAPI[id] || v.away[id] || v.accountAdded[id] {
 				continue
 			}
@@ -418,6 +444,7 @@ func (d *providerModelDraft) restorePrevious() {
 		}
 		tail.Previous = &current
 		d.selection = head
+		d.recheckParked()
 		d.included, d.excluded = nil, nil
 		d.selected()
 	}
@@ -425,7 +452,7 @@ func (d *providerModelDraft) restorePrevious() {
 
 func (d *providerModelDraft) selected() {
 	d.view.Mode = "selected"
-	if len(d.selection.Picks)+len(d.selection.Rules)+len(d.selection.Away) == 0 {
+	if !d.hasSelection() {
 		d.view.Mode = "none"
 	}
 	d.rebuild()
@@ -435,21 +462,15 @@ func (d *providerModelDraft) add(ids []string) error {
 	if len(ids) == 0 {
 		return errors.New("请填写模型 ID")
 	}
-	picks := slices.Clone(d.selection.Picks)
+	old := d.selection
+	next := old
 	fromDefaults := d.view.Mode != "selected"
 	if fromDefaults {
-		// A typed ID appends to the current offer. Park the old custom
-		// list separately so adding it cannot re-enable hidden models.
-		picks = nil
-		for _, m := range d.view.Models {
-			if !d.view.accountAdded[m.ID] {
-				picks = append(picks, m.ID)
-			}
-		}
+		next = d.fromOffer(true)
 	}
-	before := len(picks)
+	picks := slices.Clone(next.Picks)
 	seen := modelIDSet(picks)
-	var retyped []string
+	var typed []string
 	for _, id := range ids {
 		id = strings.TrimSpace(id)
 		if own, ok := strings.CutPrefix(id, d.view.ID+"/"); ok && d.view.ID != "" && !d.view.modelState.vendor[id] && (seen[own] || d.view.modelState.vendor[own]) {
@@ -458,35 +479,22 @@ func (d *providerModelDraft) add(ids []string) error {
 		if id != "" && !seen[id] && !d.view.matched[id] {
 			picks = append(picks, id)
 			seen[id] = true
+			typed = append(typed, id)
 		} else if d.view.modelState.unavailable[id] && !d.view.hand[id] {
 			// Recover an older pick typed before ByHand was recorded.
-			retyped = append(retyped, id)
+			typed = append(typed, id)
 		}
 	}
-	if len(picks) == before && len(retyped) == 0 {
+	if len(typed) == 0 {
 		return errors.New("所填模型均已选择")
 	}
-	old := d.selection
-	if fromDefaults {
-		d.selection.Rules = nil
-		d.selection.Away = nil
-		d.selection.Since = time.Time{}
-		if len(old.Picks)+len(old.Rules)+len(old.Away) > 0 {
-			prev := old
-			d.selection.Previous = &prev
-		}
-	}
-	if err := d.replace(picks, d.selection.Rules); err != nil {
+	// A typed ID can appear in a transient preview but be absent again
+	// by the next one. Record the explicit intent before reclassifying.
+	next.Hand = append(slices.Clone(next.Hand), typed...)
+	d.selection = next
+	if err := d.replace(picks, next.Rules); err != nil {
 		d.selection = old
 		return err
-	}
-	if len(retyped) > 0 {
-		hand := modelIDSet(d.selection.Hand)
-		for _, id := range retyped {
-			hand[id] = true
-		}
-		d.selection.Hand = slices.Sorted(maps.Keys(hand))
-		d.rebuild()
 	}
 	return nil
 }
@@ -542,11 +550,24 @@ func (d *providerModelDraft) applyNew(p *provider.Provider) error {
 	if _, err := d.applyWindows(p); err != nil {
 		return err
 	}
+	if d.partitions != nil {
+		// The form's proposed ID may belong to an existing provider. Seed
+		// key restrictions from the preview without consulting that ID.
+		blank := *p
+		blank.ID = ""
+		if d.partitions.mergeKeyModels(&blank) {
+			p.AccountModels = blank.AccountModels
+		}
+	}
 	return d.apply(p)
 }
 
+func (d *providerModelDraft) hasSelection() bool {
+	return len(d.selection.Picks)+len(d.selection.Rules)+len(d.selection.Away) > 0
+}
+
 func (d *providerModelDraft) emptySelection() bool {
-	return d.view.Mode == "selected" && len(d.selection.Picks)+len(d.selection.Rules)+len(d.selection.Away) == 0
+	return d.view.Mode == "selected" && !d.hasSelection()
 }
 
 func (d *providerModelDraft) apply(p *provider.Provider) error {

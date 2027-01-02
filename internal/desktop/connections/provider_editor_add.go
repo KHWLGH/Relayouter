@@ -30,14 +30,14 @@ func (v *providerEditor) addProvider(ctx context.Context) (string, string, error
 		keySettingsMu.Unlock()
 		return "", "", err
 	}
-	id, err := provider.Add(p)
+	id, err := addWithModelIdentity(p)
 	keySettingsMu.Unlock()
 	if err != nil {
 		return "", "", providerSaveError(err)
 	}
 	// Add may have chosen a free ID. From this point a retry would create
 	// a second provider, so report any incomplete work on the saved one.
-	note := addedProviderNotice(ctx, id, &p)
+	note := addedProviderNotice(ctx, id, &p, draft.fetched != nil)
 	if err := draft.afterAdd(ctx, id, &p); err != nil {
 		if len(draft.view.preferences) != 0 || draft.view.media.hasKindEdits() {
 			note += i18n.T("，模型设置未完全同步，请打开已添加的供应商核对")
@@ -66,7 +66,7 @@ func (v *providerEditor) submittedDraft() (*providerModelDraft, error) {
 		return newProviderModelDraft(ProviderInfo{}), nil
 	}
 	draft := v.modelPanel.draft.clone()
-	if input := strings.TrimSpace(v.modelPanel.input); input != "" {
+	if input := v.modelPanel.inputToCommit(); input != "" {
 		if err := draft.addInput(input); err != nil {
 			return nil, err
 		}
@@ -98,8 +98,11 @@ func (v *providerEditor) providerWithDraft(save bool, draft *providerModelDraft)
 	return p, nil
 }
 
-func addedProviderNotice(ctx context.Context, id string, submitted *provider.Provider) string {
-	const added = "已添加供应商"
+func addedProviderNotice(ctx context.Context, id string, submitted *provider.Provider, reviewed bool) string {
+	added := "已添加供应商"
+	if id != requestedProviderID(*submitted) {
+		added += i18n.F("，已自动分配 ID %s", id)
+	}
 	if len(submitted.Models) == 0 && len(submitted.Keys) == 0 {
 		return added
 	}
@@ -114,7 +117,9 @@ func addedProviderNotice(ctx context.Context, id string, submitted *provider.Pro
 	if _, err := provider.JoinPicks(*p, nil); err != nil {
 		note += "，未能同步客户端自选"
 	}
-	if len(p.Keys) == 0 || p.Off || !p.Ready() || !p.ListAsks() {
+	// A confirmed preview already contains every key's model partition.
+	// FetchNewKeys publishes directly, bypassing that review altogether.
+	if reviewed || len(p.Keys) == 0 || p.Off || !p.Ready() || !p.ListAsks() {
 		return note
 	}
 	if ctx.Err() != nil {

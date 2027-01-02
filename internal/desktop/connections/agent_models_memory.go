@@ -47,7 +47,7 @@ func (l *agentModelList) saveList(ctx context.Context, next provider.ModelList, 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	records := map[string]offlineModels{}
+	records := refFields{}
 	before, err := os.ReadFile(path)
 	if err == nil {
 		if json.Unmarshal(before, &records) != nil || records == nil {
@@ -56,7 +56,13 @@ func (l *agentModelList) saveList(ctx context.Context, next provider.ModelList, 
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	prev := records[l.id]
+	var prev offlineModels
+	fields := refFields{}
+	if raw, ok := records[l.id]; ok {
+		if json.Unmarshal(raw, &prev) != nil || json.Unmarshal(raw, &fields) != nil || fields == nil {
+			return errors.New("无法读取离线模型的选择记录，请检查 relayouter-agent-lists.json")
+		}
+	}
 	known := map[string]bool{}
 	for _, m := range l.models {
 		known[m.ID] = true
@@ -87,10 +93,22 @@ func (l *agentModelList) saveList(ctx context.Context, next provider.ModelList, 
 	if slices.Equal(prev.Hidden, keep.Hidden) && slices.Equal(prev.Picked, keep.Picked) {
 		return apply(next)
 	}
-	if len(keep.Hidden)+len(keep.Picked) == 0 {
+	// Keep other Agents and any newer fields on this Agent intact.
+	delete(fields, "hidden")
+	delete(fields, "picked")
+	if len(keep.Hidden) > 0 {
+		fields["hidden"], _ = json.Marshal(keep.Hidden)
+	}
+	if len(keep.Picked) > 0 {
+		fields["picked"], _ = json.Marshal(keep.Picked)
+	}
+	if len(fields) == 0 {
 		delete(records, l.id)
 	} else {
-		records[l.id] = keep
+		records[l.id], err = json.Marshal(fields)
+		if err != nil {
+			return err
+		}
 	}
 	raw, err := json.MarshalIndent(records, "", "  ")
 	if err != nil {

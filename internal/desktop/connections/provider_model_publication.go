@@ -23,24 +23,94 @@ import (
 )
 
 type modelPublication struct {
-	base  string
-	list  []catalog.Model
-	sides map[string][]catalog.Model
+	base         string
+	list         []catalog.Model
+	sides        map[string][]catalog.Model
+	keys, unread int
+	before       []byte // expected live catalog, nil for an unallocated ID
 }
 
 func sameReviewedModels(a, b []catalog.Model) bool {
-	type capability struct {
-		kind, api, keys    string
-		image, video, free bool
+	if len(a) != len(b) {
+		return false
 	}
-	index := func(ms []catalog.Model) map[string]capability {
-		items := make(map[string]capability, len(ms))
+	// Match every persisted capability, including pricing, image input,
+	// context and reasoning, but ignore the order of models and keys.
+	items := make(map[string][]byte, len(a))
+	for pass, ms := range [][]catalog.Model{a, b} {
 		for _, m := range ms {
-			items[m.ID] = capability{m.Serves, strings.Join(m.APIs, "\x00"), strings.Join(slices.Sorted(slices.Values(m.Keys)), ","), m.Draws, m.Films, m.Free}
+			m.Keys = slices.Sorted(slices.Values(m.Keys))
+			raw, err := json.Marshal(m)
+			if err != nil {
+				return false
+			}
+			if pass == 0 {
+				items[m.ID] = raw
+			} else if !bytes.Equal(items[m.ID], raw) {
+				return false
+			} else {
+				delete(items, m.ID)
+			}
 		}
-		return items
 	}
-	return maps.Equal(index(a), index(b))
+	return len(items) == 0
+}
+
+// Let Magpie build the per-key and per-endpoint partitions under a unique
+// ID. Seed it only from this saved connection, never an Add form's proposed
+// ID. Its fetchPerKey can then retain unread keys' previously listed models.
+func fetchPartitions(ctx context.Context, p *provider.Provider, existing bool) (*modelPublication, error) {
+	isolated := *p
+	isolated.ID = "relayouter-review-" + strings.ToLower(rand.Text())
+	isolated.AutoInclude = nil
+	isolated.Models, isolated.ByHand, isolated.Delisted = nil, nil, nil
+	path := catalog.LivePath(isolated.ID)
+	defer func() {
+		for _, tmp := range providerCatalogPaths(isolated.ID) {
+			_ = os.Remove(tmp)
+			filememo.Look(tmp)
+		}
+	}()
+	keys := p.KeysOn()
+	var previous []catalog.Model
+	if existing && len(keys) > 1 {
+		if _, listed := p.Listed(); listed {
+			raw, err := liveBytes(p.ID)
+			if err != nil {
+				return nil, err
+			}
+			if raw != nil {
+				if err = edit.WritePrivate(path, raw); err != nil {
+					return nil, err
+				}
+				filememo.Look(path)
+				_, previous, _ = catalog.LiveSplit(isolated.ID)
+			}
+		}
+	}
+	run, read := provider.CountKeysRead(ctx)
+	if _, err := isolated.Fetch(run); err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if read.Unread > 0 {
+		// No safe merge is possible when the old list cannot say which
+		// key owned a model. Do not turn an outage into a delisting.
+		if len(previous) == 0 || slices.ContainsFunc(previous, func(m catalog.Model) bool { return len(m.Keys) == 0 }) {
+			return nil, errors.New(i18n.F("%d/%d 把密钥未读，无法核对旧列表，请重新拉取。", read.Unread, read.Keys))
+		}
+	}
+	sides, all, ok := catalog.LiveSplit(isolated.ID)
+	if !ok {
+		// Presets with a built-in catalog do not have a cache to publish.
+		if !isolated.ListAsks() {
+			return nil, nil
+		}
+		return nil, core.ErrChanged
+	}
+	return &modelPublication{base: catalog.LiveBase(isolated.ID), list: all, sides: sides, unread: read.Unread, keys: read.Keys}, nil
 }
 
 // RefetchTaking on the real ID mutates saved picks and key memberships
@@ -75,32 +145,17 @@ func (d *providerModelDraft) publication(ctx context.Context, p *provider.Provid
 		}
 		plan.list = ms
 	} else {
-		isolated := *p
-		isolated.ID = "relayouter-review-" + strings.ToLower(rand.Text())
-		isolated.AutoInclude = nil
-		isolated.Models, isolated.ByHand, isolated.Delisted = nil, nil, nil
-		path := catalog.LivePath(isolated.ID)
-		defer func() { _ = os.Remove(path); filememo.Look(path) }()
-		run, read := provider.CountKeysRead(ctx)
-		_, err := isolated.Fetch(run)
-		if err != nil {
+		var err error
+		plan, err = fetchPartitions(ctx, p, d.newTarget == (endpointDigest{}))
+		if err != nil || plan == nil {
 			return nil, err
 		}
-		if read.Unread != 0 {
-			return nil, core.ErrChanged
-		}
-		sides, all, ok := catalog.LiveSplit(isolated.ID)
-		if ok {
-			plan.base, plan.list, plan.sides = catalog.LiveBase(isolated.ID), all, sides
-		} else {
-			// Presets with a built-in catalog do not have a cache to publish.
-			if !isolated.ListAsks() {
-				return nil, nil
-			}
-			return nil, core.ErrChanged
-		}
 	}
-	if !sameReviewedModels(plan.list, d.fetched) {
+	partsMatch := plan.unread == 0
+	if prev := d.partitions; prev != nil {
+		partsMatch = plan.unread == prev.unread && plan.keys == prev.keys && plan.base == prev.base && maps.EqualFunc(plan.sides, prev.sides, sameReviewedModels)
+	}
+	if !partsMatch || !sameReviewedModels(plan.list, d.fetched) {
 		return nil, errors.New(i18n.T("供应商列表已更新，与预览不一致，请重新检查选择"))
 	}
 	return plan, ctx.Err()
@@ -135,6 +190,11 @@ func (plan *modelPublication) publish(id string, save func() error) error {
 	before, err := liveBytes(id)
 	if err != nil {
 		return err
+	}
+	// The final preference checks can themselves make requests. A refresh
+	// during that time must not be overwritten by this older projection.
+	if !bytes.Equal(before, plan.before) {
+		return core.ErrChanged
 	}
 	// Seed an isolated file with the prior list so Magpie retains the
 	// per-model first-seen timestamps. Never truncate the live catalog.
@@ -266,7 +326,10 @@ func (plan *modelPublication) mergeKeyModels(p *provider.Provider) bool {
 		}
 		return out
 	}
-	_, old, _ := catalog.LiveSplit(p.ID)
+	var old []catalog.Model
+	if p.ID != "" {
+		_, old, _ = catalog.LiveSplit(p.ID)
+	}
 	before, after := marks(old), marks(plan.list)
 	all := map[string]bool{}
 	for _, set := range after {

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -20,7 +21,15 @@ import (
 // A different key, protocol, tenant path, or custom list endpoint invalidates
 // an add form's earlier preview. Keep only a digest of the request inputs.
 func modelTargetDigest(p *provider.Provider) endpointDigest {
-	raw, _ := json.Marshal([]any{addresses(p).digest(), p.Preset, p.Key, p.Keys, p.Headers, p.ListOff, p.Proxy})
+	// Empty maps/slices become nil when Magpie reloads omitempty fields.
+	headers, keys := p.Headers, p.Keys
+	if len(headers) == 0 {
+		headers = nil
+	}
+	if len(keys) == 0 {
+		keys = nil
+	}
+	raw, _ := json.Marshal([]any{addresses(p).digest(), p.Preset, p.Key, keys, headers, p.ListOff, p.Proxy})
 	return sha256.Sum256(raw)
 }
 
@@ -110,19 +119,43 @@ func (d *providerModelDraft) preview(ctx context.Context, newProvider *provider.
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	if len(p.KeysOn()) > 1 && p.ListAsks() && !p.ListsOff() && p.Account == nil && !p.IsPlugin() && !p.DecideOnly() {
+		plan, err := fetchPartitions(ctx, &p, newProvider == nil)
+		if err != nil {
+			return nil, err
+		}
+		if plan != nil {
+			next, err := d.previewModels(ctx, p, plan.list, newProvider != nil)
+			if err != nil {
+				return nil, err
+			}
+			next.partitions = plan
+			return next, nil
+		}
+	}
 	ms, err := discoverModels(ctx, &p)
 	if err != nil {
 		return nil, err
 	}
+	return d.previewModels(ctx, p, ms, newProvider != nil)
+}
+
+// The connection editor may already have fetched this exact target.
+// Importing the results uses the same draft comparison as Fetch models.
+func (d *providerModelDraft) previewModels(ctx context.Context, p provider.Provider, ms []catalog.Model, adding bool) (*providerModelDraft, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if !adding && (d.base.ID != p.ID || d.base.modelState == nil || d.base.modelState.target != modelTargetDigest(&p)) {
+		return nil, core.ErrChanged
 	}
 	if len(ms) == 0 {
 		return nil, errors.New("供应商返回了空列表，保留原有模型")
 	}
 	next := d.clone()
 	next.fetched = ms
-	if newProvider != nil {
+	next.partitions = nil
+	if adding {
 		next.newTarget = modelTargetDigest(&p)
 	}
 	cfg, err := settings.LoadChecked()
@@ -130,7 +163,7 @@ func (d *providerModelDraft) preview(ctx context.Context, newProvider *provider.
 		return nil, err
 	}
 	avail := slices.Clone(catalog.Chat(ms))
-	if newProvider == nil {
+	if !adding {
 		for i := range avail {
 			avail[i].ID = p.ListedModelID(avail[i].ID)
 		}
@@ -138,7 +171,7 @@ func (d *providerModelDraft) preview(ctx context.Context, newProvider *provider.
 	// A new form may name an existing ID. provider.Add will allocate the
 	// final ID later, so don't mix in that provider's mappings or history.
 	targetID := p.ID
-	if newProvider != nil {
+	if adding {
 		p.ID = ""
 	}
 	next.view.ID = p.ID
@@ -241,6 +274,11 @@ func (d *providerModelDraft) compare(previous *providerModelDraft) {
 	}
 }
 
+func sameSavedSelection(a, b *provider.Provider) bool {
+	return providerMode(a) == providerMode(b) && slices.Equal(a.Models, b.Models) &&
+		slices.Equal(a.Match, b.Match) && slices.Equal(a.Delisted, b.Delisted)
+}
+
 func (d *providerModelDraft) commit(ctx context.Context, p *provider.Provider) error {
 	if err := d.checkPreferenceTargets(p); err != nil {
 		return err
@@ -251,6 +289,12 @@ func (d *providerModelDraft) commit(ctx context.Context, p *provider.Provider) e
 	}
 	if d.fetched != nil {
 		// A key, a rule or picks may have changed while rechecking.
+		if plan != nil {
+			plan.before, err = liveBytes(p.ID)
+			if err != nil {
+				return err
+			}
+		}
 		p, err = d.base.currentModels(ctx)
 		if err != nil {
 			return err
@@ -284,6 +328,16 @@ func (d *providerModelDraft) commit(ctx context.Context, p *provider.Provider) e
 	} else if err := d.apply(&next); err != nil {
 		return err
 	}
+	// SavePicks deliberately sets a previously delisted model aside if
+	// the catalog still lacks it. With no other picks this would silently
+	// switch to the vendor list. An explicit retry needs a fresh listing.
+	if len(before.Delisted) > 0 && len(next.Models) > 0 {
+		for _, id := range before.Delisted {
+			if !d.view.modelState.vendor[id] && slices.Contains(next.Models, id) {
+				return errors.New(i18n.F("模型 %s 仍未上架，请重新拉取或移除下架记录后再添加", id))
+			}
+		}
+	}
 	if len(before.Models) > 0 && len(next.Models) == 0 && len(next.Delisted) > 0 && d.view.Mode == "selected" {
 		save = func() error { return saveWaitingPicks(before, next) }
 	}
@@ -300,6 +354,12 @@ func (d *providerModelDraft) commit(ctx context.Context, p *provider.Provider) e
 		})
 	}); err != nil {
 		return err
+	}
+	if !sameSavedSelection(&next, &before) {
+		saved, err := provider.Find(next.ID)
+		if err != nil || !sameSavedSelection(saved, &next) {
+			return errors.New(i18n.T("保存后的模型范围与预览不一致，请重新打开供应商核对"))
+		}
 	}
 	if len(next.Models) > 0 && !slices.Equal(next.Models, before.Models) {
 		manual := next
@@ -324,15 +384,13 @@ func (d *providerModelDraft) afterAdd(ctx context.Context, id string, submitted 
 	}
 	if p.ID != id || p.Hidden || p.Forgot || p.Account != nil || submitted == nil ||
 		p.Preset != submitted.Preset || p.Key != submitted.Key || !slices.Equal(p.Keys, submitted.Keys) ||
-		!slices.Equal(p.Models, submitted.Models) || !slices.Equal(p.Match, submitted.Match) || !sameAddedTarget(p, submitted) {
+		!sameSavedSelection(p, submitted) || !sameAddedTarget(p, submitted) || !maps.Equal(p.Contexts, submitted.Contexts) {
 		return core.ErrChanged
 	}
-	if err := d.withMemory(p, true, func() error { return nil }); err != nil {
-		return err
-	}
-	// addedProviderNotice already handles multi-key fetches.
-	var plan *modelPublication
-	if d.fetched != nil && len(p.KeysOn()) <= 1 {
+	// Publish only the key/endpoint partitions reviewed on the Add form.
+	// The ordinary unpreviewed path still asks new keys after registration.
+	plan := d.partitions
+	if d.fetched != nil && plan == nil {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -344,5 +402,12 @@ func (d *providerModelDraft) afterAdd(ctx context.Context, id string, submitted 
 	if err != nil {
 		return err
 	}
-	return patch.save(func() error { return plan.publish(p.ID, func() error { return nil }) })
+	return d.withMemory(p, true, func() error {
+		return patch.save(func() error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			return plan.publish(p.ID, func() error { return nil })
+		})
+	})
 }

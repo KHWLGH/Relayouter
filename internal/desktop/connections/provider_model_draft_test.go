@@ -438,7 +438,7 @@ func TestProviderDraftAutoIncludeNotManual(t *testing.T) {
 	}
 }
 
-func TestProviderDraftClearReusedHistory(t *testing.T) {
+func TestProviderDraftRejectReusedHistory(t *testing.T) {
 	read := modelFixture(t, "http://127.0.0.1:1", nil, nil)
 	p, err := provider.Find(read().ID)
 	if err != nil {
@@ -451,12 +451,12 @@ func TestProviderDraftClearReusedHistory(t *testing.T) {
 	}
 	filememo.Forget()
 	d := newProviderModelDraft(ProviderInfo{})
-	if err := d.afterAdd(t.Context(), p.ID, p); err != nil {
-		t.Fatal(err)
+	if err := d.afterAdd(t.Context(), p.ID, p); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("accepted a late history restore for a newly allocated ID", err)
 	}
 	got, err := readModelMemories()
-	if err != nil || len(got) != 1 || !got[p.ID].equal(modelMemory{}) || !got["other"].equal(memory["other"]) {
-		t.Fatal("wrong history cleared", got, err)
+	if err != nil || len(got) != 2 || !got[p.ID].equal(memory[p.ID]) || !got["other"].equal(memory["other"]) {
+		t.Fatal("overwrote another editor's history", got, err)
 	}
 }
 
@@ -473,22 +473,21 @@ func TestProviderDraftFilteredBatchKeepsParkedModels(t *testing.T) {
 	if d.view.Allowed["private-id"] || !d.view.Allowed["b"] {
 		t.Fatal("expected an inactive manual ID and a default chip")
 	}
-	// Even a broad selection of rows including a disabled manual ID only
-	// deselects the visible eligible IDs. Matching rules remain dynamic.
+	// A filtered edit starts from the active offer. Previously parked
+	// private models and rules must stay recoverable but inactive.
 	d.toggle([]string{"b", "private-id"}, false)
-	if !d.view.Allowed["a"] || d.view.Allowed["b"] || !d.view.Allowed["private-id"] || !d.view.matched["rule-1"] {
-		t.Fatal("filtered edit lost parked models or changed unrelated selections", d.view.picks, d.view.patterns)
+	if !d.view.Allowed["a"] || d.view.Allowed["b"] || d.view.Allowed["private-id"] || !d.view.Allowed["rule-1"] || len(d.view.patterns) > 0 {
+		t.Fatal("filtered edit woke parked models or changed unrelated selections", d.view.picks, d.view.patterns)
 	}
 	d.toggle([]string{"a", "rule-1", "b"}, false)
-	if d.view.Allowed["a"] || !d.view.Allowed["private-id"] || !d.view.Allowed["rule-1"] {
-		t.Fatal("all off also turned off an unrelated pick or rule")
+	if d.view.Mode != "none" || len(d.view.Models) > 0 {
+		t.Fatal("all off reactivated a parked pick or rule")
 	}
 	commitDraft(t, d)
 	d = newProviderModelDraft(read())
-	d.mode("listed")
-	d.mode("selected")
-	if !slices.Equal(d.view.picks, []string{"private-id"}) || !slices.Equal(d.view.patterns, []string{"rule-*"}) {
-		t.Fatal("lost explicit picks or rules after restoring the mode", d.view.picks, d.view.patterns)
+	d.restorePrevious()
+	if !slices.Equal(d.view.picks, []string{"a", "private-id"}) || !slices.Equal(d.view.patterns, []string{"rule-*"}) || !d.view.matched["rule-1"] {
+		t.Fatal("lost explicit picks or rules after restoring the older selection", d.view.picks, d.view.patterns)
 	}
 }
 

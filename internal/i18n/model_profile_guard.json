@@ -1,0 +1,107 @@
+{
+  "此 ID 仍有关联的模型、授权或历史配置，请换一个 ID": [
+    "This ID still has model settings, access rules or history. Choose another ID.",
+    "此 ID 仍有關聯的模型、授權或歷史設定，請換一個 ID",
+    "この ID にはモデル設定、権限、履歴が残っています。別の ID を選んでください。",
+    "Für diese ID gibt es noch Modelleinstellungen, Berechtigungen oder Verlaufseinträge. Wählen Sie eine andere ID.",
+    "이 ID에 모델 설정, 권한 또는 기록이 남아 있습니다. 다른 ID를 선택하세요."
+  ],
+  "无法读取本地模型记录，未更改供应商": [
+    "Could not read local model records. The provider is unchanged.",
+    "無法讀取本機模型記錄，未變更供應商",
+    "ローカルのモデル記録を読み取れないため、プロバイダーは変更されませんでした。",
+    "Lokale Modelldaten konnten nicht gelesen werden. Der Anbieter bleibt unverändert.",
+    "로컬 모델 기록을 읽을 수 없어 공급자를 변경하지 않았습니다."
+  ],
+  "无法读取模型收藏和最近使用记录": [
+    "Could not read favorite and recent models.",
+    "無法讀取模型收藏和最近使用記錄",
+    "お気に入りと最近使ったモデルを読み取れませんでした。",
+    "Favoriten und zuletzt verwendete Modelle konnten nicht gelesen werden.",
+    "즐겨찾기와 최근 사용 모델을 읽을 수 없습니다."
+  ],
+  "同步更新自选、收藏、离线列表、路由组和已接入 Agent 的引用。历史用量归到新 ID。目标已有配置时会停止。": [
+    "Updates picks, favorites, offline lists, routing groups and connected agents. Usage follows the new ID. If it already has settings, the rename stops.",
+    "同步更新自選、收藏、離線清單、路由群組和已接入 Agent 的參照。歷史用量歸到新 ID。目標已有設定時會停止。",
+    "選択、お気に入り、オフラインリスト、ルーティンググループ、接続済み Agent の参照を更新します。使用履歴は新しい ID に移ります。設定済みの ID には変更できません。",
+    "Aktualisiert Auswahl, Favoriten, Offline-Listen, Routinggruppen und verbundene Agenten. Der Verbrauch wird der neuen ID zugeordnet. Bei vorhandenen Einstellungen wird abgebrochen.",
+    "선택, 즐겨찾기, 오프라인 목록, 라우팅 그룹과 연결된 에이전트의 참조를 갱신합니다. 사용 이력은 새 ID로 옮겨집니다. 대상에 설정이 있으면 중단합니다."
+  ],
+  "保存连接后带回模型草稿": [
+    "Use this preview in the model draft after saving",
+    "儲存連線後帶回模型草稿",
+    "接続の保存後にプレビューをモデルの下書きに反映",
+    "Vorschau nach dem Speichern in den Modellentwurf übernehmen",
+    "연결 저장 후 모델 초안에 미리보기 반영"
+  ],
+  "请在「可用模型」核对后保存。现有自选不会立即改变。": [
+    "Review and save in Available models. Your current picks stay active until then.",
+    "請在「可用模型」核對後儲存。現有自選不會立即變更。",
+    "「利用可能なモデル」で確認して保存してください。それまでは現在の選択が有効です。",
+    "Unter Verfügbare Modelle prüfen und speichern. Bis dahin bleibt die aktuelle Auswahl aktiv.",
+    "사용 가능한 모델에서 검토하고 저장하세요. 그때까지 현재 선택이 유지됩니다."
+  ],
+  "连接已改变，请重新预览模型列表": [
+    "The connection changed. Preview the model list again.",
+    "連線已變更，請重新預覽模型清單",
+    "接続が変更されました。モデル一覧を再度プレビューしてください。",
+    "Die Verbindung wurde geändert. Erstellen Sie die Modellvorschau erneut.",
+    "연결이 변경되었습니다. 모델 목록을 다시 미리 보세요."
+  ],
+  "请先保存或取消原连接的模型草稿": [
+    "Save or discard the original connection's model draft first.",
+    "請先儲存或取消原連線的模型草稿",
+    "元の接続のモデル下書きを保存または破棄してください。",
+    "Speichern oder verwerfen Sie zuerst den Modellentwurf der bisherigen Verbindung.",
+    "기존 연결의 모델 초안을 먼저 저장하거나 취소하세요."
+  ],
+  "连接已保存，预览未应用。请在「可用模型」重新拉取。": [
+    "Connection saved. The preview could not be applied. Fetch again in Available models.",
+    "連線已儲存，預覽未套用。請在「可用模型」重新擷取。",
+    "接続は保存されましたが、プレビューは反映されませんでした。「利用可能なモデル」で再取得してください。",
+    "Verbindung gespeichert. Die Vorschau konnte nicht übernommen werden. Rufen Sie die Liste unter Verfügbare Modelle erneut ab.",
+    "연결을 저장했지만 미리보기를 적용하지 못했습니다. 사용 가능한 모델에서 다시 불러오세요."
+  ],
+  "已将预览带回模型草稿，请核对后保存": [
+    "Preview added to the model draft. Review and save your changes.",
+    "已將預覽帶回模型草稿，請核對後儲存",
+    "プレビューをモデルの下書きに反映しました。確認して保存してください。",
+    "Die Vorschau wurde in den Modellentwurf übernommen. Bitte prüfen und speichern.",
+    "모델 초안에 미리보기를 반영했습니다. 검토 후 저장하세요."
+  ],
+  "按当前草稿的模型和协议测试，不保存修改。": [
+    "Test the draft models and protocols without saving changes.",
+    "依目前草稿的模型和協定測試，不儲存變更。",
+    "変更を保存せず、下書きのモデルとプロトコルでテストします。",
+    "Modelle und Protokolle des Entwurfs testen, ohne Änderungen zu speichern.",
+    "변경 사항을 저장하지 않고 초안의 모델과 프로토콜을 테스트합니다."
+  ],
+  "已复制 %d 个模型 ID": [
+    "Copied %d model IDs",
+    "已複製 %d 個模型 ID",
+    "モデル ID を %d 件コピーしました",
+    "%d Modell-IDs kopiert",
+    "모델 ID %d개를 복사했습니다"
+  ],
+  "没有冲突，保留草稿修改": [
+    "No conflicts. Keep draft changes.",
+    "沒有衝突，保留草稿修改",
+    "競合なし。下書きの変更を保持します。",
+    "Keine Konflikte. Änderungen im Entwurf bleiben erhalten.",
+    "충돌이 없어 초안의 변경 사항을 유지합니다."
+  ],
+  "采用已保存的%s": [
+    "Use saved values for %s",
+    "採用已儲存的%s",
+    "%s は保存済みの値を使用",
+    "Gespeicherte Werte für %s übernehmen",
+    "%s에 저장된 값 사용"
+  ],
+  "请先保存供应商和模型修改，再添加到路由组。": [
+    "Save provider and model changes before adding a model to a routing group.",
+    "請先儲存供應商和模型修改，再新增至路由組。",
+    "ルーティンググループに追加する前にプロバイダーとモデルの変更を保存してください。",
+    "Speichern Sie Anbieter- und Modelländerungen vor dem Hinzufügen zu einer Routinggruppe.",
+    "라우팅 그룹에 추가하기 전에 공급자와 모델 변경 사항을 저장하세요."
+  ]
+}

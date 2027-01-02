@@ -200,7 +200,7 @@ func (d *Manager) selectAccount(id, user string) {
 
 func (d *Manager) resetProviderDetail(id string) {
 	d.detailProvider = id
-	d.modelQuery, d.accountQuery, d.accountJump = "", "", ""
+	d.modelQuery, d.mediaQuery, d.accountQuery, d.accountJump = "", "", "", ""
 
 	d.focusModels = false
 }

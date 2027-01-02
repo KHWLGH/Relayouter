@@ -6,70 +6,62 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/yetone/magpie/internal/filelock"
+	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/steady"
 )
 
-// Favorites and recents are private to the current data profile. A model's
-// identity includes its source. Display labels are deliberately not stored.
+// The stable key includes the provider or direct account, never a display label.
 type modelPreferences struct {
 	Favorites map[string]bool `json:"favorites,omitempty"`
 	Recent    []string        `json:"recent,omitempty"`
-}
-
-var modelHistory struct {
-	sync.Mutex
-	path    string
-	current *modelPreferences
+	GroupBy   string          `json:"groupBy,omitempty"`
 }
 
 func ModelPreferencesPath() string {
 	return filepath.Join(settings.Dir(), "relayouter-model-picker.json")
 }
 
-// InvalidateModelPreferences drops the snapshot after a profile restore
-// or a migration that rewrites model references outside the picker.
-func InvalidateModelPreferences() {
-	modelHistory.Lock()
-	defer modelHistory.Unlock()
-	modelHistory.path, modelHistory.current = "", nil
-}
+func InvalidateModelPreferences() { filememo.Look(ModelPreferencesPath()) }
 
-func readModelPreferences(path string) (*modelPreferences, error) {
-	p := &modelPreferences{}
-	b, err := steady.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return p, nil
+func parseModelPreferences(data []byte) (*modelPreferences, error) {
+	var p *modelPreferences
+	if err := json.Unmarshal(data, &p); err != nil {
+		return nil, err
 	}
-	if err != nil {
-		return p, err
-	}
-	if err := json.Unmarshal(b, p); err != nil {
-		return &modelPreferences{}, err
+	if p == nil {
+		return nil, errors.New("无法读取模型收藏和最近使用记录")
 	}
 	return p, nil
 }
 
-// Snapshots are immutable. A successful agent change can be reported by a
-// worker while one of the two windows is using the previous snapshot.
-func pickerPreferences(path string) *modelPreferences {
-	modelHistory.Lock()
-	defer modelHistory.Unlock()
-	if modelHistory.path != path || modelHistory.current == nil {
-		modelHistory.current, _ = readModelPreferences(path)
-		modelHistory.path = path
+func readModelPreferences(path string) (*modelPreferences, error) {
+	data, err := steady.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return &modelPreferences{}, nil
 	}
-	return modelHistory.current
+	if err != nil {
+		return nil, err
+	}
+	return parseModelPreferences(data)
 }
 
-func editModelPreferences(path, key string, favorite bool) error {
-	if key == "" {
-		return nil
+var emptyPreferences modelPreferences
+
+// Cache immutable snapshots by file metadata. The tray and another process
+// can both modify this file while an existing picker stays open.
+func pickerPreferences(path string) *modelPreferences {
+	p, err := filememo.ReadNow("relayouter.model-picker", path, parseModelPreferences)
+	if err != nil {
+		return &emptyPreferences
 	}
+	return p
+}
+
+func changeModelPreferences(path string, change func(*modelPreferences)) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
@@ -78,39 +70,84 @@ func editModelPreferences(path, key string, favorite bool) error {
 		return errors.New("模型收藏和最近使用记录正在更新，请稍后重试")
 	}
 	defer unlock()
-	modelHistory.Lock()
-	defer modelHistory.Unlock()
-	// Reread on edits, never replace an unreadable preferences file.
-	p, err := readModelPreferences(path)
-	if err != nil {
+	// Read a fresh value under the lock. Retain fields introduced by a
+	// newer build, but never publish an edit based on a corrupt file.
+	fields := map[string]json.RawMessage{}
+	p := &modelPreferences{}
+	data, err := steady.ReadFile(path)
+	if err == nil {
+		p, err = parseModelPreferences(data)
+		if err != nil {
+			return err
+		}
+		if err = json.Unmarshal(data, &fields); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if favorite {
-		if p.Favorites[key] {
-			delete(p.Favorites, key)
-		} else {
-			if p.Favorites == nil {
-				p.Favorites = make(map[string]bool)
-			}
-			p.Favorites[key] = true
-		}
-	} else {
-		p.Recent = slices.DeleteFunc(p.Recent, func(id string) bool { return id == key })
-		p.Recent = append([]string{key}, p.Recent[:min(len(p.Recent), 19)]...)
-	}
+	change(p)
+	delete(fields, "favorites")
+	delete(fields, "recent")
+	delete(fields, "groupBy")
 	b, err := json.Marshal(p)
 	if err != nil {
 		return err
 	}
-	if err := steady.WriteFile(path, b, 0600); err != nil {
+	if len(fields) > 0 {
+		if err = json.Unmarshal(b, &fields); err != nil {
+			return err
+		}
+		if b, err = json.Marshal(fields); err != nil {
+			return err
+		}
+	}
+	if err = steady.WriteFile(path, b, 0600); err != nil {
 		return err
 	}
-	modelHistory.path, modelHistory.current = path, p
+	filememo.Look(path)
 	return nil
 }
 
-// RememberModel is called after a successful write. Failing to save local
-// history must never report the agent change itself as failed.
-func RememberModel(key string) {
-	_ = editModelPreferences(ModelPreferencesPath(), key, false)
+func setModelFavorite(path, key string, on bool) error {
+	if key == "" {
+		return nil
+	}
+	return changeModelPreferences(path, func(p *modelPreferences) {
+		if !on {
+			delete(p.Favorites, key)
+			return
+		}
+		if p.Favorites == nil {
+			p.Favorites = map[string]bool{}
+		}
+		p.Favorites[key] = true
+	})
 }
+
+func editModelPreferences(path, key string, favorite bool) error {
+	if key == "" {
+		return nil
+	}
+	if favorite {
+		return setModelFavorite(path, key, !pickerPreferences(path).Favorites[key])
+	}
+	return changeModelPreferences(path, func(p *modelPreferences) {
+		p.Recent = slices.DeleteFunc(p.Recent, func(id string) bool { return id == key })
+		p.Recent = append([]string{key}, p.Recent[:min(len(p.Recent), 19)]...)
+	})
+}
+
+func AgentModelGrouping() string {
+	if pickerPreferences(ModelPreferencesPath()).GroupBy == "maker" {
+		return "maker"
+	}
+	return ""
+}
+
+func SetAgentModelGrouping(by string) error {
+	return changeModelPreferences(ModelPreferencesPath(), func(p *modelPreferences) { p.GroupBy = by })
+}
+
+// RememberModel is called after a successful write. History is optional.
+func RememberModel(key string) { _ = editModelPreferences(ModelPreferencesPath(), key, false) }

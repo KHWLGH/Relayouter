@@ -43,6 +43,9 @@ func (e modelEditor) batchMenu(menu *ui.Menu, shown []widgets.Item) {
 	if menu.Item(i18n.T("批量编辑模型")).Chosen() {
 		e.batchEdit()
 	}
+	if e.draft.hasSelection() && menu.Item(i18n.T("清空全部自选")).Disabled(e.busy).Chosen() {
+		e.confirmClearPicks()
+	}
 	if e.form == nil {
 		menu.Separator()
 		if len(p.preferences) > 0 && menu.Item(i18n.T("核对外部修改")).Disabled(e.busy).Chosen() {
@@ -54,19 +57,52 @@ func (e modelEditor) batchMenu(menu *ui.Menu, shown []widgets.Item) {
 				widgets.Paragraph(c, "仅移除这家供应商的拉取缓存。自选、匹配规则和单模型设置都会保留。可用模型可能变为内置列表，或需要重新拉取。")
 			}, Apply: func(ctx context.Context) (string, error) { return "", p.forgetFetched(ctx) }, Success: func(string) { delete(e.modelPanels, p.ID); e.Tell("已移除模型列表缓存") }})
 		}
-		if menu.Item(i18n.F("测试已选模型 (%d)", len(batch.test))).Disabled(!e.info.Ready || len(batch.test) == 0 || e.pending()).Chosen() {
-			e.testProviderModels(e.info, batch.test)
+	}
+	if menu.Item(i18n.F("测试已选模型 (%d)", len(batch.test))).Disabled(e.busy || e.creating == nil && !e.info.Ready || len(batch.test) == 0).Chosen() {
+		if e.creating != nil || e.pending() {
+			e.testDraftBatch(batch.test)
+		} else {
+			e.confirmModelTests(e.info, batch.test, nil, true)
 		}
 	}
+}
+
+// A whole-selection clear includes rules and waiting picks. Save all
+// three together as a separate, explicitly restorable selection.
+func (e modelEditor) confirmClearPicks() {
+	draft, rev := e.draft, e.draft.revision
+	sel := draft.selection
+	s := &core.Sheet{Title: "清空全部自选", Back: true, Transient: true, Submit: "确认清空"}
+	s.Body = func(c *ui.Context) {
+		widgets.KeyValue(c, "模型 ID", fmt.Sprint(len(sel.Picks)))
+		widgets.KeyValue(c, "自动匹配条件", fmt.Sprint(len(sel.Rules)))
+		widgets.KeyValue(c, "暂时下架", fmt.Sprint(len(sel.Away)))
+		widgets.Paragraph(c, "保存后切换到「仅看用量」，筛选外的模型也会停用。单模型设置保留，可从「切换到上次自选」恢复原自选、规则和下架记录。")
+	}
+	s.SubmitLocal = func() {
+		if e.draft != draft || draft.revision != rev {
+			s.Issue = core.ErrChanged.Error()
+			return
+		}
+		if strings.TrimSpace(e.input) != "" {
+			e.parkedInput, e.input = e.input, ""
+		}
+		draft.trackPicks(nil)
+		draft.selection = draft.fromOffer(false)
+		draft.selected()
+		e.Host.PromptSheet(e.form)
+	}
+	e.Host.PromptSheet(s)
 }
 
 // Keep explicit IDs separate from rules. In particular a comma in a
 // regular expression is not a delimiter, and clearing IDs preserves rules.
 func (e modelEditor) batchEdit() {
-	view := e.draft.view
-	sel := e.draft.selection
-	if view.Mode != "selected" && len(sel.Picks)+len(sel.Rules)+len(sel.Away) == 0 {
-		sel.Picks = modelIDs(view.Models)
+	draft, rev := e.draft, e.draft.revision
+	view := draft.view
+	sel := draft.selection
+	if view.Mode != "selected" {
+		sel = draft.fromOffer(true)
 	}
 	ids, patterns := strings.Join(sel.Picks, "\n"), strings.Join(sel.Rules, "\n")
 	oldIDs, oldPatterns := ids, patterns
@@ -80,7 +116,8 @@ func (e modelEditor) batchEdit() {
 	compute := func() string {
 		if next == nil || ids != lastIDs || patterns != lastPatterns {
 			lastIDs, lastPatterns = ids, patterns
-			next = e.draft.clone()
+			next = draft.clone()
+			next.selection = sel
 			problem = core.ErrorText(next.replace(widgets.SplitList(ids), strings.Split(patterns, "\n")))
 		}
 		return problem
@@ -110,10 +147,18 @@ func (e modelEditor) batchEdit() {
 		}
 	}
 	s.SubmitLocal = func() {
+		if e.draft != draft || draft.revision != rev {
+			s.Issue = core.ErrChanged.Error()
+			return
+		}
 		if compute() != "" {
 			return
 		}
 		if s.Dirty() {
+			if len(next.selection.Picks)+len(next.selection.Rules) == 0 && draft.hasSelection() {
+				e.confirmClearPicks()
+				return
+			}
 			e.draft = next
 		}
 		e.Host.PromptSheet(e.form)
@@ -124,6 +169,10 @@ func (e modelEditor) batchEdit() {
 // Testing a draft must never publish it to the gateway. Keep the creation
 // form on the sheet stack while the cancellable request is in flight.
 func (e modelEditor) testDraft(id string) {
+	if id == "" {
+		e.testDraftBatch(nil)
+		return
+	}
 	e.testDraftAs(id, "")
 }
 

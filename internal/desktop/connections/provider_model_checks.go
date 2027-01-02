@@ -46,6 +46,10 @@ func (p ProviderInfo) modelTestAccounts(reveal bool) []widgets.NamedValue {
 // The header opens the picker. Row and batch actions pass the exact IDs
 // to test without losing the full selection needed to disable a failed model.
 func (d *Manager) testProviderModels(p ProviderInfo, ids []string) {
+	d.confirmModelTests(p, ids, nil, ids == nil || len(ids) > 1)
+}
+
+func (d *Manager) confirmModelTests(p ProviderInfo, ids []string, draft *draftModelChecks, batch bool) {
 	keys := p.modelTestKeys()
 	pickLabel := "测试密钥"
 	if p.login != "" {
@@ -53,23 +57,25 @@ func (d *Manager) testProviderModels(p ProviderInfo, ids []string) {
 		pickLabel = "测试账号"
 	}
 	var models []widgets.NamedValue
+	var full []string
 	if ids == nil {
 		if len(p.Models) == 0 {
 			return
 		}
-		ids = []string{p.Models[0].ID}
-		if len(p.Models) > 1 {
-			models = widgets.Values(modelIDs(p.Models))
+		full = modelIDs(p.Models)
+		ids = full
+		if len(full) > 1 {
+			models = append([]widgets.NamedValue{{Name: i18n.F("测试已选模型 (%d)", len(full))}}, widgets.Values(full)...)
 		}
 	}
 	pick := ""
 	// Magpie tests the batch on every enabled key. The matrix size is
 	// shown before any request, and "Automatic" remains available.
-	if len(ids) > 1 && len(keys) > 1 && p.login == "" {
+	if batch && len(keys) > 1 && p.login == "" {
 		pick = "*"
 	}
 	title := "测试模型"
-	if len(ids) > 1 {
+	if len(ids) > 1 && len(models) == 0 {
 		title = fmt.Sprintf("测试 %d 个已选模型", len(ids))
 	}
 	choices := []widgets.NamedValue{{Name: "自动选择"}}
@@ -80,14 +86,27 @@ func (d *Manager) testProviderModels(p ProviderInfo, ids []string) {
 	choices = append(choices, widgets.NamedValue{Value: "*", Name: i18n.F(all, len(keys))})
 	choices = append(choices, keys...)
 	d.Host.PromptSheet(&core.Sheet{
-		Title: title, Submit: "发送测试",
+		Title: title, Submit: "发送测试", Transient: draft != nil, Back: draft != nil,
 		Body: func(c *ui.Context) {
+			if draft != nil {
+				widgets.Paragraph(c, "按当前草稿的模型和协议测试，不保存修改。")
+			}
 			widgets.KeyValue(c, "供应商", p.Name)
 			widgets.KeyValue(c, "服务地址", p.DisplayHost())
 			if len(models) != 0 {
 				widgets.Row(c, 44).Gap(12).Children(func() {
 					widgets.Label(c, "选择模型", 14, widgets.Body)
-					widgets.Flex(widgets.PickModel(c, "测试目标模型", "model", ids[0], ids[0], models, func(id string) { ids[0] = id }))
+					label, current := models[0].Name, ""
+					if len(ids) == 1 {
+						label, current = ids[0], ids[0]
+					}
+					widgets.Flex(widgets.PickModel(c, "测试目标模型", "model", label, current, models, func(id string) {
+						if id == "" {
+							ids = full
+						} else {
+							ids = []string{id}
+						}
+					}))
 				})
 			}
 			if len(keys) > 1 {
@@ -98,6 +117,8 @@ func (d *Manager) testProviderModels(p ProviderInfo, ids []string) {
 			}
 			if pick == "*" {
 				widgets.KeyValue(c, scope, fmt.Sprintf("%d × %d = %d 组", len(ids), len(keys), len(ids)*len(keys)))
+			} else if len(ids) > 1 {
+				widgets.KeyValue(c, "测试范围", i18n.F("测试已选模型 (%d)", len(ids)))
 			}
 			widgets.Paragraph(c, "测试会发送实际请求，可能产生用量费用。关闭面板可取消。")
 			if len(models) == 0 {
@@ -107,6 +128,13 @@ func (d *Manager) testProviderModels(p ProviderInfo, ids []string) {
 		SubmitLocal: func() {
 			selected, targets := pick, slices.Clone(ids)
 			d.Host.Prepare(fmt.Sprintf("正在测试 %d 个模型", len(targets)), func(ctx context.Context) (*core.Sheet, error) {
+				if draft != nil {
+					checks, err := draft.run(ctx, p, targets, selected)
+					if err != nil {
+						return nil, err
+					}
+					return d.modelResults(p, checks, draft), ctx.Err()
+				}
 				checks, err := p.checkModelsOn(ctx, targets, selected)
 				if err != nil {
 					return nil, err
@@ -156,6 +184,17 @@ func (p ProviderInfo) checkModelsOn(ctx context.Context, ids []string, pick stri
 	if err != nil {
 		return nil, err
 	}
+	checks, err := p.runModelChecks(ctx, live, ids, pick, nil)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = p.currentModels(ctx); err != nil {
+		return nil, err
+	}
+	return checks, nil
+}
+
+func (p ProviderInfo) runModelChecks(ctx context.Context, live *provider.Provider, ids []string, pick string, base *ProviderInfo) ([]modelCheck, error) {
 	if !live.On() || len(ids) == 0 {
 		return nil, core.ErrChanged
 	}
@@ -215,7 +254,7 @@ func (p ProviderInfo) checkModelsOn(ctx context.Context, ids []string, pick stri
 			return nil, core.ErrChanged
 		}
 		switch {
-		case p.media.skipChatTest(id):
+		case p.media.skipChatTest(id) || base != nil && base.media.skipChatTest(id):
 			skip(id, "已跳过非聊天模型，请在「非聊天模型」中查看可用的测试")
 		case live.DecidesModel(id) && pick != "":
 			// System One is dispatched before the runtime reads TestOn.
@@ -256,10 +295,7 @@ func (p ProviderInfo) checkModelsOn(ctx context.Context, ids []string, pick stri
 			checks = append(checks, batch...)
 		}
 	}
-	if _, err := p.currentModels(ctx); err != nil {
-		return nil, err
-	}
-	return checks, nil
+	return checks, ctx.Err()
 }
 
 // Account identifiers live only on the worker. Keep even skipped tests
@@ -335,6 +371,10 @@ func probeModelGroup(ctx context.Context, tester modelTester, keys []widgets.Nam
 }
 
 func (d *Manager) modelCheckResults(p ProviderInfo, checks []modelCheck) *core.Sheet {
+	return d.modelResults(p, checks, nil)
+}
+
+func (d *Manager) modelResults(p ProviderInfo, checks []modelCheck, draft *draftModelChecks) *core.Sheet {
 	title := "模型测试结果"
 	all, filter := "全部密钥", "筛选测试密钥"
 	if p.login != "" {
@@ -393,10 +433,16 @@ func (d *Manager) modelCheckResults(p ProviderInfo, checks []modelCheck) *core.S
 	}
 	selectKey("")
 	reported := false
-	return &core.Sheet{Title: title, FullBody: func(c *ui.Context) {
+	return &core.Sheet{Title: title, Transient: draft != nil, Back: draft != nil, FullBody: func(c *ui.Context) {
 		// The results are prepared in a worker. Record them on the UI
 		// thread, once, only against the same provider snapshot.
 		panel := d.modelPanels[p.ID]
+		if !reported && draft != nil {
+			if draft.panel.draft == draft.original && draft.original.revision == draft.snapshot.revision {
+				draft.panel.recordTests(checks)
+			}
+			reported = true
+		}
 		if !reported {
 			if panel == nil && p.modelState != nil && len(options) == 1 && d.Providers.Data != nil && d.Providers.Data.Sources[p.ID].modelState == p.modelState {
 				panel = d.modelPanel(p)
@@ -435,12 +481,18 @@ func (d *Manager) modelCheckResults(p ProviderInfo, checks []modelCheck) *core.S
 		})
 		widgets.Rule(c)
 		widgets.Row(c, 58).Gap(8).Justify(ui.End).Children(func() {
-			if len(removable) > 0 && (panel == nil || !panel.pending()) {
+			if draft == nil && len(removable) > 0 && (panel == nil || !panel.pending()) {
 				widgets.Button(c, fmt.Sprintf("停用失败模型 (%d)", len(removable)), false, func() {
 					d.confirmModelBatch(p, removable, false, len(failed)-len(removable))
 				})
 			}
-			widgets.Button(c, "完成", true, func() { d.Host.PromptSheet(nil) })
+			widgets.Button(c, "完成", true, func() {
+				if draft != nil {
+					d.Host.PromptSheet(draft.form)
+				} else {
+					d.Host.PromptSheet(nil)
+				}
+			})
 		})
 	}}
 }

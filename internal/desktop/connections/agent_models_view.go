@@ -146,7 +146,9 @@ func (v agentModelView) view(c *ui.Context) {
 		}
 		change := func(s string) {
 			l.by, l.section, l.held = s, "", nil
-			v.d.visibility.by = s
+			if err := widgets.SetAgentModelGrouping(s); err != nil {
+				v.d.ReportError(err)
+			}
 			l.filter()
 		}
 		if narrow {

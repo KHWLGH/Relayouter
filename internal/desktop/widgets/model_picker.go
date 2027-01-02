@@ -433,12 +433,13 @@ func (p *ModelPicker) row(c *ui.Context, v ModelView, width, height float32, ind
 		})
 		if m.Key != "" {
 			icon, label := outlineStar, "收藏模型"
-			if p.prefs.Favorites[m.Key] {
+			starred := p.prefs.Favorites[m.Key]
+			if starred {
 				icon, label = filledStar, "取消收藏"
 			}
 			name := i18n.T(label) + " " + m.Value
 			RawTip(c, Action(c, "star "+m.Value, func() {
-				p.failed = editModelPreferences(p.path, m.Key, true) != nil
+				p.failed = setModelFavorite(p.path, m.Key, !starred) != nil
 			}).Label(name).Size(24, min(26, height)).KeepFocus(), name).Children(func() {
 				ui.Icon(c, icon).Size(16, 16).TextColor(Body)
 			})

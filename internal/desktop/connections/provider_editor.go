@@ -325,6 +325,9 @@ func providerSaveError(err error) error {
 	if err == nil {
 		return nil
 	}
+	if errors.Is(err, errProviderHistory) {
+		return errProviderHistory
+	}
 	message := err.Error()
 	switch {
 	case strings.Contains(message, "needs an API key"):
@@ -458,6 +461,7 @@ func (d *Manager) OpenProviderSettings(id, tab string) {
 }
 
 func (d *Manager) OpenProviderField(id, tab, field string) {
+	previous := d.modelPanels[id]
 	d.Host.Prepare("编辑配置", func(ctx context.Context) (*core.Sheet, error) {
 		p, err := provider.Find(id)
 		if err != nil || p.ID != id || p.Hidden || p.Forgot {
@@ -488,9 +492,7 @@ func (d *Manager) OpenProviderField(id, tab, field string) {
 			current := ProviderInfo{ID: id, Name: p.Shown(), Host: p.Host(), Icon: p.Icon, Keys: p.KeyList()}
 			widgets.SheetLink(c, "删除供应商", p.Shown(), func() { d.confirmProviderDelete(current) })
 		}
-		form.Apply = func(ctx context.Context) (string, error) {
-			return "", v.saveContext(ctx)
-		}
+		preview.bind(d, form, v, previous)
 		return form, ctx.Err()
 	})
 }

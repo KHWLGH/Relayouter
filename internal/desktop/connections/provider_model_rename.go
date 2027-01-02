@@ -6,13 +6,12 @@ import (
 	"maps"
 	"reflect"
 	"slices"
-	"time"
 
-	"github.com/yetone/magpie/internal/filelock"
+	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
-	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 )
 
 var errModelDestination = errors.New("目标 ID 已有模型配置，请使用其他 ID")
@@ -50,7 +49,7 @@ func (p ProviderInfo) checkModelDestination(live *provider.Provider, cfg *settin
 			return busy
 		}
 	}
-	for _, lists := range []map[string][]string{cfg.PickedModels, cfg.HiddenModels, cfg.OrderedModels, cfg.FastPicks, cfg.UltraPicks} {
+	for _, lists := range modelPickerLists(cfg) {
 		for _, ids := range lists {
 			if slices.Contains(ids, ref) || slices.Contains(ids, "magpie/"+ref) {
 				return busy
@@ -58,6 +57,12 @@ func (p ProviderInfo) checkModelDestination(live *provider.Provider, cfg *settin
 		}
 	}
 	if slices.Contains(cfg.DisabledModels, ref) || slices.Contains(cfg.DisabledModels, "magpie/"+ref) {
+		return busy
+	}
+	if slices.Contains(cfg.Fallback, ref) || slices.Contains(cfg.Fallback, "magpie/"+ref) {
+		return busy
+	}
+	if jobs := modelJobRefs(cfg); slices.Contains(jobs, ref) || slices.Contains(jobs, "magpie/"+ref) {
 		return busy
 	}
 	if p.modelState != nil {
@@ -88,31 +93,47 @@ func (p ProviderInfo) checkModelDestination(live *provider.Provider, cfg *settin
 		live.VideomakerHidden(next) || live.APIModelHidden(next) {
 		return busy
 	}
-	return nil
+	return checkModelRoutingDestination(ref)
 }
 
-func (p ProviderInfo) renameModel(ctx context.Context, from, input, next, sent string, mappings map[string]string) (bool, error) {
+func (p ProviderInfo) renameModel(ctx context.Context, from, input, next, sent string, mappings map[string]string, reviewed ...modelAgentMove) (bool, error) {
+	if from == next {
+		return false, nil
+	}
+	moves, err := modelAgentMoves(ctx, p.ID+"/"+from)
+	if err != nil {
+		return false, err
+	}
+	if !slices.Equal(moves, reviewed) {
+		return false, core.ErrChanged
+	}
 	keySettingsMu.Lock()
 	defer keySettingsMu.Unlock()
-	// This order also matches backup and restore. Acquire all locks before
-	// re-reading the provider, the parked selection and the other records.
-	paths := []string{memoryPath(), offlineModelsFile(), widgets.ModelPreferencesPath()}
-	for _, path := range paths {
-		unlock, held := filelock.Lock(path+".lock", time.Second)
-		if !held {
-			return false, core.ErrChanged
-		}
-		defer unlock()
+	var changed bool
+	err = withModelProfileLocks(func() error {
+		groupWriteMu.Lock()
+		defer groupWriteMu.Unlock()
+		gatewayKeyMu.Lock()
+		defer gatewayKeyMu.Unlock()
+		var issue error
+		changed, issue = p.commitModelID(ctx, from, input, next, sent, mappings)
+		return issue
+	})
+	if changed {
+		// SetModelID has already committed, even when a downstream hook
+		// failed. Never leave clients using a retired alias by design.
+		err = errors.Join(err, migrateModelAgents(moves, p.ID+"/"+next))
 	}
+	return changed, err
+}
+
+func (p ProviderInfo) commitModelID(ctx context.Context, from, input, next, sent string, mappings map[string]string) (bool, error) {
 	live, err := p.currentModels(ctx)
 	if err != nil {
 		return false, err
 	}
 	if !live.TakesModelIDs() || !maps.Equal(mappings, live.ModelIDs()) || provider.UpstreamName(*live, from) != sent {
 		return false, core.ErrChanged
-	}
-	if from == next {
-		return false, nil
 	}
 	cfg, err := settings.RefChecked()
 	if err != nil {
@@ -121,7 +142,15 @@ func (p ProviderInfo) renameModel(ctx context.Context, from, input, next, sent s
 	if err := p.checkModelDestination(live, cfg, next); err != nil {
 		return false, err
 	}
-	files, err := modelReferenceChanges(paths, live, from, next)
+	files, err := modelReferenceChanges(modelProfilePaths(), live, from, next)
+	if err != nil {
+		return false, err
+	}
+	if err := checkModelSettingsWritable(); err != nil {
+		return false, err
+	}
+	source, target := p.ID+"/"+from, p.ID+"/"+next
+	aliases, err := checkModelKeyReferences(source, target)
 	if err != nil {
 		return false, err
 	}
@@ -129,6 +158,25 @@ func (p ProviderInfo) renameModel(ctx context.Context, from, input, next, sent s
 		return false, err
 	}
 	return withModelReferences(files, func() (bool, error) {
+		changed, err := p.writeModelID(live, from, input, next)
+		if changed {
+			move := func(id string) string { return provider.MovedModelRef(id, source, target) }
+			err = errors.Join(err, moveLegacyPickerRefs(move), aliases.apply())
+		}
+		return changed, err
+	})
+}
+
+// SetModelID writes providers (including group references) before saving
+// settings. A failed settings write still reports changed=false. Restore
+// that first file as well as our own records, but only before commitment.
+func (p ProviderInfo) writeModelID(live *provider.Provider, from, input, next string) (bool, error) {
+	var changed bool
+	var partial error
+	err := edit.Atomically(func() error {
+		if err := movePinnedModelMembers(p.ID+"/"+from, p.ID+"/"+next); err != nil {
+			return err
+		}
 		// Keep a previously hidden model hidden at both spellings while
 		// Magpie updates its providers and settings files separately.
 		hidden := live.DrawerHidden(from) || live.VideomakerHidden(from) || live.APIModelHidden(from)
@@ -139,24 +187,36 @@ func (p ProviderInfo) renameModel(ctx context.Context, from, input, next, sent s
 				}
 			}
 			if err := provider.Save(*live); err != nil {
-				return false, err
+				return err
 			}
 		}
 		// A blank input restores the original spelling, even if that ID
 		// would not be valid as a user-supplied local ID.
-		_, changed, err := provider.SetModelID(p.ID+"/"+from, input)
-		if hidden {
-			err = errors.Join(err, p.finishModelVisibility(live, from, next, changed))
+		_, changed, partial = provider.SetModelID(p.ID+"/"+from, input)
+		if !changed {
+			if partial != nil {
+				return partial
+			}
+			return core.ErrChanged
 		}
-		return changed, err
-	})
+		if hidden {
+			partial = errors.Join(partial, p.finishModelVisibility(live, from, next))
+		}
+		return nil
+	}, provider.Path())
+	if err != nil {
+		filememo.Look(provider.Path())
+		provider.Changed()
+		return false, err
+	}
+	return changed, partial
 }
 
 func mediaHiddenIDs(p *provider.Provider) [3]*[]string {
 	return [3]*[]string{&p.HiddenDrawers, &p.HiddenVideomakers, &p.HiddenAPIModels}
 }
 
-func (p ProviderInfo) finishModelVisibility(staged *provider.Provider, from, to string, changed bool) error {
+func (p ProviderInfo) finishModelVisibility(staged *provider.Provider, from, to string) error {
 	current, err := p.requestTarget()
 	if err != nil {
 		return err
@@ -171,11 +231,9 @@ func (p ProviderInfo) finishModelVisibility(staged *provider.Provider, from, to 
 		}
 		// The last entry is the extra spelling added by renameModel.
 		*ids = slices.Clone((*ids)[:len(*ids)-1])
-		if changed {
-			for j, id := range *ids {
-				if id == from {
-					(*ids)[j] = to
-				}
+		for j, id := range *ids {
+			if id == from {
+				(*ids)[j] = to
 			}
 		}
 	}

@@ -91,9 +91,17 @@ func (d *Editor) backupImportSheet(name string, bundle backup.Bundle) *core.Shee
 }
 
 func (d *Editor) modelBackupImportSheet(name string, bundle backup.Bundle, records modelbackup.Records) *core.Sheet {
+	review, reviewErr := modelbackup.Preview(bundle)
+	var details bool
 	accountsOff := settings.AccountDiscoveryOff()
 	parts := backup.Parts{KeepKeysHere: true}
 	rows := backupParts(bundle, &parts)
+	if len(records.Providers) > 0 && !slices.ContainsFunc(rows, func(row backupPart) bool { return row.selected == &parts.Providers }) {
+		rows = append(rows, backupPart{"供应商与路由组", i18n.T("暂存的自选和规则"), &parts.Providers})
+	}
+	if (len(records.Agents) > 0 || records.Picker != nil) && !slices.ContainsFunc(rows, func(row backupPart) bool { return row.selected == &parts.Settings }) {
+		rows = append(rows, backupPart{"偏好设置", i18n.T("离线列表、收藏和最近使用"), &parts.Settings})
+	}
 	var skills, mcp *bool
 	if !bundle.Library.Leaves(library.PartSkills) {
 		skills = new(true)
@@ -114,7 +122,10 @@ func (d *Editor) modelBackupImportSheet(name string, bundle backup.Bundle, recor
 		if hasKeys {
 			widgets.Paragraph(c, "备份包含密钥，所选类别中的密钥可能覆盖本机值。")
 		}
-		widgets.Paragraph(c, "仅恢复勾选项。同名配置可能被替换，未带入的技能和 MCP 服务沿用本机内容。")
+		widgets.Paragraph(c, "恢复前会创建本机副本。仅恢复勾选项，同名配置可能被替换。")
+		if reviewErr != nil {
+			widgets.Paragraph(c, "无法核对本机模型配置，请检查文件后重新预览。")
+		}
 		for _, row := range rows {
 			widgets.Row(c, 40).Gap(8).Children(func() {
 				ui.Checkbox(c.Key(row.name), row.selected, i18n.T(row.name)).Disabled(row.selected == &parts.SignIns && accountsOff)
@@ -134,6 +145,7 @@ func (d *Editor) modelBackupImportSheet(name string, bundle backup.Bundle, recor
 			}
 			widgets.Rule(c)
 		}
+		previewModels(c, review, parts, &details)
 		if parts.Providers && len(plugins) > 0 {
 			widgets.SectionLabel(c, "选择安装的插件")
 			for i, spec := range plugins {
@@ -163,17 +175,15 @@ func (d *Editor) modelBackupImportSheet(name string, bundle backup.Bundle, recor
 				selected.Plugins = append(selected.Plugins, spec)
 			}
 		}
-		if !records.Empty() {
-			if _, err := modelbackup.Read(); err != nil {
-				return "", err
-			}
+		if reviewErr != nil {
+			return "", errors.New("无法核对本机模型配置，请检查文件后重新预览。")
 		}
-		r, err := backup.Restore(b, selected)
-		if err == nil && !records.Empty() {
-			err = records.Restore(selected)
-			widgets.InvalidateModelPreferences()
+		r, before, err := modelbackup.Restore(b, records, selected, "Relayouter", review)
+		if err != nil && before.Name == "" {
+			return "", restoreError(err)
 		}
-		return restoreReport(r, err, ""), nil
+		widgets.InvalidateModelPreferences()
+		return restoreReport(r, err, before.Name), nil
 	}, Success: d.showRestoreReport}
 }
 
@@ -206,6 +216,11 @@ func (p *backupPage) previewAuto(dir string, selected backup.AutoBackup) {
 		if err != nil {
 			return nil, err
 		}
+		review, err := modelbackup.PreviewSnapshot(data)
+		if err != nil {
+			return nil, errors.New("无法读取本机快照或解锁恢复前副本")
+		}
+		var details bool
 		digest := sha256.Sum256(data)
 		rows := backupParts(file.Bundle, &backup.Parts{})
 		// AutoRestore installs every missing plugin. Recheck the list
@@ -221,6 +236,7 @@ func (p *backupPage) previewAuto(dir string, selected backup.AutoBackup) {
 			for _, row := range rows {
 				widgets.KeyValue(c, row.name, row.description)
 			}
+			previewModels(c, review, backup.All, &details)
 			if selected.SignIns {
 				widgets.Paragraph(c, "包含加密登录状态。当前口令无法解锁时将跳过该项。")
 			}
@@ -247,10 +263,10 @@ func (p *backupPage) previewAuto(dir string, selected backup.AutoBackup) {
 			if err := ctx.Err(); err != nil {
 				return "", err
 			}
-			r, before, err := modelbackup.AutoRestore(dir, selected.Name, "Relayouter", records)
+			r, before, err := modelbackup.AutoRestore(dir, selected.Name, "Relayouter", records, review)
 			widgets.InvalidateModelPreferences()
 			if err != nil && before.Name == "" {
-				return "", errors.New("无法校验快照或保存恢复前副本，请检查配置和目录权限")
+				return "", restoreError(err)
 			}
 			return restoreReport(r, err, before.Name), nil
 		}, Success: func(report string) {

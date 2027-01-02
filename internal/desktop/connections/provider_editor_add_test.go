@@ -122,13 +122,13 @@ func TestProviderOptionsAddRecheck(t *testing.T) {
 	} {
 		q := p
 		change(&q)
-		if note := addedProviderNotice(t.Context(), p.ID, &q); !strings.Contains(note, "配置已变化") || strings.Contains(note, "synthetic") {
+		if note := addedProviderNotice(t.Context(), p.ID, &q, false); !strings.Contains(note, "配置已变化") || strings.Contains(note, "synthetic") {
 			t.Fatal("a stale submission was not detected")
 		}
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if !strings.Contains(addedProviderNotice(ctx, p.ID, &p), "取消") || len(savedProviderOptions(t, p.ID).Keys) != 1 {
+	if !strings.Contains(addedProviderNotice(ctx, p.ID, &p, false), "取消") || len(savedProviderOptions(t, p.ID).Keys) != 1 {
 		t.Fatal("post-save cancellation lost the added provider")
 	}
 }

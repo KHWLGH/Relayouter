@@ -158,6 +158,7 @@ func (d *Editor) exportBackup() {
 		widgets.Checked(c, "包含 Agent 自有设置文件", &opt.agentFiles)
 		widgets.Checked(c, "包含用量历史", &opt.usage)
 		widgets.Checked(c, "包含供应商、网关等密钥", &opt.keys)
+		backupNote(c, "仅在包含密钥时导出单模型请求头和自定义代理地址。请勿分享含私密信息的备份。").MarginBottom(0)
 		widgets.Checked(c, "包含可复制的登录状态", &opt.signIns).Disabled(accountsOff)
 		if accountsOff {
 			loginBackupHint(c)

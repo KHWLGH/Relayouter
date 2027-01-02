@@ -88,7 +88,7 @@ func readAgentModelsFor(ctx context.Context, a AgentInfo) (*agentModelList, erro
 	defer provider.Hold()()
 	id := strings.ToLower(strings.TrimSpace(a.listID))
 	snapshot := agentListAt(cfg, id)
-	list := &agentModelList{id: id, client: a.ID, path: a.path, agentListSnapshot: snapshot, only: snapshot.original.Only,
+	list := &agentModelList{by: widgets.AgentModelGrouping(), id: id, client: a.ID, path: a.path, agentListSnapshot: snapshot, only: snapshot.original.Only,
 		joined: a.joined, native: a.native, ownHidden: provider.OwnModelsLeftOut(id), folded: map[string]bool{}}
 	var values []map[string]string
 	if a.ID != "" {

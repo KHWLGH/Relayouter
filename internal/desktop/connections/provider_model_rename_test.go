@@ -8,6 +8,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
@@ -171,6 +172,172 @@ func TestModelIDMovePostSaveFailure(t *testing.T) {
 	}
 }
 
+func TestModelIDMoveRemembersAgentAlias(t *testing.T) {
+	read := isolatedAgentCatalog(t)
+	rename := func(from, to string) *core.Sheet {
+		t.Helper()
+		cat, err := ReadProviders(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, s := renameSheet(t, cat.Sources["localtest"], from, to)
+		return s
+	}
+	pick := func(ref string) {
+		t.Helper()
+		a := read().Agents["claude"]
+		for _, option := range a.Options["model"] {
+			if option.Ref == ref {
+				if err := a.SaveChoice(a.Primary(), option.Value); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+		}
+		t.Fatal("missing option", ref)
+	}
+	applyModelSheet(t, rename("demo", "temporary"))
+	pick("localtest/temporary")
+	stale := rename("temporary", "final")
+	pick("localtest/other")
+	if _, err := stale.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("changed clients must be reviewed", err)
+	}
+	pick("localtest/temporary")
+	for _, step := range []struct{ from, input, want string }{{"temporary", "final", "final"}, {"final", "", "demo"}} {
+		s := rename(step.from, step.input)
+		if got := applyModelSheet(t, s); got != step.want {
+			t.Fatal(got)
+		}
+		a := read().Agents["claude"]
+		ref := a.Primary().Note
+		p, model, ok := provider.Resolve(ref)
+		if ref != "localtest/"+step.want || !ok || provider.UpstreamName(p, model) != "demo" {
+			t.Fatal("stale agent alias", ref)
+		}
+	}
+}
+
+func TestModelIDMoveRejectsHistoricalRefs(t *testing.T) {
+	read := modelFixture(t, "http://127.0.0.1:1", []string{"old"}, nil)
+	p := read()
+	source, target := p.ID+"/old", p.ID+"/taken"
+	if err := provider.RestoreGroups([]provider.Group{{
+		ID: "pool", Members: []string{source, target}, Off: []string{target},
+		Weights: map[string]int{p.ID + "/weighted": 3}, Rules: []provider.Rule{{Use: p.ID + "/rule"}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	data := []byte(`{"favorites":{"synthetic-models/favorite":true},"recent":["magpie/synthetic-models/recent","synthetic-models/old"]}`)
+	if err := os.WriteFile(widgets.ModelPreferencesPath(), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(provider.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, next := range []string{"taken", "weighted", "rule", "favorite", "recent"} {
+		_, s := renameSheet(t, read(), "old", next)
+		if _, err := s.Apply(t.Context()); !errors.Is(err, errModelDestination) {
+			t.Fatal("did not refuse occupied ID", next, err)
+		}
+	}
+	for path, want := range map[string][]byte{provider.Path(): raw, widgets.ModelPreferencesPath(): data} {
+		if b, err := os.ReadFile(path); err != nil || !bytes.Equal(b, want) {
+			t.Fatal("collision changed stored references", err)
+		}
+	}
+}
+
+func TestModelIDMoveLegacyListsAndAliases(t *testing.T) {
+	read := modelFixture(t, "http://127.0.0.1:1", []string{"old"}, nil)
+	p := read()
+	source, target := p.ID+"/old", p.ID+"/new"
+	if err := settings.Edit(func(s *settings.Settings) error {
+		s.HiddenModels = map[string][]string{"codex": {"magpie/" + source}}
+		s.OrderedModels = map[string][]string{"codex": {"else/a", "magpie/" + source}}
+		s.Fallback = []string{"else/b", source}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := access.Update("add-key", access.Change{Name: "Temporary key"}); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := access.List()
+	if err != nil || len(keys) != 1 {
+		t.Fatal("expected a test key", err)
+	}
+	if _, err := access.Update("models-key", access.Change{Key: keys[0].ID, Models: []string{source}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := access.Update("aliases-key", access.Change{Key: keys[0].ID, Aliases: map[string]string{"chosen": source}}); err != nil {
+		t.Fatal(err)
+	}
+	_, sheet := renameSheet(t, read(), "old", "new")
+	applyModelSheet(t, sheet)
+	cfg := settings.Ref()
+	if !slices.Equal(cfg.HiddenModels["codex"], []string{"magpie/" + target}) ||
+		!slices.Equal(cfg.OrderedModels["codex"], []string{"else/a", "magpie/" + target}) ||
+		!slices.Equal(cfg.Fallback, []string{"else/b", target}) {
+		t.Fatal("legacy references did not move", cfg.HiddenModels, cfg.OrderedModels, cfg.Fallback)
+	}
+	keys, err = access.List()
+	if err != nil || len(keys) != 1 || keys[0].Aliases["chosen"] != target || !slices.Equal(keys[0].Models, []string{target}) {
+		t.Fatal("key grant and alias did not move together", err)
+	}
+}
+
+func TestModelIDMovePinnedRoute(t *testing.T) {
+	read := modelFixture(t, "http://127.0.0.1:1", []string{"old"}, nil)
+	id := read().ID
+	from, to := id+"/old:high#k1", id+"/new:high#k1"
+	if err := provider.RestoreGroups([]provider.Group{{
+		ID: "pinned", Members: []string{from, "else/old"}, Fast: []string{from},
+		Off: []string{from}, Rules: []provider.Rule{{Use: from}}, Weights: map[string]int{from: 7},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	_, sheet := renameSheet(t, read(), "old", "new")
+	applyModelSheet(t, sheet)
+	groups, err := provider.StoredGroups()
+	if err != nil || len(groups) != 1 {
+		t.Fatal("expected a routing group", err)
+	}
+	g := groups[0]
+	if !slices.Equal(g.Members, []string{to, "else/old"}) || !slices.Equal(g.Off, []string{to}) ||
+		!slices.Equal(g.Fast, []string{to}) || g.Weights[to] != 7 || len(g.Rules) != 1 || g.Rules[0].Use != to {
+		t.Fatal("lost account or effort on routing group member", g.Members, g.Off, g.Fast, g.Weights)
+	}
+}
+
+func TestModelIDMoveRestoreFromReset(t *testing.T) {
+	read := modelFixture(t, "http://127.0.0.1:1", []string{"old"}, nil)
+	if err := provider.SetModelName(read().ID+"/old", "My name"); err != nil {
+		t.Fatal(err)
+	}
+	_, sheet := renameSheet(t, read(), "old", "alias")
+	applyModelSheet(t, sheet)
+	h := &providerEditorHost{t: t}
+	d := &Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}
+	e := mountedModelEditor(d, read())
+	e.input = "pending"
+	e.resetDraftOptions("alias")
+	if !modelSheetTester(h.sheet).HasText("请先保存或取消模型修改，再单独恢复原始 ID。") {
+		t.Fatal("missing pending edit warning")
+	}
+	e.input = ""
+	e.resetDraftOptions("alias")
+	clickModelControl(t, modelSheetTester(h.sheet), "单独恢复原始 ID")
+	if h.sheet.Title != "模型 ID 映射" || !h.sheet.Dirty() {
+		t.Fatal("expected an independent confirmation")
+	}
+	applyModelSheet(t, h.sheet)
+	if !read().Allowed["old"] || settings.Ref().ModelNames[e.info.ID+"/old"] != "My name" {
+		t.Fatal("restoring ID unexpectedly reset the other settings")
+	}
+}
+
 func TestModelIDMoveRollback(t *testing.T) {
 	read := modelFixture(t, "http://127.0.0.1:1", []string{"old"}, nil)
 	path := widgets.ModelPreferencesPath()
@@ -195,5 +362,35 @@ func TestModelIDMoveRollback(t *testing.T) {
 	_, s = renameSheet(t, read(), "old", "new")
 	if _, err := s.Apply(t.Context()); err == nil || !read().Allowed["old"] {
 		t.Fatal("invalid offline records were ignored")
+	}
+}
+
+func TestModelIDMoveConcurrentProfileEdit(t *testing.T) {
+	_ = modelFixture(t, "http://127.0.0.1:1", []string{"old"}, nil)
+	path := widgets.ModelPreferencesPath()
+	before := []byte(`{"recent":["provider/old"]}`)
+	after := []byte(`{"recent":["provider/new"]}`)
+	external := []byte(`{"recent":["another/model"]}`)
+	if err := os.WriteFile(path, before, 0600); err != nil {
+		t.Fatal(err)
+	}
+	files := []modelRefFile{{path, before, after}}
+	_, err := withModelReferences(files, func() (bool, error) {
+		if err := os.WriteFile(path, external, 0600); err != nil {
+			t.Fatal(err)
+		}
+		return false, errors.New("other file failed to save")
+	})
+	if !errors.Is(err, core.ErrChanged) {
+		t.Fatal("unreported intervening edit", err)
+	}
+	if _, err = withModelReferences(files, func() (bool, error) {
+		t.Fatal("stale move reached provider save")
+		return true, nil
+	}); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("stale references not rejected", err)
+	}
+	if b, err := os.ReadFile(path); err != nil || !bytes.Equal(b, external) {
+		t.Fatal("overwrote concurrent edit", err)
 	}
 }

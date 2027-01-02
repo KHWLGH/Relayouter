@@ -106,6 +106,10 @@ func TestProviderDraftRefreshRejectedBeforeWrite(t *testing.T) {
 	}
 	plan := modelPublication{base: "local", list: d.fetched}
 	failed := errors.New("write failed")
+	if err := plan.publish(p.ID, func() error { return failed }); !errors.Is(err, core.ErrChanged) {
+		t.Fatal("late catalog was overwritten", err)
+	}
+	plan.before = before
 	if err := plan.publish(p.ID, func() error { return failed }); !errors.Is(err, failed) {
 		t.Fatal(err)
 	}
@@ -324,7 +328,7 @@ func TestProviderDraftReconcile(t *testing.T) {
 		t.Fatal(err)
 	}
 	next, affected, err := d.reviewOptions(t.Context())
-	if err != nil || !slices.Equal(affected, []string{"a"}) || d.view.preferences["a"].after.name != "draft" {
+	if err != nil || len(affected) != 1 || affected[0].id != "a" || !slices.Equal(affected[0].conflicts, []string{"模型别名"}) || d.view.preferences["a"].after.name != "draft" {
 		t.Fatal(err, affected)
 	}
 	if next.view.preferences["a"].after.name != "external" || next.view.preferences["a"].after.note != "unrelated" || read().modelState.vendor["new"] {
@@ -357,5 +361,23 @@ func TestProviderDraftRefreshCatalogRevision(t *testing.T) {
 	after, err := liveBytes(p.ID)
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatal("overwrote external refresh", err)
+	}
+}
+
+func TestProviderDraftReviewFields(t *testing.T) {
+	// Conflicts are grouped by editor, without exposing a request credential.
+	change := preferenceChange{before: modelOverrides{price: "base"}, after: modelOverrides{
+		headers: "draft-secret", price: "draft", name: "same", output: 8192, levels: "low,high", note: "mine",
+	}}
+	saved := modelOverrides{headers: "saved-secret", price: "published", name: "same", output: 4096, off: true, window: 65536}
+	var review modelOptionReview
+	updated := change.reconcile(saved, &review)
+	if !slices.Equal(review.conflicts, []string{"推理等级", "模型请求头", "单模型价格", "最大输出"}) {
+		t.Fatal(review.conflicts)
+	}
+	want := saved
+	want.note = "mine"
+	if updated.before != saved || updated.after != want {
+		t.Fatal("review lost saved fields or an unrelated draft change")
 	}
 }

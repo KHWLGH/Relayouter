@@ -270,14 +270,14 @@ func (e modelEditor) section(c *ui.Context, g *chipSection) {
 		all := g.checked == g.editable && g.editable > 0
 		text := "全选"
 		if all {
-			text = "全不选"
+			text = "取消本组"
 		}
 		widgets.Button(c, text, false, func() {
 			ids := make([]string, 0, len(g.models))
 			for _, m := range g.models {
 				ids = append(ids, m.item.ID)
 			}
-			e.draft.toggle(ids, !all)
+			e.draft.toggleBatch(ids, !all)
 		}).Height(25).Label(i18n.T(text) + " " + g.name).Disabled(e.busy || g.editable == 0)
 	})
 }

@@ -49,6 +49,10 @@ func (p ProviderInfo) checkModelID(current, next string, mappings map[string]str
 }
 
 func (d *Manager) modelMapping(p ProviderInfo, m widgets.Item) {
+	d.openModelMapping(p, m, false)
+}
+
+func (d *Manager) openModelMapping(p ProviderInfo, m widgets.Item, restore bool) {
 	const title = "模型 ID 映射"
 	d.Host.Prepare(title, func(ctx context.Context) (*core.Sheet, error) {
 		// A rename can put the model outside an automatic rule. Its row
@@ -66,10 +70,20 @@ func (d *Manager) modelMapping(p ProviderInfo, m widgets.Item) {
 			}}, nil
 		}
 		mappings := live.ModelIDs()
+		moves, err := modelAgentMoves(ctx, p.ID+"/"+m.ID)
+		if err != nil {
+			return nil, err
+		}
+		var clients []string
+		for _, move := range moves {
+			if !slices.Contains(clients, move.name) {
+				clients = append(clients, move.name)
+			}
+		}
 		original := widgets.Fallback(mappings[m.ID], m.ID)
 		sent := provider.UpstreamName(*live, m.ID)
 		value := ""
-		if original != m.ID {
+		if original != m.ID && !restore {
 			value = m.ID
 		}
 		var partial bool
@@ -83,7 +97,10 @@ func (d *Manager) modelMapping(p ProviderInfo, m widgets.Item) {
 				}
 				widgets.Input(c, "本地模型 ID", original, &value).Label(i18n.T("输入本地模型 ID"))
 				widgets.KeyValue(c, "网关模型 ID", p.ID+"/"+widgets.Fallback(strings.TrimSpace(value), original))
-				widgets.Paragraph(c, "Agent、路由组、网关密钥和用量记录使用本地 ID。保存后会迁移相关引用，向供应商请求时沿用原有映射。留空恢复原始 ID。")
+				if len(clients) > 0 {
+					widgets.KeyValue(c, "将同步的 Agent", strings.Join(clients, "、"))
+				}
+				widgets.Paragraph(c, "保存后会迁移模型设置、自选、收藏和路由引用。其他设备及未接入的客户端需手动更新。留空恢复原始 ID。")
 				if len(p.patterns) != 0 {
 					widgets.Paragraph(c, "现有自动匹配条件将按新 ID 重新匹配。")
 				}
@@ -94,7 +111,7 @@ func (d *Manager) modelMapping(p ProviderInfo, m widgets.Item) {
 				if err := p.checkModelID(m.ID, next, mappings); err != nil {
 					return "", err
 				}
-				changed, err := p.renameModel(ctx, m.ID, input, next, sent, mappings)
+				changed, err := p.renameModel(ctx, m.ID, input, next, sent, mappings, moves...)
 				if err != nil && !changed {
 					return "", err
 				}
@@ -106,7 +123,7 @@ func (d *Manager) modelMapping(p ProviderInfo, m widgets.Item) {
 			Success: func(id string) {
 				d.modelQuery, d.focusModels = id, true
 				if partial {
-					d.ReportError(errors.New(i18n.T("模型 ID 已更改，但部分引用未能迁移。请核对模型显隐、路由组和网关密钥。")))
+					d.ReportError(errors.New(i18n.T("模型 ID 已更改，但部分引用未能迁移。请核对 Agent 当前模型、模型列表、路由组和网关密钥。")))
 					return
 				}
 				d.Tell("已更新模型 ID 映射")

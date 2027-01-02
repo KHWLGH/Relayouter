@@ -71,17 +71,17 @@ func modelMatches(query string, values ...string) bool {
 type visibilitySearch struct {
 	agentPanel, focus       bool
 	widePicker, focusPicker bool
-	agent, query, by        string
+	agent, query            string
 	jump                    bool
 }
 
 func (d *Manager) OpenAgentModels(id, query string) {
-	d.visibility = visibilitySearch{agent: id, query: query, jump: true, by: d.visibility.by}
+	d.visibility = visibilitySearch{agent: id, query: query, jump: true}
 	d.OpenAgentTab(id, "模型列表")
 }
 
 func (d *Manager) OpenGatewayModels(query string) {
-	d.visibility = visibilitySearch{query: query, jump: true, by: d.visibility.by}
+	d.visibility = visibilitySearch{query: query, jump: true}
 	d.Host.Visit("Gateway", "模型列表")
 }
 
@@ -110,10 +110,6 @@ func (d *Manager) agentModelPanel(c *ui.Context, a AgentInfo, width float32) {
 	}
 	panel.Children(func() {
 		core.ShowData(d.Host.Reload, c, &v.data, func(c *ui.Context, l *agentModelList) {
-			if v.last == nil && d.visibility.by != "" {
-				l.by = d.visibility.by
-				l.rebuild()
-			}
 			if old := v.last; old != nil && old != l && old.client == l.client {
 				l.query, l.mode, l.by, l.section = old.query, old.mode, old.by, old.section
 				l.folded, l.rows, l.rail, l.held = old.folded, old.rows, old.rail, old.held

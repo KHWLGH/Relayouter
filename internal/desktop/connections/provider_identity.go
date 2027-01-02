@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
@@ -87,7 +86,7 @@ func (d *Manager) copyProvider(p ProviderInfo) {
 			source.Was, source.Gave, source.Edited = nil, nil, time.Time{}
 			source.DisplayName, source.ShownAs = "", ""
 			source.Unlisted, source.HideGrouped = false, false
-			saved, err := provider.AddCopy(*source, p.ID)
+			saved, err := copyWithModelIdentity(*source, p.ID)
 			if err != nil {
 				return "", providerSaveError(err)
 			}
@@ -111,6 +110,10 @@ func (d *Manager) copyProvider(p ProviderInfo) {
 }
 
 func (d *Manager) renameProvider(p ProviderInfo) {
+	if panel := d.modelPanels[p.ID]; panel != nil && panel.pending() {
+		d.ReportError(errors.New("请先保存或取消模型修改"))
+		return
+	}
 	d.Host.Prepare("修改供应商 ID", func(ctx context.Context) (*core.Sheet, error) {
 		before, err := p.identitySource(nil)
 		if err != nil {
@@ -121,7 +124,7 @@ func (d *Manager) renameProvider(p ProviderInfo) {
 		sheet := &core.Sheet{Title: "修改供应商 ID", Submit: "更改 ID"}
 		sheet.Body = func(c *ui.Context) {
 			widgets.KeyValue(c, p.Name, p.ID)
-			widgets.Paragraph(c, "同步修改路由组、备用模型和已接入 Agent 的模型引用。历史用量会归到新 ID 下。")
+			widgets.Paragraph(c, "同步更新自选、收藏、离线列表、路由组和已接入 Agent 的引用。历史用量归到新 ID。目标已有配置时会停止。")
 			widgets.Input(c, "新供应商 ID", "小写字母、数字和短横线", &id).Label(i18n.T("输入新供应商 ID"))
 		}
 		sheet.Apply = func(ctx context.Context) (string, error) {
@@ -141,7 +144,7 @@ func (d *Manager) renameProvider(p ProviderInfo) {
 			if _, err := settings.LoadChecked(); err != nil {
 				return "", errors.New("无法读取模型配置，请修复后重试")
 			}
-			moved, err := agent.RenameProvider(p.ID, next)
+			moved, err := p.moveProvider(ctx, before, next)
 			if err != nil {
 				// The provider can already have moved even if writing one
 				// of the agent configs failed. Do not offer a stale rename.

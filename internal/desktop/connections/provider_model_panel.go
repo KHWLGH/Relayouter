@@ -26,6 +26,7 @@ var modelListings = []widgets.NamedValue{
 type providerModelPanel struct {
 	draft        *providerModelDraft
 	input, query string
+	parkedInput  string
 	open         bool
 	source       *modelState
 	list         modelList
@@ -35,6 +36,29 @@ type providerModelPanel struct {
 
 func (p *providerModelPanel) pending() bool {
 	return strings.TrimSpace(p.input) != "" || p.draft.dirty()
+}
+
+func (p *providerModelPanel) chooseMode(mode string) {
+	if p.draft.view.Mode == mode {
+		return
+	}
+	if mode != "selected" {
+		if strings.TrimSpace(p.input) != "" {
+			p.parkedInput, p.input = p.input, ""
+		}
+	} else if p.input == "" {
+		p.input, p.parkedInput = p.parkedInput, ""
+	}
+	p.draft.mode(mode)
+}
+
+func (p *providerModelPanel) inputToCommit() string {
+	// Usage only always wins, including when the last chip was unchecked.
+	// Pressing Add or Enter explicitly switches back to a selection.
+	if p.draft.view.Mode == "none" {
+		return ""
+	}
+	return strings.TrimSpace(p.input)
 }
 
 func (d *Manager) PendingProviderModels() bool {
@@ -99,6 +123,11 @@ func (d *Manager) providerModels(c *ui.Context, p ProviderInfo) {
 	if d.focusModels {
 		panel.list.filter = ""
 		panel.chips.revealed = true
+	}
+	if d.mediaQuery != "" && !edit.busy && d.ProviderMenu.Selected == p.ID {
+		query := d.mediaQuery
+		d.mediaQuery, d.focusModels = "", false
+		edit.editMediaQuery(query)
 	}
 	edit.view(c.Key(p.ID))
 }
@@ -173,7 +202,7 @@ func (e modelEditor) view(c *ui.Context) {
 	}
 	widgets.Row(c, 35).Gap(5).Children(func() {
 		choose := func(mode string) {
-			e.draft.mode(mode)
+			e.chooseMode(mode)
 			// A scope switch may reveal a previously unpicked model.
 			list.filter = ""
 			e.chips.revealed = false
@@ -257,11 +286,13 @@ func (e modelEditor) view(c *ui.Context) {
 		if *e.search != "" {
 			space -= 30
 		}
-		if space >= widgets.LabelWidth(c, "全选")+widgets.LabelWidth(c, "全不选")+50 && len(p.AllModels) > 1 {
-			widgets.Button(c, "全选", false, func() { e.draft.toggle(modelIDs(list.rows(p, *e.search)), true) }).Disabled(e.busy)
-			widgets.Button(c, "全不选", false, func() { e.draft.toggle(modelIDs(list.rows(p, *e.search)), false) }).Disabled(e.busy)
+		selectAll, deselect := "全选结果", "取消选择当前结果"
+		both := widgets.LabelWidth(c, selectAll) + widgets.LabelWidth(c, deselect)
+		if space >= both+50 && len(p.AllModels) > 1 {
+			widgets.Button(c, selectAll, false, func() { e.draft.toggleBatch(modelIDs(list.rows(p, *e.search)), true) }).Disabled(e.busy)
+			widgets.Button(c, deselect, false, func() { e.draft.toggleBatch(modelIDs(list.rows(p, *e.search)), false) }).Disabled(e.busy)
 		}
-		if space >= widgets.LabelWidth(c, "全选")+widgets.LabelWidth(c, "全不选")+widgets.LabelWidth(c, "只选可用")+80 && len(e.tests) > 0 {
+		if space >= both+widgets.LabelWidth(c, "只选可用")+80 && len(e.tests) > 0 {
 			failed := e.failedPicks()
 			widgets.Button(c, "只选可用", false, func() { e.draft.toggle(failed, false) }).Disabled(e.busy || len(failed) == 0)
 		}
@@ -369,7 +400,7 @@ func (e modelEditor) issue(err error) {
 }
 
 func (e modelEditor) commit() {
-	if strings.TrimSpace(e.input) != "" {
+	if e.inputToCommit() != "" {
 		if err := e.addInput(); err != nil {
 			e.issue(err)
 			return
@@ -430,6 +461,9 @@ func (e modelEditor) fetch() {
 		s := &core.Sheet{Title: "模型列表变更", Submit: "应用到草稿", Back: true, Transient: true}
 		s.Body = func(c *ui.Context) {
 			widgets.KeyValue(c, "模型总数", fmt.Sprint(len(next.view.AllModels)+next.view.media.count()))
+			if plan := next.partitions; plan != nil && plan.unread > 0 {
+				widgets.Paragraph(c, i18n.F("%d/%d 把密钥未读，已保留上次的模型。", plan.unread, plan.keys))
+			}
 			if n := next.view.media.count(); n > 0 {
 				widgets.KeyValue(c, "非聊天模型", fmt.Sprint(n))
 			}

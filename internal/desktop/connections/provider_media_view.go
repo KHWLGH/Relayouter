@@ -36,9 +36,11 @@ type mediaSheet struct {
 	checks                 map[mediaKey]modelCheck
 }
 
-func (e modelEditor) editMedia() {
+func (e modelEditor) editMedia() { e.editMediaQuery("") }
+
+func (e modelEditor) editMediaQuery(query string) {
 	draft, revision := e.draft, e.draft.revision
-	v := mediaSheet{providerMedia: draft.view.media.clone(), editor: e}
+	v := mediaSheet{providerMedia: draft.view.media.clone(), editor: e, query: query}
 	if e.creating != nil && draft.fetched == nil && len(v.groups[gateway.KindDecision]) == 0 {
 		// The built-in Decisions endpoint works even before the first fetch.
 		if p := e.mediaTarget(); takesDecisionIDs(&p) {
@@ -66,6 +68,10 @@ func (e modelEditor) editMedia() {
 		})
 		providerHint(c, "取消勾选后，模型将从对应的选择列表中隐藏。")
 		width, height := c.Size()
+		if !e.DisabledPages.Groups && (e.creating != nil || e.pending() || s.Dirty()) {
+			providerHint(c, "请先保存供应商和模型修改，再添加到路由组。")
+			height -= 32
+		}
 		if len(v.groups[gateway.KindDecision]) > 0 {
 			v.decisionInput(c)
 			height -= 40

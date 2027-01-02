@@ -57,7 +57,7 @@ type Manager struct {
 	filteredCatalog           *ProviderCatalog
 	filteredProviders         []widgets.Item
 	detailProvider            string
-	modelQuery                string
+	modelQuery, mediaQuery    string
 	modelPanels               map[string]*providerModelPanel
 	visibility                visibilitySearch
 	accountQuery, accountJump string

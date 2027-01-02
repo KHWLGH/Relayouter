@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/relayouter/internal/desktop/core"
@@ -17,11 +18,14 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/i18n"
 )
 
-// This belongs only to the open connection editor. It is deliberately
-// independent of the picks, even if a model draft is open behind the sheet.
+// An explicit handoff can create a model draft only after saving this
+// exact connection. Closing or cancelling never publishes the preview.
 type connectionModelPreview struct {
-	ids   []string
-	query string
+	ids    []string
+	query  string
+	models []catalog.Model
+	target endpointDigest
+	carry  bool
 }
 
 func (s *connectionModelPreview) row(c *ui.Context, d *Manager, form *core.Sheet, v *providerEditor) {
@@ -42,6 +46,13 @@ func (s *connectionModelPreview) row(c *ui.Context, d *Manager, form *core.Sheet
 		widgets.Flex(providerInput(c, "搜索模型", "搜索模型", &s.query))
 		widgets.IconButton(c, "close", "关闭预览", false, func() { *s = connectionModelPreview{} })
 	})
+	if len(s.models) > 0 {
+		const label = "保存连接后带回模型草稿"
+		widgets.Checked(c, label, &s.carry).Label(i18n.T(label))
+		if s.carry {
+			providerHint(c, "请在「可用模型」核对后保存。现有自选不会立即改变。")
+		}
+	}
 	ids := s.ids
 	if query := strings.ToLower(strings.TrimSpace(s.query)); query != "" {
 		ids = nil
@@ -117,6 +128,7 @@ func (s *connectionModelPreview) review(v *providerEditor) (*core.Sheet, error) 
 		return nil, err
 	}
 	changed := addresses(&p) != addresses(v.before)
+	target := modelTargetDigest(&p)
 	targets, err := v.listTargets(&p)
 	if err != nil {
 		return nil, err
@@ -130,7 +142,7 @@ func (s *connectionModelPreview) review(v *providerEditor) (*core.Sheet, error) 
 		}
 		return ""
 	}
-	var result []string
+	var result connectionModelPreview
 	return &core.Sheet{
 		Title: "预览模型列表", Submit: "拉取模型", Back: true, Resume: true, Transient: true, Validate: valid,
 		Body: func(c *ui.Context) {
@@ -179,9 +191,90 @@ func (s *connectionModelPreview) review(v *providerEditor) (*core.Sheet, error) 
 			if len(ids) == 0 {
 				return "", errors.New("供应商返回了空列表，保留原有模型")
 			}
-			result = ids
+			result = connectionModelPreview{ids: ids, target: target}
+			// Ignore the complete list for handoff if the response contained
+			// a credential echo. Omitting just one row can look like a delisting.
+			if len(ms) == len(ids) {
+				result.models = ms
+			}
 			return "", nil
 		},
-		Success: func(string) { *s = connectionModelPreview{ids: result} },
+		Success: func(string) { *s = result },
 	}, nil
+}
+
+// Bind the preview to the current target twice. The form may have changed
+// since Preview, and another process may change the stored connection.
+func (s *connectionModelPreview) bind(d *Manager, form *core.Sheet, v *providerEditor, prev *providerModelPanel) {
+	id := v.before.ID
+	var staged *providerModelDraft
+	var issue error
+	var initial *providerModelDraft
+	var pending bool
+	var revision uint64
+	if prev != nil {
+		initial = prev.draft
+		pending = prev.pending()
+		revision = initial.revision
+	}
+	form.Dirty = func() bool { return s.carry || v.dirty() }
+	form.Apply = func(ctx context.Context) (string, error) {
+		if !s.carry {
+			return "", v.saveContext(ctx)
+		}
+		proposed := *v.before
+		if err := v.applyForm(&proposed, false); err != nil {
+			return "", err
+		}
+		if modelTargetDigest(&proposed) != s.target || len(s.models) == 0 {
+			return "", errors.New("连接已改变，请重新预览模型列表")
+		}
+		if pending && (initial.base.modelState == nil || initial.base.modelState.target != s.target) {
+			return "", errors.New("请先保存或取消原连接的模型草稿")
+		}
+		if err := v.saveContext(ctx); err != nil {
+			return "", err
+		}
+		// From here the connection is saved. A failed handoff must never
+		// retry the connection write or replace an existing draft.
+		staged, issue = s.prepareDraft(ctx, id, initial, pending)
+		return id, nil
+	}
+	form.Success = func(saved string) {
+		if saved == "" {
+			return
+		}
+		if issue != nil || staged == nil || d.modelPanels[id] != prev || prev != nil && (prev.draft != initial || initial.revision != revision) {
+			d.ReportError(errors.New("连接已保存，预览未应用。请在「可用模型」重新拉取。"))
+			return
+		}
+		panel := d.modelPanel(staged.base)
+		panel.draft, panel.open, panel.tests = staged, true, nil
+		panel.list.filter, panel.chips.revealed = "", true
+		d.modelQuery, d.ProviderTab, d.focusModels = "", "可用模型", true
+		d.Tell("已将预览带回模型草稿，请核对后保存")
+	}
+}
+
+func (s connectionModelPreview) prepareDraft(ctx context.Context, id string, initial *providerModelDraft, pending bool) (*providerModelDraft, error) {
+	draft := initial
+	if !pending {
+		cat, err := ReadProviders(ctx)
+		if err != nil {
+			return nil, err
+		}
+		info, ok := cat.Sources[id]
+		if !ok || info.modelState == nil {
+			return nil, core.ErrChanged
+		}
+		draft = newProviderModelDraft(info)
+	}
+	p, err := draft.base.currentModels(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if modelTargetDigest(p) != s.target {
+		return nil, core.ErrChanged
+	}
+	return draft.previewModels(ctx, *p, s.models, false)
 }

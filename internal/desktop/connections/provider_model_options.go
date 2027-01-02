@@ -131,10 +131,25 @@ func (e modelEditor) editDraftLimit(id string, output bool) {
 
 func (e modelEditor) resetDraftOptions(id string) {
 	const title = "重置单模型设置"
-	e.draftOption(id, title, func(_ *provider.Provider, _ *settings.Settings, row *preferenceRow) (*core.Sheet, func() error, error) {
+	e.draftOption(id, title, func(live *provider.Provider, _ *settings.Settings, row *preferenceRow) (*core.Sheet, func() error, error) {
+		original := ""
+		if e.creating == nil {
+			original = live.ModelIDs()[id]
+		}
 		return &core.Sheet{Title: title, Body: func(c *ui.Context) {
 			widgets.RawKeyValue(c, i18n.T("模型"), id)
 			widgets.Paragraph(c, "清除该模型的别名、协议、能力、关联、推理、上下文和输出上限、价格、代理和请求参数。保留模型 ID 映射、用途和勾选状态。保存前可以撤销。")
+			if original != "" {
+				pending := e.pending() || e.optionParent != nil && e.optionParent.Dirty != nil && e.optionParent.Dirty()
+				if pending {
+					widgets.Paragraph(c, "请先保存或取消模型修改，再单独恢复原始 ID。")
+				} else {
+					widgets.Paragraph(c, "恢复 ID 会迁移 Agent 和路由引用，需单独确认。")
+				}
+				widgets.SheetLink(c, "单独恢复原始 ID", original, func() {
+					e.openModelMapping(e.draft.base, row.model, true)
+				}).Disabled(pending || e.busy)
+			}
 		}}, func() error { row.value = modelOverrides{}; return nil }, nil
 	})
 }

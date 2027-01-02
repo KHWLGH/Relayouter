@@ -116,21 +116,22 @@ func (d *providerModelDraft) withMemory(p *provider.Provider, adding bool, save 
 	if err != nil {
 		return err
 	}
-	if !adding && !before.equal(mm.remembered(p)) {
+	record := mm.remembered(p)
+	// A newly allocated ID was verified unused before Add. Another
+	// process can still restore or create a record before we get here.
+	if adding && !record.equal(modelMemory{}) && !record.equal(next) || !adding && !before.equal(record) {
 		return core.ErrChanged
 	}
-	if !adding {
-		// The preview or an API validation may have taken seconds. Check
-		// the stored options again under the same lock as other windows.
-		current, err := provider.Find(p.ID)
-		if err != nil {
-			return err
-		}
-		if !sameProviderForSave(current, p) {
-			return core.ErrChanged
-		}
+	// The preview or an API validation may have taken seconds. Check
+	// the stored options again under the same lock as other windows.
+	current, err := provider.Find(p.ID)
+	if err != nil {
+		return err
 	}
-	if mm.remembered(p).equal(next) {
+	if !sameProviderForSave(current, p) {
+		return core.ErrChanged
+	}
+	if record.equal(next) {
 		return save()
 	}
 	old, err := os.ReadFile(memoryPath())

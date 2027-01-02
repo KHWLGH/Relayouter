@@ -94,7 +94,10 @@ func (v gatewayModelView) view(c *ui.Context) {
 			filters(width - 372)
 			count()
 		}
-		widgets.Quick(c, "copy", "复制匹配的模型 ID", func() { v.d.CopyText(strings.Join(l.copyIDs, "\n")) }).Disabled(len(l.copyIDs) == 0)
+		widgets.Quick(c, "copy", "复制匹配的模型 ID", func() {
+			v.d.CopyText(strings.Join(l.copyIDs, "\n"))
+			v.d.Tell(i18n.F("已复制 %d 个模型 ID", len(l.copyIDs)))
+		}).Disabled(len(l.copyIDs) == 0)
 		if !mediaOnly {
 			widgets.Button(c, "批量", false, nil).Label(i18n.T("模型批量操作")).PopoverMenuButton(v.batchMenu).Disabled(v.busy || len(l.filtered) == 0 || l.models[l.filtered[0]].kind != "")
 		}
@@ -227,11 +230,12 @@ func (v gatewayModelView) row(c *ui.Context, i int, m globalAgentModel) {
 		if m.group != "" {
 			d.OpenRouteGroup(m.group)
 		} else {
-			model := m.model
 			if m.kind != "" {
-				model = ""
+				d.OpenProviderModel(m.provider, "")
+				d.mediaQuery = m.model
+			} else {
+				d.OpenProviderModel(m.provider, m.model)
 			}
-			d.OpenProviderModel(m.provider, model)
 		}
 	}
 	width := d.ContentWidth

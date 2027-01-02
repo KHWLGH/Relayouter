@@ -16,6 +16,7 @@ import (
 const marker = " + relayouter-models-v1/"
 
 func Seal(b backup.Bundle, pass string) ([]byte, error) {
+	b = keyless(b)
 	r, err := Read()
 	if err != nil {
 		return nil, err
@@ -75,8 +76,8 @@ func Open(data []byte, pass string) (backup.Bundle, Records, error) {
 	if err != nil {
 		return b, r, err
 	}
-	if err := decode(raw, &r); err != nil {
-		return b, Records{}, err
+	if decode(raw, &r) != nil || !r.valid() {
+		return b, Records{}, errInvalid
 	}
 	b.App = producer
 	return b, r, nil
