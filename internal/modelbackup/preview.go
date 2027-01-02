@@ -20,6 +20,9 @@ var ErrTarget = errors.New("credentials would cross provider addresses")
 type Review struct {
 	ModelChanges
 	ExistingProviders             []string
+	RemovedProviders              []string
+	ProviderCount                 int
+	ScopedProviders               bool
 	ExactHistory, Undo, Protected bool
 	local, file                   string
 }
@@ -52,7 +55,7 @@ func inspect(records Records) (state, error) {
 }
 
 func Preview(b backup.Bundle) (Review, error) {
-	return preview(keyless(b), Review{})
+	return preview(keyless(b), Review{}, nil)
 }
 
 func PreviewSnapshot(data []byte) (Review, error) {
@@ -60,7 +63,7 @@ func PreviewSnapshot(data []byte) (Review, error) {
 	if err != nil {
 		return Review{}, err
 	}
-	b, err := f.bundle()
+	b, after, err := f.bundle()
 	if err != nil {
 		return Review{}, err
 	}
@@ -70,16 +73,21 @@ func PreviewSnapshot(data []byte) (Review, error) {
 		defaults := settings.Defaults()
 		b.Settings = &defaults
 	}
-	return preview(b, Review{file: sum(data), Protected: len(f.Undo) > 0, ExactHistory: f.exactHistory(), Undo: f.exactSettings()})
+	return preview(b, Review{file: sum(data), Protected: len(f.Undo) > 0, ExactHistory: f.exactHistory(), Undo: f.exactSettings()}, after)
 }
 
-func preview(b backup.Bundle, v Review) (Review, error) {
+func preview(b backup.Bundle, v Review, after providerState) (Review, error) {
 	err := locked(func(_ localFiles, current Records) error {
 		here, err := inspect(current)
 		if err != nil {
 			return err
 		}
 		v.local = here.digest
+		v.RemovedProviders, err = after.plan(&b, here.providers)
+		if err != nil {
+			return err
+		}
+		v.ProviderCount, v.ScopedProviders = len(b.Providers), after != nil
 		_, v.ModelChanges = mergeSettings(b.Settings, &here.settings)
 		for _, p := range b.Providers {
 			if slices.ContainsFunc(here.providers, func(old provider.Provider) bool { return old.ID == p.ID }) {

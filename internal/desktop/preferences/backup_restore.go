@@ -146,6 +146,9 @@ func (d *Editor) modelBackupImportSheet(name string, bundle backup.Bundle, recor
 			widgets.Rule(c)
 		}
 		previewModels(c, review, parts, &details)
+		if parts.Settings {
+			widgets.Paragraph(c, "收藏和最近使用会与本机记录合并，最近使用按备份顺序排在前面。旧备份未包含的记录会保留。")
+		}
 		if parts.Providers && len(plugins) > 0 {
 			widgets.SectionLabel(c, "选择安装的插件")
 			for i, spec := range plugins {
@@ -218,11 +221,22 @@ func (p *backupPage) previewAuto(dir string, selected backup.AutoBackup) {
 		}
 		review, err := modelbackup.PreviewSnapshot(data)
 		if err != nil {
+			if errors.Is(err, modelbackup.ErrProviderChanged) {
+				return nil, restoreError(err)
+			}
 			return nil, errors.New("无法读取本机快照或解锁恢复前副本")
 		}
 		var details bool
 		digest := sha256.Sum256(data)
-		rows := backupParts(file.Bundle, &backup.Parts{})
+		var parts backup.Parts
+		rows := backupParts(file.Bundle, &parts)
+		if review.ScopedProviders {
+			for i, row := range rows {
+				if row.selected == &parts.Providers {
+					rows[i].description = fmt.Sprintf("%d 个供应商 %d 个组", review.ProviderCount, len(file.Bundle.Groups))
+				}
+			}
+		}
 		// AutoRestore installs every missing plugin. Recheck the list
 		// independently of changes to the file itself.
 		available := backup.Bundle{Plugins: file.Bundle.Plugins}
@@ -241,7 +255,11 @@ func (p *backupPage) previewAuto(dir string, selected backup.AutoBackup) {
 				widgets.Paragraph(c, "包含加密登录状态。当前口令无法解锁时将跳过该项。")
 			}
 			widgets.Rule(c)
-			widgets.Paragraph(c, "将恢复快照中的全部配置。系统会先创建恢复前副本，可从「快照记录」回退。")
+			if review.ScopedProviders {
+				widgets.Paragraph(c, "供应商仅回退上次恢复改动的条目。其他配置按快照恢复，操作前会创建副本。")
+			} else {
+				widgets.Paragraph(c, "将恢复快照中的全部配置。系统会先创建恢复前副本，可从「快照记录」回退。")
+			}
 			if len(plugins) > 0 {
 				widgets.SectionLabel(c, "需安装的插件")
 				for _, name := range plugins {

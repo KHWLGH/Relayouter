@@ -88,13 +88,19 @@ func (d *Manager) modelPanel(info ProviderInfo) *providerModelPanel {
 		}
 	}
 	for id, panel := range d.modelPanels {
-		if !panel.pending() {
+		// An ID parked outside selection mode must survive navigation,
+		// but must never count as a change to save in the active mode.
+		if !panel.pending() && panel.parkedInput == "" {
 			delete(d.modelPanels, id)
 		}
 	}
 	panel := &providerModelPanel{draft: newProviderModelDraft(info), source: info.modelState}
 	if prev != nil {
 		panel.list.filter = prev.list.filter
+		panel.parkedInput = prev.parkedInput
+		if info.Mode == "selected" {
+			panel.input, panel.parkedInput = panel.parkedInput, ""
+		}
 	}
 	d.modelPanels[info.ID] = panel
 	return panel

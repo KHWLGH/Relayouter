@@ -45,6 +45,53 @@ func TestProviderDraftNarrowBatchControls(t *testing.T) {
 	}
 }
 
+func TestProviderDraftParkedInputAcrossProviders(t *testing.T) {
+	read, _ := seedDraftList(t, nil, nil, "a", "b")
+	d := Manager{}
+	p := d.modelPanel(read())
+	p.chooseMode("selected")
+	p.input = "unsubmitted"
+	p.chooseMode("listed")
+	if d.PendingProviderModels() || p.inputToCommit() != "" {
+		t.Fatal("hidden input became a pending change")
+	}
+	d.modelPanel(ProviderInfo{ID: "other", Mode: "listed"})
+	info := read()
+	info.modelState = new(modelState)
+	back := d.modelPanel(info)
+	if back.source != info.modelState || back.inputToCommit() != "" {
+		t.Fatal("pending input pinned stale data or changed the active mode")
+	}
+	back.chooseMode("selected")
+	if back.input != "unsubmitted" {
+		t.Fatal("lost unsubmitted ID when switching providers")
+	}
+}
+
+func TestModifiedFilterUpdatesAfterEditing(t *testing.T) {
+	read := modelFixture(t, "http://127.0.0.1:1", []string{"first", "second"}, nil)
+	widgets.LoadDesign()
+	h := &providerEditorHost{t: t}
+	d := Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}
+	editor := mountedModelEditor(&d, read())
+	editor.editModelPreferences("")
+	tt := modelSheetTester(h.sheet)
+	tt.SetSize(920, 800)
+	tt.Frame()
+	changeModelField(t, tt, "模型别名 first", "Alpha")
+	clickModelControl(t, tt, "已修改")
+	changeModelField(t, tt, "模型别名 first", "")
+	tt.Frame()
+	if !tt.HasText("模型设置 first") || tt.HasText("模型设置 second") {
+		t.Fatal("lost the active field during editing")
+	}
+	clickModelControl(t, tt, "搜索模型")
+	tt.Frame()
+	if h.sheet.Dirty() || tt.HasText("模型设置 first") || !tt.HasText("没有匹配的模型") {
+		t.Fatal("restored row still in modified results")
+	}
+}
+
 func TestProviderDraftExplicitScopeWins(t *testing.T) {
 	read, _ := seedDraftList(t, []string{"a"}, nil, "a", "b")
 	widgets.LoadDesign()

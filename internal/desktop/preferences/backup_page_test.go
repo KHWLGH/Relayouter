@@ -483,6 +483,15 @@ func TestBackupEncryptedContents(t *testing.T) {
 	if err := tt.Click("偏好设置"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Frame()
+	for _, message := range []string{
+		"同一客户端的模型显示方式以备份中的明确选择为准，未指定的保留本机设置。",
+		"收藏和最近使用会与本机记录合并，最近使用按备份顺序排在前面。旧备份未包含的记录会保留。",
+	} {
+		if !tt.HasText(message) {
+			t.Error("missing import guidance", message)
+		}
+	}
 	report, err := form.Apply(t.Context())
 	if err != nil || settings.Load().DayStart != 5 || settings.Load().Name != "local fixture" {
 		t.Fatal("settings-only restore failed", err)

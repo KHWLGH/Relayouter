@@ -25,6 +25,7 @@ The [build script](../build.ps1) uses [enginebuild](../internal/enginebuild/main
 | `.\build.ps1 -Task Check` | Verify the offline guide export, check Go formatting and dependencies, and run static analysis and tests for the main module, window adapter, and update tool. |
 | `.\build.ps1 -Task Background` | Exercise the UI, tray, and shortcuts in memory and in hidden windows. |
 | `.\build.ps1 -Task Smoke` | Build for the host and check startup, migration, ports, gateway, indexing, and updates. |
+| `.\build.ps1 -Task ScheduledBackup` | Build for the host and verify scheduled snapshots in a temporary profile. |
 | `.\build.ps1 -Task NativeTray` | Exercise real windows, the tray panel, and native context menus in the foreground. |
 | `.\build.ps1 -Task Package` | Build installers, portable ZIPs, and checksums for both architectures. |
 | `.\build.ps1 -Task Release` | Default task. Run Check, package the app, and run background checks for the host architecture. |
@@ -119,12 +120,11 @@ go test -trimpath -tags nogui -count=1 -run '^TestPluginWebView$' -v ./internal/
 
 ### Check scheduled backups
 
-Build locally first. The test runs the packaged app with a temporary user directory. The first scheduled check takes about two minutes.
+This task builds the app for the host, starts the background gateway in a temporary profile, and checks the snapshot trigger, count, and size. The first scheduled check takes about two minutes. The test and app share the release build's dependency overlay, which recognizes both `relayouter-` and `magpie-` filenames. Running the Go test without that overlay misses `relayouter-` snapshots.
 
 ```powershell
 $env:RELAYOUTER_NO_CODEX_RESTART = '1'
-$env:RELAYOUTER_CHECK_AUTO_BACKUP = '1'
-go test -trimpath -tags 'nogui,smoke' -count=1 -run '^TestPackagedDesktop$' -v ./internal/backend
+.\build.ps1 -Task ScheduledBackup
 ```
 
 ### Compare local usage history

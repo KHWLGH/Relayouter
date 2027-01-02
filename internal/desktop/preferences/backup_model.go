@@ -12,6 +12,8 @@ import (
 
 func restoreError(err error) error {
 	switch {
+	case errors.Is(err, modelbackup.ErrProviderChanged):
+		return errors.New("供应商在恢复后又有变动。为保留后续修改，已停止回退。")
 	case errors.Is(err, modelbackup.ErrTarget):
 		return errors.New("同名供应商的地址不同。为避免沿用其他服务的密钥或请求头，请先核对供应商 ID。")
 	case errors.Is(err, modelbackup.ErrChanged):
@@ -25,10 +27,20 @@ func previewModels(c *ui.Context, v modelbackup.Review, parts backup.Parts, deta
 	if v.ExactHistory {
 		widgets.Paragraph(c, "暂存自选、离线列表、收藏和最近使用将还原到快照时的状态，包括空列表。")
 	}
+	if parts.Settings && !v.Undo {
+		widgets.Paragraph(c, "同一客户端的模型显示方式以备份中的明确选择为准，未指定的保留本机设置。")
+	}
 	if v.Protected {
 		widgets.Paragraph(c, "副本含本机加密保护的私密设置，将一并恢复。")
 	}
 	count := 0
+	if parts.Providers && v.ScopedProviders && v.ProviderCount > 0 {
+		widgets.Paragraph(c, "受影响的供应商将恢复原有密钥，原来没有密钥的将清空密钥。")
+	}
+	if parts.Providers && len(v.RemovedProviders) > 0 {
+		widgets.RawParagraph(c, i18n.F("将移除上次恢复时新增的 %d 个供应商。", len(v.RemovedProviders)))
+		count += len(v.RemovedProviders)
+	}
 	if parts.Providers && len(v.ExistingProviders) > 0 {
 		widgets.RawParagraph(c, i18n.F("将替换 %d 个同名供应商及其自选模型。", len(v.ExistingProviders)))
 		count += len(v.ExistingProviders)
@@ -55,6 +67,7 @@ func previewModels(c *ui.Context, v modelbackup.Review, parts backup.Parts, deta
 		}
 	}
 	if parts.Providers {
+		show("移除供应商", v.RemovedProviders)
 		show("替换供应商", v.ExistingProviders)
 	}
 	if parts.Settings {

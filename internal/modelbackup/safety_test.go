@@ -144,6 +144,47 @@ func TestSnapshotSafetyAndPrivateUndo(t *testing.T) {
 	}
 }
 
+func TestEncryptedPreferencesMergeAndUndo(t *testing.T) {
+	dir := undoFixture(t)
+	saved := Records{Picker: &history{Favorites: map[string]bool{"a/old": true}, Recent: []string{"a/old", "a/both"}}}
+	mustBackup(t, saved.Restore(backup.All))
+	data, err := Seal(backup.Bundle{Version: 1, Settings: &settings.Settings{
+		OwnModelsShown: []string{"codex"}, HiddenModels: map[string][]string{"codex": {"a/hidden"}},
+	}}, "sample")
+	mustBackup(t, err)
+	mustBackup(t, settings.Edit(func(s *settings.Settings) error {
+		s.OwnModelsHidden = []string{"codex"}
+		s.PickedModels = map[string][]string{"codex": {"a/hidden"}}
+		return nil
+	}))
+	local := Records{Picker: &history{Favorites: map[string]bool{"a/local": true}, Recent: []string{"a/local", "a/both"}}}
+	raw, err := json.Marshal(local.Picker)
+	mustBackup(t, err)
+	mustBackup(t, os.WriteFile(filepath.Join(settings.Dir(), names[2]), raw, 0600))
+	b, r, err := Open(data, "sample")
+	mustBackup(t, err)
+	_, point, err := Restore(b, r, backup.Parts{Settings: true}, "Relayouter")
+	mustBackup(t, err)
+	got, err := Read()
+	mustBackup(t, err)
+	if got.Picker == nil || !got.Picker.Favorites["a/old"] || !got.Picker.Favorites["a/local"] ||
+		!slices.Equal(got.Picker.Recent, []string{"a/old", "a/both", "a/local"}) {
+		t.Fatal("favorites or recent model order lost")
+	}
+	s := settings.Ref()
+	if _, ok := s.PickedModels["codex"]; ok || provider.OwnModelsHidden("codex") ||
+		!slices.Equal(s.HiddenModels["codex"], []string{"a/hidden"}) || !slices.Contains(s.OwnModelsShown, "codex") {
+		t.Fatal("import did not apply the archived visibility mode")
+	}
+	_, _, err = AutoRestore(dir, point.Name, "Relayouter", local)
+	mustBackup(t, err)
+	got, err = Read()
+	mustBackup(t, err)
+	if !reflect.DeepEqual(got, local) || !provider.OwnModelsHidden("codex") {
+		t.Fatal("rollback did not restore local history and visibility")
+	}
+}
+
 func TestEmptyHistoryRoundtripAndPickerMerge(t *testing.T) {
 	testenv.IsolateAccounts(t)
 	dir := t.TempDir()

@@ -45,7 +45,7 @@ func AutoRestore(dir, name, app string, r Records, reviews ...Review) (backup.Re
 	if err != nil || !reflect.DeepEqual(actual, r) {
 		return empty, none, backup.ErrCorrupt
 	}
-	b, err := f.bundle()
+	b, after, err := f.bundle()
 	if err != nil {
 		return empty, none, err
 	}
@@ -61,7 +61,7 @@ func AutoRestore(dir, name, app string, r Records, reviews ...Review) (backup.Re
 	}
 	parts := backup.All
 	parts.Plugins = b.NewPlugins()
-	result, before, err := restore(b, r, parts, app, cfg, v, f.exactHistory(), f.exactSettings(), reviews)
+	result, before, err := restore(b, r, parts, app, cfg, v, f.exactHistory(), f.exactSettings(), after, reviews)
 	result.SignInsLocked = lockedLogins
 	return result, before, err
 }
@@ -75,10 +75,10 @@ func Restore(b backup.Bundle, r Records, parts backup.Parts, app string, reviews
 	if err != nil {
 		return backup.Result{}, backup.AutoBackup{}, err
 	}
-	return restore(b, r, parts, app, cfg, v, false, false, reviews)
+	return restore(b, r, parts, app, cfg, v, false, false, nil, reviews)
 }
 
-func restore(b backup.Bundle, r Records, parts backup.Parts, app string, cfg backup.AutoConfig, v backup.AutoView, exact, undo bool, reviews []Review) (backup.Result, backup.AutoBackup, error) {
+func restore(b backup.Bundle, r Records, parts backup.Parts, app string, cfg backup.AutoConfig, v backup.AutoView, exact, undo bool, after providerState, reviews []Review) (backup.Result, backup.AutoBackup, error) {
 	if !r.valid() {
 		return backup.Result{}, backup.AutoBackup{}, errInvalid
 	}
@@ -94,6 +94,10 @@ func restore(b backup.Bundle, r Records, parts backup.Parts, app string, cfg bac
 		}
 		if !undo {
 			b = keyless(b)
+		}
+		remove, err := after.plan(&b, old.providers)
+		if err != nil {
+			return err
 		}
 		if err = old.verifyDestinations(b, parts); err != nil {
 			return err
@@ -113,10 +117,10 @@ func restore(b backup.Bundle, r Records, parts backup.Parts, app string, cfg bac
 		if err != nil {
 			return err
 		}
-		if err := point.saveUndo(b, parts, &old.settings); err != nil {
+		if err := point.saveUndo(b, parts, old, remove, after != nil); err != nil {
 			return err
 		}
-		if _, err := point.bundle(); err != nil {
+		if _, _, err := point.bundle(); err != nil {
 			return err
 		}
 		cfgNow, err := backup.LoadAuto()
@@ -137,7 +141,11 @@ func restore(b backup.Bundle, r Records, parts backup.Parts, app string, cfg bac
 			return ErrChanged
 		}
 		before = saved
-		result, err = backup.Restore(b, parts)
+		if after != nil && len(remove)+len(b.Providers) > 0 {
+			result, err = restoreProviders(b, parts, old.providers, remove)
+		} else {
+			result, err = backup.Restore(b, parts)
+		}
 		if err != nil {
 			return err
 		}

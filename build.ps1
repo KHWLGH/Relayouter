@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Check', 'Build', 'Background', 'Smoke', 'NativeTray', 'Package', 'Release', 'Licenses', 'Screenshots')]
+    [ValidateSet('Check', 'Build', 'Background', 'Smoke', 'ScheduledBackup', 'NativeTray', 'Package', 'Release', 'Licenses', 'Screenshots')]
     [string]$Task = 'Release',
     [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\z')]
     [string]$Version,
@@ -279,7 +279,7 @@ function Test-Packaged {
 
 # Resolve caller-relative paths before changing directories.
 $package = $Task -in 'Package', 'Release'
-$compile = $package -or $Task -in 'Build', 'Smoke', 'NativeTray'
+$compile = $package -or $Task -in 'Build', 'Smoke', 'ScheduledBackup', 'NativeTray'
 $sign = $package -and ($UpdateKeyFile -or $env:MYGO_UPDATER_PRIVATE_KEY)
 $hostOS, $hostArch = Invoke-Go env GOHOSTOS GOHOSTARCH
 if ($hostOS -ne 'windows' -or $hostArch -notin 'amd64', 'arm64') {
@@ -395,6 +395,17 @@ try {
     }
     if ($package) { Publish-Release }
 
+    if ($Task -eq 'ScheduledBackup') {
+        # The reader in the test process must recognize the same snapshot
+        # prefixes as the packaged desktop it launches.
+        $previousCheck = $env:RELAYOUTER_CHECK_AUTO_BACKUP
+        try {
+            $env:RELAYOUTER_CHECK_AUTO_BACKUP = '1'
+            Invoke-Go test @packedArgs -trimpath -tags "$buildTags,smoke" -count=1 -timeout 6m -run '^TestPackagedDesktop$' -v ./internal/backend
+        } finally {
+            $env:RELAYOUTER_CHECK_AUTO_BACKUP = $previousCheck
+        }
+    }
     if ($Task -eq 'NativeTray') {
         Invoke-Go test @packedArgs -trimpath -tags "$buildTags,smoke" -count=1 -run '^TestPackagedDesktop$' ./internal/backend -args -native-tray
     }

@@ -66,6 +66,30 @@ func lists(first, rest map[string][]string) map[string][]string {
 	return out
 }
 
+func mergeVisibility(next, in, cur *settings.Settings) {
+	// A picked list, even an empty one, selects allowlist mode. Hidden
+	// lists in the same file may be dormant. Only switch modes for agents
+	// explicitly present in the archive.
+	next.HiddenModels = maps.Clone(lists(in.HiddenModels, cur.HiddenModels))
+	next.PickedModels = maps.Clone(lists(in.PickedModels, cur.PickedModels))
+	for id := range in.HiddenModels {
+		if _, picked := in.PickedModels[id]; !picked {
+			delete(next.PickedModels, id)
+		}
+	}
+	for id := range in.PickedModels {
+		delete(next.HiddenModels, id)
+	}
+	// The archive wins over local defaults. Within a single source the
+	// hidden switch takes precedence, as in provider.OwnModelsHidden.
+	next.OwnModelsHidden = slices.DeleteFunc(union(in.OwnModelsHidden, cur.OwnModelsHidden), func(id string) bool {
+		return slices.Contains(in.OwnModelsShown, id) && !slices.Contains(in.OwnModelsHidden, id)
+	})
+	next.OwnModelsShown = slices.DeleteFunc(union(in.OwnModelsShown, cur.OwnModelsShown), func(id string) bool {
+		return slices.Contains(next.OwnModelsHidden, id)
+	})
+}
+
 // ModelChanges never carries a header, a URL, or a parameter value to the UI.
 // One ID can be present in several setting maps.
 type ModelChanges struct {
@@ -123,15 +147,12 @@ func mergeSettings(in, cur *settings.Settings) (*settings.Settings, ModelChanges
 	}
 	next.AgentEfforts = mergeMap(in.AgentEfforts, cur.AgentEfforts)
 	next.Visible = mergeMap(in.Visible, cur.Visible)
-	next.HiddenModels = lists(in.HiddenModels, cur.HiddenModels)
-	next.PickedModels = lists(in.PickedModels, cur.PickedModels)
+	mergeVisibility(&next, in, cur)
 	next.OrderedModels = lists(in.OrderedModels, cur.OrderedModels)
 	next.FastPicks = lists(in.FastPicks, cur.FastPicks)
 	next.UltraPicks = lists(in.UltraPicks, cur.UltraPicks)
 	next.DisabledModels = union(in.DisabledModels, cur.DisabledModels)
 	next.PicksJoin = union(in.PicksJoin, cur.PicksJoin)
-	next.OwnModelsHidden = union(in.OwnModelsHidden, cur.OwnModelsHidden)
-	next.OwnModelsShown = union(in.OwnModelsShown, cur.OwnModelsShown)
 	next.PickerTiersHidden = union(in.PickerTiersHidden, cur.PickerTiersHidden)
 	var info ModelChanges
 	for _, id := range slices.Sorted(maps.Keys(changes)) {

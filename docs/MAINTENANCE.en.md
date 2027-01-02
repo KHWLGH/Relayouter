@@ -11,11 +11,15 @@ Import existing Magpie data [on first launch](MIGRATION.en.md#choose-a-data-dire
 
 ## Back up and restore
 
-Open **设置 → 备份与恢复** (Backup and restore) and click **立即备份**. Local snapshots exclude provider and gateway keys. To include transferable sign-ins, enable **备份登录状态** under **备份设置** and keep the snapshot passphrase safe.
+Open **设置 → 备份与恢复** (Backup and restore) and click **立即备份**. Manual and scheduled local snapshots exclude provider and gateway keys. To include transferable sign-ins, enable **备份登录状态** under **备份设置** and keep the snapshot passphrase safe.
 
 A local snapshot restores all the settings it contains. Find it by date in **快照记录** and click **预览与恢复** to see the settings and any plugins to install. When you click **恢复此快照**, Relayouter saves a copy of the current settings first so you can roll back from **快照记录**. It skips sign-ins the current passphrase cannot unlock.
 
-Local snapshots and encrypted backups include saved model selections. When importing an encrypted backup, select **供应商与路由组** for saved picks and matching rules, and **偏好设置** for offline model lists, favorites, and recent models. Restoring replaces matching entries and the local favorites and recent lists when present in the backup. Older backups without these records leave local selections intact. Save pending edits before migrating because backups exclude unsaved drafts.
+Keep pre-restore copies private. They can contain previous keys encrypted on this device. Rolling back restores the providers and keys changed by that operation. It clears keys for providers that had none and removes providers added by the restore. Expand **查看受影响的供应商和模型 ID** in the preview to check the list. Rollback stops if those providers have changed since the restore. Older copies lack a record of additions and cannot remove them.
+
+Save pending model edits before migrating. Current local snapshots restore saved selections, offline model lists, favorites, and recent models exactly as recorded, including empty lists. Older backups that lack these records leave the local entries intact.
+
+When importing an encrypted backup, select **供应商与路由组** for saved picks and matching rules. Select **偏好设置** to merge offline lists, favorites, and recent models. Recent models from the backup come first in their saved order, followed by local entries missing from the backup. Explicit model visibility choices in the backup take precedence for each client. Unspecified choices keep their local values.
 
 ### Move to another computer
 

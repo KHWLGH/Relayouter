@@ -71,6 +71,8 @@ type modelPreferenceView struct {
 	protocols                        []widgets.NamedValue
 	query, last                      string
 	modified                         bool
+	details                          ui.Handle
+	editing                          *preferenceRow
 	shown                            []*preferenceRow
 	selected                         int
 	rail                             ui.ListState
@@ -178,11 +180,32 @@ func (v *modelPreferenceView) modelList(c *ui.Context) {
 	}).Grow(1).MinHeight(0).FillWidth().PaddingRight(widgets.ScrollGutter)
 }
 
+// Keep the last matching row while its field is being edited. Clearing a
+// value can be the first keystroke of a replacement, even in modified mode.
+func (v *modelPreferenceView) refreshModified(c *ui.Context) {
+	if !v.modified || v.editing == nil || len(v.shown) == 0 || v.editing.changed() {
+		return
+	}
+	current := v.shown[v.selected]
+	if current == v.editing && v.details.FocusWithin(c) {
+		return
+	}
+	index := v.selected
+	v.shown = nil
+	v.filter()
+	if i := slices.Index(v.shown, current); i >= 0 {
+		index = i
+	}
+	v.selectIndex(index)
+}
+
 func (v *modelPreferenceView) body(c *ui.Context) {
 	if v.capabilities != nil {
 		v.capabilities.editCapabilities(c, func() { v.capabilities = nil })
 		return
 	}
+	v.refreshModified(c)
+	v.editing = nil
 	v.filter()
 	w, h := c.Size()
 	w = min(w, v.sheet.Width) - 52
@@ -209,6 +232,7 @@ func (v *modelPreferenceView) body(c *ui.Context) {
 				return
 			}
 			r := v.shown[v.selected]
+			v.editing = r
 			detail := c.Key(r.model.ID)
 			v.header(detail, r)
 			widgets.Rule(detail)
@@ -217,7 +241,7 @@ func (v *modelPreferenceView) body(c *ui.Context) {
 				if v.editor != nil {
 					v.options(detail, r)
 				}
-			})
+			}).Bind(&v.details)
 		})
 	})
 }

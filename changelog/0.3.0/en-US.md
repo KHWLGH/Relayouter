@@ -10,6 +10,7 @@ Relayouter 0.3.0 reorganizes model management. Choose which models to offer in *
 - Fetch results highlight new models. If models from the previous list are missing, you can review them before saving. If some keys fail, Relayouter keeps their previous models when it can identify which key supplied each one.
 - **模型设置** (Model settings) shows the list and details side by side in wide windows. Use the arrows to switch models in narrow windows. Preview aliases, enter context and output limits directly, and use **已修改** (Modified) to review changes to reasoning levels, prices, and request options.
 - Right-click a model to toggle image input or choose a supported API protocol. Save model settings together with your picks.
+- Reverting a value by hand updates **已修改** when you leave the editor. After switching modes and providers, return to **仅所选** (Selected only) to resume typing an ID you have yet to add.
 
 ## Choose models and control visibility
 
@@ -21,6 +22,8 @@ Relayouter 0.3.0 reorganizes model management. Choose which models to offer in *
 
 - Restore previous picks and matching rules after switching selection modes. Changing a model ID mapping updates related references and flags conflicts with an existing ID.
 - Local snapshots and encrypted backups include saved picks, offline model lists, favorites, and recent models. Older backups that lack these records preserve your local copies. Save drafts before migrating.
+- Importing an encrypted backup merges favorites and recent models with local entries. Explicit model visibility choices in the backup take precedence for each client.
+- Rolling back from **快照记录** (Snapshot history) restores the previous keys for affected providers, clearing keys where there were none. The preview lists providers added by the restore that rollback will remove. Rollback stops if an affected provider has since changed.
 
 ## Open plugin pages
 

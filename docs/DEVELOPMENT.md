@@ -25,6 +25,7 @@ go list -m github.com/egoist/mygo github.com/yetone/magpie
 | `.\build.ps1 -Task Check` | 验证离线手册导出，检查 Go 格式和模块依赖，为主模块、窗口适配和更新工具运行静态分析与测试 |
 | `.\build.ps1 -Task Background` | 在内存和隐藏窗口中验证界面、托盘和快捷键 |
 | `.\build.ps1 -Task Smoke` | 构建本机程序，验证启动、迁移、端口、网关、索引和更新 |
+| `.\build.ps1 -Task ScheduledBackup` | 构建本机程序，在临时用户目录中验证定时快照 |
 | `.\build.ps1 -Task NativeTray` | 前台测试真实窗口、托盘面板和 Windows 右键菜单 |
 | `.\build.ps1 -Task Package` | 生成双架构安装器、便携 ZIP 和校验文件 |
 | `.\build.ps1 -Task Release` | 默认任务，包含 Check、打包和本机架构的后台验证 |
@@ -119,12 +120,11 @@ go test -trimpath -tags nogui -count=1 -run '^TestPluginWebView$' -v ./internal/
 
 ### 测试定时备份
 
-先完成本机构建。测试会为正式程序准备临时用户目录，首次定时检查约需两分钟。
+此任务会构建本机程序，在临时用户目录中启动后台网关，并检查定时快照的生成原因、数量和大小。首次定时检查约需两分钟。测试进程和程序共用正式构建的依赖覆盖文件，能识别 `relayouter-` 和 `magpie-` 两种快照前缀。直接运行未加载覆盖文件的 Go 测试会漏掉 `relayouter-` 快照。
 
 ```powershell
 $env:RELAYOUTER_NO_CODEX_RESTART = '1'
-$env:RELAYOUTER_CHECK_AUTO_BACKUP = '1'
-go test -trimpath -tags 'nogui,smoke' -count=1 -run '^TestPackagedDesktop$' -v ./internal/backend
+.\build.ps1 -Task ScheduledBackup
 ```
 
 ### 对照本机用量历史

@@ -118,8 +118,8 @@ func List(c *ui.Context, state *ui.ListState, count int, row func(int)) ui.Eleme
 	return scrollPane(ui.List(c, state, count, row))
 }
 
-func ScrollPage(c *ui.Context, id string, fn func()) {
-	Scroll(c.Key(id)).Children(func() {
+func ScrollPage(c *ui.Context, id string, fn func()) ui.Element {
+	return Scroll(c.Key(id)).Children(func() {
 		ui.Column(c).FillWidth().PaddingBottom(28).Shrink(0).Children(fn)
 	})
 }
