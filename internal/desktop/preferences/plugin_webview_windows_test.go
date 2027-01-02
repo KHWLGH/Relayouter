@@ -113,7 +113,12 @@ func TestPluginWebView(t *testing.T) {
 		"service/entry.html": `<!doctype html><script src="_magpie/bridge.js"></script><script src="boot.js"></script>`,
 		"service/boot.js": `magpie.ready.then(async () => {
 			const options = await magpie.options.get()
-			location.replace("http://127.0.0.1:" + options.port + "/")
+			// A launcher that only recognizes Magpie's own desktop hostname
+			// needs the explicit service URL on a private Relayouter origin.
+			if (magpie.service !== "http://127.0.0.1:" + options.port + "/") {
+				throw new Error("missing local plugin service")
+			}
+			location.replace(magpie.service)
 		})`,
 		"sample/package.json": `{"name":"relayouter-probe","magpie":{
 			"page":{"file":"测试 1.html","title":"Probe","keepAlive":true,"replaces":"usage"},
@@ -125,6 +130,7 @@ func TestPluginWebView(t *testing.T) {
 		"sample/probe.txt": "local asset",
 		"sample/probe.js": `(async () => {
 			await magpie.ready
+			if (magpie.service) throw new Error("unexpected service on a static page or panel")
 			const opts = await magpie.options.get()
 			if (document.documentElement.hasAttribute("data-magpie-panel")) {
 				const row = magpie.context.provider
@@ -362,6 +368,14 @@ func checkPluginProbe(d *Editor, h *pluginProbeHost, view *pluginView, pages []m
 					return
 				}
 				d.OpenPlugin(pages[1], nil, nil)
+				// This test starts its HTTP service outside the plugin host.
+				if h.sheet == nil || h.sheet.Submit != "下载 Bun 并打开" || h.sheet.Body == nil {
+					err = fmt.Errorf("expected service setup before launching without Bun")
+					return
+				}
+				if err = ui.NewTester(h.sheet.Body, 458, 420).Click("服务已启动，直接打开"); err != nil {
+					return
+				}
 				stage = "service"
 			case "service":
 				if !d.pluginActive.busy {

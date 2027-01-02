@@ -2,10 +2,14 @@ package preferences
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -117,6 +121,12 @@ func TestPluginPageLoadRecovery(t *testing.T) {
 
 func TestPluginPageForceReload(t *testing.T) {
 	d, h, pages := pluginLoadFixture(t)
+	// Reach WebView creation even on a machine with no Bun installed.
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MAGPIE_BUN", exe)
 	defer widgets.Theme(false)
 	for _, p := range pages {
 		subject := map[string]any{"id": "sample"}
@@ -146,6 +156,46 @@ func TestPluginPageForceReload(t *testing.T) {
 		}
 		h.PromptSheet(nil)
 		d.ClosePluginPages()
+	}
+}
+
+func TestPluginPageBunSetup(t *testing.T) {
+	d, h, pages := pluginLoadFixture(t)
+	t.Setenv("MAGPIE_BUN", "")
+	var downloads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		downloads.Add(1)
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	defer plugin.BunReleaseForTest(server.URL, time.Second)()
+
+	d.OpenPlugin(pages[0], nil, nil)
+	setup := h.sheet
+	if setup == nil || setup.Apply == nil || setup.Success == nil || setup.Submit != "下载 Bun 并打开" {
+		t.Fatal("no download action for a service without a runtime")
+	}
+	body := ui.NewTester(setup.Body, 458, 420)
+	for _, label := range []string{"宿主可以联网", "MAGPIE_BUN", "权限与恢复", "服务已启动，直接打开"} {
+		if !body.HasText(label) {
+			t.Fatal("missing setup information", label, body.Texts())
+		}
+	}
+	if downloads.Load() != 0 || plugin.Running() || len(d.pluginViews) != 0 {
+		t.Fatal("opening setup started a download, host or WebView")
+	}
+	if _, err := setup.Apply(t.Context()); err == nil || downloads.Load() == 0 || plugin.HasBun() || plugin.Running() {
+		t.Fatal("the download failure was not surfaced", err)
+	}
+
+	t.Setenv("MAGPIE_BUN", filepath.Join(t.TempDir(), "missing.exe"))
+	d.OpenPlugin(pages[0], nil, nil)
+	if h.sheet.Apply != nil || h.sheet.Body == nil || !ui.NewTester(h.sheet.Body, 458, 420).HasText("找不到 MAGPIE_BUN") {
+		t.Fatal("an invalid override must be corrected before a download can help")
+	}
+	d.OpenPlugin(pages[1], map[string]any{"id": "sample"}, nil)
+	if h.sheet.FullBody == nil || h.sheet.Apply != nil {
+		t.Fatal("the page's service blocked its provider panel")
 	}
 }
 

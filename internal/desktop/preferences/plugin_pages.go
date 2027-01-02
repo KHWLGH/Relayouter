@@ -158,11 +158,26 @@ func (d *Editor) OpenPlugin(p magpieapi.PluginPage, subject, action map[string]a
 		d.choosePanelProvider(p)
 		return
 	}
+	d.openPluginPage(p, subject, action, false)
+}
+
+func (d *Editor) openPluginPage(p magpieapi.PluginPage, subject, action map[string]any, direct bool) {
 	night := d.Night
 	d.Host.Prepare(p.Label(), func(ctx context.Context) (*core.Sheet, error) {
 		frame, err := magpieapi.Local.Frame(ctx, p, night, subject, action)
 		if err != nil {
 			return nil, err
+		}
+		// Magpie's page warm-up never downloads a first Bun. Offer it
+		// before navigating to a service that the host cannot start.
+		// Hooks alone must not block a static page or a provider panel.
+		if !direct && frame.HasLocalService() && !plugin.Running() {
+			if issue := pluginBunIssue(); issue != "" {
+				frame.Close()
+				return d.pluginServiceSetup(frame.Page(), issue, func() {
+					d.openPluginPage(p, subject, action, true)
+				}), nil
+			}
 		}
 		// Reused pages have no new load event after a host retry. Read
 		// the latest diagnostic off the UI thread while preparing them.
@@ -189,6 +204,37 @@ func (d *Editor) OpenPlugin(p magpieapi.PluginPage, subject, action map[string]a
 		}
 		return s, nil
 	})
+}
+
+func (d *Editor) pluginServiceSetup(p magpieapi.PluginPage, issue string, open func()) *core.Sheet {
+	// An invalid MAGPIE_BUN takes precedence even over a cached download.
+	download := !plugin.HasBun()
+	s := &core.Sheet{Title: p.Label(), Transient: true}
+	s.Body = func(c *ui.Context) {
+		if download {
+			widgets.Paragraph(c, "此插件需要 Bun 才能启动本机服务。下载完成后，Relayouter 会打开页面并启动插件宿主。宿主可以联网并运行已启用的插件。")
+			widgets.Paragraph(c, "已有 Bun 时，可将 MAGPIE_BUN 设为可执行文件的完整路径，然后重启 Relayouter。")
+		} else {
+			widgets.Paragraph(c, issue)
+		}
+		widgets.Button(c, "权限与恢复", false, func() {
+			d.openPluginPermissions(plugin.WithoutUser(p.Spec))
+		}).Disabled(d.Saving)
+		// A separately started service can still be used without Bun.
+		widgets.Button(c, "服务已启动，直接打开", false, open).MarginTop(12).Disabled(d.Saving)
+	}
+	if download {
+		s.Submit = "下载 Bun 并打开"
+		s.Progress = func(c *ui.Context) { widgets.Pending(c, "正在下载 Bun…") }
+		s.Apply = func(ctx context.Context) (string, error) {
+			ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+			defer cancel()
+			_, err := plugin.Bun(ctx)
+			return "", err
+		}
+		s.Success = func(string) { open() }
+	}
+	return s
 }
 
 func (d *Editor) pluginPageBody(c *ui.Context, v *pluginView, subject map[string]any) {

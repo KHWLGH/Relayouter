@@ -29,7 +29,8 @@ func TestPluginFrameLoad(t *testing.T) {
 		t.Helper()
 		out := httptest.NewRecorder()
 		frame.ServeHTTP(out, httptest.NewRequest("GET", "relaypage://probe/", nil))
-		if out.Code != 200 || !strings.Contains(out.Body.String(), `"localService":false`) {
+		if out.Code != 200 || !strings.Contains(out.Body.String(), `"localService":false`) ||
+			!strings.Contains(out.Body.String(), `"service":""`) {
 			t.Fatalf("page-only wrapper did not render: %d", out.Code)
 		}
 		if frame.ServicePreload() != "" || frame.Reusable(next) {
@@ -141,8 +142,10 @@ func TestPluginHostedLoad(t *testing.T) {
 	}
 	out := httptest.NewRecorder()
 	frame.ServeHTTP(out, httptest.NewRequest("GET", "relaypage://probe/", nil))
-	if out.Code != 200 || !strings.Contains(out.Body.String(), `"localService":true`) {
-		t.Fatal("native launchers need a service watchdog even with an empty service field")
+	if out.Code != 200 || !strings.Contains(out.Body.String(), `"localService":true`) ||
+		!strings.Contains(out.Body.String(), `"service":"http://127.0.0.1:3434/"`) ||
+		!strings.Contains(out.Header().Get("Content-Security-Policy"), "frame-src 'self' http://127.0.0.1:3434;") {
+		t.Fatal("the launcher and its navigation policy must agree on the local service")
 	}
 	req := httptest.NewRequest("POST", "relaypage://probe/load", strings.NewReader(`{"document":1,"state":"timeout"}`))
 	req.Header.Set("X-Relayouter-Frame", frame.nonce)
@@ -158,5 +161,55 @@ func TestPluginHostedLoad(t *testing.T) {
 	write(plugin.ListPath(), append(list, '\n'))
 	if got := frame.LastHostLoad(); got.Spec != "" {
 		t.Fatal("used a stale report for a different plugin list")
+	}
+}
+
+func TestPluginServiceScope(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	t.Setenv("MAGPIE_ADDR", "127.0.0.1:3456")
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Dir(plugin.ListPath()), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{
+		"package.json": `{"name":"scope","main":"unused.js","magpie":{
+			"page":{"file":"page.html","service":{"port":3434,"option":"port"}},
+			"panels":[{"file":"panel.html","slot":"settings"}]}}`,
+		"page.html": "launcher", "panel.html": "settings",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, port := range []int{3457, 3456} {
+		entry := plugin.Entry{Spec: dir, Options: map[string]any{"port": port}}
+		data, err := json.Marshal(plugin.List{Plugins: []plugin.Entry{entry}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(plugin.ListPath(), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		pages, err := Local.PluginPages(t.Context())
+		if err != nil || len(pages) != 2 {
+			t.Fatal("missing page or panel", err)
+		}
+		for _, p := range pages {
+			frame, err := Local.Frame(t.Context(), p, false, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out := httptest.NewRecorder()
+			frame.ServeHTTP(out, httptest.NewRequest("GET", "relaypage://probe/", nil))
+			frame.Close()
+			want := ""
+			if port == 3457 && p.Slot == "" {
+				want = "http://127.0.0.1:3457/"
+			}
+			if out.Code != 200 || !strings.Contains(out.Body.String(), `"service":"`+want+`"`) ||
+				(frame.ServicePreload() != "") != (want != "") {
+				t.Fatalf("wrong service for port %d, slot %q: %q", port, p.Slot, frame.serviceOrigin)
+			}
+		}
 	}
 }

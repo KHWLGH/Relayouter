@@ -110,6 +110,8 @@ If multiple plugins register the same provider, review **供应商冲突** in pl
 
 Page permissions cover only the local read APIs and external links available to pages and panels. Plugin hosts and local services can still access the network. To stop a local service or Bun hook, disable the entire plugin.
 
+If a plugin page says its local service needs Bun, click **下载 Bun 并打开** to download the runtime over the network and reopen the page. If you already have Bun, you can set the `MAGPIE_BUN` environment variable to the full path to `bun.exe`, restart Relayouter, and open the page again. If you started the plugin’s service separately on this computer, click **服务已启动，直接打开** to skip the download.
+
 With at least two enabled standalone pages, open **页面与面板 → 页面排序**. Use **上移** or **下移** to reorder pages, then save. The list includes pages outside the search results. Attached panels have no separate position.
 
 ![An active usage plugin with a shortcut back to the built-in view](screenshots/plugins.png)

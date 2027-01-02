@@ -238,9 +238,8 @@ func (p PluginPage) menuAction(action map[string]any) map[string]any {
 	return nil
 }
 
-// The native Magpie handler leaves service empty. A hosted page navigates
-// its own sandbox to the loopback port assigned by Magpie. A page-only
-// package has no service, even if it put a port in its manifest.
+// Use the same assigned port for the launcher, CSP and load observer.
+// A page-only package has no service, even if its manifest names a port.
 func pageServiceOrigin(spec string, service *plugin.ServiceSpec) string {
 	list := plugin.Load()
 	for _, e := range list.Plugins {
@@ -258,6 +257,8 @@ func pageServiceOrigin(spec string, service *plugin.ServiceSpec) string {
 func (f *PluginFrame) Page() PluginPage { return f.page }
 
 func (f *PluginFrame) NeedsBun() bool { return f.hosted }
+
+func (f *PluginFrame) HasLocalService() bool { return f.serviceOrigin != "" }
 
 // The launcher's hello precedes its location.replace. Some services use
 // bare postMessage calls and never load Magpie's bridge. Observe their
@@ -500,8 +501,14 @@ func (f *PluginFrame) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "GET" && r.URL.Path == "/":
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		frames := "'self'"
-		if f.serviceOrigin != "" {
+		service := f.page.Service
+		if f.HasLocalService() {
 			frames += " " + f.serviceOrigin
+			// The native handler leaves service empty. Some launchers only
+			// recognize Wails as local and otherwise require magpie.service.
+			if service == "" {
+				service = f.serviceOrigin + "/"
+			}
 		}
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+f.nonce+"'; style-src 'unsafe-inline'; frame-src "+frames+"; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'")
 		// Only the nonce goes into an attribute. Keep json.Marshal's HTML
@@ -515,9 +522,9 @@ func (f *PluginFrame) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"panel":        f.page.Slot != "",
 			"context":      f.context,
 			"action":       f.TakeAction(),
-			"service":      f.page.Service,
+			"service":      service,
 			"document":     f.beginDocument(),
-			"localService": f.serviceOrigin != "",
+			"localService": f.HasLocalService(),
 		})
 		if err != nil {
 			http.Error(w, "无法生成插件页面", http.StatusInternalServerError)

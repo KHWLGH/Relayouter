@@ -19,3 +19,8 @@ Relayouter 0.3.0 reorganizes model management. Choose which models to offer in *
 
 - Restore previous picks and matching rules after switching selection modes. Changing a model ID mapping updates related references and flags conflicts with an existing ID.
 - Local snapshots and encrypted backups include saved picks, offline model lists, favorites, and recent models. Older backups that lack these records preserve your local copies. Save drafts before migrating.
+
+## Open plugin pages
+
+- Fixed an issue where some plugins treated the desktop app as a remote browser and asked you to upgrade Magpie. These pages can now connect to the local service declared by the plugin.
+- If a plugin needs Bun to start its local service and the runtime is missing, click **下载 Bun 并打开** to download Bun and open the page. If you already started the service separately, click **服务已启动，直接打开** to skip the download.
