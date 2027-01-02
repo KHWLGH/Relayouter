@@ -224,18 +224,20 @@ func TestProviderSearchTransitions(t *testing.T) {
 	}
 	d.ContentWidth = 1140
 	tt.SetSize(1140, 620)
-	if !tt.HasText("匹配 0 个") || !tt.HasText("没有匹配的模型") {
+	checkModelMatches(t, tt, 0)
+	if !tt.HasText("没有匹配的模型") {
 		t.Fatal("switching to parallel columns lost the active filter or result count")
 	}
 	clickModelControl(t, tt, "清除搜索和筛选")
-	if !tt.HasText("提供 one") || !tt.HasText("提供 two") || tt.HasText("匹配 0 个") {
+	if filter, ok := tt.Access("分类"); !ok || filter.Description != "分类" || !tt.HasText("提供 one") || !tt.HasText("提供 two") {
 		t.Fatal("reset did not restore all models")
 	}
 	clickModelControl(t, tt, "分类")
 	clickModelControl(t, tt, "免费模型")
 	tt.Key(ui.Cmd, ui.KeyF)
 	tt.Frame()
-	if !tt.Focused("模型查找") || !tt.HasText("匹配 0 个") || tt.HasText("提供 one") || tt.HasText("提供 two") {
+	checkModelMatches(t, tt, 0)
+	if !tt.Focused("模型查找") || tt.HasText("提供 one") || tt.HasText("提供 two") {
 		t.Fatal("shortcut changed the active filter", tt.Texts())
 	}
 	clickModelControl(t, tt, "分类")

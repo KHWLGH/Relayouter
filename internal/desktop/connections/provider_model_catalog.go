@@ -37,6 +37,7 @@ func (e modelEditor) view(c *ui.Context) {
 	if e.chips.revision != e.draft.revision || e.chips.draft != e.draft {
 		e.list.source = nil
 	}
+	var filter ui.Element
 	widgets.Row(c, 36).Gap(5).Children(func() {
 		widgets.Flex(ui.Row(c)).Height(30).Children(func() {
 			search := widgets.SearchField(c, "模型查找", e.search, "搜索模型").Label(i18n.T("模型查找")).PaddingRight(32)
@@ -49,8 +50,8 @@ func (e modelEditor) view(c *ui.Context) {
 				search.PaddingRight(60).OnShortcut(0, ui.KeyEscape, clear)
 				widgets.Quick(c, "close", "清除模型搜索", clear).Absolute().Top(1).Right(29)
 			}
-			filter := widgets.Action(c, "分类", nil).Absolute().Top(1).Right(1).Size(28, 28).PopoverMenuButton(e.list.categories)
-			widgets.Tip(c, filter, "分类").Children(func() {
+			filter = widgets.Action(c, "分类", nil).Absolute().Top(1).Right(1).Size(28, 28).PopoverMenuButton(e.list.categories)
+			filter.Children(func() {
 				ui.Icon(c, modelFilterIcon).Size(16, 16).TextColor(widgets.Body)
 			})
 		})
@@ -77,17 +78,18 @@ func (e modelEditor) view(c *ui.Context) {
 		}).Disabled(e.busy)
 	})
 	shown := e.list.rows(p, *e.search)
+	tip := i18n.T("分类")
+	if *e.search != "" || e.list.filter != "" {
+		tip += " · " + i18n.F("匹配 %d 个", len(shown))
+	}
+	widgets.RawTip(c, filter, tip)
 	// Keep a saved automatic policy distinct from temporary filters.
 	policy := p.Mode == "none" || p.Mode == "best" || p.Mode == "free"
-	filtered := *e.search != "" || e.list.filter != ""
-	if policy || filtered {
+	if policy || e.list.filter != "" {
 		widgets.Row(c, 28).Gap(6).Children(func() {
 			if policy {
 				hint := i18n.T("模型范围") + " · " + i18n.T(widgets.NameOf(modelModes, p.Mode))
 				widgets.RawTip(c, widgets.RawLabel(c, hint, 12, widgets.Body), hint)
-			}
-			if filtered {
-				widgets.RawLabel(c, i18n.F("匹配 %d 个", len(shown)), 12, widgets.Body).Shrink(0)
 			}
 			if e.list.filter != "" {
 				var labels []string

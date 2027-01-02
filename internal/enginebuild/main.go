@@ -83,6 +83,15 @@ func replace(s, from, to string) string {
 	return strings.Replace(s, from, to, 1)
 }
 
+// Preserve unknown fields before the engine's existing atomic writes.
+// This includes background saves and keeps the provider watcher's hash
+// in sync with the actual file.
+func preserveConfig(s, value string) string {
+	s = replace(s, `"github.com/yetone/magpie/internal/catalog"`, `"github.com/yetone/magpie/internal/catalog"
+		"github.com/yetone/magpie/internal/configjson"`)
+	return replace(s, `json.MarshalIndent(`+value+`, "", "  ")`, `configjson.MarshalFile(Path(), `+value+`)`)
+}
+
 var changes = map[string]func(string) string{
 	// Redirect engine state only. Agent config homes and the desktop cache
 	// must still resolve against the user's original XDG environment.
@@ -99,6 +108,7 @@ var changes = map[string]func(string) string{
             if RelayouterConfig != "" { return "" }`)
 	},
 	"settings/settings.go": func(s string) string {
+		s = preserveConfig(s, "s")
 		s = replace(s, "k := pathFrom{appdir.Portable(),", "k := pathFrom{appdir.RelayouterConfig + appdir.Portable(),")
 		// Restore, sync comparisons and the preview must all agree on the
 		// local-only fields. Otherwise an identical second restore consumes
@@ -112,6 +122,7 @@ var changes = map[string]func(string) string{
 		s.NoAutoUpdate, s.UpdateEvery = cur.NoAutoUpdate, cur.UpdateEvery
 		s.NoAutoDownload, s.AutoRestart = cur.NoAutoDownload, cur.AutoRestart`)
 	},
+	"provider/provider.go": func(s string) string { return preserveConfig(s, "f") },
 	"agent/claude_statusline.go": func(s string) string {
 		return replace(s, `if base != "magpie" &&`, `if base != "relayouter" && base != "magpie" &&`)
 	},

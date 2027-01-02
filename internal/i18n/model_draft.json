@@ -1,4 +1,7 @@
 {
+  "%d 项修改未保存": ["Unsaved changes (%d)","%d 項修改未儲存","未保存の変更（%d 件）","Ungespeicherte Änderungen (%d)","저장되지 않은 변경 사항 %d개"],
+  "客户端未同步": ["Client selections not synced","用戶端未同步","クライアント未同期","Client-Auswahl nicht synchronisiert","클라이언트 동기화 안 됨"],
+  "配置已变化": ["Configuration changed","設定已變更","設定が変更されました","Konfiguration geändert","설정이 변경됨"],
   "无法读取模型选择记录，请检查 relayouter-models.json": ["Could not read saved model selections. Check relayouter-models.json.","無法讀取模型選擇記錄，請檢查 relayouter-models.json","保存したモデルの選択を読み込めません。relayouter-models.json を確認してください。","Gespeicherte Modellauswahl konnte nicht gelesen werden. Prüfen Sie relayouter-models.json.","저장한 모델 선택을 읽지 못했습니다. relayouter-models.json을 확인하세요."],
   "供应商返回了空列表，保留原有模型": ["The provider returned an empty list. Existing models were kept.","供應商傳回了空清單，保留原有模型","プロバイダーが空のリストを返しました。既存のモデルは保持されます。","Der Anbieter lieferte eine leere Liste. Vorhandene Modelle wurden beibehalten.","공급자가 빈 목록을 반환하여 기존 모델을 유지했습니다."],
   "模型已保存，未能同步客户端自选，%w": ["Models saved. Could not sync client selections. %w","模型已儲存，無法同步用戶端自選，%w","モデルを保存しました。クライアントの選択を同期できませんでした。%w","Modelle gespeichert. Die Client-Auswahl konnte nicht synchronisiert werden. %w","모델을 저장했습니다. 클라이언트 선택을 동기화하지 못했습니다. %w"],

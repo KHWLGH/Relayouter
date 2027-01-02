@@ -90,6 +90,7 @@ function New-PackedMagpie($work, $source) {
         if (-not $files.ContainsKey($key)) { throw "Missing upstream source for $relative" }
         $files[$key] = $file.FullName
     }
+    $files["$virtual/internal/configjson/preserve.go"] = Join-Path $PSScriptRoot 'internal/configjson/preserve.go'
     $files["$virtual/internal/gui/assets.zip"] = "$work/assets.zip"
     $files["$virtual/internal/gateway/chatpage/chat-demo.packed.zip"] = "$work/chat-demo.packed.zip"
     foreach ($file in Get-ChildItem -LiteralPath "$work/data" -Recurse -Filter '*.gz' -File) {
@@ -108,8 +109,10 @@ function New-PackedMagpie($work, $source) {
 function Write-Licenses {
     $format = '{{if and .Module (not .Module.Main)}}{{.Module.Path}}|{{.Module.Version}}{{with .Module.Replace}}{{if .Version}} => {{.Path}} {{.Version}}{{end}}{{end}}|{{.Module.Dir}}|{{.Dir}}{{end}}'
     $virtual = Join-Path $work 'src'
+    # This package is part of Relayouter. Only its import path is virtual.
+    $localConfig = Join-Path $virtual 'internal/configjson'
     $packages = Invoke-TargetGo list @packedArgs -tags $buildTags -deps -f $format . |
-        Where-Object { $_ } | ForEach-Object { $_.Replace($virtual, $magpieDir) }
+        Where-Object { $_ -and !$_.EndsWith("|$localConfig") } | ForEach-Object { $_.Replace($virtual, $magpieDir) }
     $modules = $packages | Group-Object { $_.Split('|')[0] } | Sort-Object Name
     if (!$modules) { throw 'Missing dependency inventory' }
     $notices = [Text.StringBuilder]::new()

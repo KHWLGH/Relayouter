@@ -19,6 +19,8 @@ type queuedModelHost struct {
 	writes     int
 }
 
+func (h *queuedModelHost) FetchSection(bool) {}
+
 func (h *queuedModelHost) WriteProviderModels(apply func() error, done func(bool)) {
 	if h.finish != nil {
 		h.t.Fatal("overlapping model writes")

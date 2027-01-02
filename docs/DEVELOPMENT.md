@@ -15,7 +15,7 @@ go list -m github.com/egoist/mygo github.com/yetone/magpie
 .\dist\Relayouter.exe
 ```
 
-[构建脚本](../build.ps1)通过 [enginebuild](../internal/enginebuild/main.go) 为锁定的 Magpie 生成临时 Go overlay，选择辅助命令和本机管理接口，适配程序名称、隐私与备份行为。首次建立独立目录和[导入配置](MIGRATION.md)时请使用脚本生成的程序。直接运行 `go build` 或 `go run` 会跳过适配。
+[构建脚本](../build.ps1)通过 [enginebuild](../internal/enginebuild/main.go) 为锁定的 Magpie 生成临时 Go overlay，选择辅助命令和本机管理接口，适配程序名称、隐私与备份行为。脚本还会在 Magpie 写入 `providers.json` 和 `settings.json` 前保留新版配置中的未知字段。首次建立独立目录、[导入配置](MIGRATION.md)或编辑现有配置时请使用脚本生成的程序。直接运行 `go build` 或 `go run` 会跳过这些适配，写回配置时可能丢失未知字段。
 
 ### 构建与测试命令
 

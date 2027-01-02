@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -46,6 +47,8 @@ func TestProviderModelQuitWindow(t *testing.T) {
 		{"return", []string{"a", "b", "c", "d"}, []string{"x", "y"}, []string{"keep", "test-a/b", "test-a/c", "test-a/d", "test-b/y"}},
 		{"undo", []string{"a", "c"}, []string{"x"}, []string{"keep", "test-a/c"}},
 		{"conflict", []string{"a"}, []string{"x"}, []string{"keep"}},
+		{"conflict-queued", []string{"a"}, []string{"x", "y"}, []string{"keep", "test-b/y"}},
+		{"client-failed", []string{"a", "b", "c"}, []string{"x"}, []string{"keep"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Chdir(testenv.IsolateAccounts(t))
@@ -89,7 +92,7 @@ func TestProviderModelQuitWindow(t *testing.T) {
 				if !slices.Equal(p.Models, want) {
 					t.Errorf("%s saved %v, want %v", id, p.Models, want)
 				}
-				if tc.name == "conflict" && id == "test-a" && !slices.Equal(p.Match, []string{"external-*"}) {
+				if strings.HasPrefix(tc.name, "conflict") && id == "test-a" && !slices.Equal(p.Match, []string{"external-*"}) {
 					t.Error("overwrote external filter", p.Match)
 				}
 			}
@@ -100,15 +103,27 @@ func TestProviderModelQuitWindow(t *testing.T) {
 	}
 }
 
-// Let the UI click again after the first write but before its completion
-// callback. The real writer and window queue still handle the entire save.
+// Schedule a click or a close around the first save's completion.
+// The real writer and window queue still handle the entire save.
 type modelQuitHost struct {
 	*desktop
-	first chan error
+	first        chan error
+	afterFailure func()
 }
 
 func (h *modelQuitHost) WriteProviderModels(apply func() error, done func(bool)) {
 	h.Manager.Host = h.desktop
+	if h.afterFailure != nil {
+		h.desktop.WriteProviderModels(apply, func(ok bool) {
+			if ok {
+				panic("first provider should report a conflict")
+			}
+			// Post before done starts B, ahead of B's completion callback.
+			h.Win.Update(h.afterFailure)
+			done(ok)
+		})
+		return
+	}
 	h.desktop.WriteProviderModels(func() error {
 		err := apply()
 		h.first <- err
@@ -131,25 +146,27 @@ func runModelQuitProbe(mode string) {
 	check(err)
 	d.Ctx, d.Providers.Data, d.ContentWidth = ctx, cat, 840
 	d.Section, d.ProviderTab, d.ProviderMenu.Selected = "03-Providers", "可用模型", "test-a"
-	if mode == "conflict" {
+	conflict := strings.HasPrefix(mode, "conflict")
+	clientFailed := mode == "client-failed"
+	failureLabel := "未保存"
+	if clientFailed {
+		check(os.Chmod(settings.Path(), 0400))
+		defer os.Chmod(settings.Path(), 0600)
+		failureLabel = "客户端未同步"
+	}
+	if conflict {
 		p, err := provider.Find("test-a")
 		check(err)
 		p.Match = []string{"external-*"}
 		check(provider.SavePicks(*p))
 	}
-	held, revealed := false, false
+	held, revealed, confirmed := false, false, false
 	mygo.App.SetName("RelayouterModelQuitTest")
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { d.quitting = true })
 	mygo.App.OnQuitCanceled(func() { d.quitting = false })
 	mygo.App.WhenReady(func() {
 		w := mygo.NewWindow(mygo.WindowOptions{Hidden: true, SkipTaskbar: true, Width: 840, Height: 600, Content: ui.View(func(*ui.Context) {})})
 		d.Win = w
-		w.OnClose(func(e *mygo.CloseEvent) {
-			if d.deferQuit() {
-				held = true
-				e.PreventDefault()
-			}
-		})
 		w.OnClosed(cancel)
 		d.prepareMainView = func() {
 			revealed = true
@@ -157,20 +174,55 @@ func runModelQuitProbe(mode string) {
 				if d.Saving || d.quitAfterSave || d.NoticeIcon != "alert" {
 					panic("failed save did not cancel quit and report the conflict")
 				}
-				w.Destroy()
+				w.Close() // retry quitting after a failed write
 			})
 		}
 		tt := ui.NewTester(func(c *ui.Context) {
 			c.SetTheme(widgets.WindowTheme)
 			ui.Column(c).Fill().Children(func() { d.ProviderView(c, d.Providers.Data) })
+			d.overlays(c, 600)
 		}, 840, 600)
 		click := func(label string) {
 			check(tt.Click(label))
 			tt.Frame()
 		}
+		w.OnClose(func(e *mygo.CloseEvent) {
+			if !d.deferQuit() {
+				return
+			}
+			held = true
+			e.PreventDefault()
+			if d.discard != leaveApp {
+				return
+			}
+			if !(conflict || clientFailed) || d.Saving || confirmed {
+				panic("unexpected discard prompt")
+			}
+			w.Update(func() {
+				tt.Frame()
+				click("继续编辑")
+				if d.discard != 0 || !tt.HasText(failureLabel) {
+					panic("canceling quit dropped the failed provider")
+				}
+				if !d.deferQuit() || d.discard != leaveApp {
+					panic("subsequent quit bypassed unsaved changes")
+				}
+				tt.Frame()
+				confirmed = true
+				click("放弃修改")
+			})
+		})
+		if mode == "conflict-queued" {
+			d.Manager.Host = &modelQuitHost{desktop: d, afterFailure: func() {
+				if !d.Saving {
+					panic("second provider should still be saving")
+				}
+				w.Close()
+			}}
+		}
 		if mode == "undo" {
 			first := make(chan error, 1)
-			d.Manager.Host = &modelQuitHost{d, first}
+			d.Manager.Host = &modelQuitHost{desktop: d, first: first}
 			click("提供 b")
 			check(<-first)
 			click("提供 b")
@@ -179,6 +231,10 @@ func runModelQuitProbe(mode string) {
 		}
 		click("提供 c")
 		click("选择 test-b")
+		if mode == "conflict-queued" {
+			click("提供 y")
+			return // the first failure will request quit while B is saving
+		}
 		if mode == "return" {
 			click("提供 y")
 			click("选择 test-a")
@@ -191,7 +247,7 @@ func runModelQuitProbe(mode string) {
 		}
 	})
 	check(mygo.App.Run())
-	if !held || revealed != (mode == "conflict") {
+	if !held || revealed != (mode == "conflict" || clientFailed) || confirmed != (conflict || clientFailed) {
 		panic("window did not wait for the save or recover from the conflict")
 	}
 }

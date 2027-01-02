@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/provider"
@@ -537,6 +538,17 @@ func TestProviderModelLayout(t *testing.T) {
 					}
 				}
 				field, _ := tt.Find("模型查找")
+				first, _ := tt.Find("提供 model-0000")
+				if first.Y-field.Y-field.H >= 28 {
+					t.Fatal("a text search should not reserve a separate status row", field, first)
+				}
+				checkModelMatches(t, tt, 100)
+				filter, _ := tt.Find("分类")
+				tt.Move(filter.X+filter.W/2, filter.Y+filter.H/2)
+				tt.Advance(widgets.TipDelay + time.Millisecond)
+				if !tt.HasText("分类 · 匹配 100 个") {
+					t.Fatal("missing search result count on hover", tt.Texts())
+				}
 				for _, label := range []string{"清除模型搜索", "分类"} {
 					r, _ := tt.Find(label)
 					if r.X < field.X+60 || r.X+r.W > field.X+field.W || r.Y < field.Y || r.Y+r.H > field.Y+field.H {
@@ -612,6 +624,19 @@ func TestProviderModelWorkingOnly(t *testing.T) {
 	clickModelControl(t, tt, "模型批量操作")
 	if !tt.HasText("清除测试结果") || tt.HasText("只选可用") || tt.HasText("停用失败模型") {
 		t.Error("failed models must only be disabled from the results sheet", tt.Texts())
+	}
+	run, ok := tt.Find("测试已选模型 (8)")
+	clear, _ := tt.Find("清除测试结果")
+	rules, _ := tt.Find("匹配规则")
+	disable, found := tt.Find("停用全部 (6)")
+	step := clear.Y - run.Y
+	if !ok || !found || step <= 0 || run.Y-disable.Y <= step || rules.Y-clear.Y <= step {
+		t.Error("testing and clearing results should be grouped between selection and rules", tt.Texts())
+	}
+	listing, ok := tt.Find("在客户端列表中")
+	forget, _ := tt.Find("忘记已拉取列表")
+	if !ok || forget.Y-listing.Y <= step {
+		t.Error("forgetting the cache should be separate from listing settings", tt.Texts())
 	}
 	clickModelControl(t, results, "停用失败模型 (1)")
 	if h.sheet == nil || h.sheet.Title != "停用 1 个模型" || h.sheet.Submit != "停用" || !modelSheetTester(h.sheet).HasText("bad") || !read().Allowed["bad"] {

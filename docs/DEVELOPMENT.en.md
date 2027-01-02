@@ -15,7 +15,7 @@ go list -m github.com/egoist/mygo github.com/yetone/magpie
 .\dist\Relayouter.exe
 ```
 
-The [build script](../build.ps1) uses [enginebuild](../internal/enginebuild/main.go) to generate a temporary Go overlay for the pinned Magpie release. It selects helper commands and local management endpoints and adapts naming, privacy, and backups. Use the script build to create separate profiles or [import existing data](MIGRATION.en.md). Plain `go build` and `go run` skip these adaptations.
+The [build script](../build.ps1) uses [enginebuild](../internal/enginebuild/main.go) to generate a temporary Go overlay for the pinned Magpie release. It selects helper commands and local management endpoints and adapts naming, privacy, and backups. The overlay also preserves fields from newer configurations when Magpie writes `providers.json` and `settings.json`. Use the script build to create separate profiles, [import existing data](MIGRATION.en.md), or edit existing settings. Plain `go build` and `go run` skip these adaptations and may drop unknown fields when saving.
 
 ### Build and test commands
 

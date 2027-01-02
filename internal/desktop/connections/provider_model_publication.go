@@ -205,10 +205,10 @@ func (plan *modelPublication) publish(id string, save func() error) error {
 	return err
 }
 
-// SavePicks interprets dropping the last pick as "serve the vendor's
-// list". Here all picks went away at the vendor, so keep Magpie's waiting
-// state. Use the stored record, never the resolved account credentials.
-func saveWaitingPicks(before, next provider.Provider, editConnection bool) error {
+// SavePicks stamps the current list and treats dropping the last pick as
+// serving the vendor list. Restore an exact prior policy or waiting state
+// from the stored record, never from resolved account credentials.
+func saveStoredPicks(before, next provider.Provider, editConnection bool) error {
 	stored, err := provider.Stored()
 	if err != nil {
 		return err
@@ -217,11 +217,11 @@ func saveWaitingPicks(before, next provider.Provider, editConnection bool) error
 		if row.ID != before.ID {
 			continue
 		}
-		if !slices.Equal(row.Models, before.Models) || !slices.Equal(row.Match, before.Match) || !slices.Equal(row.Delisted, before.Delisted) {
+		if !slices.Equal(row.Models, before.Models) || !slices.Equal(row.Match, before.Match) || !slices.Equal(row.Delisted, before.Delisted) || !slices.Equal(row.PickedFrom, before.PickedFrom) {
 			return core.ErrChanged
 		}
 		original := row
-		row.Models, row.PickedFrom, row.ByHand = nil, nil, nil
+		row.Models, row.PickedFrom, row.ByHand = next.Models, next.PickedFrom, next.ByHand
 		row.Match, row.Delisted, row.DelistedAt = next.Match, next.Delisted, next.DelistedAt
 		row.NoModels, row.FreeOnly, row.BestInFamily = false, false, false
 		row.Unlisted, row.HideGrouped = next.Unlisted, next.HideGrouped

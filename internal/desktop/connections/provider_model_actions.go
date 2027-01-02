@@ -27,6 +27,14 @@ func (e modelEditor) batchMenu(menu *ui.Menu, shown []widgets.Item) {
 	if menu.Item(i18n.F("停用%s (%d)", i18n.T(scope), len(batch.disable))).Disabled(len(batch.disable) == 0).Chosen() {
 		e.toggleModels(batch.disable, false)
 	}
+	menu.Separator()
+	if menu.Item(i18n.F("测试已选模型 (%d)", len(batch.test))).Disabled(e.busy || e.creating == nil && !e.info.Ready || len(batch.test) == 0).Chosen() {
+		if e.creating != nil {
+			e.testDraftBatch(batch.test)
+		} else {
+			e.confirmModelTests(e.info, batch.test, nil, true)
+		}
+	}
 	if len(e.tests) > 0 && menu.Item(i18n.T("清除测试结果")).Chosen() {
 		e.tests = nil
 	}
@@ -52,18 +60,15 @@ func (e modelEditor) batchMenu(menu *ui.Menu, shown []widgets.Item) {
 			}
 		}
 	})
-	if e.form == nil && !p.refreshOnly && p.modelState != nil && !p.modelState.listedAt.IsZero() && menu.Item(i18n.T("忘记已拉取列表")).Disabled(e.busy).Chosen() {
+	if e.form != nil || p.refreshOnly || p.modelState == nil || p.modelState.listedAt.IsZero() {
+		return
+	}
+	menu.Separator()
+	if menu.Item(i18n.T("忘记已拉取列表")).Disabled(e.busy).Chosen() {
 		e.Host.PromptSheet(&core.Sheet{Title: "忘记已拉取列表", Submit: "忘记", Body: func(c *ui.Context) {
 			widgets.RawKeyValue(c, i18n.T("供应商"), p.Name)
 			widgets.Paragraph(c, "仅移除这家供应商的拉取缓存。自选、匹配规则和单模型设置都会保留。可用模型可能变为内置列表，或需要重新拉取。")
 		}, Apply: func(ctx context.Context) (string, error) { return "", p.forgetFetched(ctx) }, Success: func(string) { e.Tell("已移除模型列表缓存") }})
-	}
-	if menu.Item(i18n.F("测试已选模型 (%d)", len(batch.test))).Disabled(e.busy || e.creating == nil && !e.info.Ready || len(batch.test) == 0).Chosen() {
-		if e.creating != nil {
-			e.testDraftBatch(batch.test)
-		} else {
-			e.confirmModelTests(e.info, batch.test, nil, true)
-		}
 	}
 }
 

@@ -27,7 +27,8 @@ type providerModelPanel struct {
 	draft        *providerModelDraft
 	input, query string
 	open         bool
-	writing      chan *providerModelDraft
+	conflict     bool
+	writing      *modelWrite
 	submitted    *modelInput
 	list         modelList
 	chips        modelChips
@@ -61,9 +62,11 @@ func (d *Manager) modelPanel(info ProviderInfo) *providerModelPanel {
 		old = nil
 	}
 	panel := &providerModelPanel{draft: newProviderModelDraft(info)}
-	if old != nil {
+	failure := d.modelFailures[info.ID]
+	panel.conflict = failure != nil && !failure.matches(info)
+	if old != nil && old.draft.base.sameModelTarget(info) {
 		panel.list.filter, panel.input = old.list.filter, old.input
-	} else if failure, ok := d.modelFailures[info.ID]; ok {
+	} else if failure != nil && failure.draft.base.sameModelTarget(info) {
 		panel.input = failure.input
 	}
 	d.activeModels = panel
@@ -180,7 +183,11 @@ func (a *modelInput) complete(panel *providerModelPanel, search *string) {
 }
 
 func (e modelEditor) addInput() error {
-	next := e.draft.clone()
+	next := e.selectionDraft()
+	if f := e.modelFailures[next.base.ID]; f != nil && next.revision != e.draft.revision && f.submitted != nil && f.submitted.text == e.input {
+		e.changeSelection(next, f.submitted)
+		return nil
+	}
 	if err := next.addInput(e.input); err != nil {
 		return err
 	}

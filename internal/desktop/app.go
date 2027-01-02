@@ -308,6 +308,11 @@ func (d *desktop) deferQuit() bool {
 		d.quitAfterSave = true
 		return true
 	}
+	// An earlier provider can still have a failed save after the queue drains.
+	if d.HasUnsavedModels() {
+		d.discard = leaveApp
+		return true
+	}
 	return d.confirmDiscard(leaveApp)
 }
 

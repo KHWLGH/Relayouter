@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -180,11 +179,11 @@ func TestAutosaveConflictAfterSwitch(t *testing.T) {
 		t.Fatal("lost failed input or showed an unsaved model as enabled", e.input)
 	}
 	tt := failedSelectionView(e)
-	if !strings.Contains(strings.Join(tt.Texts(), " "), "+c") || tt.HasText("重试") {
+	if !slices.Contains(e.modelFailures[got.ID].changes, "+c") || tt.HasText("重试") || !tt.HasText("放弃修改") {
 		t.Fatal("missing failed clicks or offered stale retry over external changes", tt.Texts())
 	}
-	clickModelControl(t, tt, "关闭错误提示")
-	if h.finish != nil || e.input != "custom" {
+	clickModelControl(t, tt, "放弃修改")
+	if h.finish != nil || e.input != "custom" || e.HasUnsavedModels() {
 		t.Fatal("dismissing a failure saved stale changes or lost input")
 	}
 }

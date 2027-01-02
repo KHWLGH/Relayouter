@@ -62,7 +62,7 @@ type Manager struct {
 	activeModels              *providerModelPanel
 	modelQueue                []*providerModelPanel
 	modelDefaults             map[string]modelDefault
-	modelFailures             map[string]modelFailure
+	modelFailures             map[string]*modelFailure
 	visibility                visibilitySearch
 	accountQuery, accountJump string
 	focusModels               bool

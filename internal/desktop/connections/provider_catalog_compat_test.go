@@ -128,6 +128,15 @@ func (h *catalogClickHost) WriteProviderModels(apply func() error, done func(boo
 	}
 }
 
+func checkModelMatches(t *testing.T, tt *ui.Tester, n int) {
+	t.Helper()
+	want := fmt.Sprintf("匹配 %d 个", n)
+	filter, ok := tt.Access("分类")
+	if !ok || filter.Description != "分类 · "+want || tt.HasText(want) {
+		t.Fatalf("expected %q only in the filter tip, got %q and %v", want, filter.Description, tt.Texts())
+	}
+}
+
 func TestProviderCatalogConsecutiveClicks(t *testing.T) {
 	widgets.LoadDesign()
 	const endpoint = "http://127.0.0.1:1"
@@ -151,12 +160,11 @@ func TestProviderCatalogConsecutiveClicks(t *testing.T) {
 	clickModelControl(t, tt, "近 7 天新增")
 	clickModelControl(t, tt, "分类")
 	clickModelControl(t, tt, "免费模型")
-	if !tt.HasText("匹配 0 个") {
-		t.Fatal("both categories must apply", tt.Texts())
-	}
+	checkModelMatches(t, tt, 0)
 	clickModelControl(t, tt, "分类")
 	clickModelControl(t, tt, "免费模型")
-	if tt.HasText("提供 alpha") || !tt.HasText("匹配 3 个") || h.finish != nil {
+	checkModelMatches(t, tt, 3)
+	if tt.HasText("提供 alpha") || h.finish != nil {
 		t.Fatal("browsing should only filter", tt.Texts())
 	}
 	position := func() [2]float32 {
@@ -175,7 +183,8 @@ func TestProviderCatalogConsecutiveClicks(t *testing.T) {
 	}
 	h.finish()
 	tt.Frame()
-	if position() != before || !tt.HasText("匹配 3 个") {
+	checkModelMatches(t, tt, 3)
+	if position() != before {
 		t.Fatal("saving removed matches or moved the next target", tt.Texts())
 	}
 	if got := read().picks; h.finish != nil || !slices.Equal(got, []string{"alpha", "beta", "gamma"}) {

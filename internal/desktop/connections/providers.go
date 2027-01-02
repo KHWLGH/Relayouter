@@ -199,6 +199,11 @@ func (d *Manager) selectAccount(id, user string) {
 }
 
 func (d *Manager) resetProviderDetail(id string) {
+	if p := d.activeModels; p != nil {
+		if f := d.modelFailures[p.draft.base.ID]; f != nil && f.draft.base.sameModelTarget(p.draft.base) {
+			f.input = p.input
+		}
+	}
 	d.detailProvider = id
 	d.activeModels = nil
 	d.modelQuery, d.mediaQuery, d.accountQuery, d.accountJump = "", "", "", ""
@@ -238,8 +243,8 @@ func (d *Manager) ProviderView(c *ui.Context, cat *ProviderCatalog) {
 			if len(d.modelFailures) != 0 {
 				d.filteredProviders = slices.Clone(d.filteredProviders)
 				for i, item := range d.filteredProviders {
-					if _, failed := d.modelFailures[item.ID]; failed {
-						d.filteredProviders[i].Note = "未保存"
+					if failure, failed := d.modelFailures[item.ID]; failed {
+						d.filteredProviders[i].Note = failure.status()
 					}
 				}
 			}

@@ -67,13 +67,18 @@ Select a service in **供应商列表** and open **可用模型** (Available mod
 2. Press `Ctrl+F` to search by name, alias, or ID. Click the funnel icon in the search box to open **分类** (Filters). Choose any combination of **每系最新** (Latest in each family), **免费模型** (Free), **近 7 天新增** (New in the last 7 days), **支持图片** (Image input), and **支持推理** (Reasoning). Models must match all selected filters. Searches and filters leave your settings unchanged. Pressing `Ctrl+F` keeps the current filters.
 3. A check mark indicates an enabled model. Click a model to enable or disable it. To add unlisted models, enter one or more IDs at the bottom and press `Enter` or click **＋** inside the field.
 
-Relayouter saves rapid changes together. You can switch providers immediately. When you quit normally, Relayouter waits for pending saves to finish. If a provider is marked **未保存** (Unsaved), open **可用模型** to see which changes failed. You can retry if the configuration is unchanged. If another window changed it, select the models again from the updated list.
+Relayouter saves rapid changes together. You can switch providers immediately. When you quit normally, Relayouter waits for pending saves across all providers. If any changes still need attention, choose **继续编辑** (Continue editing) to keep them and return to the app. Choosing **放弃修改** (Discard changes) to quit discards pending changes.
 
-When you customize the default list, other enabled models stay enabled. During the same session, restoring the original selection makes Relayouter follow the provider’s defaults again, provided the list and settings are otherwise unchanged. This also works after switching to another provider and back.
+If a provider shows a warning, open **可用模型** and hover over the message to see the affected models and the reason.
+
+- **未保存** (Unsaved) means the provider changes are still pending. If the configuration is unchanged, click **重试** (Retry) or keep selecting models to save the changes together. If you see **配置已变化** (Configuration changed), review the pending changes. **放弃修改** clears this provider’s pending changes so you can select models from the updated list.
+- **客户端未同步** (Client selections not synced) means the provider changes were saved. **重试** only adds missing models to client lists that use this feature. Existing client selections stay in place.
+
+When you customize the default list, other enabled models stay enabled. During the same session, restoring the original selection restores its policy if the list and settings are otherwise unchanged. Default lists continue to follow the provider, and imported fixed lists stay fixed. This also works after switching to another provider and back.
 
 ![Two enabled models with check marks and a funnel icon at the right of the search box for filtering](screenshots/models.png)
 
-Hover over **可用模型** to see how many models are enabled and how many are in the list. When you open the list or change a filter, enabled models appear first. Each model appears once, and the order stays stable as you click. If the list includes multiple vendors, click a vendor heading to collapse or expand its models. In wide windows, **展开模型列表** hides the key or account pane until you click **恢复双栏**.
+Hover over **可用模型** to see how many models are enabled and how many are in the list. After searching or filtering, hover over the funnel icon to see how many models match. When you open the list or change a filter, enabled models appear first. Each model appears once, and the order stays stable as you click. If the list includes multiple vendors, click a vendor heading to collapse or expand its models. In wide windows, **展开模型列表** hides the key or account pane until you click **恢复双栏**.
 
 To enable or disable models in bulk, open **…** beside the search box and check the action and count. Bulk actions skip collapsed groups. When you deselect the last manually selected model and have no matching rules or models awaiting relisting, Relayouter asks you to switch to **仅看用量** (Usage only). Confirming stops the provider from serving models and turns off any rules that automatically add new models. Leaving this mode also restores models added through individual accounts or keys.
 

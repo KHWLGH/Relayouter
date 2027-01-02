@@ -120,6 +120,7 @@ func (d *desktop) discardDialog(c *ui.Context) {
 				}
 				d.PromptSheet(nil)
 				if action == leaveApp {
+					d.DiscardUnsavedModels()
 					d.Win.Update(mygo.App.Quit)
 				}
 			})

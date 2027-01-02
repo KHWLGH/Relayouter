@@ -292,8 +292,13 @@ func (d *providerModelDraft) commitProvider(ctx context.Context, p, edited *prov
 			}
 		}
 	}
-	if len(before.Models) > 0 && len(next.Models) == 0 && len(next.Delisted) > 0 && d.view.Mode == "selected" {
-		save = func() error { return saveWaitingPicks(before, next, editConnection) }
+	if original := d.restore; original != nil && !d.initial.equal(d.selection) {
+		next.Models, next.ByHand, next.PickedFrom = original.stored.Picks, original.stored.Hand, original.from
+		next.Delisted, next.DelistedAt = original.stored.Away, original.stored.Since
+		save = func() error { return saveStoredPicks(before, next, false) }
+	} else if len(before.Models) > 0 && len(next.Models) == 0 && len(next.Delisted) > 0 && d.view.Mode == "selected" {
+		next.PickedFrom = nil
+		save = func() error { return saveStoredPicks(before, next, editConnection) }
 	}
 	patch, err := d.preferencePatch(ctx, &next)
 	if err != nil {

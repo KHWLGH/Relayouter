@@ -196,6 +196,7 @@ type providerModelDraft struct {
 	base, view     ProviderInfo
 	selection      modelMemory
 	initial        modelMemory
+	restore        *modelState // exact stored selection before a reversible edit
 	revision       uint64
 	disableAuto    bool
 	added, missing []string
@@ -590,7 +591,8 @@ func (d *providerModelDraft) save(ctx context.Context) error {
 	if err := d.persist(ctx, false); err != nil {
 		return err
 	}
-	return joinModelPicks(d.base.ID, d.newPicks(d.base))
+	_, err := joinModelPicks(d.base.ID, d.newPicks(d.base), nil)
+	return err
 }
 
 // JoinPicks appends to client settings. Pass only new, explicit picks,
@@ -614,13 +616,48 @@ func (d *providerModelDraft) newPicks(before ProviderInfo) []string {
 	return added
 }
 
-func joinModelPicks(id string, added []string) error {
-	if len(added) != 0 {
-		if _, err := provider.JoinPicks(provider.Provider{ID: id, Models: added}, nil); err != nil {
-			return fmt.Errorf(i18n.T("模型已保存，未能同步客户端自选，%w"), err)
-		}
+// Use Magpie's JoinPicks rules, but read and append under one checked
+// settings lock. An undo may have arrived while waiting for that lock.
+func joinModelPicks(id string, added []string, updates <-chan *providerModelDraft) (bool, error) {
+	if len(added) == 0 {
+		return true, nil
 	}
-	return nil
+	p := provider.Provider{ID: id}
+	refs := make([]string, len(added))
+	for i, model := range added {
+		refs[i] = id + "/" + p.ListedModelID(model)
+	}
+	unchanged := errors.New("skip client write")
+	superseded := false
+	err := settings.Edit(func(cfg *settings.Settings) error {
+		changed := false
+		for _, client := range cfg.PicksJoin {
+			current, only := cfg.PickedModels[client]
+			if !only {
+				continue
+			}
+			next := slices.Concat(current, refs)
+			slices.Sort(next)
+			next = slices.Compact(next)
+			if !slices.Equal(next, current) {
+				cfg.PickedModels[client] = next
+				changed = true
+			}
+		}
+		superseded = len(updates) > 0
+		if !changed || superseded {
+			return unchanged
+		}
+		return nil
+	})
+	if err == unchanged {
+		return !superseded, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf(i18n.T("模型已保存，未能同步客户端自选，%w"), err)
+	}
+	catalog.Touched()
+	return true, nil
 }
 
 func (d *providerModelDraft) persist(ctx context.Context, selectionOnly bool) error {
