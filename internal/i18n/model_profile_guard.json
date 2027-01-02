@@ -48,13 +48,6 @@
     "Die Verbindung wurde geändert. Erstellen Sie die Modellvorschau erneut.",
     "연결이 변경되었습니다. 모델 목록을 다시 미리 보세요."
   ],
-  "请先保存或取消原连接的模型草稿": [
-    "Save or discard the original connection's model draft first.",
-    "請先儲存或取消原連線的模型草稿",
-    "元の接続のモデル下書きを保存または破棄してください。",
-    "Speichern oder verwerfen Sie zuerst den Modellentwurf der bisherigen Verbindung.",
-    "기존 연결의 모델 초안을 먼저 저장하거나 취소하세요."
-  ],
   "连接已保存，预览未应用。请在「可用模型」重新拉取。": [
     "Connection saved. The preview could not be applied. Fetch again in Available models.",
     "連線已儲存，預覽未套用。請在「可用模型」重新擷取。",

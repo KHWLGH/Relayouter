@@ -14,16 +14,16 @@ import (
 // identity for favorites and history, empty for commands like "use default".
 // The caller supplies only valid candidates for this field, agent or group.
 type ModelOption struct {
-	Value, Key, Label, Name       string
-	Group, GroupName, Icon        string
-	Source, Badge, Info, Keywords string
-	Alias, Detail, Speed          string
-	Vendor, Account               string // original provider group and same-account caption
-	Reset, Disabled               bool
-	Same                          bool // gateway option on the Agent's own sign-in
-	Tier                          ModelTier
-	ReplyTime                     float64 // estimated seconds for a 200-token reply, zero if unknown
-	Order                         int     // used only when browsing, ties keep the original order
+	Value, Key, Label, Name         string
+	Group, GroupName, Icon          string
+	Source, Badge, Info, Keywords   string
+	Alias, Detail, Speed, Tag, Load string
+	Vendor, Account                 string // original provider group and same-account caption
+	Reset, Disabled                 bool
+	Same                            bool // gateway option on the Agent's own sign-in
+	Tier                            ModelTier
+	ReplyTime                       float64 // estimated seconds for a 200-token reply, zero if unknown
+	Order                           int     // used only when browsing, ties keep the original order
 }
 
 const (
@@ -396,17 +396,31 @@ func (p *ModelPicker) row(c *ui.Context, v ModelView, width, height float32, ind
 				name += " · " + m.Detail
 			}
 			badge := m.Badge
-			if m.Speed != "" && (p.Search != "" || badge == "") {
-				badge = m.Speed
+			if m.Speed != "" && (p.Search != "" || badge == "" || width >= 620) {
+				if badge != "" {
+					badge += " · "
+				}
+				badge += m.Speed
+			}
+			status := func() {
+				if m.Tag != "" {
+					RawLabel(c, m.Tag, 12, Body).MaxWidthPercent(18).TruncateMiddle()
+				}
+				if m.Load != "" {
+					RawLabel(c, m.Load, 12, Body)
+				}
 			}
 			if height >= 39 {
 				Flex(ui.Column(c)).Gap(1).Children(func() {
-					RawLabel(c, name, 13, Ink).TruncateMiddle().FontWeight(600)
+					Row(c, 17).Gap(5).Children(func() {
+						Flex(RawLabel(c, name, 13, Ink)).TruncateMiddle().FontWeight(600)
+						status()
+					})
 					if m.Source != "" || badge != "" {
 						Row(c, 15).Gap(4).Children(func() {
 							Flex(RawLabel(c, m.Source, 12, Body)).TruncateMiddle()
 							if badge != "" {
-								RawLabel(c, badge, 12, Body).MaxWidthPercent(45).TruncateMiddle()
+								RawLabel(c, badge, 12, Body).MaxWidthPercent(58).TruncateMiddle()
 							}
 						})
 					}
@@ -416,10 +430,13 @@ func (p *ModelPicker) row(c *ui.Context, v ModelView, width, height float32, ind
 				if checked {
 					label.FontWeight(650)
 				}
+				if width >= 450 {
+					status()
+				}
 				sourceWidth := float32(44)
 				if badge != "" && (width >= 345 || m.Source == "") {
-					RawLabel(c, badge, 12, Body).MaxWidthPercent(22).TruncateMiddle()
-					sourceWidth = 33
+					RawLabel(c, badge, 12, Body).MaxWidthPercent(30).TruncateMiddle()
+					sourceWidth = 26
 				}
 				if m.Source != "" {
 					RawLabel(c, m.Source, 12, Body).MaxWidthPercent(sourceWidth).TruncateMiddle()
@@ -458,8 +475,13 @@ func (p *ModelPicker) View(c *ui.Context, v ModelView) {
 		return
 	}
 	p.filterRows()
+	rail := float32(30 + ScrollGutter)
+	if v.Width >= 510 {
+		rail = min(168, v.Width*.29)
+	}
+	width := v.Width - rail - ScrollGutter - 9
 	height := float32(34)
-	if v.Width < 360 && (v.Height == 0 || v.Height >= 235) {
+	if width < 450 && (v.Height == 0 || v.Height >= 235) {
 		height = 39
 	} else if v.Height > 0 && v.Height < 210 {
 		height = min(height, max(24, float32(int(v.Height-40)/max(1, min(5, len(p.Rows))))))
@@ -499,10 +521,6 @@ func (p *ModelPicker) View(c *ui.Context, v ModelView) {
 		Flex(body)
 	}
 	body.Children(func() {
-		rail := float32(30 + ScrollGutter)
-		if v.Width >= 510 {
-			rail = min(168, v.Width*.29)
-		}
 		p.renderRail(c, rail)
 		Flex(ui.Column(c)).MinHeight(0).Children(func() {
 			if p.lineCount() == 0 {
@@ -514,7 +532,7 @@ func (p *ModelPicker) View(c *ui.Context, v ModelView) {
 				return
 			}
 			list := ui.List(c.Key("model-results"), &p.list, p.lineCount(), func(i int) {
-				p.row(c, v, v.Width-rail-ScrollGutter-9, height, i)
+				p.row(c, v, width, height, i)
 			})
 			Flex(list).PaddingRight(ScrollGutter).FillWidth().MinHeight(0)
 		})

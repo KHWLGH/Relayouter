@@ -180,6 +180,14 @@ func (a AgentInfo) loadText(ref string) string {
 	return ""
 }
 
+// Match Magpie's rateTag, including sub-cent credit multipliers.
+func creditRate(n float64) string {
+	if n < .001 {
+		return "<0.001×"
+	}
+	return strings.TrimRight(strings.TrimRight(strconv.FormatFloat(n, 'f', 3, 64), "0"), ".") + "×"
+}
+
 func (a AgentInfo) modelOption(f widgets.Item, o agent.Option, i int, inline bool) widgets.ModelOption {
 	name := widgets.Fallback(o.Label, o.Value)
 	full := name
@@ -237,11 +245,18 @@ func (a AgentInfo) modelOption(f widgets.Item, o agent.Option, i int, inline boo
 		row.Order = 2
 	}
 	var badge []string
-	if o.Free || o.Zero || catalog.NamedFree(o.Value, o.Label) {
-		badge = append(badge, i18n.T("免费"))
+	rate := ""
+	if o.Free || o.Zero || catalog.NamedFree(o.Value, o.Label) || o.Rate == 0 && o.RateWas > 0 {
+		rate = i18n.T("免费")
 		row.Keywords += "\nfree"
 	} else if o.Rate > 0 {
-		badge = append(badge, strconv.FormatFloat(o.Rate, 'f', -1, 64)+"×")
+		rate = creditRate(o.Rate)
+	}
+	if o.RateWas > o.Rate {
+		rate = creditRate(o.RateWas) + " → " + rate
+	}
+	if rate != "" {
+		badge = append(badge, rate)
 	}
 	win := max(o.Context, o.Whole)
 	if win > 0 {
@@ -258,18 +273,24 @@ func (a AgentInfo) modelOption(f widgets.Item, o agent.Option, i int, inline boo
 		info = append(info, o.Ref)
 	}
 	if win > 0 {
-		info = append(info, i18n.T("上下文窗口")+" "+widgets.Number(win))
+		window := i18n.T("上下文窗口") + " " + widgets.Number(win)
+		if o.Context > 0 && o.Context < win {
+			window += " · " + i18n.T("输入") + " " + widgets.Number(o.Context)
+		}
+		info = append(info, window)
 	}
 	if o.Note != "" && o.Note != row.Source {
 		info = append(info, widgets.MagpieCaption(o.Note))
 	}
 	if o.Tag != "" {
+		row.Tag = o.Tag
 		info = append(info, o.Tag)
 	}
 	if o.FastFor != "" {
 		info = append(info, a.speedCaption(o), i18n.T("快速模式可能产生额外费用"))
 	}
 	if n := a.loadText(o.Ref); n != "" {
+		row.Load = n
 		info = append(info, i18n.T("模型负载")+" "+n)
 	}
 	row.Info = strings.Join(info, "\n")

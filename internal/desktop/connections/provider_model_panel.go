@@ -462,7 +462,7 @@ func (e modelEditor) fetch() {
 		}
 		s := &core.Sheet{Title: "模型列表变更", Submit: "应用到草稿", Back: true, Transient: true}
 		s.Body = func(c *ui.Context) {
-			widgets.KeyValue(c, "模型总数", fmt.Sprint(len(next.view.AllModels)+next.view.media.count()))
+			widgets.KeyValue(c, "模型总数", fmt.Sprint(len(next.fetched)))
 			if plan := next.partitions; plan != nil && plan.unread > 0 {
 				widgets.Paragraph(c, i18n.F("%d/%d 把密钥未读，已保留上次的模型。", plan.unread, plan.keys))
 			}
@@ -491,6 +491,7 @@ func (e modelEditor) fetch() {
 			e.open = true
 			*e.search, e.list.filter = "", ""
 			e.Host.PromptSheet(e.form)
+			e.Tell(next.fetchNote())
 		}
 		// Prepare runs the fetch off-thread. Opened applies a routine result
 		// on the UI thread without a second click. Show the comparison when

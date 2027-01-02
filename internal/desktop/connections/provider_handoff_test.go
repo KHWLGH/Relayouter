@@ -39,8 +39,14 @@ func TestModelHandoffFromEditedConnection(t *testing.T) {
 	clickModelControl(t, modelSheetTester(sheet), previewAuthorization)
 	applyModelSheet(t, sheet)
 	form := &core.Sheet{}
-	preview.bind(d, form, v, nil)
-	preview.carry = true
+	prev := d.modelPanel(read())
+	if err := prev.draft.addInput("manual"); err != nil {
+		t.Fatal(err)
+	}
+	preview.bind(d, form, v, prev)
+	if !preview.carry {
+		t.Fatal("valid preview should follow the connection")
+	}
 	v.field("chat").text = server.URL + "/other/v1"
 	if _, err := form.Apply(t.Context()); err == nil {
 		t.Fatal("stale list was accepted")
@@ -55,7 +61,7 @@ func TestModelHandoffFromEditedConnection(t *testing.T) {
 		t.Fatal("published preview before saving models")
 	}
 	commitDraft(t, panel.draft)
-	if !slices.Equal(read().picks, []string{"kept"}) {
+	if !slices.Equal(read().picks, []string{"kept", "manual"}) {
 		t.Fatal("publishing changed the selection")
 	}
 }

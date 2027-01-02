@@ -118,7 +118,7 @@ func TestProviderDraftRefreshExclusions(t *testing.T) {
 	}
 	d.toggle([]string{"new-a"}, false)
 	again, err := d.preview(t.Context(), nil)
-	if err != nil || again.view.Allowed["new-a"] || !again.view.Allowed["new-b"] {
+	if err != nil || again.view.Allowed["new-a"] || !again.view.Allowed["new-b"] || !again.view.fresh["new-a"] || again.view.fresh["new-b"] {
 		t.Fatal("repeat lost manual exclusion", err)
 	}
 	set("old", "other", "new-a")
@@ -127,7 +127,7 @@ func TestProviderDraftRefreshExclusions(t *testing.T) {
 		t.Fatal(err)
 	}
 	commitDraft(t, last)
-	if got := read(); got.Allowed["new-a"] || got.Allowed["new-b"] || got.away["new-b"] || !got.Allowed["old"] {
+	if got := read(); got.fresh["new-a"] || got.Allowed["new-a"] || got.Allowed["new-b"] || got.away["new-b"] || !got.Allowed["old"] {
 		t.Fatal(got.picks, got.away)
 	}
 }
@@ -156,6 +156,14 @@ func TestProviderDraftSingleModelOptions(t *testing.T) {
 	widgets.LoadDesign()
 	h := &providerEditorHost{t: t}
 	d := Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}
+	live, err := provider.Find(read().ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	live.Responses = live.Chat
+	if err := provider.Save(*live); err != nil {
+		t.Fatal(err)
+	}
 	p := read()
 	e := modelEditor{Manager: &d, providerModelPanel: d.modelPanel(p), info: p}
 	e.draftOption("alpha", "模型备注", parameterEditor("模型备注"))
@@ -164,6 +172,10 @@ func TestProviderDraftSingleModelOptions(t *testing.T) {
 	e.editDraftLimit("alpha", false)
 	changeModelField(t, modelSheetTester(h.sheet), "上下文窗口 alpha", "128k")
 	h.sheet.SubmitLocal()
+	e.quickOption("alpha", "模型 API 协议", string(provider.Responses))
+	h.sheet.Opened()
+	e.quickOption("alpha", "图片输入", "on")
+	h.sheet.Opened()
 	e.editDraftProxy("alpha")
 	if h.sheet.SubmitLocal == nil || h.sheet.Apply != nil {
 		t.Fatal("proxy not staged")
@@ -173,7 +185,7 @@ func TestProviderDraftSingleModelOptions(t *testing.T) {
 	}
 	commitDraft(t, e.draft)
 	p = read()
-	if p.contexts["alpha"] < 128000 || provider.ModelNote(p.ID, "alpha") != "draft note" {
+	if settings.Ref().ModelAPIs[p.ID+"/alpha"] != string(provider.Responses) || !settings.Ref().ModelImages[p.ID+"/alpha"] || p.contexts["alpha"] < 128000 || provider.ModelNote(p.ID, "alpha") != "draft note" {
 		t.Fatal("combined save", p.contexts, provider.ModelNote(p.ID, "alpha"), e.draft.view.preferences["alpha"].after.window)
 	}
 	e = modelEditor{Manager: &d, providerModelPanel: &providerModelPanel{draft: newProviderModelDraft(p)}, info: p}

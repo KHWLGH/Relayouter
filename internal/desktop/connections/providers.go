@@ -78,6 +78,7 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 	hidden, kept := provider.AgentsOff(), provider.GroupKept()
 	out.memberGroups = provider.MemberGroups()
 	visibility := agentModelFilters(cfg)
+	seen, first := readSeen(), seenModels{}
 	for _, p := range provider.All() {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -105,6 +106,7 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 			info.keyLimits, info.budgetCount = p.KeySpendCaps, len(p.BudgetsOn())
 		}
 		info.readModels(&p, cfg, provider.KeptListing(p))
+		info.readSeenModels(&p, seen, first)
 		info.globalHidden, info.keptBy = hidden, kept
 		info.hiddenBy = visibility.hiddenBy(info)
 		status := "可用"
@@ -151,6 +153,7 @@ func ReadProviders(ctx context.Context) (*ProviderCatalog, error) {
 		}
 		out.GroupItems = append(out.GroupItems, widgets.Item{ID: g.ID, Name: widgets.Fallback(g.Name, g.ID), Note: i18n.F("%d 个成员，%s", len(g.Members), i18n.T(note))})
 	}
+	first.save(true)
 	return out, nil
 }
 

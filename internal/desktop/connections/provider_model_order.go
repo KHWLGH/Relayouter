@@ -12,10 +12,10 @@ import (
 // Presentation metadata is calculated on the catalog worker. Sorting the
 // actual vendor list would change implicit picks, first-model tests and saves.
 type modelPresentation struct {
-	rank                    int
-	released, local, server string
-	route, duplicate        bool
-	keys                    int
+	rank                     int
+	released, local, server  string
+	route, duplicate, images bool
+	keys                     int
 }
 
 func (p ProviderInfo) chipLabel(m widgets.Item) string {
@@ -35,7 +35,11 @@ func (p ProviderInfo) presentation(ms []catalog.Model) map[string]modelPresentat
 		if day == "" {
 			day = catalog.ReleasedOf(m.ID)
 		}
-		meta[m.ID] = modelPresentation{released: day, local: m.Local, server: cmp.Or(m.ByShown, m.By, m.Local), route: m.RoutingGroup(), keys: len(m.Keys)}
+		images := m.Images || catalog.SeesImages(m.ID)
+		if m.ImageInput != nil {
+			images = *m.ImageInput
+		}
+		meta[m.ID] = modelPresentation{images: images, released: day, local: m.Local, server: cmp.Or(m.ByShown, m.By, m.Local), route: m.RoutingGroup(), keys: len(m.Keys)}
 	}
 	type row struct {
 		id, name string

@@ -28,6 +28,17 @@ func modelProtocolOptions(live *provider.Provider) []widgets.NamedValue {
 	return options
 }
 
+func imageOverride(images map[string]bool, ref string) string {
+	on, ok := images[ref]
+	if !ok {
+		return ""
+	}
+	if on {
+		return "on"
+	}
+	return "off"
+}
+
 type modelOverrides struct {
 	proxyGuard                                       [32]byte
 	name, api, images, kind                          string
@@ -43,12 +54,7 @@ func readOverrides(cfg *settings.Settings, ref string) modelOverrides {
 	v.readOptions(cfg, ref)
 	v.levels = strings.Join(cfg.ModelEffortOverrides[ref], ",")
 	v.fast, v.off = cfg.ModelFastOffered[ref], cfg.ModelReasonless[ref]
-	if images, set := cfg.ModelImages[ref]; set {
-		v.images = "off"
-		if images {
-			v.images = "on"
-		}
-	}
+	v.images = imageOverride(cfg.ModelImages, ref)
 	return v
 }
 
@@ -153,6 +159,7 @@ func preferenceRows(p ProviderInfo, cfg *settings.Settings, id string) []prefere
 }
 
 func (d *providerModelDraft) stagePreferences(rows []preferenceRow) {
+	apiChanged := false
 	changes := maps.Clone(d.view.preferences)
 	if changes == nil {
 		changes = make(map[string]preferenceChange)
@@ -161,6 +168,7 @@ func (d *providerModelDraft) stagePreferences(rows []preferenceRow) {
 		if r.value == r.initial {
 			continue
 		}
+		apiChanged = apiChanged || r.value.api != r.initial.api
 		if r.value.name != r.saved.name {
 			r.value.name = strings.Join(strings.Fields(r.value.name), " ")
 		}
@@ -177,7 +185,11 @@ func (d *providerModelDraft) stagePreferences(rows []preferenceRow) {
 		}
 	}
 	d.view.preferences = changes
-	d.revision++
+	if apiChanged {
+		d.rebuild()
+	} else {
+		d.revision++
+	}
 }
 
 func modelPreferenceSheet(p ProviderInfo, rows []preferenceRow, protocols []widgets.NamedValue, editors ...modelEditor) *core.Sheet {

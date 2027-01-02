@@ -467,14 +467,11 @@ func (d *Manager) modelLimit(p ProviderInfo, m widgets.Item, output bool) {
 func (e modelEditor) draftOptionsMenu(menu *ui.Menu, m widgets.Item) {
 	p := e.draft.view
 	busy := e.busy || p.away[m.ID] || m.ID == "*"
+	if e.optionRow == nil {
+		e.quickOptions(menu, m.ID, busy)
+	}
 	menu.Submenu(i18n.T("协议与能力"), func(options *ui.Menu) {
 		if e.optionRow == nil {
-			if options.Item(i18n.T("模型 API 协议")).Chosen() {
-				e.editModelPreferences(m.ID)
-			}
-			if options.Item(i18n.T("图片输入")).Chosen() {
-				e.editModelPreferences(m.ID)
-			}
 			if e.canEditKind() && m.ID != "*" && options.Item(i18n.T("模型用途")).Chosen() {
 				e.editModelKind(m.ID)
 			}

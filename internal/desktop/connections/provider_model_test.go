@@ -549,8 +549,11 @@ func TestProviderModelLayout(t *testing.T) {
 				if !tt.HasText("模型 ID 映射") {
 					t.Fatal("missing model mapping action")
 				}
+				if _, ok := tt.Find("图片输入"); !ok {
+					t.Fatal("missing image input shortcut")
+				}
 				clickModelControl(t, tt, "协议与能力")
-				for _, name := range []string{"图片输入", "推理等级", "最大输出"} {
+				for _, name := range []string{"推理等级", "最大输出"} {
 					r, ok := tt.Find(name)
 					if !ok || r.X < 0 || r.X+r.W > float32(size[0]) || r.Y < 0 || r.Y+r.H > float32(size[1]) {
 						t.Fatal("unreachable capability", name, r)

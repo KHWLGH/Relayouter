@@ -97,7 +97,11 @@ func (d *providerModelDraft) reviewOptions(ctx context.Context) (*providerModelD
 	}
 	next := d.clone()
 	next.base.AllModels, next.base.Models = fresh.AllModels, fresh.Models
+	fresh.modelState.seen = base.modelState.seen
 	next.base.modelState = fresh.modelState
+	st := *next.view.modelState
+	st.apis, st.images = cfg.ModelAPIs, cfg.ModelImages
+	next.view.modelState = &st
 	next.base.contexts, next.base.outputs = fresh.contexts, fresh.outputs
 	next.view.contexts, next.view.outputs = fresh.contexts, fresh.outputs
 	labels := make(map[string]widgets.Item, len(fresh.AllModels))

@@ -79,8 +79,8 @@ func TestAgentPickerDistinctSourcesAndBadges(t *testing.T) {
 	a := AgentInfo{ID: "cli", modelLoads: map[string]any{"one/v4": float64(24)}}
 	f := widgets.Item{ID: "model", Name: "主模型"}
 	direct := a.modelOption(f, agent.Option{Value: "v4", Label: "V4", Direct: "One"}, 0, false)
-	via := a.modelOption(f, agent.Option{Value: "one/v4", Ref: "one/v4", Label: "V4", Group: "One", Free: true, Whole: 128000, FastFor: "cli"}, 1, false)
-	if direct.Key == via.Key || direct.Name != via.Name || direct.Source == via.Source || !strings.Contains(via.Badge, "128K") || !strings.Contains(via.Info, "24%") || !strings.Contains(via.Info, "额外费用") {
+	via := a.modelOption(f, agent.Option{Value: "one/v4", Ref: "one/v4", Label: "V4", Group: "One", Free: true, RateWas: 0.004, Tag: "beta", Whole: 128000, FastFor: "cli"}, 1, false)
+	if via.Load != "24%" || via.Tag != "beta" || !strings.Contains(via.Badge, "0.004× → ") || direct.Key == via.Key || direct.Name != via.Name || direct.Source == via.Source || !strings.Contains(via.Badge, "128K") || !strings.Contains(via.Info, "24%") || !strings.Contains(via.Info, "额外费用") {
 		t.Fatal(direct, via)
 	}
 }

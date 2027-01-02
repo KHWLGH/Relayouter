@@ -20,20 +20,25 @@ import (
 // The provider catalog is a read-only UI projection. Keep credentials and
 // private endpoints out of it, including during a fetch on the add form.
 type modelState struct {
-	target       endpointDigest
-	tests        modelProbeOptions
-	memory       modelMemory
-	stored       modelMemory
-	memoryErr    error
-	auto, from   []string
-	available    []string
-	free         map[string]bool // Only a vendor's own free flag counts for rules.
-	vendor       map[string]bool
-	listed, best []string
-	originals    map[string]string
-	unavailable  map[string]bool
-	presentation map[string]modelPresentation
-	listedAt     time.Time
+	target           endpointDigest
+	tests            modelProbeOptions
+	memory           modelMemory
+	stored           modelMemory
+	memoryErr        error
+	auto, from       []string
+	available        []string
+	free             map[string]bool // Only a vendor's own free flag counts for rules.
+	vendor           map[string]bool
+	seen             map[string]bool
+	noAPI, autoNoAPI map[string]bool
+	listed, best     []string
+	originals        map[string]string
+	unavailable      map[string]bool
+	presentation     map[string]modelPresentation
+	protocols        []widgets.NamedValue
+	apis             map[string]string
+	images           map[string]bool
+	listedAt         time.Time
 }
 
 func makerOf(id, name string) string {
@@ -46,6 +51,7 @@ func makerOf(id, name string) string {
 func (p *ProviderInfo) attachModelState(s *provider.Provider, cfg *settings.Settings, list provider.Listing) {
 	available := list.Available
 	st := &modelState{
+		protocols: modelProtocolOptions(s), apis: cfg.ModelAPIs, images: cfg.ModelImages,
 		stored: modelMemory{Picks: s.Models, Rules: s.Match, Hand: s.ByHand, Away: s.Delisted, Since: s.DelistedAt},
 		auto:   s.AutoInclude, from: s.PickedFrom, originals: s.ModelIDs(),
 		vendor:    make(map[string]bool, len(available)),
@@ -93,7 +99,14 @@ func (p *ProviderInfo) attachModelState(s *provider.Provider, cfg *settings.Sett
 	for _, m := range q.FreeOf(cfg, available) {
 		p.free[m.ID] = true
 	}
+	var reset map[string]provider.Protocol
 	for _, m := range available {
+		if len(cfg.ModelAPIs) > 0 && cfg.ModelAPIs[s.ID+"/"+m.ID] != "" {
+			if reset == nil {
+				reset = map[string]provider.Protocol{}
+			}
+			reset[m.ID] = ""
+		}
 		st.vendor[m.ID] = true
 		st.available = append(st.available, m.ID)
 		if m.Free {
@@ -127,6 +140,17 @@ func (p *ProviderInfo) attachModelState(s *provider.Provider, cfg *settings.Sett
 		}
 	}
 	st.presentation = p.presentation(available)
+	st.noAPI = p.noAPI
+	// An explicit protocol may be the only reason a model is usable.
+	// Ask Magpie what Auto would do before returning to the UI thread.
+	if len(reset) > 0 {
+		auto := s.WithModelAPIs(reset)
+		blocked := auto.NoAPIListed()
+		st.autoNoAPI = map[string]bool{}
+		for id := range reset {
+			st.autoNoAPI[id] = blocked(id, s.ListedAPIs(id))
+		}
+	}
 	if !s.Picking() {
 		for _, id := range st.memory.Away {
 			if !st.vendor[id] {
@@ -301,6 +325,22 @@ func (d *providerModelDraft) rebuild() {
 			p.Allowed[id] = true
 		}
 	}
+	if st.noAPI != nil {
+		p.noAPI = st.noAPI
+		if len(p.preferences) != 0 {
+			p.noAPI = maps.Clone(st.noAPI)
+		}
+		for id, edit := range p.preferences {
+			if edit.before.api == edit.after.api {
+				continue
+			}
+			if edit.after.api == "" && st.autoNoAPI[id] {
+				p.noAPI[id] = true
+			} else {
+				delete(p.noAPI, id)
+			}
+		}
+	}
 	for id := range p.noAPI {
 		delete(p.Allowed, id)
 	}
@@ -333,6 +373,7 @@ func (d *providerModelDraft) rebuild() {
 		}
 	}
 	p.AllModels = all
+	p.updateFresh()
 	p.Models = make([]widgets.Item, 0, len(p.Allowed))
 	for _, m := range all {
 		if p.Allowed[m.ID] {

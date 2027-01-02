@@ -92,7 +92,66 @@ func (e modelEditor) draftOption(id, title string, build draftOptionBuilder) {
 			}
 			e.Host.PromptSheet(e.form)
 		}
+		// A menu choice has already supplied the value.
+		if s.Body == nil && s.FullBody == nil {
+			s.Opened = s.SubmitLocal
+		}
 		return s, ctx.Err()
+	})
+}
+
+func (e modelEditor) quickOptions(menu *ui.Menu, id string, busy bool) {
+	p := e.draft.view
+	st := p.modelState
+	ref := p.ID + "/" + id
+	protocols := st.protocols
+	api, images := st.apis[ref], imageOverride(st.images, ref)
+	if e.creating != nil {
+		api, images = "", ""
+		if live, err := e.creating.proposedProvider(false); err == nil {
+			protocols = modelProtocolOptions(&live)
+		}
+	}
+	if change, ok := p.preferences[id]; ok {
+		api, images = change.after.api, change.after.images
+	}
+	decides := st.tests.decisions[id] || api == string(provider.DecideAPI)
+	if (len(protocols) > 1 || api != "") && (!decides || api == string(provider.DecideAPI)) {
+		name := widgets.NameOf(protocols, api)
+		menu.Submenu(i18n.T("模型 API 协议")+" · "+i18n.T(name), func(sub *ui.Menu) {
+			for _, opt := range protocols {
+				if sub.Item(i18n.T(opt.Name)).Checked(opt.Value == api).Chosen() && opt.Value != api {
+					e.quickOption(id, "模型 API 协议", opt.Value)
+				}
+			}
+		}).Disabled(busy)
+	}
+	if decides {
+		return
+	}
+	own := st.presentation[id].images
+	on := images == "on" || images == "" && own
+	if menu.Item(i18n.T("图片输入")).Checked(on).Disabled(busy).Chosen() {
+		value := ""
+		if on && own {
+			value = "off"
+		} else if !on && !own {
+			value = "on"
+		}
+		e.quickOption(id, "图片输入", value)
+	}
+}
+
+func (e modelEditor) quickOption(id, title, value string) {
+	e.draftOption(id, title, func(_ *provider.Provider, _ *settings.Settings, row *preferenceRow) (*core.Sheet, func() error, error) {
+		return &core.Sheet{Title: title}, func() error {
+			if title == "图片输入" {
+				row.value.images = value
+			} else {
+				row.value.api = value
+			}
+			return nil
+		}, nil
 	})
 }
 

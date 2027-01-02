@@ -28,7 +28,8 @@ func modelTargetDigest(p *provider.Provider) endpointDigest {
 	if len(keys) == 0 {
 		keys = nil
 	}
-	raw, _ := json.Marshal([]any{addresses(p).digest(), p.Preset, p.Key, keys, headers, p.ListOff, p.Proxy})
+	raw, _ := json.Marshal([]any{addresses(p).digest(), p.Preset, p.Key, keys, headers, p.ListOff, p.Proxy,
+		p.Vertex, p.AccessKeyID, p.SecretAccessKey, p.SessionToken})
 	return sha256.Sum256(raw)
 }
 
@@ -46,11 +47,12 @@ func (p ProviderInfo) refreshModels(ctx context.Context) (string, error) {
 	ctx, cancel := context.WithTimeout(plugin.UserRefresh(ctx), 30*time.Second)
 	defer cancel()
 	ctx, keys := provider.CountKeysRead(ctx)
+	before, had := live.ListedIDs()
 	ms, dropped, taken, err := live.RefetchTaking(ctx)
 	if err != nil {
 		return "", err
 	}
-	note := i18n.F("已读取 %d 个模型", len(ms))
+	note := modelFetchNote(len(ms), live.ListChangeSince(before, had), nil)
 	if len(dropped)+len(taken) > 0 {
 		note += i18n.F("，新增自选 %d 个，暂时下架 %d 个", len(taken), len(dropped))
 	}
@@ -129,10 +131,15 @@ func (d *providerModelDraft) previewModels(ctx context.Context, p provider.Provi
 		for _, api := range m.APIs {
 			apis = append(apis, provider.Protocol(api))
 		}
+		if _, set := next.view.modelState.autoNoAPI[m.ID]; set {
+			auto := p.WithModelAPIs(map[string]provider.Protocol{m.ID: ""})
+			next.view.modelState.autoNoAPI[m.ID] = auto.NoAPIListed()(m.ID, apis)
+		}
 		if checked(m.ID, apis) {
 			next.view.noAPI[m.ID] = true
 		}
 	}
+	next.view.modelState.noAPI = next.view.noAPI
 	next.view.Mode, next.view.listing = d.view.Mode, d.view.listing
 	next.compare(d)
 	return next, ctx.Err()
@@ -158,7 +165,10 @@ func (d *providerModelDraft) compare(previous *providerModelDraft) {
 		}
 	}
 	slices.Sort(d.missing)
-	d.view.fresh = modelIDSet(d.added)
+	if base := d.base.modelState; base != nil {
+		st.seen = base.seen
+	}
+	d.view.fresh = nil
 	hand := modelIDSet(d.selection.Hand)
 	// PicksOf may include models added since a select-all. Include them
 	// in the preview but never present them to JoinPicks as manual picks.
@@ -291,6 +301,7 @@ func (d *providerModelDraft) commit(ctx context.Context, p *provider.Provider) e
 			return errors.New(i18n.T("保存后的模型范围与预览不一致，请重新打开供应商核对"))
 		}
 	}
+	d.markSeen(p.ID)
 	if len(next.Models) > 0 && !slices.Equal(next.Models, before.Models) {
 		manual := next
 		if len(d.included) > 0 {
@@ -319,7 +330,7 @@ func (d *providerModelDraft) afterAdd(ctx context.Context, id string, submitted 
 	if err != nil {
 		return err
 	}
-	return d.withMemory(p, true, func() error {
+	err = d.withMemory(p, true, func() error {
 		return patch.save(func() error {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -327,4 +338,8 @@ func (d *providerModelDraft) afterAdd(ctx context.Context, id string, submitted 
 			return d.partitions.publish(p.ID, func() error { return nil })
 		})
 	})
+	if err == nil {
+		d.markSeen(p.ID)
+	}
+	return err
 }
