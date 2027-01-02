@@ -9,6 +9,7 @@ import (
 	"github.com/yetone/magpie/relayouter/internal/desktop/history"
 	"github.com/yetone/magpie/relayouter/internal/desktop/widgets"
 	"github.com/yetone/magpie/relayouter/internal/i18n"
+	"github.com/yetone/magpie/relayouter/internal/stats"
 )
 
 var refreshChoices = []widgets.NamedValue{
@@ -122,6 +123,21 @@ func (d *desktop) watchingContext() bool {
 	return d.Section == "01-Usage" && d.Tab == "上下文" && !d.Focus.Active()
 }
 
+// After the first automatic refresh, coalesce a burst until its tail
+// settles or 30 seconds have elapsed since the previous publication.
+// A moving deadline would starve an active gateway indefinitely.
+type refreshBatch struct {
+	until, changedAt time.Time
+	pending          stats.SourceFile
+}
+
+func (b *refreshBatch) ready(now time.Time, current stats.SourceFile) bool {
+	if current != b.pending {
+		b.pending, b.changedAt = current, now
+	}
+	return current.Path != "" && (!now.Before(b.until) || now.Sub(b.changedAt) >= 10*time.Second)
+}
+
 // Only touch metadata while the window is active. Avoid waking the renderer
 // on an idle poll. A cancelled monitor can never start another writer.
 func (d *desktop) startMonitor(immediate bool) {
@@ -139,6 +155,10 @@ func (d *desktop) startMonitor(immediate bool) {
 	page, last, paused := d.Page, d.lastScan, d.RefreshError != ""
 	checkContext := d.watchingContext()
 	checkLibrary := d.Section == "Library"
+	var batch refreshBatch
+	if d.autoScan && !immediate && interval < 30*time.Second {
+		batch.until = last.Add(30 * time.Second)
+	}
 	go func() {
 		delay := interval
 		if immediate {
@@ -155,7 +175,8 @@ func (d *desktop) startMonitor(immediate bool) {
 			case now := <-timer.C:
 				changed, invalid := false, false
 				if observed != nil {
-					changed, invalid = observed.Check(now)
+					source, expired := observed.Change(now)
+					changed, invalid = batch.ready(now, source), expired
 				} else if page != nil {
 					invalid = !page.Current()
 				}
@@ -171,6 +192,7 @@ func (d *desktop) startMonitor(immediate bool) {
 							d.InvalidateUsage()
 						} else {
 							d.startRefresh(false)
+							d.autoScan = changed
 						}
 					})
 					return

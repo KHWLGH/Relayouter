@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS revision(id INTEGER PRIMARY KEY, generation INTEGER N
 INSERT OR IGNORE INTO revision VALUES(1,0);
 CREATE TABLE IF NOT EXISTS publication(period TEXT PRIMARY KEY, page BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS input_state(id INTEGER PRIMARY KEY, stamp BLOB);
+CREATE TABLE IF NOT EXISTS append_state(id INTEGER PRIMARY KEY, generation INTEGER, background BLOB, off INTEGER, hash TEXT);
+CREATE TABLE IF NOT EXISTS append_summary(period TEXT PRIMARY KEY, data BLOB, digest BLOB);
 CREATE TABLE IF NOT EXISTS probe_cache(id INTEGER PRIMARY KEY, stamp BLOB, details BLOB);
 CREATE TABLE IF NOT EXISTS daily(day TEXT PRIMARY KEY, digest BLOB NOT NULL, sums BLOB);
 CREATE TABLE IF NOT EXISTS facts(
@@ -148,6 +150,12 @@ func (x *Index) Refresh(ctx context.Context, force bool, report func(Update)) er
 		if err != nil {
 			return err
 		}
+		if !unchanged && state.hasLog && gatewayTail != nil {
+			ok, err := x.appendLog(ctx, state, now, before, stamp, report)
+			if ok || err != nil {
+				return err
+			}
+		}
 		if unchanged {
 			// An index-only upgrade must also reach inactive ledgers. It
 			// changes neither the published rows nor their revision.
@@ -203,6 +211,9 @@ func (x *Index) Refresh(ctx context.Context, force bool, report func(Update)) er
 	}
 	if readErr == nil {
 		report = nil
+	}
+	if logPosition != nil {
+		extra.background = state.background
 	}
 	return x.publish(ctx, ledger.Rows, now, before, extra, stamp, report)
 }
@@ -290,7 +301,20 @@ func (x *Index) publish(ctx context.Context, rows []usage.Row, now time.Time, cl
 		}
 	}
 	sessionAgents := slices.Sorted(maps.Keys(owners))
+	if _, err := tx.ExecContext(ctx, "DELETE FROM append_summary; DELETE FROM append_state"); err != nil {
+		return err
+	}
+	var off int64
+	var hash string
+	if extra.background != nil {
+		off, hash = logPosition()
+	}
 	store := func(s *snapshot) error {
+		if hash != "" {
+			if err := saveSummary(ctx, tx, s); err != nil {
+				return err
+			}
+		}
 		p := s.finish()
 		p.SessionAgents = sessionAgents
 		p.Clears = clears
@@ -347,6 +371,11 @@ func (x *Index) publish(ctx context.Context, rows []usage.Row, now time.Time, cl
 	}
 	for _, s := range pending {
 		if err := store(s); err != nil {
+			return err
+		}
+	}
+	if hash != "" {
+		if err := savePosition(ctx, tx, extra.background, off, hash); err != nil {
 			return err
 		}
 	}
@@ -571,22 +600,29 @@ func measures(r Request) (tokens, cost any, input bool) {
 }
 
 func replaceDays(ctx context.Context, tx *sql.Tx, count int, get func(int) Request, extra []Request, zone *time.Location, report func(Update)) error {
+	return writeFacts(ctx, tx, count, get, extra, zone, report, false)
+}
+
+func writeFacts(ctx context.Context, tx *sql.Tx, count int, get func(int) Request, extra []Request, zone *time.Location, report func(Update), appendOnly bool) error {
 	old := map[string][]byte{}
-	saved, err := tx.Query("SELECT day,digest FROM daily")
-	if err != nil {
-		return err
-	}
-	defer saved.Close()
-	for saved.Next() {
-		var d string
-		var sum []byte
-		if err := saved.Scan(&d, &sum); err != nil {
+	var err error
+	if !appendOnly {
+		saved, err := tx.Query("SELECT day,digest FROM daily")
+		if err != nil {
 			return err
 		}
-		old[d] = sum
-	}
-	if err := saved.Err(); err != nil {
-		return err
+		defer saved.Close()
+		for saved.Next() {
+			var d string
+			var sum []byte
+			if err := saved.Scan(&d, &sum); err != nil {
+				return err
+			}
+			old[d] = sum
+		}
+		if err := saved.Err(); err != nil {
+			return err
+		}
 	}
 	// Any failed batch aborts the entire publication. Let SQLite skip
 	// statement-level undo logging inside the outer transaction.
@@ -624,6 +660,12 @@ func replaceDays(ctx context.Context, tx *sql.Tx, count int, get func(int) Reque
 		data, starts := block.data.Bytes(), block.starts
 		previous := old[day]
 		delete(old, day)
+		if len(previous) > sha256.Size && sameDay(previous, data, zone) {
+			if _, err := tx.ExecContext(ctx, "UPDATE daily SET digest=? WHERE day=?", digest, day); err != nil {
+				return err
+			}
+			previous = digest
+		}
 		if bytes.Equal(previous, digest) {
 			progress(len(chunk))
 			continue
@@ -639,12 +681,12 @@ func replaceDays(ctx context.Context, tx *sql.Tx, count int, get func(int) Reque
 			}
 			firstOld := len(chunk) - count
 			if count > 0 && firstOld > 0 && chunk[firstOld-1].At.After(chunk[firstOld].At) &&
-				bytes.Equal(previous, dayDigest(data[starts[firstOld]:], zone)) {
+				sameDay(previous, data[starts[firstOld]:], zone) {
 				insertCount = firstOld
 				progress(count)
 			}
 		}
-		if insertCount == len(chunk) {
+		if !appendOnly && insertCount == len(chunk) {
 			if _, err = tx.ExecContext(ctx, "DELETE FROM facts WHERE day=?", day); err != nil {
 				return err
 			}
@@ -715,6 +757,17 @@ func replaceDays(ctx context.Context, tx *sql.Tx, count int, get func(int) Reque
 		if sums == nil {
 			sums, err = encodeHours(chunk, zone)
 			if err != nil {
+				return err
+			}
+		}
+		if appendOnly {
+			var prior, previous []byte
+			err = tx.QueryRowContext(ctx, "SELECT sums,digest FROM daily WHERE day=?", day).Scan(&prior, &previous)
+			if err == nil {
+				digest = appendDigest(previous, data, zone)
+				sums, err = extendHours(sums, prior, zone)
+			}
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return err
 			}
 		}

@@ -12,7 +12,7 @@ import (
 
 // These tests exercise the same save calls as the native controls. Fail
 // before the first write if Magpie resolved a portable or installed home.
-func IsolateMagpie(t *testing.T) {
+func IsolateMagpie(t testing.TB) {
 	t.Helper()
 	root := t.TempDir()
 	for _, variable := range []string{"XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME"} {
@@ -26,7 +26,7 @@ func IsolateMagpie(t *testing.T) {
 
 // IsolateAccounts also keeps agent discovery, config writers and credential
 // readers inside the test's profile. The returned path is Codex's home.
-func IsolateAccounts(t *testing.T) string {
+func IsolateAccounts(t testing.TB) string {
 	t.Helper()
 	IsolateMagpie(t)
 	root := t.TempDir()

@@ -86,13 +86,20 @@ func watchSources(c Cache, now time.Time, digest [32]byte, listing *sessions.Cal
 }
 
 func (w *Watch) Check(now time.Time) (changed, invalid bool) {
+	change, invalid := w.Change(now)
+	return change.Path != "" || invalid, invalid
+}
+
+// Change identifies the first changed source so the foreground monitor
+// can distinguish a quiet tail from writes that are still arriving.
+func (w *Watch) Change(now time.Time) (SourceFile, bool) {
 	if w.Clears != clearDigest() || now.UnixNano() >= w.Until {
-		return true, true
+		return SourceFile{}, true
 	}
 	for _, old := range w.Sources {
-		if fileState(old.Path) != old {
-			return true, false
+		if current := fileState(old.Path); current != old {
+			return current, false
 		}
 	}
-	return false, false
+	return SourceFile{}, false
 }

@@ -68,6 +68,7 @@ type desktop struct {
 	cancelRefresh                        context.CancelFunc
 	cancelMonitor                        context.CancelFunc
 	lastScan                             time.Time
+	autoScan                             bool
 	commandState
 	prefFile         string
 	prefError        string

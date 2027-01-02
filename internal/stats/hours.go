@@ -144,3 +144,32 @@ func readPartial(ctx context.Context, tx *sql.Tx, all, gw *report, from, until t
 	}
 	return rows.Err()
 }
+
+// Fold overlapping groups in the boundary hour. A hot hour must not
+// accumulate one extra bin per refresh.
+func extendHours(newest, old []byte, zone *time.Location) ([]byte, error) {
+	var bins []hourSum
+	index := map[groupKey]int{}
+	var hour time.Time
+	merge := func(h *hourSum) {
+		at := time.Unix(0, h.Last).In(zone)
+		if hour.IsZero() || at.Before(hour) {
+			hour = wallHour(at)
+			clear(index)
+		}
+		if i, ok := index[h.Group]; ok {
+			bins[i].Rows += h.Rows
+			bins[i].Sum.merge(&h.Sum)
+		} else {
+			index[h.Group] = len(bins)
+			bins = append(bins, *h)
+		}
+	}
+	if err := decodeHours(newest, merge); err != nil {
+		return nil, err
+	}
+	if err := decodeHours(old, merge); err != nil {
+		return nil, err
+	}
+	return marshalHours(bins)
+}

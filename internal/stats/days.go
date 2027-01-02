@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"iter"
@@ -114,4 +115,25 @@ func prepareDays(ctx context.Context, next func() (Request, bool), zone *time.Lo
 			yield(nil, err)
 		}
 	}
+}
+
+// A new batch precedes the old bytes in a newest-first projection.
+// Keep the original digest followed by one length and digest per prepend.
+// On the next full pass verify each slice and collapse the chain. Older
+// readers just see an unfamiliar digest and rebuild that day.
+func appendDigest(prior, data []byte, zone *time.Location) []byte {
+	return append(binary.LittleEndian.AppendUint64(prior, uint64(len(data))), dayDigest(data, zone)...)
+}
+
+func sameDay(previous, data []byte, zone *time.Location) bool {
+	const part = 8 + sha256.Size
+	for len(previous) >= sha256.Size+part {
+		i := len(previous) - part
+		n := binary.LittleEndian.Uint64(previous[i:])
+		if n > uint64(len(data)) || !bytes.Equal(previous[i+8:], dayDigest(data[:n], zone)) {
+			return false
+		}
+		previous, data = previous[:i], data[n:]
+	}
+	return len(previous) == sha256.Size && bytes.Equal(previous, dayDigest(data, zone))
 }

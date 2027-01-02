@@ -102,12 +102,23 @@ func preserveConfig(s, value string) string {
 }
 
 var changes = map[string]func(string) string{
-	"gateway/hub_skills.go": localHubSkills,
-	"library/skillcheck.go": skillChecks,
-	"library/skillnew.go":   skillDiscovery,
-	"library/skills.go":     skillFetcher,
-	"library/skilltree.go":  rewrite("treeUnder(src.Repo, src.Ref, src.Path)", "treeUnder(ctx, src.Repo, src.Ref, src.Path)"),
-	"library/skillgit.go":   skillGit,
+	"sessions/claude.go":         claudeLines,
+	"sessions/calls.go":          compactClaudeAt("func claudeCallLine(st *callFile, b []byte) {"),
+	"sessions/claude_line.go":    compactClaudeAt("func ccSaidLineOf(b []byte) (ccSaidLine, bool) {"),
+	"sessions/transcript.go":     compactClaudeAt("func ccMessageUUID(b []byte) string {"),
+	"sessions/manage_quick.go":   compactClaudeBefore("if bytes.Contains(b, ccTitle)"),
+	"sessions/cc_copies.go":      claudeCopies,
+	"sessions/cc_uuid_kept.go":   rewrite(`const ccUUIDMagic = "ccu1"`, `const ccUUIDMagic = "ccu2"`),
+	"sessions/cc_family_memo.go": rewrite("const ccFamilyVersion = 1", "const ccFamilyVersion = 2"),
+	"sessions/sessions.go":       rewrite(`"claude": 1, "dim": 1, "qoder": 1, "qoder-cn": 1`, `"claude": 2, "claude-desktop": 1, "dim": 1, "qoder": 2, "qoder-cn": 2`),
+	"sessions/call_cache.go":     rewrite(`"qoder": 1, "qoder-cn": 1`, `"claude": 1, "claude-desktop": 1, "qoder": 2, "qoder-cn": 2`),
+	"usage/ledger.go":            gatewayTail,
+	"gateway/hub_skills.go":      localHubSkills,
+	"library/skillcheck.go":      skillChecks,
+	"library/skillnew.go":        skillDiscovery,
+	"library/skills.go":          skillFetcher,
+	"library/skilltree.go":       rewrite("treeUnder(src.Repo, src.Ref, src.Path)", "treeUnder(ctx, src.Repo, src.Ref, src.Path)"),
+	"library/skillgit.go":        skillGit,
 	// Redirect engine state only. Agent config homes and the desktop cache
 	// must still resolve against the user's original XDG environment.
 	"appdir/appdir.go": func(s string) string {

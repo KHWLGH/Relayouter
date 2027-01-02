@@ -144,6 +144,7 @@ func (d *desktop) startRefresh(force bool) {
 
 func (d *desktop) runRefresh(force bool, startup chan<- func()) {
 	d.Refreshing = true
+	d.autoScan = false
 	d.stopMonitor()
 	d.refreshStage = "正在核对本机用量索引…"
 	d.ReadError, d.RefreshError = "", ""

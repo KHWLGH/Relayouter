@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hash"
 	"io"
 	"io/fs"
 	"os"
@@ -27,20 +26,20 @@ import (
 )
 
 type sourceState struct {
-	gateway, all, fixed []byte
-	hasLog              bool
-	listing             *sessions.CallSourceList
+	gateway, all, fixed, background []byte
+	hasLog                          bool
+	listing                         *sessions.CallSourceList
 }
 
-func stampSession(h hash.Hash, s *sessions.CallSource) {
+func stampSession(h io.Writer, s *sessions.CallSource) {
 	fmt.Fprintf(h, "%q/%q/%q/%d/%d/%d;", s.Path, s.Agent, s.Key, s.Size, s.Modified.UnixNano(), s.Changed.UnixNano())
 }
 
-func stampFile(h hash.Hash, name string, info fs.FileInfo) {
+func stampFile(h io.Writer, name string, info fs.FileInfo) {
 	fmt.Fprintf(h, "%q/%d/%d;", name, info.Size(), info.ModTime().UnixNano())
 }
 
-func stampFiles(h hash.Hash, path string) (bool, error) {
+func stampFiles(h io.Writer, path string) (bool, error) {
 	found := false
 	err := filepath.WalkDir(path, func(name string, e fs.DirEntry, err error) error {
 		if err != nil {
@@ -67,8 +66,14 @@ func stampFiles(h hash.Hash, path string) (bool, error) {
 // input metadata instead so reopening an idle installation can skip a rebuild.
 func sourceFingerprint(ctx context.Context, zone *time.Location) (sourceState, error) {
 	var state sourceState
-	h := sha256.New()
+	// The second digest excludes only the active log. An append must
+	// still prove its own prefix and match every other input exactly.
+	primary, background := sha256.New(), sha256.New()
+	h := io.MultiWriter(primary, background)
 	fmt.Fprintf(h, "projection-%d/%d/%x/%s/", projectionVersion, PageSize, clearDigest(), usage.SummaryStateKey(zone))
+	if clearKey != nil {
+		fmt.Fprintf(h, "%q/", clearKey())
+	}
 	// The active log is one file. Treating it as a directory tree would
 	// make an empty directory indistinguishable from a missing log.
 	logPath := usage.Path()
@@ -77,7 +82,7 @@ func sourceFingerprint(ctx context.Context, zone *time.Location) (sourceState, e
 		if !info.Mode().IsRegular() {
 			return state, ErrLedgerRead
 		}
-		stampFile(h, logPath, info)
+		stampFile(primary, logPath, info)
 		state.hasLog = true
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return state, fmt.Errorf("%w: %w", ErrLedgerRead, err)
@@ -87,7 +92,7 @@ func sourceFingerprint(ctx context.Context, zone *time.Location) (sourceState, e
 		return state, fmt.Errorf("%w: %w", ErrLedgerRead, err)
 	}
 	state.hasLog = state.hasLog || archived
-	state.gateway = h.Sum(nil)
+	state.gateway = primary.Sum(nil)
 	if ctx.Err() != nil {
 		return state, ctx.Err()
 	}
@@ -104,11 +109,12 @@ func sourceFingerprint(ctx context.Context, zone *time.Location) (sourceState, e
 	for _, s := range listing.Sources[:len(listing.Sources)-len(recent)] {
 		stampSession(h, s)
 	}
-	state.fixed = h.Sum(nil)
+	state.fixed = primary.Sum(nil)
 	for _, s := range recent {
 		stampSession(h, s)
 	}
-	state.all = h.Sum(nil)
+	state.all = primary.Sum(nil)
+	state.background = background.Sum(nil)
 	return state, ctx.Err()
 }
 
@@ -165,8 +171,9 @@ func (s sourceState) callStamp(ctx context.Context) ([]byte, error) {
 }
 
 type probes struct {
-	rows  []Request
-	stamp []byte
+	background []byte
+	rows       []Request
+	stamp      []byte
 }
 
 // QueryPage lists Magpie's own tests, MCP and search calls. LedgerOfAt
