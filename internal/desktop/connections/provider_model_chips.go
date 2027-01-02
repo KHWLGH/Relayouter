@@ -252,18 +252,16 @@ func (e modelEditor) renderChips(c *ui.Context, shown []widgets.Item) {
 				return
 			}
 		}
-		if e.form == nil {
-			if e.list.filter != "" || *e.search != "" {
-				widgets.Flex(ui.Column(c)).FillWidth().MinHeight(0).Center().Gap(4).Children(func() {
-					widgets.Label(c, text, 13, widgets.Body)
-					widgets.Button(c, "清除搜索和筛选", false, func() { *e.search, e.list.filter = "", "" })
-				})
-			} else {
-				widgets.Empty(c, text)
-			}
-		} else {
+		if e.form != nil {
 			widgets.Label(c, text, 13, widgets.Body).MarginTop(6).MarginBottom(6)
+			return
 		}
+		widgets.Flex(ui.Column(c)).FillWidth().MinHeight(0).Center().Gap(4).Children(func() {
+			widgets.Label(c, text, 13, widgets.Body)
+			if e.list.filter != "" && *e.search != "" {
+				widgets.Button(c, "清除搜索和筛选", false, func() { *e.search, e.list.filter = "", "" })
+			}
+		})
 		return
 	}
 	rows := ui.List(c.Key("provider-chips"), &e.chips.scroll, len(lines), func(i int) {

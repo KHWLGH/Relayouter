@@ -18,7 +18,11 @@ func TestProviderModelParameters(t *testing.T) {
 	h := &providerEditorHost{t: t}
 	d := Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}
 	p := read()
-	m := p.filterModels("gpt-synthetic", true)[0]
+	found := p.modelsIn("gpt-synthetic", "")
+	if len(found) != 1 || found[0].ID != "gpt-synthetic" || !p.Allowed["gpt-synthetic"] {
+		t.Fatal("could not find the selected model", found)
+	}
+	m := found[0]
 	ref := p.ID + "/" + m.ID
 	open := func(id, title string) {
 		mountedModelEditor(&d, read()).draftOption(id, title, parameterEditor(title))

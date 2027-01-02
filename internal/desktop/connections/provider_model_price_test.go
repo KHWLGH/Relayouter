@@ -93,7 +93,8 @@ func TestProviderModelPriceUsage(t *testing.T) {
 	long := record
 	long.CacheRead, long.Output = 10000, 1000
 	checkCost(long, .509)
-	if h.usage != 1 || len(read().filterModels("单独定价", true)) != 1 {
+	info := read()
+	if priced := info.modelsIn("单独定价", ""); h.usage != 1 || len(priced) != 1 || priced[0].ID != id || !info.Allowed[id] {
 		t.Fatal("model pricing did not refresh related views")
 	}
 	other := record

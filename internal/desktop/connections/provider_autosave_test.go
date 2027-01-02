@@ -178,7 +178,7 @@ func TestAutosaveConflictAfterSwitch(t *testing.T) {
 	if e.input != "custom" || e.draft.view.Allowed["c"] {
 		t.Fatal("lost failed input or showed an unsaved model as enabled", e.input)
 	}
-	tt := failedSelectionView(e)
+	tt := modelEditorTester(e)
 	if !slices.Contains(e.modelFailures[got.ID].changes, "+c") || tt.HasText("重试") || !tt.HasText("放弃修改") {
 		t.Fatal("missing failed clicks or offered stale retry over external changes", tt.Texts())
 	}
@@ -188,7 +188,7 @@ func TestAutosaveConflictAfterSwitch(t *testing.T) {
 	}
 }
 
-func failedSelectionView(e modelEditor) *ui.Tester {
+func modelEditorTester(e modelEditor) *ui.Tester {
 	widgets.LoadDesign()
 	e.width = 480
 	return ui.NewTester(func(c *ui.Context) {
@@ -212,7 +212,7 @@ func TestAutosaveTransientFailureRetry(t *testing.T) {
 		t.Fatal("expected failed save")
 	}
 	e.providerModelPanel = e.modelPanel(e.info)
-	tt := failedSelectionView(e)
+	tt := modelEditorTester(e)
 	clickModelControl(t, tt, "重试")
 	h.drain()
 	if got := read(); !got.Allowed["custom"] || !got.Allowed["b"] || e.input != "" {
@@ -232,7 +232,7 @@ func TestAutosaveRetryKeepsNewerInput(t *testing.T) {
 	if err := h.finish(); err == nil {
 		t.Fatal("expected failed save")
 	}
-	clickModelControl(t, failedSelectionView(e), "重试")
+	clickModelControl(t, modelEditorTester(e), "重试")
 	h.drain()
 	if got := read(); !got.Allowed["submitted"] || got.Allowed["still-typing"] || e.input != "still-typing" {
 		t.Fatal("retry changed newer input", got.picks, e.input)

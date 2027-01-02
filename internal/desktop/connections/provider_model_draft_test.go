@@ -103,15 +103,26 @@ func TestProviderDraftReversibleModes(t *testing.T) {
 			t.Fatal("lost model configuration", got.picks, got.patterns)
 		}
 	}
-	d = newProviderModelDraft(read())
-	d.toggle([]string{"manual"}, false)
-	commitDraft(t, d)
+	e, h := queuedEditor(t, read())
+	clickModelControl(t, modelEditorTester(e), "提供 manual")
+	h.drain()
+	filememo.Forget()
 	if got := read(); got.Allowed["manual"] || !got.hand["manual"] || !slices.Contains(modelIDs(got.AllModels), "manual") {
 		t.Fatal("unchecking a manual ID removed its record")
 	}
-	d = newProviderModelDraft(read())
-	d.remove("manual")
-	commitDraft(t, d)
+	tt := modelEditorTester(e)
+	if err := tt.RightClick("提供 manual"); err != nil {
+		t.Fatal(err)
+	}
+	first, ok := tt.Find("测试此模型")
+	if !ok {
+		t.Fatal("missing model menu")
+	}
+	tt.Scroll(first.X+first.W/2, first.Y+first.H/2, 0, 600)
+	tt.Frame()
+	clickModelControl(t, tt, "移除模型记录")
+	h.drain()
+	filememo.Forget()
 	if got := read(); slices.Contains(modelIDs(got.AllModels), "manual") {
 		t.Fatal("explicit remove did not forget the manual ID")
 	}
@@ -291,7 +302,7 @@ func TestProviderDraftChatGPTManualID(t *testing.T) {
 	if d.view.Allowed["gpt-private-test"] || !d.view.away["gpt-private-test"] {
 		t.Fatal("old unlisted model should be visible in the editor but unavailable")
 	}
-	if err := d.add([]string{"gpt-private-test"}); err != nil {
+	if err := d.addInput("gpt-private-test"); err != nil {
 		t.Fatal(err)
 	}
 	commitDraft(t, d)

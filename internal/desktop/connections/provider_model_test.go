@@ -138,6 +138,24 @@ func previewAndCommitModels(t *testing.T, d *Manager, p ProviderInfo) {
 	s.Opened()
 }
 
+func TestProviderModelInputPreservesQualifiedIDs(t *testing.T) {
+	const prefix = "synthetic-models/"
+	read, _ := seedDraftList(t, []string{"anchor", prefix + "manual"}, nil,
+		"anchor", "manual", "short", "both", prefix+"both")
+	e, h := queuedEditor(t, read())
+	// Exact catalog and manual IDs win. Strip at most one gateway prefix
+	// and only when the remainder is a known model or an earlier input.
+	e.input = prefix + "manual，" + prefix + prefix + "manual, " + prefix + "both\n" +
+		prefix + "short, short, typed, " + prefix + "typed, " + prefix + "unknown"
+	if err := e.addInput(); err != nil {
+		t.Fatal(err)
+	}
+	h.drain()
+	if got := read().picks; !slices.Equal(got, []string{"anchor", prefix + "manual", prefix + "both", "short", "typed", prefix + "unknown"}) {
+		t.Fatal("gateway prefix changed a real ID or duplicated a selection", got)
+	}
+}
+
 func TestProviderModelBatchCommit(t *testing.T) {
 	var refreshed atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -175,32 +193,47 @@ func TestProviderModelBatchCommit(t *testing.T) {
 	if err := edit.addInput(); err == nil || !slices.Equal(read().picks, p.picks) {
 		t.Fatal("duplicate gateway ID accepted")
 	}
-	d.confirmModelBatch(p, []string{"extra"}, true)
-	pending := h.sheet
+	batch := func(p ProviderInfo, query, label string) (modelEditor, *queuedModelHost) {
+		t.Helper()
+		e, q := queuedEditor(t, p)
+		*e.search = query
+		tt := modelEditorTester(e)
+		clickModelControl(t, tt, "模型批量操作")
+		clickModelControl(t, tt, label)
+		if q.sheet != nil || q.finish == nil {
+			t.Fatal("batch action did not queue an autosave", label)
+		}
+		return e, q
+	}
+	e, q := batch(p, "", "启用全部 (1)")
 	ctx, cancel := context.WithCancel(t.Context())
+	e.Ctx = ctx
 	cancel()
-	if _, err := pending.Apply(ctx); !errors.Is(err, context.Canceled) || read().Allowed["extra"] {
+	if err := q.finish(); !errors.Is(err, context.Canceled) || !e.HasUnsavedModels() || read().Allowed["extra"] {
 		t.Fatal("cancelled batch wrote a selection", err)
 	}
+	e, q = batch(p, "", "启用全部 (1)")
 	refreshed.Store(true)
 	previewAndCommitModels(t, &d, p)
-	if _, err := pending.Apply(t.Context()); !errors.Is(err, core.ErrChanged) {
-		t.Fatal("a changed vendor list did not invalidate the confirmation", err)
+	if err := q.finish(); !errors.Is(err, core.ErrChanged) || !e.HasUnsavedModels() || read().Allowed["extra"] {
+		t.Fatal("a changed vendor list did not invalidate the queued batch", err)
 	}
 	p = read()
-	if !slices.Equal(modelIDs(p.filterModels("近 7 天新增", false)), []string{"new-arrival"}) {
+	if !slices.Equal(modelIDs(p.modelsIn("近 7 天新增", "")), []string{"new-arrival"}) ||
+		!slices.Equal(modelIDs(p.modelsIn("", "fresh")), []string{"new-arrival"}) {
 		t.Fatal("refresh did not mark the new vendor model", p.AllModels)
 	}
-	d.confirmModelBatch(p, p.modelBatch(p.AllModels).enable, true)
-	applyModelSheet(t, h.sheet)
+	_, q = batch(p, "", "启用全部 (2)")
+	q.drain()
 	p = read()
-	if !p.Allowed["extra"] || !p.Allowed["new-arrival"] || len(p.patterns) != 1 {
+	if !p.Allowed["extra"] || !p.Allowed["new-arrival"] || !slices.Equal(p.patterns, []string{"auto-*"}) {
 		t.Fatal("batch enable did not preserve automatic matching")
 	}
-	d.confirmModelBatch(p, []string{"auto-a", "x"}, false)
-	applyModelSheet(t, h.sheet)
+	_, q = batch(p, p.ID+"/x", "停用筛选结果 (1)")
+	q.drain()
 	p = read()
-	if !p.Allowed["auto-a"] || p.Allowed["x"] || !p.Allowed["auto-b"] || !p.Allowed["y"] || len(p.patterns) != 1 {
+	if !p.Allowed["auto-a"] || p.Allowed["x"] || !p.Allowed["auto-b"] || !p.Allowed["y"] ||
+		!p.Allowed["extra"] || !p.Allowed["new-arrival"] || !slices.Equal(p.patterns, []string{"auto-*"}) {
 		t.Fatal("batch exclusion removed a matching rule", p.picks, p.patterns)
 	}
 	edit = modelEditFixture(&d, p)
@@ -221,13 +254,13 @@ func TestProviderModelBatchCommit(t *testing.T) {
 	}
 	p = read()
 	widgets.LoadDesign()
-	d.modelMapping(p, p.filterModels("renamed", false)[0])
+	d.modelMapping(p, p.modelsIn("renamed", "")[0])
 	tt := modelSheetTester(h.sheet)
 	clickModelControl(t, tt, "输入本地模型 ID")
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Key(0, ui.KeyBackspace)
 	applyModelSheet(t, h.sheet)
-	if got := read(); got.Mode != "none" || len(got.filterModels("extra", false)) != 1 {
+	if got := read(); got.Mode != "none" || len(got.modelsIn("extra", "")) != 1 {
 		t.Fatal("restoring the mapping changed model availability")
 	}
 }
@@ -320,8 +353,8 @@ func TestProviderModelSettings(t *testing.T) {
 		t.Fatal("stale ID mapping was accepted", err)
 	}
 	p = read()
-	mapped := p.filterModels("before", true)
-	if len(mapped) != 1 || mapped[0].ID != "after" || settings.Ref().ModelIDs[p.ID+"/after"] != "before" {
+	mapped := p.modelsIn("before", "")
+	if len(mapped) != 1 || mapped[0].ID != "after" || !p.Allowed["after"] || settings.Ref().ModelIDs[p.ID+"/after"] != "before" {
 		t.Fatal("original model ID was not searchable after mapping", p.AllModels)
 	}
 	edit := modelEditFixture(&d, p)
@@ -415,7 +448,7 @@ func TestProviderModelChecks(t *testing.T) {
 	widgets.LoadDesign()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := p.checkModels(ctx, []string{"ok"}); !errors.Is(err, context.Canceled) {
+	if _, err := p.checkModelsOn(ctx, []string{"ok"}, ""); !errors.Is(err, context.Canceled) {
 		t.Fatal("cancelled a batch before sending", err)
 	}
 	d.testProviderModels(p, []string{"ok", "bad", "disabled"})
@@ -440,11 +473,16 @@ func TestProviderModelChecks(t *testing.T) {
 		t.Fatal("disabling the failed model affected other picks", got.picks)
 	}
 	before := requests.Load()
-	if _, err := p.checkModels(t.Context(), []string{"bad"}); !errors.Is(err, core.ErrChanged) || requests.Load() != before {
+	if _, err := p.checkModelsOn(t.Context(), []string{"bad"}, ""); !errors.Is(err, core.ErrChanged) || requests.Load() != before {
 		t.Fatal("a stale batch sent a test request", err)
 	}
 	p = read()
-	d.confirmModelBatch(p, []string{"ok"}, false)
+	results := d.modelResults(p, []modelCheck{{id: "ok", failed: true}}, nil)
+	other := d.modelPanel(ProviderInfo{ID: "other"})
+	clickModelControl(t, modelSheetTester(results), "停用失败模型 (1)")
+	if d.activeModels != other || len(other.tests) != 0 {
+		t.Fatal("late test results leaked into another provider")
+	}
 	live, err := provider.Find(p.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -610,10 +648,10 @@ func TestProviderModelWorkingOnly(t *testing.T) {
 	d := Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context(), ContentWidth: 820}}
 	panel := d.modelPanel(p)
 	panel.recordTests([]modelCheck{{id: "good", failed: true}, {id: "key", key: widgets.NamedValue{Value: "one"}, failed: true}})
-	results := modelSheetTester(d.modelCheckResults(p, []modelCheck{
+	results := modelSheetTester(d.modelResults(p, []modelCheck{
 		{id: "bad", failed: true}, {id: "good"}, {id: "skipped", skipped: true, failed: true},
 		{id: "queued", queued: true}, {id: "rule-1", failed: true}, {id: "account", failed: true}, {id: "off", failed: true},
-	}))
+	}, nil))
 	if panel.tests["good"].failed || panel.tests["key"].failed || panel.tests["skipped"].failed || !panel.tests["bad"].failed {
 		t.Fatal("unexpected per-model test results", panel.tests)
 	}

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
@@ -29,21 +30,29 @@ func reopenModels(e *modelEditor, p ProviderInfo) {
 }
 
 func TestAutosaveResumeFailedChanges(t *testing.T) {
-	for _, mode := range []string{"click", "twice", "enter", "between writes", "after sync failure"} {
+	for _, mode := range []string{"click", "twice", "enter", "click after input", "between writes", "after sync failure"} {
 		t.Run(mode, func(t *testing.T) {
 			read, _ := seedDraftList(t, []string{"a"}, nil, "a", "b", "c")
 			optIntoModelPicks(t)
 			e, h := queuedEditor(t, read())
 			id := e.info.ID
-			e.toggleModels([]string{"b"}, true)
+			if mode == "click after input" {
+				e.input = "b"
+				if err := e.addInput(); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				e.toggleModels([]string{"b"}, true)
+			}
 			add := func() { e.toggleModels([]string{"c"}, true) }
 			want := "c"
 			if mode == "enter" {
 				want, e.input = "custom", "custom"
 				add = func() {
-					if err := e.addInput(); err != nil {
-						t.Fatal(err)
-					}
+					tt := modelEditorTester(e)
+					clickModelControl(t, tt, "模型 ID")
+					tt.Key(0, ui.KeyEnter)
+					tt.Frame()
 				}
 				add()
 			}
@@ -65,7 +74,7 @@ func TestAutosaveResumeFailedChanges(t *testing.T) {
 				reopenModels(&e, read())
 			}
 			if mode == "twice" || mode == "between writes" {
-				clickModelControl(t, failedSelectionView(e), "重试")
+				clickModelControl(t, modelEditorTester(e), "重试")
 			}
 			h.drain()
 			if got := read(); !slices.Equal(got.picks, []string{"a", "b", want}) || e.HasUnsavedModels() || e.input != "" {
@@ -102,7 +111,7 @@ func TestAutosaveClientRetryDoesNotRewriteProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	reopenModels(&e, read())
-	clickModelControl(t, failedSelectionView(e), "重试")
+	clickModelControl(t, modelEditorTester(e), "重试")
 	writes := h.writes
 	h.drain()
 	if h.writes != writes || e.HasUnsavedModels() || !bytes.Equal(before, readSelectionFile(t, provider.Path())) {
@@ -133,7 +142,7 @@ func TestAutosaveFailedInputStaysWithOriginalTarget(t *testing.T) {
 	}
 	e.info = read()
 	e.providerModelPanel = e.modelPanel(e.info)
-	if e.input != "" || failedSelectionView(e).HasText("重试") {
+	if e.input != "" || modelEditorTester(e).HasText("重试") {
 		t.Error("offered the previous target's input to a replacement credential")
 	}
 	e.toggleModels([]string{"b"}, true)
@@ -160,7 +169,7 @@ func TestAutosaveClientRetryUsesLatestOptIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	reopenModels(&e, read())
-	clickModelControl(t, failedSelectionView(e), "重试")
+	clickModelControl(t, modelEditorTester(e), "重试")
 	h.drain()
 	got := settings.Load().PickedModels
 	if !slices.Equal(got["linked"], []string{"keep", "side"}) || !slices.Equal(got["new"], []string{"custom", e.info.ID + "/b"}) || got["all"] != nil || e.HasUnsavedModels() {

@@ -211,8 +211,19 @@ func TestProviderModelAccountResults(t *testing.T) {
 	if len(panel.tests) > 0 {
 		t.Fatal("a skipped re-test left a stale failure selected")
 	}
-	d := Manager{Runtime: &core.Runtime{Ctx: t.Context()}}
-	tt := modelSheetTester(d.modelCheckResults(ProviderInfo{login: "sample"}, checks))
+	h := &providerEditorHost{t: t}
+	d := Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}
+	p := ProviderInfo{ID: "sample", login: "sample", accounts: []provider.Login{
+		{User: users[0], On: true}, {User: users[1], On: true}, {User: "paused", On: true, Paused: true},
+	}}
+	d.testProviderModels(p, ids)
+	tt := modelSheetTester(h.sheet)
+	clickModelControl(t, tt, "测试账号")
+	clickModelControl(t, tt, "全部启用账号 (2)")
+	if !tt.HasText("2 × 2 = 4 组") || tt.HasText("测试密钥") || strings.Contains(strings.Join(tt.Texts(), " "), "private-") {
+		t.Fatal("wrong account scope or exposed account names", tt.Texts())
+	}
+	tt = modelSheetTester(d.modelResults(p, checks, nil))
 	if !tt.HasText("筛选测试账号") || tt.HasText("停用失败模型") {
 		t.Fatal("reported one account as a model-wide failure", tt.Texts())
 	}

@@ -137,33 +137,14 @@ func (d *Manager) newProviderModels(c *ui.Context, form *core.Sheet, v *provider
 				form.Issue = ""
 			}).Disabled(edit.busy)
 		}
-		if !panel.open {
-			if !v.listOff {
-				widgets.IconButton(c, "refresh", "拉取模型", false, edit.fetch).Disabled(edit.busy)
-			}
-			widgets.Button(c, "添加", false, func() { panel.open = true }).Disabled(edit.busy)
+		if !panel.open && !v.listOff {
+			widgets.IconButton(c, "refresh", "拉取模型", false, edit.fetch).Disabled(edit.busy)
 		}
 	})
 	if panel.open {
 		edit.view(c.Key("new-models"))
 	}
 	widgets.Rule(c)
-}
-
-func (d *providerModelDraft) addInput(input string) error {
-	p := d.view
-	ids := widgets.SplitList(input)
-	for i, value := range ids {
-		if id, ok := strings.CutPrefix(value, p.ID+"/"); ok && p.ID != "" {
-			known := func(s string) bool {
-				return slices.ContainsFunc(p.AllModels, func(m widgets.Item) bool { return m.ID == s })
-			}
-			if known(id) && !known(value) {
-				ids[i] = id
-			}
-		}
-	}
-	return d.add(ids)
 }
 
 // Remember the submitted text separately from the editable field. A retry
@@ -183,15 +164,14 @@ func (a *modelInput) complete(panel *providerModelPanel, search *string) {
 }
 
 func (e modelEditor) addInput() error {
-	next := e.selectionDraft()
-	if f := e.modelFailures[next.base.ID]; f != nil && next.revision != e.draft.revision && f.submitted != nil && f.submitted.text == e.input {
-		e.changeSelection(next, f.submitted)
-		return nil
+	next, submitted := e.selectionDraft()
+	if submitted == nil || submitted.text != e.input {
+		if err := next.addInput(e.input); err != nil {
+			return err
+		}
+		submitted = &modelInput{e.input, *e.search, e.list.filter}
 	}
-	if err := next.addInput(e.input); err != nil {
-		return err
-	}
-	e.changeSelection(next, &modelInput{e.input, *e.search, e.list.filter})
+	e.changeSelection(next, submitted)
 	return nil
 }
 

@@ -438,23 +438,30 @@ func (d *providerModelDraft) selected() {
 	d.rebuild()
 }
 
-func (d *providerModelDraft) add(ids []string) error {
+func (d *providerModelDraft) addInput(input string) error {
+	ids := widgets.SplitList(input)
 	if len(ids) == 0 {
 		return errors.New("请填写模型 ID")
 	}
 	next := d.currentSelection()
 	picks := slices.Clone(next.Picks)
 	seen := modelIDSet(picks)
+	var known map[string]bool
 	var typed []string
 	for _, id := range ids {
-		id = strings.TrimSpace(id)
-		if own, ok := strings.CutPrefix(id, d.view.ID+"/"); ok && d.view.ID != "" && !d.view.modelState.vendor[id] && (seen[own] || d.view.modelState.vendor[own]) {
-			id = own
+		// A vendor or manually added ID may itself contain the gateway prefix.
+		if own, ok := strings.CutPrefix(id, d.view.ID+"/"); ok && d.view.ID != "" {
+			if known == nil {
+				known = modelIDSet(modelIDs(d.view.AllModels))
+			}
+			if !known[id] && (known[own] || seen[own]) {
+				id = own
+			}
 		}
 		if d.view.accountAdded[id] {
 			continue
 		}
-		if id != "" && !seen[id] && !d.view.matched[id] {
+		if !seen[id] && !d.view.matched[id] {
 			picks = append(picks, id)
 			seen[id] = true
 			typed = append(typed, id)

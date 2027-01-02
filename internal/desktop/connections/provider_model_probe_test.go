@@ -100,7 +100,7 @@ func TestModelProbeRejectsMediaInChat(t *testing.T) {
 		t.Fatal("missing hint")
 	}
 	commitDraft(t, e.draft)
-	checks, err := read().checkModels(t.Context(), []string{id})
+	checks, err := read().checkModelsOn(t.Context(), []string{id}, "")
 	if err != nil || len(checks) != 1 || !checks[0].skipped || checks[0].failed {
 		t.Fatal("saved media model received chat test", checks, err)
 	}

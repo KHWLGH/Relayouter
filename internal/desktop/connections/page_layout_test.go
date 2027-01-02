@@ -166,6 +166,67 @@ func TestAgentModelReferenceSearch(t *testing.T) {
 	}
 }
 
+func TestProviderNewModelHeader(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
+	d := Manager{Host: &providerEditorHost{t: t}, Runtime: &core.Runtime{Ctx: t.Context()}}
+	v := newProviderEditor(&provider.Provider{})
+	v.adding, v.id = true, "draft-source"
+	form := &core.Sheet{Title: "添加供应商", Width: 346}
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(widgets.WindowTheme)
+		ui.Column(c).Fill().Children(func() { d.newProviderModels(c, form, v) })
+	}, 296, 280)
+	checkHeader := func() {
+		t.Helper()
+		title, ok := tt.Find("选择可用模型")
+		refresh, found := tt.Find("拉取模型")
+		if !ok || !found || refresh.W < 24 || title.X+title.W > refresh.X || refresh.X+refresh.W > 296 || tt.HasText("添加") || tt.HasText("模型 ID") {
+			t.Error("unexpected collapsed model controls", title, refresh, tt.Texts())
+		}
+		if cancel, ok := tt.Find("取消模型修改"); ok && (cancel.X < title.X+title.W || cancel.X+cancel.W > refresh.X) {
+			t.Error("cancel overlaps a header control", title, cancel, refresh)
+		}
+	}
+	checkHeader()
+	clickModelControl(t, tt, "选择可用模型")
+	clickModelControl(t, tt, "模型 ID")
+	tt.Type("manual")
+	tt.Frame()
+	clickModelControl(t, tt, "添加模型")
+	clickModelControl(t, tt, "选择可用模型")
+	checkHeader()
+	clickModelControl(t, tt, "选择可用模型")
+	if !tt.HasText("提供 manual") {
+		t.Fatal("collapsing the new provider lost a manually added model", tt.Texts())
+	}
+}
+
+func TestProviderSingleFilterReset(t *testing.T) {
+	_, tt := connectionPage(t, "03-Providers")
+	checkReset := func(clear string) {
+		t.Helper()
+		if !tt.HasText("没有匹配的模型") || tt.HasText("清除搜索和筛选") {
+			t.Error("a single filter should use only its own reset", clear, tt.Texts())
+		}
+		if field, ok := tt.Find("模型 ID"); !ok || field.H < 28 || field.Y+field.H > 303 {
+			t.Error("empty state pushed model input out of the panel", field)
+		}
+		clickModelControl(t, tt, clear)
+		if !tt.HasText("提供 one") || !tt.HasText("提供 two") {
+			t.Fatal("clearing the filter did not restore the model list", clear)
+		}
+	}
+	clickModelControl(t, tt, "可用模型")
+	clickModelControl(t, tt, "模型查找")
+	tt.Type("missing")
+	tt.Frame()
+	checkReset("清除模型搜索")
+	clickModelControl(t, tt, "分类")
+	clickModelControl(t, tt, "免费模型")
+	checkReset("清除筛选")
+}
+
 func TestProviderSearchTransitions(t *testing.T) {
 	d, tt := connectionPage(t, "03-Providers")
 	clickModelControl(t, tt, "搜索供应商")

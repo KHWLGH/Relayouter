@@ -75,7 +75,7 @@ func TestProviderDraftSettingsSurviveRefresh(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := again.add([]string{"typed"}); err != nil {
+	if err := again.addInput("typed"); err != nil {
 		t.Fatal(err)
 	}
 	typed := preferenceRows(again.view, settings.Ref(), "typed")

@@ -19,7 +19,7 @@ import (
 func stageProviderModels(t *testing.T, v *providerEditor, ids ...string) {
 	t.Helper()
 	v.modelPanel = &providerModelPanel{draft: newProviderModelDraft(ProviderInfo{ID: v.id})}
-	if err := v.modelPanel.draft.add(ids); err != nil {
+	if err := v.modelPanel.draft.addInput(strings.Join(ids, "\n")); err != nil {
 		t.Fatal(err)
 	}
 }

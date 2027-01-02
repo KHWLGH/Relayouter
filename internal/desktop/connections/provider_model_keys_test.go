@@ -55,7 +55,7 @@ func TestProviderModelKeyResults(t *testing.T) {
 	}
 	h := &providerEditorHost{t: t}
 	d := Manager{Host: h, Runtime: &core.Runtime{Ctx: t.Context()}}
-	tt := modelSheetTester(d.modelCheckResults(p, checks))
+	tt := modelSheetTester(d.modelResults(p, checks, nil))
 	if !tt.HasText("可用 0   失败 2   跳过 1   排队 1") || tt.HasText("停用失败模型") || tt.HasText("private-") {
 		t.Fatal("wrong key coverage or offered a global change")
 	}
@@ -69,7 +69,7 @@ func TestProviderModelKeyResults(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	single, err := probeModelGroup(ctx, probe, keys[1:], ids)
-	if err != nil || len(single) != 2 || single[0].key != keys[1] || !single[1].skipped || modelSheetTester(d.modelCheckResults(p, single)).HasText("停用失败模型") {
+	if err != nil || len(single) != 2 || single[0].key != keys[1] || !single[1].skipped || modelSheetTester(d.modelResults(p, single, nil)).HasText("停用失败模型") {
 		t.Fatal("single-key failure or timeout treated as model-wide")
 	}
 	probe.every[0].ID = "stale"

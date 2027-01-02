@@ -53,15 +53,13 @@ func (p ProviderInfo) modelBatch(shown []widgets.Item) modelBatch {
 	var batch modelBatch
 	picked := modelIDSet(p.picks)
 	for _, m := range shown {
+		fixed := p.fixedModel(m.ID)
 		if p.Allowed[m.ID] {
 			batch.test = append(batch.test, m.ID)
-		}
-		if p.fixedModel(m.ID) {
-			continue
-		}
-		if p.Allowed[m.ID] {
-			batch.disable = append(batch.disable, m.ID)
-		} else if !picked[m.ID] {
+			if !fixed {
+				batch.disable = append(batch.disable, m.ID)
+			}
+		} else if !fixed && !picked[m.ID] {
 			batch.enable = append(batch.enable, m.ID)
 		}
 	}
@@ -76,15 +74,11 @@ func modelReviewList(c *ui.Context, ids []string) {
 	}).FillWidth().PaddingRight(widgets.ScrollGutter).Height(float32(min(len(ids), 5) * 30))
 }
 
-func (d *Manager) confirmModelBatch(p ProviderInfo, targets []string, enable bool) {
+func (d *Manager) confirmDisableFailedModels(p ProviderInfo, targets []string) {
 	draft := newProviderModelDraft(p)
-	draft.toggle(targets, enable)
-	verb := "停用"
-	if enable {
-		verb = "启用"
-	}
+	draft.toggle(targets, false)
 	d.Host.PromptSheet(&core.Sheet{
-		Title: i18n.F("%s %d 个模型", i18n.T(verb), len(targets)), Submit: verb,
+		Title: i18n.F("%s %d 个模型", i18n.T("停用"), len(targets)), Submit: "停用",
 		Body: func(c *ui.Context) {
 			widgets.KeyValue(c, "供应商", p.Name)
 			if len(p.patterns) > 0 {

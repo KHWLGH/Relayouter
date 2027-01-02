@@ -50,11 +50,13 @@ func (d *Manager) testProviderModels(p ProviderInfo, ids []string) {
 }
 
 func (d *Manager) confirmModelTests(p ProviderInfo, ids []string, draft *draftModelChecks, batch bool) {
-	keys := p.modelTestKeys()
-	pickLabel := "测试密钥"
+	var keys []widgets.NamedValue
+	pickLabel, all, scope := "测试密钥", "全部启用密钥 (%d)", "模型 × 密钥"
 	if p.login != "" {
 		keys = p.modelTestAccounts(d.Options.RevealAccounts)
-		pickLabel = "测试账号"
+		pickLabel, all, scope = "测试账号", "全部启用账号 (%d)", "模型 × 账号"
+	} else {
+		keys = p.modelTestKeys()
 	}
 	var models []widgets.NamedValue
 	var full []string
@@ -79,10 +81,6 @@ func (d *Manager) confirmModelTests(p ProviderInfo, ids []string, draft *draftMo
 		title = fmt.Sprintf("测试 %d 个已选模型", len(ids))
 	}
 	choices := []widgets.NamedValue{{Name: "自动选择"}}
-	all, scope := "全部启用密钥 (%d)", "模型 × 密钥"
-	if p.login != "" {
-		all, scope = "全部启用账号 (%d)", "模型 × 账号"
-	}
 	choices = append(choices, widgets.NamedValue{Value: "*", Name: i18n.F(all, len(keys))})
 	choices = append(choices, keys...)
 	d.Host.PromptSheet(&core.Sheet{
@@ -128,18 +126,17 @@ func (d *Manager) confirmModelTests(p ProviderInfo, ids []string, draft *draftMo
 		SubmitLocal: func() {
 			selected, targets := pick, slices.Clone(ids)
 			d.Host.Prepare(fmt.Sprintf("正在测试 %d 个模型", len(targets)), func(ctx context.Context) (*core.Sheet, error) {
+				var checks []modelCheck
+				var err error
 				if draft != nil {
-					checks, err := draft.run(ctx, p, targets, selected)
-					if err != nil {
-						return nil, err
-					}
-					return d.modelResults(p, checks, draft), ctx.Err()
+					checks, err = draft.run(ctx, p, targets, selected)
+				} else {
+					checks, err = p.checkModelsOn(ctx, targets, selected)
 				}
-				checks, err := p.checkModelsOn(ctx, targets, selected)
 				if err != nil {
 					return nil, err
 				}
-				return d.modelCheckResults(p, checks), ctx.Err()
+				return d.modelResults(p, checks, draft), ctx.Err()
 			})
 		},
 	})
@@ -173,10 +170,6 @@ func checkedModel(r provider.Result) modelCheck {
 		check.summary += "，" + widgets.Seconds(r.Millis)
 	}
 	return check
-}
-
-func (p ProviderInfo) checkModels(ctx context.Context, ids []string) ([]modelCheck, error) {
-	return p.checkModelsOn(ctx, ids, "")
 }
 
 func (p ProviderInfo) checkModelsOn(ctx context.Context, ids []string, pick string) ([]modelCheck, error) {
@@ -230,7 +223,7 @@ func (p ProviderInfo) runModelChecks(ctx context.Context, live *provider.Provide
 		}
 	} else if pick != "" {
 		keys = p.modelTestKeys()
-		if live.Account != nil || len(keys) < 2 {
+		if len(keys) < 2 {
 			return nil, core.ErrChanged
 		}
 		if pick != "*" {
@@ -281,19 +274,17 @@ func (p ProviderInfo) runModelChecks(ctx context.Context, live *provider.Provide
 			}
 			continue
 		}
+		var batch []modelCheck
+		var err error
 		if len(users) > 0 {
-			batch, err := probeAccountModels(run, live, users, keys, group)
-			if err != nil {
-				return nil, err
-			}
-			checks = append(checks, batch...)
+			batch, err = probeAccountModels(run, live, users, keys, group)
 		} else {
-			batch, err := probeModelGroup(run, live, keys, group)
-			if err != nil {
-				return nil, err
-			}
-			checks = append(checks, batch...)
+			batch, err = probeModelGroup(run, live, keys, group)
 		}
+		if err != nil {
+			return nil, err
+		}
+		checks = append(checks, batch...)
 	}
 	return checks, ctx.Err()
 }
@@ -370,27 +361,21 @@ func probeModelGroup(ctx context.Context, tester modelTester, keys []widgets.Nam
 	return checks, nil
 }
 
-func (d *Manager) modelCheckResults(p ProviderInfo, checks []modelCheck) *core.Sheet {
-	return d.modelResults(p, checks, nil)
-}
-
 func (d *Manager) modelResults(p ProviderInfo, checks []modelCheck, draft *draftModelChecks) *core.Sheet {
-	title := "模型测试结果"
-	all, filter := "全部密钥", "筛选测试密钥"
+	title, all, filter := "模型 × 密钥测试结果", "全部密钥", "筛选测试密钥"
 	if p.login != "" {
-		all, filter = "全部账号", "筛选测试账号"
+		title, all, filter = "模型 × 账号测试结果", "全部账号", "筛选测试账号"
 	}
 	options := []widgets.NamedValue{{Name: all}}
 	seen := make(map[string]bool)
 	for _, r := range checks {
 		if r.key.Value != "" && !seen[r.key.Value] {
-			title = "模型 × 密钥测试结果"
-			if p.login != "" {
-				title = "模型 × 账号测试结果"
-			}
 			seen[r.key.Value] = true
 			options = append(options, r.key)
 		}
+	}
+	if len(options) == 1 {
+		title = "模型测试结果"
 	}
 	var filtered, failed []modelCheck
 	var removable []string
@@ -436,24 +421,24 @@ func (d *Manager) modelResults(p ProviderInfo, checks []modelCheck, draft *draft
 	return &core.Sheet{Title: title, Transient: draft != nil, Back: draft != nil, FullBody: func(c *ui.Context) {
 		// The results are prepared in a worker. Record them on the UI
 		// thread, once, only against the same provider snapshot.
-		panel := d.activeModels
-		if panel != nil && panel.draft.base.ID != p.ID {
-			panel = nil
-		}
-		if !reported && draft != nil {
-			if draft.panel.draft == draft.original && draft.original.revision == draft.snapshot.revision {
-				draft.panel.recordTests(checks)
-			}
-			reported = true
-		}
 		if !reported {
-			if panel == nil && p.modelState != nil && len(options) == 1 && d.Providers.Data != nil && d.Providers.Data.Sources[p.ID].modelState == p.modelState {
-				panel = d.modelPanel(p)
-			}
-			if panel != nil && panel.draft.base.modelState == p.modelState {
-				panel.recordTests(checks)
-			}
 			reported = true
+			if draft != nil {
+				if draft.panel.draft == draft.original && draft.original.revision == draft.snapshot.revision {
+					draft.panel.recordTests(checks)
+				}
+			} else {
+				panel := d.activeModels
+				if panel != nil && panel.draft.base.ID != p.ID {
+					panel = nil
+				}
+				if panel == nil && p.modelState != nil && len(options) == 1 && d.Providers.Data != nil && d.Providers.Data.Sources[p.ID].modelState == p.modelState {
+					panel = d.modelPanel(p)
+				}
+				if panel != nil && panel.draft.base.modelState == p.modelState {
+					panel.recordTests(checks)
+				}
+			}
 		}
 		if len(options) > 2 {
 			widgets.SelectValue(c, filter, selected, options, selectKey).FillWidth().MarginTop(10)
@@ -486,7 +471,7 @@ func (d *Manager) modelResults(p ProviderInfo, checks []modelCheck, draft *draft
 		widgets.Row(c, 58).Gap(8).Justify(ui.End).Children(func() {
 			if draft == nil && len(removable) > 0 {
 				widgets.Button(c, fmt.Sprintf("停用失败模型 (%d)", len(removable)), false, func() {
-					d.confirmModelBatch(p, removable, false)
+					d.confirmDisableFailedModels(p, removable)
 				})
 			}
 			widgets.Button(c, "完成", true, func() {

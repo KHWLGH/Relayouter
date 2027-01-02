@@ -31,7 +31,7 @@ func (l *modelList) categories(menu *ui.Menu) {
 
 func (e modelEditor) view(c *ui.Context) {
 	p := e.draft.view
-	if failed, ok := e.modelFailures[p.ID]; ok && e.creating == nil && e.writing == nil {
+	if failed := e.selectionFailure(); failed != nil {
 		e.showModelFailure(c, failed)
 	}
 	if e.chips.revision != e.draft.revision || e.chips.draft != e.draft {
@@ -106,6 +106,7 @@ func (e modelEditor) view(c *ui.Context) {
 	e.renderChips(c, shown)
 	widgets.Rule(c)
 	widgets.Row(c, 36).Gap(5).Children(func() {
+		busy := e.selectionBusy()
 		add := func() {
 			if !e.selectionBusy() && strings.TrimSpace(e.input) != "" {
 				if err := e.addInput(); err != nil {
@@ -114,10 +115,10 @@ func (e modelEditor) view(c *ui.Context) {
 			}
 		}
 		widgets.Flex(ui.Row(c)).Height(30).Children(func() {
-			field := providerInput(c, "模型 ID", "添加模型 ID…", &e.input).FillWidth().Height(30).Disabled(e.selectionBusy()).OnSubmit(add)
+			field := providerInput(c, "模型 ID", "添加模型 ID…", &e.input).FillWidth().Height(30).Disabled(busy).OnSubmit(add)
 			if strings.TrimSpace(e.input) != "" {
 				field.PaddingRight(32)
-				widgets.Quick(c, "plus", "添加模型", add).Absolute().Top(1).Right(1).Disabled(e.selectionBusy())
+				widgets.Quick(c, "plus", "添加模型", add).Absolute().Top(1).Right(1).Disabled(busy)
 			}
 		})
 		if len(p.Models)+len(p.preferences) > 0 {

@@ -206,7 +206,7 @@ func TestProviderEditorModelManagement(t *testing.T) {
 		t.Fatal(err)
 	}
 	stale := newProviderModelDraft(info)
-	if err := stale.add([]string{"extra"}); err != nil {
+	if err := stale.addInput("extra"); err != nil {
 		t.Fatal(err)
 	}
 	if err := stale.save(t.Context()); !errors.Is(err, core.ErrChanged) {
@@ -237,7 +237,11 @@ func TestProviderEditorModelManagement(t *testing.T) {
 		t.Fatal("removed model was re-enabled")
 	}
 	info = read()
-	model := info.filterModels("large", true)[0]
+	found := info.modelsIn("large", "")
+	if len(found) != 1 || found[0].ID != "large" || !info.Allowed["large"] {
+		t.Fatal("could not find the selected large model", found)
+	}
+	model := found[0]
 	widgets.LoadDesign()
 	mountedModelEditor(&d, info).editDraftLimit(model.ID, false)
 	changeModelField(t, modelSheetTester(h.sheet), "上下文窗口 "+model.ID, "128k")
@@ -279,8 +283,8 @@ func TestProviderEditorModelManagement(t *testing.T) {
 		t.Fatal("the chosen model protocol was not saved")
 	}
 	info = read()
-	aliases := info.filterModels("展示名称", true)
-	if len(aliases) != 1 || aliases[0].ID != "large" {
+	aliases := info.modelsIn("展示名称", "")
+	if len(aliases) != 1 || aliases[0].ID != "large" || !info.Allowed["large"] {
 		t.Fatal("could not find the selected model by its alias")
 	}
 	row := ui.NewTester(func(c *ui.Context) {

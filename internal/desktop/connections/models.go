@@ -264,13 +264,6 @@ func modelIDs(models []widgets.Item) []string {
 	return ids
 }
 
-func (p ProviderInfo) filterModels(query string, selected bool) []widgets.Item {
-	if selected {
-		p.AllModels = p.Models
-	}
-	return p.modelsIn(query, "")
-}
-
 // These categories describe the catalog. A filter never changes the
 // provider's saved selection, automatic rules or client visibility.
 var modelFilters = []widgets.NamedValue{

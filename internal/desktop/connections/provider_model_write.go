@@ -26,27 +26,32 @@ func (e modelEditor) selectionBusy() bool {
 	return e.conflict || (e.busy || e.Runtime != nil && e.Saving) && len(e.modelQueue) == 0
 }
 
-// Keep displaying the verified selection after a failure. The next edit
-// resumes the submitted changes only when their source is still current.
-func (e modelEditor) selectionDraft() *providerModelDraft {
-	if e.creating == nil && e.writing == nil {
-		if f, ok := e.modelFailures[e.draft.base.ID]; ok && f.matches(e.draft.base) && len(f.client) == 0 {
-			next := f.draft.clone()
-			next.base = e.draft.base
-			return next
-		}
+func (e modelEditor) selectionFailure() *modelFailure {
+	if e.creating != nil || e.writing != nil {
+		return nil
 	}
-	return e.draft.clone()
+	return e.modelFailures[e.draft.base.ID]
+}
+
+// modelPanel checks the failure against each new catalog snapshot.
+// A client-only failure already has a verified provider selection.
+func (e modelEditor) selectionDraft() (*providerModelDraft, *modelInput) {
+	if f := e.selectionFailure(); f != nil && !e.conflict && len(f.client) == 0 {
+		next := f.draft.clone()
+		next.base = e.draft.base
+		return next, f.submitted
+	}
+	return e.draft.clone(), nil
 }
 
 func (e modelEditor) toggleModels(ids []string, on bool) {
 	if e.selectionBusy() {
 		return
 	}
-	next := e.selectionDraft()
+	next, submitted := e.selectionDraft()
 	next.toggle(ids, on)
 	if next.revision != e.draft.revision {
-		e.changeSelection(next, nil)
+		e.changeSelection(next, submitted)
 	}
 }
 
@@ -100,9 +105,9 @@ func (e modelEditor) removeModel(id string) {
 	if e.selectionBusy() {
 		return
 	}
-	next := e.selectionDraft()
+	next, submitted := e.selectionDraft()
 	next.remove(id)
-	e.changeSelection(next, nil)
+	e.changeSelection(next, submitted)
 }
 
 // Only an explicit edit may replace an imported automatic policy.
@@ -161,8 +166,7 @@ func (e modelEditor) changeSelection(next *providerModelDraft, added *modelInput
 		}
 		s.Apply = func(ctx context.Context) (string, error) { return "", next.save(ctx) }
 		s.Success = func(string) {
-			delete(e.modelFailures, next.base.ID)
-			e.filteredCatalog = nil
+			e.clearModelFailure(next.base.ID)
 			added.complete(e.providerModelPanel, e.search)
 			e.Tell("已更新可用模型")
 		}
@@ -201,11 +205,8 @@ func (e modelEditor) queueSelection(next *providerModelDraft, added *modelInput,
 		return
 	}
 	origin := next.base
-	if f, ok := e.modelFailures[next.base.ID]; ok && f.matches(next.base) {
+	if f := e.selectionFailure(); f != nil && !e.conflict {
 		origin = f.origin
-		if added == nil {
-			e.submitted = f.submitted
-		}
 	}
 	e.writing = &modelWrite{origin: origin, ready: ready, client: client}
 	e.modelQueue = append(e.modelQueue, e.providerModelPanel)
@@ -346,8 +347,7 @@ func (d *Manager) savedSelection(sent *providerModelDraft, saved ProviderInfo, c
 	if len(client) > 0 {
 		d.failedSelection(panel, client, syncErr)
 	} else {
-		delete(d.modelFailures, id)
-		d.filteredCatalog = nil
+		d.clearModelFailure(id)
 	}
 	if d.Providers.Busy || d.Providers.Data != nil && d.Providers.Data.Sources[id].modelState != saved.modelState {
 		d.Host.FetchSection(true)
@@ -386,6 +386,11 @@ func (f *modelFailure) matches(info ProviderInfo) bool {
 
 // HasUnsavedModels includes unsuccessful client updates, even on other providers.
 func (d *Manager) HasUnsavedModels() bool { return len(d.modelFailures) != 0 }
+
+func (d *Manager) clearModelFailure(id string) {
+	delete(d.modelFailures, id)
+	d.filteredCatalog = nil
+}
 
 // DiscardUnsavedModels is only called after confirming exit without saving.
 func (d *Manager) DiscardUnsavedModels() {
@@ -446,14 +451,14 @@ func (e modelEditor) showModelFailure(c *ui.Context, f *modelFailure) {
 		widgets.RawTip(c, widgets.Flex(widgets.RawLabel(c, message, 12, widgets.Ink)).TruncateMiddle(), strings.Join(ids, "  ")+"\n"+f.reason)
 		if !e.conflict {
 			widgets.Quick(c, "refresh", "重试", func() {
-				e.queueSelection(e.selectionDraft(), f.submitted, f.client)
+				next, submitted := e.selectionDraft()
+				e.queueSelection(next, submitted, f.client)
 			}).Disabled(e.busy)
 		} else {
 			// An incompatible target must never inherit old clicks.
 			widgets.Button(c, "放弃修改", false, func() {
-				delete(e.modelFailures, base.ID)
+				e.clearModelFailure(base.ID)
 				e.conflict = false
-				e.filteredCatalog = nil
 			}).Disabled(e.busy)
 		}
 	})
