@@ -2,7 +2,7 @@
 
 # Relayouter and Magpie
 
-Relayouter 0.2.0 runs independently with the gateway from [Magpie v0.1.8124](https://github.com/yetone/magpie/releases/tag/v0.1.8124). This comparison covers the features and defaults of those two versions on Windows.
+Relayouter 0.3.0 runs independently with the gateway from [Magpie v0.1.8124](https://github.com/yetone/magpie/releases/tag/v0.1.8124). This comparison covers the features and defaults of those two versions on Windows.
 
 ## Settings and data
 

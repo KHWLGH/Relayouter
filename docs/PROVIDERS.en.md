@@ -35,7 +35,7 @@ Start your inference server and open **添加供应商 → 本地服务** (Local
 
 If you changed the port, update **服务器地址**. Enter the scheme, host, and port. The preset supplies the paths. Leave the key blank if the server accepts unauthenticated requests.
 
-Under **可用模型**, click **拉取模型** (Fetch models), review the list, and select **应用到草稿** (Apply to draft). Keep the tag after the colon in Ollama model names.
+Under **可用模型**, click **拉取模型** (Fetch models) and select models from the list, or enter IDs manually. Keep the tag after the colon in Ollama model names.
 
 These addresses let Relayouter reach your local server. To use other gateway models in an app that only speaks Ollama, give the app [Relayouter’s address](GATEWAY.en.md#app-settings).
 
@@ -63,21 +63,25 @@ Press `Ctrl+K` in the main window and search for **代理管理** to configure a
 
 Select a service in **供应商列表** and open **可用模型** (Available models). This controls which models the provider offers to the gateway. To change a client’s main model, use **Agents → 快捷切换** or the [tray](ROUTING.en.md#switch-models-from-the-tray).
 
-1. Click **拉取模型**, review new and temporarily delisted models, and choose **应用到草稿**. Subscriptions, plugins, and similar sources ask for confirmation before refreshing the local cache directly.
+1. Click **拉取模型**. Results usually go straight into your draft. If previously listed models are missing or some keys could not be read, review **模型列表变更** (Model list changes) and click **应用到草稿** (Apply to draft). Subscriptions, plugins, and sources used only for routing decisions refresh the local cache directly when there are no pending edits.
 2. Press `Ctrl+F` to search by name or ID. A dashed outline indicates a default model. Click one to switch to **仅所选** (Selected only). Check marks indicate your picks. Select all models from a vendor, or enter one or more IDs at the bottom and press `Enter` or click **保存** directly.
-3. Check the count and click **保存**. Your draft survives switching providers or pages. Click **取消** to discard it. Some providers fetch the list again when you save. If the result differs from the preview, fetch the list again and review your picks. Models you unchecked stay unchecked across refreshes.
+3. Check the count and click **保存**. Relayouter saves the list you just fetched. Models you unchecked stay unchecked across refreshes. Your draft survives switching providers or pages. Click **取消** to discard it.
 
 If another window has edited per-model settings, review the affected models under **批量 → 核对外部修改**. Click **应用到草稿** to use the saved values for conflicting settings while keeping the rest of your edits and the list preview. Review the result before saving.
 
 ![Two of four OpenAI models selected, with an unsaved indicator on the left and Cancel and Save at bottom right](screenshots/models.png)
 
-When you reopen a long custom list, your picks and newly discovered models appear first. Click **显示其余模型** to reveal the rest, or search the full list directly. Click a vendor heading to collapse or expand its models. In wide windows, **展开模型列表** hides the key or account pane until you click **恢复双栏**.
+On first use, **新发现** (Newly discovered) highlights models the source added in the last seven days. Later it highlights additions since the last list you reviewed. Selecting a model or saving the list clears the corresponding markers. Your picks and newly discovered models stay visible even when a long custom list is collapsed. Click **显示其余模型** to reveal the rest, or search the full list directly. Click a vendor heading to collapse or expand its models. In wide windows, **展开模型列表** hides the key or account pane until you click **恢复双栏**.
 
-When editing an existing provider, **预览模型列表** queries the address and headers currently in the form using enabled keys. If the address has changed, verify the destination before allowing the request. This preview leaves your connection, cache, and picks intact. To clear the cached list, choose **批量 → 忘记已拉取列表** under **可用模型**. Your picks, rules, and per-model settings are preserved.
+When editing an existing provider, click **预览模型列表** to query the URL and headers in the form using enabled keys. If the address or proxy has changed, verify the destination before allowing the request. Some authentication methods require you to save the connection before fetching models under **可用模型**.
+
+When available, **保存连接后带回模型草稿** (Keep the preview as a draft after saving the connection) is checked by default. After saving the connection, review the draft under **可用模型** and click **保存** to apply your picks. To preview only, clear the checkbox or close the preview.
+
+To clear the cached list, choose **批量 → 忘记已拉取列表** under **可用模型**. Your picks, rules, and per-model settings are preserved.
 
 **供应商列表** uses the provider’s default selection. **每系最新** selects the newest model in each family. **仅免费** selects free models, and **仅看用量** stops serving models. If this would turn off every active model, Relayouter asks for confirmation when you save. Return to **仅所选** to restore saved IDs and rules. Entering a new ID while using a default selection keeps the models currently offered. To retrieve an earlier custom selection, choose **批量 → 切换到上次自选**. Edit IDs and patterns such as `gpt-*` separately under **匹配规则**. Relayouter keeps a recovery record for temporarily delisted picks.
 
-Open **模型设置** (Model settings) to edit selected models together, or right-click one model to edit its alias, image input permissions, and request protocol where available. Click **应用到草稿** to include these edits when you save your model selection. Before saving, use **撤销模型设置** on the right to revert a single row. If a model disappears after a refresh, you can undo that row’s edits and keep the rest of the draft.
+Right-click a model to toggle **图片输入** (Image input) or choose a request protocol under **模型 API 协议** when available. Both changes go straight into the draft. Open **模型设置** (Model settings) to edit aliases or update several selected models, then click **应用到草稿** to save these edits with your picks. Before saving, use **撤销模型设置** on the right to revert a single row. If a model disappears after a refresh, you can undo that row’s edits and keep the rest of the draft.
 
 Click **•••** on a row to edit reasoning levels, context and output limits, prices, proxy settings, and request options. Use **协议与能力 → 模型关联** to link an equivalent model or choose an upstream provider for an OpenRouter model. **模型参数 → 重置单模型设置** clears the row’s overrides while keeping the ID mapping, task, and selection. Apply your changes to the draft, then save in **可用模型**.
 

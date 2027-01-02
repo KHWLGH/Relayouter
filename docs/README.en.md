@@ -1,6 +1,6 @@
 [Relayouter on GitHub](../README.en.md) · [简体中文](README.md) · [Changelog](../CHANGELOG.md)
 
-# Relayouter 0.2.0 user guide
+# Relayouter 0.3.0 user guide
 
 [Quick start](USAGE.en.md) · [Migrate from Magpie](MIGRATION.en.md) · [Track direct requests](ACTIVITY.en.md#track-direct-requests) · [Continue in another client](ACTIVITY.en.md#continue-in-another-client)
 

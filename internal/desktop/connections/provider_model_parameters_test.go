@@ -128,6 +128,15 @@ func TestProviderModelParametersMenu(t *testing.T) {
 		})
 	}, 560, 420)
 	clickModelControl(t, tt, "模型操作 custom")
+	// At minimum height the menu scrolls above the chip. Keep the test at
+	// that height and reach the lower actions through the visible menu.
+	if r, _ := tt.Find("模型参数"); r.H == 0 {
+		anchor, ok := tt.Find("模型设置")
+		if !ok || anchor.H == 0 {
+			t.Fatal("model menu not visible")
+		}
+		tt.Scroll(anchor.X+anchor.W/2, anchor.Y+anchor.H/2, 0, 5*anchor.H)
+	}
 	clickModelControl(t, tt, "模型参数")
 	clickModelControl(t, tt, "系统提示词")
 	if h.sheet == nil || h.sheet.SubmitLocal == nil || h.sheet.Title != "系统提示词" {

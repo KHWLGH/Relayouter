@@ -21,7 +21,9 @@ Exact names and IDs appear first. Typing `gpt63` also finds IDs containing `gpt-
 
 ![OpenCode lists gateway and direct connections for DeepSeek Flash, each with a star for favorites](screenshots/tray-models.png)
 
-The source below each model name distinguishes identical names. The checked DeepSeek Flash entry uses the gateway. The **直连** (Direct) entry connects to the provider directly. Click the star to save a favorite. Use the left rail to browse favorites, recent models, direct connections, providers, or routing groups. **最近使用** keeps up to 20 models you successfully switched to.
+The source below each model name distinguishes identical names. The checked DeepSeek Flash entry uses the gateway. The **直连** (Direct) entry connects to the provider directly. When available, each row shows tags, the context window, rate changes, and load. Hover over a model for details.
+
+Click the star to save a favorite. Use the left rail to browse favorites, recent models, direct connections, providers, or routing groups. With the search box empty, **全部模型** (All models) puts the current model first. Select a provider to see its models in the order you set for the client. **最近使用** keeps up to 20 models you successfully switched to.
 
 Gateway options using the client’s signed-in account may appear under **同一账号的网关模型**. Expand the row or search directly. If a search has no results, follow the hints to check the provider, gateway, or client model list. You can confirm a switch to restore a group hidden from this client. If a group is off or has no available members, resolve that under **路由组** first.
 
@@ -37,7 +39,7 @@ The panel shows your selection immediately. Relayouter rechecks the client confi
 
 In **Agents**, select a client and open **模型列表**. Group entries by provider or model vendor and check the models and groups to display. In narrow windows, use **…** to change the grouping. The checkbox next to a group controls its members. In **已显示** (Visible), unchecked rows stay in view temporarily so you can undo the change.
 
-During a search, **全部隐藏** (Hide all) and **全部显示** (Show all) affect only matches. Click again within five seconds to confirm. Check a model marked **未列出** (Unlisted) to include it in this client’s list. Models in use are protected. Clear the search and switch to **排序** to drag visible models into order, or focus a row and press `Alt+↑` or `Alt+↓`.
+During a search, **全部隐藏** (Hide all) and **全部显示** (Show all) affect only matches. Click again within five seconds to confirm. Check a model marked **未列出** (Unlisted) to include it in this client’s list. Models in use are protected. Clear the search and switch to **排序** to drag visible models into order, or focus a row and press `Alt+↑` or `Alt+↓`. Click **移到列表首位** to move a model straight to the top.
 
 Changes save automatically and update the tray picker and the client’s `/v1/models` response. Configuration directories and WSL instances of the same client share this list. Switching selection modes preserves choices for temporarily offline models. If another window changed the list, refresh and try again.
 

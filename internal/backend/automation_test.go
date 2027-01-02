@@ -60,6 +60,8 @@ func TestBackgroundUI(t *testing.T) {
 	s.OpenInTray = false
 	s.AgentOrder = []string{"codex"}
 	s.RedactModelOff = true
+	// One step right from the default on the tray's effort slider.
+	s.ModelEffortOverrides = map[string][]string{"localtest/other": {"high"}}
 	if err := settings.Save(s); err != nil {
 		t.Fatal(err)
 	}
@@ -96,28 +98,28 @@ func TestBackgroundUI(t *testing.T) {
 	ui.checkLanguage(previews)
 	ui.checkPluginPage(previews)
 	ui.checkWorkspaceNavigation(previews)
-	ui.search("localtest/demo", "demo")
-	ui.press(ui.find("设为主模型 localtest/demo"))
-	// A single available Agent saves immediately. Otherwise the same
-	// action opens a destination picker inside the current window.
-	chosen := false
+	ui.search("codex", "Codex")
+	ui.press(ui.find("快捷切换"))
+	// Wide layouts show the primary picker inline. In a narrow window
+	// the same picker opens from the primary model field.
+	if search := ui.element("查找 Agent 模型"); search != "" {
+		ui.call("act", map[string]any{"id": search, "action": "focus"}, nil)
+		ui.input("text", "localtest/demo")
+		ui.find("清除 Agent 模型搜索")
+		ui.input("key", "Enter")
+	} else {
+		ui.press(ui.find("主模型"))
+		ui.press(ui.find("选择主模型 localtest/demo"))
+	}
 	config := filepath.Join(root, "config.toml")
 	waitUntil(t, "hidden model assignment did not reach isolated Codex", func() bool {
-		if !chosen {
-			if id := ui.element("选择设为主模型 localtest/demo codex"); id != "" {
-				ui.press(id)
-				chosen = true
-			}
-		}
 		model, _ := edit.GetTOMLTop(config, "model")
 		return model == "localtest/demo"
 	})
-	// Saving the file precedes the refresh of the Agent and provider lists.
-	// The other model becomes selectable again once both reads finish.
-	ui.press(ui.find("清除模型搜索"))
-	ui.find("设为主模型 localtest/other")
-	ui.search("codex", "Codex")
 	ui.find("断开接入")
+	if clear := ui.element("清除 Agent 模型搜索"); clear != "" {
+		ui.press(clear)
+	}
 	ui.hiddenWindows(1)
 	ui.snapshot(previews, "background-codex.png")
 	checkCodexRoute(t, config, addr, "guardian", "codex-auto-review", "demo")
@@ -137,20 +139,22 @@ func TestBackgroundUI(t *testing.T) {
 	ui.input("text", "codex")
 	ui.find("切换模型 codex")
 	ui.input("key", "Enter")
-	ui.find("使用 localtest/demo")
-	ui.find("使用 localtest/other")
+	// All models pins the current pick. The provider tab follows Codex's order.
+	ui.press(ui.find("Local"))
+	ui.find("选择主模型 localtest/demo")
+	ui.find("选择主模型 localtest/other")
 	var options []string
 	for _, node := range ui.nodes() {
-		if node.Role == "button" && strings.HasPrefix(node.Label, "使用 localtest/") {
+		if node.Role == "button" && strings.HasPrefix(node.Label, "选择主模型 localtest/") {
 			options = append(options, node.Label)
 		}
 	}
-	if !slices.Equal(options, []string{"使用 localtest/other", "使用 localtest/demo"}) {
+	if !slices.Equal(options, []string{"选择主模型 localtest/other", "选择主模型 localtest/demo"}) {
 		t.Fatalf("tray lost Codex model order: %v", options)
 	}
 	ui.snapshot(previews, "background-tray.png")
 	ui.input("text", "localtest/other")
-	ui.find("使用 localtest/other")
+	ui.find("选择主模型 localtest/other")
 	ui.input("key", "Enter")
 	ui.find("返回快速面板")
 	waitUntil(t, "tray did not update isolated Codex", func() bool {
@@ -165,7 +169,7 @@ func TestBackgroundUI(t *testing.T) {
 	checkCodexRoute(t, config, addr, "", "localtest/demo", "demo")
 	ui.checkTrayEffort(config)
 	ui.hiddenWindows(2)
-	t.Log("hidden and unfocused: Codex switched to localtest/demo in Providers and localtest/other in the tray")
+	t.Log("hidden and unfocused: Codex switched to localtest/demo in Agents and localtest/other in the tray")
 	ui.window = main
 	// Settle the main window after closing the palette.
 	ui.find("断开接入")
@@ -680,22 +684,20 @@ func (ui *automation) checkTrayEffort(config string) {
 	t := ui.t
 	t.Helper()
 	ui.press(ui.find("推理强度 codex"))
-	ui.press(ui.find("使用 high"))
-	ui.find("返回快速面板")
+	ui.find("调整推理强度")
+	ui.input("key", "Right")
 	waitUntil(t, "effort not applied from the hidden tray", func() bool {
 		v, _ := edit.GetTOMLTop(config, "model_reasoning_effort")
-		return v == "high"
+		return ui.element("调整推理强度") != "" && v == "high"
 	})
-	ui.press(ui.find("推理强度 codex"))
-	ui.find("使用 high")
-	ui.input("text", "默认")
-	ui.input("key", "Enter")
-	ui.find("返回快速面板")
+	ui.input("key", "Home")
 	waitUntil(t, "effort reset lost the model or kept the override", func() bool {
 		v, _ := edit.GetTOMLTop(config, "model_reasoning_effort")
 		model, _ := edit.GetTOMLTop(config, "model")
-		return v == "" && model == "localtest/other"
+		return ui.element("调整推理强度") != "" && v == "" && model == "localtest/other"
 	})
+	ui.input("key", "Escape")
+	ui.find("返回快速面板")
 }
 
 func listedModels(t *testing.T, addr, token, userAgent string) []string {
@@ -740,23 +742,23 @@ func (ui *automation) checkAgentList(config, addr, previews string) {
 	if !listed("localtest/demo", "localtest/other") {
 		t.Fatal("gateway did not initially list both Codex models")
 	}
-	for _, show := range []bool{false, true} {
-		ui.press(ui.find("模型列表"))
-		ui.press(ui.find("切换列表模型 localtest/other"))
-		want := []string{"localtest/demo"}
-		if show {
-			ui.press(ui.find("模型移到首位 localtest/other"))
-			want = []string{"localtest/other", "localtest/demo"}
-		} else {
-			ui.snapshot(previews, "background-model-list.png")
-		}
-		ui.press(ui.find("保存"))
-		waitUntil(t, "the gateway model list did not follow the Agent selection and order", func() bool { return listed(want...) })
-		ui.find("模型列表")
-		if !show {
-			checkCodexRoute(t, config, addr, "", "localtest/other", "other")
-		}
+	// Each change in the Agent's model list is saved immediately. Verify
+	// that the live gateway followed each one before making the next.
+	ui.press(ui.find("模型列表"))
+	ui.press(ui.find("切换列表模型 localtest/other"))
+	waitUntil(t, "hidden model still listed", func() bool { return listed("localtest/demo") })
+	ui.snapshot(previews, "background-model-list.png")
+	checkCodexRoute(t, config, addr, "", "localtest/other", "other")
+	ui.press(ui.find("切换列表模型 localtest/other"))
+	waitUntil(t, "model did not return to the list", func() bool { return listed("localtest/demo", "localtest/other") })
+	if order := ui.element("列表视图 排序"); order != "" {
+		ui.press(order)
+	} else {
+		ui.press(ui.find("列表视图"))
+		ui.press(ui.find("选择列表视图 order"))
 	}
+	ui.press(ui.find("模型移到首位 localtest/other"))
+	waitUntil(t, "gateway did not follow the Agent model order", func() bool { return listed("localtest/other", "localtest/demo") })
 	ui.hiddenWindows(1)
 }
 
@@ -905,7 +907,7 @@ func (ui *automation) element(label string) string {
 			continue
 		}
 		switch node.Role {
-		case "button", "menuButton", "menuItem", "textField", "switch", "checkBox":
+		case "button", "menuButton", "menuItem", "textField", "switch", "checkBox", "slider":
 			return node.ID
 		}
 	}

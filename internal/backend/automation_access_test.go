@@ -176,16 +176,20 @@ func (ui *automation) checkFallbacks(previews string, relay *testRelay) {
 		})
 		ui.find("备用模型")
 	}
+	add := func(model string) {
+		t.Helper()
+		ui.press(ui.find("添加备用模型"))
+		ui.press(ui.find("选择添加备用模型 " + model))
+		ui.press(ui.find("添加"))
+	}
 	const first, last = "limited/retry", "spare/standby"
 	ui.press(ui.find("备用模型"))
-	ui.press(ui.find("添加备用模型"))
-	ui.press(ui.find("选择添加备用模型 " + last))
+	add(last)
 	save(last)
 	relay.checkRoute(t, "claude", gateway.TokenFor("claude"), "localtest/demo", "standby", "backup", 1)
 	relay.ask(t, "codex", gateway.TokenFor("codex"), "demo", "work")
 	ui.press(ui.find("备用模型"))
-	ui.press(ui.find("添加备用模型"))
-	ui.press(ui.find("选择添加备用模型 " + first))
+	add(first)
 	ui.press(ui.find("备用模型移到首位 " + first))
 	ui.snapshot(previews, "background-fallbacks.png")
 	save(first, last)
@@ -202,8 +206,7 @@ func (ui *automation) checkFallbacks(previews string, relay *testRelay) {
 		ui.search("全局备用模型", "全局备用模型")
 		var want []string
 		if enable {
-			ui.press(ui.find("添加备用模型"))
-			ui.press(ui.find("选择添加备用模型 " + last))
+			add(last)
 			want = []string{last}
 		} else {
 			ui.press(ui.find("移除备用模型 " + last))

@@ -6,7 +6,7 @@
 A native desktop app for managing AI models, accounts, and usage, built on [Magpie](https://github.com/yetone/magpie).
 
   <p>
-    <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/Version-0.2.0-2563EB?style=flat-square&amp;labelColor=1E293B" alt="Version 0.2.0" /></a>
+    <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/Version-0.3.0-2563EB?style=flat-square&amp;labelColor=1E293B" alt="Version 0.3.0" /></a>
     <a href="https://github.com/KHWLGH/Relayouter/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/KHWLGH/Relayouter/ci.yml?style=flat-square&amp;labelColor=1E293B&amp;branch=main&amp;label=CI&amp;logo=githubactions&amp;logoColor=white" alt="x64 and ARM64 builds and tests" /></a>
     <a href="https://github.com/KHWLGH/Relayouter/issues"><img src="https://img.shields.io/github/issues/KHWLGH/Relayouter?style=flat-square&amp;labelColor=1E293B&amp;label=Issues&amp;color=0F766E" alt="Open GitHub issues" /></a>
     <a href="https://github.com/KHWLGH/Relayouter/releases"><img src="https://img.shields.io/github/downloads/KHWLGH/Relayouter/total?style=flat-square&amp;labelColor=1E293B&amp;label=Downloads&amp;color=059669&amp;logo=github&amp;logoColor=white" alt="Total GitHub release asset downloads" /></a>
@@ -49,7 +49,7 @@ Relayouter’s built-in gateway lets Claude Code, OpenCode, Codex, Gemini CLI, A
 
 ## How Relayouter uses Magpie
 
-Relayouter 0.2.0 includes the gateway from Magpie v0.1.8124. It runs without a separate Magpie installation and can [import a copy](docs/MIGRATION.en.md) of your settings and usage history. Release builds omit upstream product analytics and promotional requests.
+Relayouter 0.3.0 includes the gateway from Magpie v0.1.8124. It runs without a separate Magpie installation and can [import a copy](docs/MIGRATION.en.md) of your settings and usage history. Release builds omit upstream product analytics and promotional requests.
 
 [MyGo](https://github.com/egoist/mygo) renders the main window and tray panel natively on the GPU. Web plugins load WebView2 on demand. The Usage page can show today’s request count while Relayouter builds a local SQLite index. Once the index is ready, `Ctrl+G` jumps to a page in the request history without clearing your filters.
 
