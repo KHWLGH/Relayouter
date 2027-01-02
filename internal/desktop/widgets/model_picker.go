@@ -305,15 +305,23 @@ func modelIcon(c *ui.Context, group, icon string) {
 	}
 }
 
-func (p *ModelPicker) renderRail(c *ui.Context, width float32) {
+const modelGroupHeight = 30
+
+func (p *ModelPicker) renderRail(c *ui.Context, width, available float32) {
 	wide := width >= 116
+	height := float32(modelGroupHeight)
+	// Share spare pixels across visible groups instead of showing a
+	// sliver of the next icon at the bottom of a short list.
+	if n := int(available) / modelGroupHeight; n > 0 && n < len(p.sections) {
+		height = available / float32(n)
+	}
 	ui.List(c.Key("model-groups"), &p.rail, len(p.sections), func(i int) {
 		group := p.sections[i]
 		name := group.name
 		if group.n != 0 {
 			name += "  " + Number(group.n)
 		}
-		button := RawTip(c, Action(c, "model-group "+group.id, func() { p.selectGroup(group.id) }).Label(group.name).Size(width-ScrollGutter, 30).KeepFocus(), name)
+		button := RawTip(c, Action(c, "model-group "+group.id, func() { p.selectGroup(group.id) }).Label(group.name).Size(width-ScrollGutter, height).KeepFocus(), name)
 		if wide {
 			button.PaddingX(6).Gap(5)
 		}
@@ -322,7 +330,7 @@ func (p *ModelPicker) renderRail(c *ui.Context, width float32) {
 		}
 		button.Children(func() {
 			if p.group == group.id {
-				SelectionMark(c, 30)
+				SelectionMark(c, height)
 			}
 			ui.Box(c).Size(19, 20).Center().Children(func() { modelIcon(c, group.id, group.icon) })
 			if wide {
@@ -482,26 +490,29 @@ func (p *ModelPicker) View(c *ui.Context, v ModelView) {
 			Tip(c, Button(c, "模型列表", false, v.ManageList).Label(i18n.T("模型列表设置")), "当前 Agent 已隐藏")
 		}
 	})
+	extra := float32(0)
 	if p.failed {
-		Label(c, "收藏保存失败", 13, Body)
+		Label(c, "收藏保存失败", 13, Body).Height(20)
+		extra += 20
 	}
 	var typed func()
 	query := strings.TrimSpace(p.Search)
 	if v.Typed != nil && query != "" && (p.lineCount() > 0 || p.group != "") {
 		typed = v.Typed(query)
 	}
-	extra := float32(0)
 	if typed != nil {
-		extra = 30
+		extra += 30
 	}
 	body := ui.Row(c).FillWidth().MinHeight(0).AlignItems(ui.Stretch).Gap(4)
+	available := float32(0)
 	if v.Height > 0 {
-		body.Height(max(30, v.Height-40-extra))
+		available = max(30, v.Height-40-extra)
+		body.Height(available)
 	} else {
 		Flex(body)
 	}
 	body.Children(func() {
-		p.renderRail(c, rail)
+		p.renderRail(c, rail, available)
 		Flex(ui.Column(c)).MinHeight(0).Children(func() {
 			if p.lineCount() == 0 {
 				if v.Empty != nil && p.group == "" {
@@ -529,24 +540,31 @@ func (p *ModelPicker) View(c *ui.Context, v ModelView) {
 // ModelRowHeight includes a second line for source, context and speed.
 const ModelRowHeight = 44
 
-// Size against both panes. A four-model list can still have seven groups,
-// and its source and context need a line of their own. Keep the geometry
-// stable while typing or switching groups.
-func (p *ModelPicker) popupSize(w, h float32, anchor ui.Rect, multi bool) (width, height float32, center bool) {
-	width = min(780, w-24)
-	reserve := float32(24) // panel padding, border and anchor gap
+const (
+	pickerPadding = 6
+	pickerInset   = 2 * (pickerPadding + 1) // padding and border on each side
+	pickerGap     = 4
+)
+
+// Keep the field visible. Prefer opening below it and let both lists
+// scroll when neither side can show all the models and groups.
+func (p *ModelPicker) popupSize(w, h float32, anchor ui.Rect, multi bool) (width, height float32, above bool) {
+	width = min(600, w-24, max(510, w*.68))
+	reserve := float32(pickerInset + pickerGap)
 	if multi {
 		reserve += 40
 	}
-	const titleBar = 34
-	room := max(anchor.Y-titleBar, h-anchor.Y-anchor.H) - reserve
-	count := min(11, max(6, len(p.Rows), (len(p.sections)*30+ModelRowHeight-1)/ModelRowHeight))
-	if room < 40+float32(min(8, count)*ModelRowHeight) {
-		center = true
-		room = h - titleBar - reserve - 8
+	const titleBar, bottom = 34, 4
+	topRoom := anchor.Y - titleBar - reserve
+	room := h - bottom - anchor.Y - anchor.H - reserve
+	groups := (len(p.sections)*modelGroupHeight + ModelRowHeight - 1) / ModelRowHeight
+	count := min(6, max(len(p.Rows), groups))
+	if room < 40+float32(count*ModelRowHeight) && topRoom > room {
+		above = true
+		room = topRoom
 	}
 	rows := max(1, min(count, int(room-40)/ModelRowHeight))
-	return width, 40 + float32(rows*ModelRowHeight), center
+	return width, 40 + float32(rows*ModelRowHeight), above
 }
 
 func (p *ModelPicker) Popup(c *ui.Context, anchor ui.Element, v ModelView, add func([]string)) {
@@ -555,14 +573,13 @@ func (p *ModelPicker) Popup(c *ui.Context, anchor ui.Element, v ModelView, add f
 			p.CancelTier()
 		}
 		w, h := c.Size()
-		b := anchor.Bounds()
-		width, height, center := p.popupSize(w, h, b, add != nil)
-		v.Width, v.Height = width-20, height
-		panel.Width(width).Background(Paper).Border(1, Line).Radius(8).Padding(9).MarginTop(4).Shadow(0, 5, 18, 0, ui.RGBA(0, 0, 0, .15))
-		if center {
-			// Neither side has space. Center in the client area below the
-			// title bar, retaining the anchor's focus and dismissal behavior.
-			panel.AttachTo(anchor, ui.AnchorCenter, ui.AnchorCenter).MarginTop((h+34-b.H)/2 - b.Y)
+		width, height, above := p.popupSize(w, h, anchor.Bounds(), add != nil)
+		v.Width, v.Height = width-pickerInset, height
+		panel.Width(width).Background(Paper).Border(1, Line).Radius(8).Padding(pickerPadding).Shadow(0, 5, 18, 0, ui.RGBA(0, 0, 0, .15))
+		if above {
+			panel.AttachTo(anchor, ui.AnchorTopStart, ui.AnchorBottomStart).MarginBottom(pickerGap)
+		} else {
+			panel.MarginTop(pickerGap)
 		}
 		choose := v.Choose
 		v.Choose = func(idx int) {

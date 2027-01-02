@@ -71,31 +71,51 @@ func TestModelPickerPopupFitsBothPanes(t *testing.T) {
 	for i := range rows {
 		rows[i].Key = rows[i].Value
 	}
-	for _, size := range [][3]int{{560, 420, 182}, {1120, 820, 90}, {1120, 820, 740}, {720, 480, 240}} {
-		p := ModelPicker{Open: true}
+	for _, size := range [][3]int{{560, 420, 182}, {560, 420, 222}, {900, 610, 182}, {1120, 820, 90}, {1120, 820, 740}, {720, 480, 240}} {
+		p := ModelPicker{}
 		p.Bind(rows, "a/main")
 		tt := ui.NewTester(func(c *ui.Context) {
 			c.SetTheme(WindowTheme)
 			ui.Column(c).Fill().PaddingTop(float32(size[2])).Children(func() {
-				b := Button(c, "选择模型", false, nil)
+				b := Button(c, "选择模型", false, func() {
+					p.Open = !p.Open
+					p.Focus = p.Open
+				}).Width(240)
 				p.Popup(c, b, ModelView{Name: "模型", Current: "a/main", SearchName: "搜索模型", SaveTier: func(int, string) {}}, nil)
 			})
 		}, size[0], size[1])
 		tt.SetScale(2)
 		tt.Frame()
-		for _, name := range []string{"搜索模型", "Last provider", "选择模型 d/end", "收藏模型 b/other"} {
+		anchor, ok := tt.Find("选择模型")
+		if !ok {
+			t.Fatal("missing model field")
+		}
+		tt.ClickAt(anchor.X+anchor.W/2, anchor.Y+anchor.H/2)
+		tt.Frame()
+		popup, ok := tt.AccessByRole(ui.RolePopup, "")
+		box := popup.Bounds
+		if !ok || box.X < 0 || box.X+box.W > float32(size[0]) || box.Y < 34 || box.Y+box.H > float32(size[1]) || box.W > 600 {
+			t.Fatalf("%v: invalid popup %v", size, box)
+		}
+		if box.Y < anchor.Y+anchor.H+pickerGap && box.Y+box.H > anchor.Y-pickerGap {
+			t.Errorf("%v: popup %v covers model field %v", size, box, anchor)
+		}
+		visible := func(name string) {
+			t.Helper()
 			r, ok := tt.Find(name)
-			if !ok || r.Y < 34 || r.Y+r.H > float32(size[1]) || r.X < 0 || r.X+r.W > float32(size[0]) || r.H < 24 {
+			if !ok || r.Y < box.Y || r.Y+r.H > box.Y+box.H || r.X < box.X || r.X+r.W > box.X+box.W || r.H < 24 {
 				t.Errorf("%v: clipped %q %+v", size, name, r)
 			}
 		}
+		visible("搜索模型")
+		visible("收藏模型 b/other")
 		first, _ := tt.Find("收藏模型 a/main")
 		second, _ := tt.Find("收藏模型 b/other")
 		if first.X != second.X {
 			t.Errorf("unaligned favorites %v %v", first, second)
 		}
 		field, _ := tt.Find("搜索模型")
-		if size[0] > 900 && field.W < 660 {
+		if size[0] > 900 && field.W < 500 {
 			t.Errorf("search too narrow %+v", field)
 		}
 		source, _ := tt.Find(rows[1].Source)
@@ -103,5 +123,47 @@ func TestModelPickerPopupFitsBothPanes(t *testing.T) {
 		if source.Y <= name.Y || source.W < 100 {
 			t.Errorf("source collided with name %+v %+v", source, name)
 		}
+		if size[1] <= 480 {
+			group, _ := tt.Find("全部模型")
+			tt.Scroll(group.X+10, group.Y+10, 0, 500)
+			tt.Key(0, ui.KeyEnd)
+			tt.Frame()
+		}
+		visible("Last provider")
+		visible("选择模型 d/end")
+		tt.ClickAt(anchor.X+anchor.W/2, anchor.Y+anchor.H/2)
+		tt.Frame()
+		if p.Open {
+			t.Errorf("%v: cannot close popup by clicking the original field", size)
+		}
+	}
+}
+
+func TestModelPickerMultiPopupLeavesFieldVisible(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	LoadDesign()
+	items := []NamedValue{{Value: "one"}, {Value: "two"}, {Value: "three"}}
+	var added []string
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(WindowTheme)
+		ui.Column(c).Fill().PaddingTop(220).Children(func() {
+			PickModels(c, "添加路由成员", "plus", "选择模型", items, func(ids []string) { added = ids }).FillWidth()
+		})
+	}, 560, 420)
+	tt.SetScale(1.25)
+	if err := tt.Click("添加路由成员"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Key(0, ui.KeyEnd)
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	field, _ := tt.Find("添加路由成员")
+	popup, ok := tt.AccessByRole(ui.RolePopup, "")
+	if !ok || popup.Bounds.Y < 34 || popup.Bounds.Y+popup.Bounds.H > field.Y-pickerGap {
+		t.Fatalf("expected popup above field: %v, %v", popup.Bounds, field)
+	}
+	if err := tt.Click("添加"); err != nil || !slices.Equal(added, []string{"three"}) {
+		t.Fatal("multi-select footer unreachable", added, err)
 	}
 }
