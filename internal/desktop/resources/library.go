@@ -284,6 +284,20 @@ func (d *Library) reopen(lib *ResourceLibrary, title string, build func(context.
 	}
 }
 
+// Skill checks and browser sign-ins finish outside Sheet.Apply and
+// therefore need to refresh the desktop's cached catalog themselves.
+func (d *Library) refreshLibrary() {
+	if host, ok := d.Host.(interface {
+		InvalidateRelated()
+		FetchSection(bool)
+	}); ok {
+		host.InvalidateRelated()
+		host.FetchSection(true)
+		return
+	}
+	d.Shelf.Stale = true
+}
+
 func (d *Library) OpenResourceKind(kind string) {
 	d.ResourceMenu.Search = ""
 	d.selectResourceKind(kind)

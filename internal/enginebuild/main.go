@@ -102,6 +102,12 @@ func preserveConfig(s, value string) string {
 }
 
 var changes = map[string]func(string) string{
+	"gateway/hub_skills.go": localHubSkills,
+	"library/skillcheck.go": skillChecks,
+	"library/skillnew.go":   skillDiscovery,
+	"library/skills.go":     skillFetcher,
+	"library/skilltree.go":  rewrite("treeUnder(src.Repo, src.Ref, src.Path)", "treeUnder(ctx, src.Repo, src.Ref, src.Path)"),
+	"library/skillgit.go":   skillGit,
 	// Redirect engine state only. Agent config homes and the desktop cache
 	// must still resolve against the user's original XDG environment.
 	"appdir/appdir.go": func(s string) string {

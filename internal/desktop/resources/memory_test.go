@@ -26,6 +26,9 @@ func (h *resourceDialog) Prepare(_ string, read func(context.Context) (*core.She
 		h.t.Fatal(err)
 	}
 	h.PromptSheet(s)
+	if s != nil && s.Opened != nil {
+		s.Opened()
+	}
 }
 
 func (h *resourceDialog) PrepareWithProgress(title string, _ func(*ui.Context), read func(context.Context) (*core.Sheet, error)) {
@@ -35,6 +38,10 @@ func (h *resourceDialog) PrepareWithProgress(title string, _ func(*ui.Context), 
 func (h *resourceDialog) submit(verb string) {
 	h.t.Helper()
 	s := h.sheet
+	if s != nil && s.Submit == verb && s.SubmitLocal != nil {
+		s.SubmitLocal()
+		return
+	}
 	if s == nil || s.Submit != verb || s.Apply == nil {
 		h.t.Fatal("missing action", verb)
 	}

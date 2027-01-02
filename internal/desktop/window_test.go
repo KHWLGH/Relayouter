@@ -308,6 +308,53 @@ func TestReplaceLoadingSheet(t *testing.T) {
 	}
 }
 
+// Hold the check before its first read so both panel exits can be
+// exercised with the actual update form and pending sheet.
+type slowSkillHost struct {
+	settingsSheetHost
+	started chan context.Context
+}
+
+func (h slowSkillHost) PrepareWithProgress(title string, progress func(*ui.Context), read func(context.Context) (*core.Sheet, error)) {
+	h.desktop.PrepareWithProgress(title, progress, func(ctx context.Context) (*core.Sheet, error) {
+		h.started <- ctx
+		<-ctx.Done()
+		return read(ctx)
+	})
+}
+
+func TestSkillUpdatePanelCancellation(t *testing.T) {
+	testenv.IsolateAccounts(t)
+	widgets.LoadDesign()
+	d := newDesktop()
+	d.Ctx, d.Win = t.Context(), &mygo.Window{}
+	started := make(chan context.Context, 1)
+	d.Library.Host = slowSkillHost{settingsSheetHost{d, t}, started}
+	for _, button := range []string{"关闭面板", "取消"} {
+		d.CheckSkillUpdates()
+		tt := ui.NewTester(func(c *ui.Context) {
+			c.SetTheme(widgets.WindowTheme)
+			d.overlays(c, 660)
+		}, 760, 660)
+		tt.Frame()
+		if err := tt.Click("开始检查"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if d.Saving || d.Dialog == nil || d.Dialog.Working || !tt.HasText("正在检查技能更新") {
+			t.Fatal("manual check used a blocking save", tt.Texts())
+		}
+		select {
+		case ctx := <-started:
+			if err := tt.Click(button); err != nil || d.Dialog != nil || ctx.Err() != context.Canceled {
+				t.Fatal(button, "failed to dismiss and cancel the check", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("check never started")
+		}
+	}
+}
+
 // A row opened from the overview must select that request in the inspector.
 // Dismissing the filter drawer must preserve both the selection and period.
 func TestInspectRequest(t *testing.T) {

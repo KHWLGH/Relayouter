@@ -94,7 +94,7 @@ func (p *mcpAccounts) login(d *Library, add bool) {
 			st, err := p.startLogin(ctx, add || name != "", name)
 			if errors.Is(err, mcpauth.ErrClientRefused) {
 				// refusedAt may have saved HubDirect even though login failed.
-				return &core.Sheet{Title: form.Title, Opened: d.refreshMCPAccounts, Body: func(c *ui.Context) {
+				return &core.Sheet{Title: form.Title, Opened: d.refreshLibrary, Body: func(c *ui.Context) {
 					widgets.Paragraph(c, "服务拒绝此 OAuth 客户端。请检查直连设置，并从各 Agent 登录。")
 				}}, nil
 			}
@@ -170,20 +170,6 @@ func mcpLoginHost(raw string) string {
 	return ""
 }
 
-// The browser callback finishes outside Sheet.Apply, so the desktop's
-// normal post-save invalidation does not run.
-func (d *Library) refreshMCPAccounts() {
-	if host, ok := d.Host.(interface {
-		InvalidateRelated()
-		FetchSection(bool)
-	}); ok {
-		host.InvalidateRelated()
-		host.FetchSection(true)
-		return
-	}
-	d.Shelf.Stale = true
-}
-
 func (p *mcpAccounts) authorization(d *Library, parent context.Context, st mcpauth.State) *core.Sheet {
 	// Prepare owns discovery, but Magpie's callback listener survives its
 	// request context. Cancel it even if this sheet never reaches Opened.
@@ -214,7 +200,7 @@ func (p *mcpAccounts) authorization(d *Library, parent context.Context, st mcpau
 		d.Host.PromptSheet(nil)
 		switch state {
 		case "done":
-			d.refreshMCPAccounts()
+			d.refreshLibrary()
 			d.Tell("已登录 " + st.Server)
 		case "canceled":
 			d.Tell("已取消登录")

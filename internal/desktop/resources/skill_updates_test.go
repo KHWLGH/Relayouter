@@ -72,3 +72,20 @@ func TestSkillUpdateCenterScopesAndCleanup(t *testing.T) {
 		t.Fatal("cleanup did not use recoverable removal")
 	}
 }
+
+func TestSkillCheckUnconfirmedStatus(t *testing.T) {
+	d, h, catalog := skillManagerFixture(t)
+	s := catalog.Skills[0]
+	s.Source = &library.Source{Kind: "github", Repo: "example/alpha"}
+	writeCatalog(t, catalog)
+	d.skillChecks = []skillCheck{checkedSkill(s, library.SkillCheck{Name: s.Name, Status: "unknown", Error: "private credentials"})}
+	d.CheckSkillUpdates()
+	v := groupTestView(h.sheet)
+	if !v.HasText("未能确认版本") || v.HasText("private credentials") {
+		t.Fatal("failure hidden or leaked diagnostics", v.Texts())
+	}
+	groupTestClick(t, v, "更新范围 全部可重取")
+	if !v.HasText("未能确认") || v.HasText("private credentials") {
+		t.Fatal("missing status", v.Texts())
+	}
+}

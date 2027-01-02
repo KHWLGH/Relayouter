@@ -28,6 +28,12 @@ To revoke an assignment, clear the boxes and apply again. For supported clients,
 
 If skills appear differently across clients, open **… → 技能管理 → 同步与路由 → 查看 Agent 路由** at the top right of the skill list. This view explains which clients use a shared entry, links, or separate copies and what limits each client’s options.
 
+### Check for skill updates
+
+Under **资源库 → 技能**, click **检查更新** and then **开始检查** (Start check) or **重新检查** (Check again). Relayouter contacts your configured GitHub and Git repositories and looks for new skills in linked folders. A manual check does not install updates.
+
+Click **取消** or close the panel to stop the check. If it times out after two minutes, check your connection and the skill sources, then click **重新加载** to retry. If Relayouter cannot verify some versions, select **全部可重取** to see the status of each skill.
+
 ### Translate skill and MCP server descriptions
 
 Under **设置 → 模型与路由**, select a **翻译模型** (translation model) or enable **允许自动翻译市场简介** for marketplace descriptions. For installed skills, grant access to the provider that will handle the request under **技能简介翻译授权**. Start the built-in gateway under **网关** before requesting new translations.
@@ -53,6 +59,12 @@ Open **管理 → 查看 Agent 路由** to see which clients use MCP Hub for glo
 **管理 → 检查闲置服务** lists servers unused for at least 30 days only when the local Hub can track every call. If a server has no call history, the observation period starts at the first check. Select servers and click **预览禁用** to review affected clients. Disabling keeps settings and assignments, so you can re-enable a server from its details.
 
 If a server is missing, check that the client supports its connection method, then [sync assignments](#sync-and-restore-resources). Reopen the project, call a tool, and check recorded calls under **用量 → 请求 → 筛选 → MCP 工具统计**.
+
+### Read skills through MCP Hub on this computer
+
+The **资料库 API** (Library API) permission also allows writes to instructions and skills. Grant it only to a dedicated key for a trusted client. Select the key under **网关 → 网关密钥** and set **单独授权 → 资料库 API** to **仅本机** (This computer only).
+
+With MCP Hub enabled, local clients such as Kettu’s magpie-gateway plugin can connect directly to the gateway at `/mcp/magpie/hub` with that key and call `get_skill` to read `SKILL.md` and supporting files. The key’s MCP, model, account, and budget restrictions still apply. Memory access requires separate permission.
 
 ## Include memories in instructions or convert them to skills
 

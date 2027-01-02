@@ -1,6 +1,7 @@
 package resources
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -74,10 +75,15 @@ func (v skillCheck) status() string {
 }
 
 func checkSkillUpdates(ctx context.Context) ([]skillCheck, error) {
-	trashMu.Lock()
-	defer trashMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	dir := library.Dir()
-	before, err := storedLibrary()
+	data, err := libraryBytes()
+	if err != nil {
+		return nil, err
+	}
+	before, err := decodeLibrary(data)
 	if err != nil {
 		return nil, err
 	}
@@ -91,15 +97,37 @@ func checkSkillUpdates(ctx context.Context) ([]skillCheck, error) {
 		}
 		sources[s.Name] = *s.Source
 	}
-	// A catalog of linked folders alone can also have new siblings.
-	if err := ctx.Err(); err != nil {
+	// Take the catalog lock only for the engine's snapshot and metadata
+	// commit. A slow repository must not block other Library operations.
+	guard := func() (func(), error) {
+		trashMu.Lock()
+		current, err := libraryBytes()
+		if err == nil && (dir != library.Dir() || !bytes.Equal(data, current)) {
+			err = core.ErrChanged
+		}
+		if err == nil {
+			err = ctx.Err()
+		}
+		if err != nil {
+			trashMu.Unlock()
+			return nil, err
+		}
+		return trashMu.Unlock, nil
+	}
+	// Linked folders alone can have new siblings. Do not use
+	// CheckSkillsUpdating, which may also install updates.
+	results, err := scanSkills(ctx, guard)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if errors.Is(err, core.ErrChanged) {
 		return nil, err
 	}
-	// CheckSkillsUpdating would also install updates under auto-update.
-	results, err := library.CheckSkills()
 	if err != nil {
 		return nil, errors.New("检查技能更新失败，请检查资源库和网络")
 	}
+	trashMu.Lock()
+	defer trashMu.Unlock()
 	after, err := storedLibrary()
 	if err != nil {
 		return nil, err
@@ -197,17 +225,80 @@ func (r *skillUpdateReport) matchChecks(saved *library.Library, skills []library
 func (d *Library) skillUpdateList(focus string, checked bool) {
 	checks := slices.Clone(d.skillChecks)
 	d.Host.Prepare("技能更新", func(ctx context.Context) (*core.Sheet, error) {
-		lib, err := ReadLibrary(ctx)
-		if err != nil {
-			return nil, err
-		}
-		report, err := lib.skillUpdateReport(ctx, checks)
-		if err != nil {
-			return nil, err
-		}
-		report.checked = checked
-		return d.skillUpdateSheet(focus, report), ctx.Err()
+		return d.readSkillUpdates(ctx, focus, checks, checked)
 	})
+}
+
+func (d *Library) readSkillUpdates(ctx context.Context, focus string, checks []skillCheck, checked bool) (*core.Sheet, error) {
+	lib, err := ReadLibrary(ctx)
+	if err != nil {
+		return nil, err
+	}
+	report, err := lib.skillUpdateReport(ctx, checks)
+	if err != nil {
+		return nil, err
+	}
+	report.checked = checked
+	return d.skillUpdateSheet(focus, report), ctx.Err()
+}
+
+// A filesystem read (for example a linked network folder) can outlive
+// cancellation. Bound the wait in the panel and allow only one active scan.
+var skillScanSlot = make(chan struct{}, 1)
+
+func (d *Library) runSkillCheck(ctx context.Context, focus string) (*core.Sheet, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	select {
+	case skillScanSlot <- struct{}{}:
+	case <-ctx.Done():
+		return nil, skillCheckError(ctx)
+	}
+	var sheet *core.Sheet
+	var err error
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer func() { <-skillScanSlot }()
+		var checks []skillCheck
+		checks, err = checkSkillUpdates(ctx)
+		if err != nil {
+			return
+		}
+		for _, v := range checks {
+			if v.check.Name == focus {
+				sheet = d.skillUpdateDetail(v)
+				break
+			}
+		}
+		if sheet == nil {
+			sheet, err = d.readSkillUpdates(ctx, "", checks, true)
+		}
+		if err == nil {
+			// Only the active panel's UI callback may publish a report.
+			sheet.Opened = func() {
+				sheet.Opened = nil
+				d.skillChecks = checks
+				d.refreshLibrary()
+			}
+		}
+	}()
+	select {
+	case <-ctx.Done():
+		return nil, skillCheckError(ctx)
+	case <-done:
+		if ctx.Err() != nil {
+			return nil, skillCheckError(ctx)
+		}
+		return sheet, err
+	}
+}
+
+func skillCheckError(ctx context.Context) error {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return errors.New("检查技能更新超时，请检查网络和来源后重试")
+	}
+	return ctx.Err()
 }
 
 func (d *Library) skillUpdateSheet(focus string, report *skillUpdateReport) *core.Sheet {
@@ -220,7 +311,6 @@ func (d *Library) skillUpdateSheet(focus string, report *skillUpdateReport) *cor
 		}
 		auto = automaticOffers(report.offers)
 	}
-	var results []skillCheck
 	return &core.Sheet{Title: "技能更新", Back: true, Submit: submit, Body: func(c *ui.Context) {
 		if report == nil || !report.checked {
 			widgets.Paragraph(c, "检查 GitHub 和 Git 技能的版本，以及同仓库或已链接目录中的新增技能。检查后可选择更新、添加或忽略。")
@@ -246,13 +336,19 @@ func (d *Library) skillUpdateSheet(focus string, report *skillUpdateReport) *cor
 			})
 		}
 		var visible []skillCheck
+		unconfirmed := false
 		for _, v := range report.checks {
 			if scope == "全部可重取" || v.check.Status == "update" {
 				visible = append(visible, v)
+			} else if v.check.Status == "unknown" {
+				unconfirmed = true
 			}
 		}
+		if unconfirmed {
+			widgets.Paragraph(c, "部分技能未能确认版本。切换到「全部可重取」可查看检查状态。")
+		}
 		if len(visible) == 0 && len(batch.rows) == 0 {
-			if report.checked && len(report.offers) == 0 {
+			if !unconfirmed && report.checked && len(report.offers) == 0 {
 				if scope == "有更新" && len(report.all.rows)+len(report.checks) > 0 {
 					widgets.Empty(c, "没有已确认的更新，可切换到全部可重取来源")
 				} else {
@@ -280,19 +376,14 @@ func (d *Library) skillUpdateSheet(focus string, report *skillUpdateReport) *cor
 				widgets.KeyValue(c, row.Name, "尚未检查  "+row.Note)
 			}
 		}
-	}, Apply: func(ctx context.Context) (string, error) {
-		var err error
-		results, err = checkSkillUpdates(ctx)
-		return "", err
-	}, Success: func(string) {
-		d.skillChecks = results
-		for _, v := range results {
-			if v.check.Name == focus {
-				d.showSkillUpdate(v)
-				return
-			}
-		}
-		d.skillUpdateList("", true)
+	}, SubmitLocal: func() {
+		// Replace the old report so retries never stack stale results.
+		d.Host.PromptSheet(nil)
+		d.Host.PrepareWithProgress("技能更新", func(c *ui.Context) {
+			widgets.Pending(c, "正在检查技能更新…")
+		}, func(ctx context.Context) (*core.Sheet, error) {
+			return d.runSkillCheck(ctx, focus)
+		})
 	}}
 }
 
@@ -319,6 +410,10 @@ func (v skillCheck) canUpdate() bool {
 }
 
 func (d *Library) showSkillUpdate(v skillCheck) {
+	d.Host.PromptSheet(d.skillUpdateDetail(v))
+}
+
+func (d *Library) skillUpdateDetail(v skillCheck) *core.Sheet {
 	e := v.check
 	s := &core.Sheet{Title: "技能更新  " + e.Name, Back: true, Body: func(c *ui.Context) {
 		widgets.Row(c, 38).Gap(8).Children(func() {
@@ -384,7 +479,7 @@ func (d *Library) showSkillUpdate(v skillCheck) {
 			d.Tell(msg)
 		}
 	}
-	d.Host.PromptSheet(s)
+	return s
 }
 
 func (v skillCheck) update(ctx context.Context) (string, *skillCheck, error) {

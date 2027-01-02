@@ -167,7 +167,7 @@ func (d *Manager) keyPermissions(c *ui.Context, k Caller) {
 		return
 	}
 	d.gatewayGrant(c, k, "管理 API", k.Admin, "允许管理供应商、密钥和路由组。", "admin-key")
-	d.gatewayGrant(c, k, "资料库 API", k.Library, "允许写入资料库中的指令和技能。", "library-key")
+	d.gatewayGrant(c, k, "资料库 API", k.Library, "允许写入资料库中的指令和技能。本机客户端还可通过 MCP Hub 读取已授权的技能文件。", "library-key")
 	d.Host.Toggle(c, "允许远程读写 Magpie 记忆", k.Memory, func() error {
 		_, err := k.update("memory-key", access.Change{Memory: !k.Memory})
 		return err
